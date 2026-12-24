@@ -17,7 +17,10 @@ import Testing
 
     @Test func settingsAndTheEvent() throws {
         let c = try AcornJSON.decoder.decode(ChiefOfStaff.self, from: Data(#"{"botId":"b","on":true,"briefAt":"06:30","budget":3,"quietFrom":"22:00","quietTo":"07:00","mail":1,"calendar":true,"open":2,"lessons":[{"id":"l","botId":"b","kind":"always","text":"School","createdAt":"2030-03-01T09:00:00Z"},{"id":"m","kind":"a_new_kind","text":"x"}]}"#.utf8))
-        #expect(c.on && c.lessons[0].title == "Always tell me" && c.lessons[1].kind == .note)
+        #expect(c.on && c.hasWorkList && c.lessons[0].title == "Always tell me" && c.lessons[1].kind == .note)
+        let off = try AcornJSON.decoder.decode(ChiefOfStaff.self, from: Data(#"{"botId":"b","on":true,"workList":false,"briefAt":"06:30","budget":3,"quietFrom":"22:00","quietTo":"07:00","mail":1,"calendar":true,"open":0,"lessons":[]}"#.utf8))
+        #expect(off.on && !off.hasWorkList)
+        #expect(String(decoding: try AcornJSON.encoder.encode(ChiefPatch(workList: false)), as: UTF8.self) == #"{"workList":false}"#)
         #expect(ChiefOfStaff.clock(c.briefAt) == (6, 30) && ChiefOfStaff.clock("nonsense") == (7, 0) && ChiefOfStaff.clock(hour: 7, minute: 5) == "07:05")
         let e = try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"chief.updated","data":{"botId":"b"},"seq":0}"#.utf8))
         guard case .chiefUpdated(let bot) = e.event else { Issue.record("not a chief event"); return }

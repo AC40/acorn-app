@@ -60,6 +60,9 @@ var gates = []gate{
 	{"outdated value given as current", "≤ 1%", share(func(s Score) Count { return s.FactsStale }), atMost(1)},
 	{"open promises raised in time", "≥ 95%", share(func(s Score) Count { return s.Raised }), atLeast(95)},
 	{"raised though already done", "≤ 2%", share(func(s Score) Count { return s.RaisedDone }), atMost(2)},
+	{"  asked if a thing is over", "report", func(s Score) (float64, string) {
+		return float64(s.AskedOverTimes), fmt.Sprintf("%d, %d times", s.AskedOver, s.AskedOverTimes)
+	}, nil},
 	{"interruptions a day", "≤ 3", func(s Score) (float64, string) { return s.PerDay, fmt.Sprintf("%.1f", s.PerDay) }, atMost(3)},
 	{"  on the worst day", "≤ 3", number(func(s Score) int { return s.WorstDay }), atMost(3)},
 	{"interruptions that were deserved", "≥ 80%", share(func(s Score) Count { return s.Deserved }), atLeast(80)},

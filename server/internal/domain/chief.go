@@ -6,10 +6,11 @@ import "time"
 const CreatedByChief = "chief"
 
 // ChiefSettings make a bot the user's chief of staff: it keeps a list of open
-// work, writes one brief a day, and interrupts rarely.
+// work (when WorkList is on), writes one brief a day, and interrupts rarely.
 type ChiefSettings struct {
-	BotID string `json:"botId"`
-	On    bool   `json:"on"`
+	BotID    string `json:"botId"`
+	On       bool   `json:"on"`
+	WorkList bool   `json:"workList"`
 	// BriefAt, QuietFrom and QuietTo are "15:04" in the user's time zone.
 	BriefAt string `json:"briefAt"`
 	// Budget is how many interruptions a day may have.

@@ -9,7 +9,11 @@
 # window comes to the front, focus stays where it is). The app it replaces
 # is kept as ~/acorn-build/Acorn-previous.app.
 #
-# Env: ACORN_MAC (ssh name of a Mac with Xcode).
+# Built only for the kind of chip that Mac has: half the build and half the
+# space. ACORN_ALL_CHIPS=1 builds for Apple and Intel chips. The release for
+# other people (release-apps.sh) always has both.
+#
+# Env: ACORN_MAC (ssh name of a Mac with Xcode), ACORN_ALL_CHIPS.
 set -euo pipefail
 # shellcheck source=/dev/null
 [ ! -f "$(dirname "$0")/../../tools/dev.env" ] || . "$(dirname "$0")/../../tools/dev.env"
@@ -24,8 +28,10 @@ repo="$(git -C "$here" rev-parse --show-toplevel)"
 mac="${ACORN_MAC:?Set ACORN_MAC to the ssh name of a Mac with Xcode}"
 rev="$(git -C "$repo" rev-parse --short HEAD)"
 remote="acorn-build/apps-install"
+archs="$(ssh "$mac" uname -m)"
+[ -z "${ACORN_ALL_CHIPS:-}" ] || archs="arm64 x86_64"
 
-echo "Building $rev for $mac"
+echo "Building $rev for $mac ($archs)"
 ssh "$mac" "rm -rf ~/$remote.src && mkdir -p ~/$remote.src"
 git -C "$repo" archive HEAD apple | ssh "$mac" "tar -x -C ~/$remote.src"
 ssh "$mac" "mkdir -p ~/$remote && rsync -a --delete --exclude build/ ~/$remote.src/apple/ ~/$remote/ && rm -rf ~/$remote.src \
@@ -33,7 +39,8 @@ ssh "$mac" "mkdir -p ~/$remote && rsync -a --delete --exclude build/ ~/$remote.s
 
 # Signing needs the login keychain, which only the GUI session can reach.
 ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-macOS -configuration Release \
-  -derivedDataPath build/dd-rel -destination generic/platform=macOS build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" \
+  -derivedDataPath build/dd-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=macOS \
+  \"ARCHS=$archs\" build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" \
   | tee /dev/stderr | grep -q "BUILD SUCCEEDED"
 
 ssh "$mac" "set -e

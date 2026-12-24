@@ -27,6 +27,8 @@ public struct ChiefLesson: Codable, Hashable, Identifiable, Sendable {
 public struct ChiefOfStaff: Codable, Hashable, Sendable {
     @Lenient public var botId: String
     @Lenient public var on: Bool
+    /// Whether the open work list is active (nil from older servers → true).
+    public var workList: Bool?
     /// "07:00", in the user's time zone.
     @Lenient public var briefAt: String
     /// Interruptions a day.
@@ -38,6 +40,8 @@ public struct ChiefOfStaff: Codable, Hashable, Sendable {
     @Lenient public var calendar: Bool
     @Lenient public var open: Int
     @Lenient public var lessons: [ChiefLesson]
+
+    public var hasWorkList: Bool { workList ?? true }
 
     /// "07:00" → 7 and 0.
     public static func clock(_ text: String) -> (hour: Int, minute: Int) {
@@ -51,12 +55,14 @@ public struct ChiefOfStaff: Codable, Hashable, Sendable {
 
 public struct ChiefPatch: Codable, Hashable, Sendable {
     public var on: Bool?
+    public var workList: Bool?
     public var briefAt: String?
     public var budget: Int?
     public var quietFrom: String?
     public var quietTo: String?
-    public init(on: Bool? = nil, briefAt: String? = nil, budget: Int? = nil, quietFrom: String? = nil, quietTo: String? = nil) {
+    public init(on: Bool? = nil, workList: Bool? = nil, briefAt: String? = nil, budget: Int? = nil, quietFrom: String? = nil, quietTo: String? = nil) {
         self.on = on
+        self.workList = workList
         self.briefAt = briefAt
         self.budget = budget
         self.quietFrom = quietFrom
@@ -234,7 +240,7 @@ extension AcornStore {
     public func setChief(_ bot: String, _ patch: ChiefPatch) async throws {
         let s = try await api.setChief(bot, patch)
         chiefs[bot]?.settings = s
-        if patch.on != nil { try? await refreshChief(bot) }
+        if patch.on != nil || patch.workList != nil { try? await refreshChief(bot) }
     }
 
     public func saveWork(_ bot: String, id: String?, _ input: WorkInput) async throws {

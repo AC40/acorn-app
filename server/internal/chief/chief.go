@@ -119,7 +119,7 @@ var ErrInvalid = errors.New("invalid")
 func (s *Service) Settings(ctx context.Context, botID string) (domain.ChiefSettings, error) {
 	c, ok, err := s.Store.Chief(ctx, botID)
 	if !ok {
-		c = domain.ChiefSettings{BotID: botID, BriefAt: DefaultBrief, Budget: DefaultBudget, QuietFrom: DefaultFrom, QuietTo: DefaultTo}
+		c = domain.ChiefSettings{BotID: botID, WorkList: true, BriefAt: DefaultBrief, Budget: DefaultBudget, QuietFrom: DefaultFrom, QuietTo: DefaultTo}
 	}
 	return c, err
 }
@@ -130,9 +130,16 @@ func (s *Service) On(ctx context.Context, botID string) bool {
 	return err == nil && ok && c.On
 }
 
+// WorkListOn reports whether a bot is a chief of staff with the open work list on.
+func (s *Service) WorkListOn(ctx context.Context, botID string) bool {
+	c, ok, err := s.Store.Chief(ctx, botID)
+	return err == nil && ok && c.On && c.WorkList
+}
+
 // Patch changes some settings.
 type Patch struct {
 	On        *bool   `json:"on"`
+	WorkList  *bool   `json:"workList"`
 	BriefAt   *string `json:"briefAt"`
 	Budget    *int    `json:"budget"`
 	QuietFrom *string `json:"quietFrom"`
@@ -166,6 +173,9 @@ func (s *Service) Set(ctx context.Context, botID string, p Patch) (domain.ChiefS
 	}
 	if p.On != nil {
 		c.On = *p.On
+	}
+	if p.WorkList != nil {
+		c.WorkList = *p.WorkList
 	}
 	if err := s.Store.PutChief(ctx, c); err != nil {
 		return c, err

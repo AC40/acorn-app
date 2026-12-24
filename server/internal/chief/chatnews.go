@@ -26,7 +26,8 @@ const (
 // ChatNews returns what has changed since the user's last message ("" =
 // nothing), and whose words are in it. fresh: the session knows nothing yet.
 func (s *Service) ChatNews(ctx context.Context, botID string, fresh bool) (text string, from []string) {
-	if !s.On(ctx, botID) {
+	c, err := s.Settings(ctx, botID)
+	if err != nil || !c.On {
 		return "", nil
 	}
 	now := s.Now()
@@ -45,22 +46,24 @@ func (s *Service) ChatNews(ctx context.Context, botID string, fresh bool) (text 
 		text string
 	}
 	var lines []line
-	open, _ := s.Store.OpenWork(ctx, botID)
-	closed, _ := s.Store.ClosedWork(ctx, botID, since)
-	for _, w := range slices.Concat(open, closed) {
-		if !w.UpdatedAt.After(since) || s.fromChat(w) {
-			continue
-		}
-		how := "Open work, new or changed: "
-		if w.State != domain.WorkOpen {
-			how = "Not open any more: "
-		}
-		for _, src := range []string{w.Source, w.ClaimFrom} {
-			if src != "" && src != "chat" && src != "user" && !slices.Contains(from, src) {
-				from = append(from, src)
+	if c.WorkList {
+		open, _ := s.Store.OpenWork(ctx, botID)
+		closed, _ := s.Store.ClosedWork(ctx, botID, since)
+		for _, w := range slices.Concat(open, closed) {
+			if !w.UpdatedAt.After(since) || s.fromChat(w) {
+				continue
 			}
+			how := "Open work, new or changed: "
+			if w.State != domain.WorkOpen {
+				how = "Not open any more: "
+			}
+			for _, src := range []string{w.Source, w.ClaimFrom} {
+				if src != "" && src != "chat" && src != "user" && !slices.Contains(from, src) {
+					from = append(from, src)
+				}
+			}
+			lines = append(lines, line{w.UpdatedAt, how + strings.TrimPrefix(strings.TrimSpace(s.lines(ctx, []domain.WorkItem{w})), "- ")})
 		}
-		lines = append(lines, line{w.UpdatedAt, how + strings.TrimPrefix(strings.TrimSpace(s.lines(ctx, []domain.WorkItem{w})), "- ")})
 	}
 	// What a run told the user is in the chat already, and came from mail.
 	if told, _ := s.Store.ToldSince(ctx, botID, since); slices.ContainsFunc(told, func(t domain.Told) bool { return t.State == domain.ToldSent }) {

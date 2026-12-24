@@ -639,3 +639,95 @@ func TestNoNewWorkFromAThankYou(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestWorkListToggle(t *testing.T) {
+	f := newFixture(t)
+	f.on()
+	c, err := f.Settings(t.Context(), f.bot.ID)
+	if err != nil || !c.WorkList {
+		t.Fatalf("default workList = %v, err = %v", c.WorkList, err)
+	}
+	// Add an item so NameDue exists while WorkList is on.
+	if out, ok := f.call("", "work_add", map[string]any{"what": "Send the invoice", "who": "Anna Berg", "due": "2030-03-14 15:00"}); !ok || !strings.Contains(out, "Added") {
+		t.Fatalf("work_add = %q, %v", out, ok)
+	}
+	if _, ok := f.routines()[NameDue]; !ok {
+		t.Fatal("expected Due work routine when workList is on")
+	}
+	keyOn := f.SessionKey(t.Context(), f.bot.ID)
+
+	// Switch the open work list off while keeping Chief of Staff on.
+	c, err = f.Set(t.Context(), f.bot.ID, Patch{WorkList: domain.Ptr(false)})
+	if err != nil || !c.On || c.WorkList {
+		t.Fatalf("after off: %+v, err = %v", c, err)
+	}
+	if f.WorkListOn(t.Context(), f.bot.ID) {
+		t.Fatal("WorkListOn should be false")
+	}
+	if _, ok := f.routines()[NameDue]; ok {
+		t.Fatal("Due work routine should be removed when workList is off")
+	}
+	for _, name := range []string{NameBrief, NameMail, NameSent, NameCalendar} {
+		r, ok := f.routines()[name]
+		if !ok {
+			t.Fatalf("missing routine %s", name)
+		}
+		if strings.Contains(r.Prompt, "work_add") || strings.Contains(r.Prompt, "work_done") || strings.Contains(r.Prompt, "work_update") {
+			t.Fatalf("routine %s prompt still mentions work tools: %s", name, r.Prompt)
+		}
+	}
+	// Work tools are absent in both chat and routines, while rule/tell remain.
+	if _, ok := f.call("", "work_add", map[string]any{"what": "x"}); ok {
+		t.Fatal("work_add should not exist in chat when workList is off")
+	}
+	if _, ok := f.call("", "work_list", nil); ok {
+		t.Fatal("work_list should not exist in chat when workList is off")
+	}
+	if _, ok := f.call(NameMail, "work_add", map[string]any{"what": "x"}); ok {
+		t.Fatal("work_add should not exist in mail routine when workList is off")
+	}
+	if out, ok := f.call(NameMail, "tell_user", map[string]any{"title": "Urgent", "text": "Server down", "act_by": "2030-03-13 11:00", "why_now": "now"}); !ok || !strings.Contains(out, "told") {
+		t.Fatalf("tell_user should still work: %q, %v", out, ok)
+	}
+	if f.SessionKey(t.Context(), f.bot.ID) == keyOn {
+		t.Fatal("SessionKey should change when workList toggles")
+	}
+	if p := f.Prompt(t.Context(), f.bot.ID); strings.Contains(p, "work_add") || strings.Contains(p, "work_list") {
+		t.Fatalf("chat prompt still mentions work list: %s", p)
+	}
+	if sp := f.SessionPrompt(t.Context(), f.bot.ID); strings.Contains(sp, "list of open work") {
+		t.Fatalf("session prompt still mentions open work: %s", sp)
+	}
+	if rc := f.RunContext(t.Context(), f.bot, f.routines()[NameMail], ""); strings.Contains(rc, "Send the invoice") || strings.Contains(rc, "Open work:") {
+		t.Fatalf("mail context still includes open work: %s", rc)
+	}
+	if bc := f.RunContext(t.Context(), f.bot, f.routines()[NameBrief], ""); strings.Contains(bc, "Send the invoice") || strings.Contains(bc, "No work is open") {
+		t.Fatalf("brief context still includes open work: %s", bc)
+	}
+	// Existing open work stays stored and comes back when switched on again.
+	open, err := f.st.OpenWork(t.Context(), f.bot.ID)
+	if err != nil || len(open) != 1 {
+		t.Fatalf("open work should stay stored: %d, err = %v", len(open), err)
+	}
+	open[0].ClaimState = domain.ClaimedDone
+	open[0].Claim = "paid"
+	_ = f.st.PutWork(t.Context(), open[0])
+	if got := f.Reported(t.Context(), f.bot.ID, f.routines()[NameBrief], "Quiet morning."); got != "Quiet morning." {
+		t.Fatalf("Reported should not append work question when workList is off: %q", got)
+	}
+	if news, _ := f.ChatNews(t.Context(), f.bot.ID, true); strings.Contains(news, "Send the invoice") {
+		t.Fatalf("ChatNews should not include open work when workList is off: %s", news)
+	}
+
+	// Switch back on: Due work and tools return.
+	c, err = f.Set(t.Context(), f.bot.ID, Patch{WorkList: domain.Ptr(true)})
+	if err != nil || !c.WorkList {
+		t.Fatalf("after on: %+v, err = %v", c, err)
+	}
+	if _, ok := f.routines()[NameDue]; !ok {
+		t.Fatal("Due work routine should return when workList is back on")
+	}
+	if _, ok := f.call("", "work_list", nil); !ok {
+		t.Fatal("work_list should return when workList is back on")
+	}
+}

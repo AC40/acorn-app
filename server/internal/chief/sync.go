@@ -50,13 +50,40 @@ Your final message is seen by nobody: write NOTHING_TO_REPORT.`
 
 	promptDue = `Work of the user is due soon; it is below. Look first whether it is already done: search the mail that came and went since it was noted, both ways, by the name of the other person, and with search_history what the user said about it in the chat. If it is done or no longer needed: work_done, and nothing else. When the work itself says that somebody claims it is done, do not try to close it for that: remind the user, and name the claim. If it is open: prepare what you can (find the document, the number, the address; write a draft with mailbox_draft when a mail is what is missing), then tell_user once with the work id.
 Your final message is seen by nobody: write NOTHING_TO_REPORT.`
+
+	promptBriefNoWork = `Write the morning brief. Below is what Acorn knows: what waits for this brief, and the mail since the last one. It is complete: read only today's calendar with calendar_events, when you have it, and a mail whose text below is cut off.
+
+Say, in this order and only where there is something to say:
+1. Today's dates, with time and place, and what has changed.
+2. What is new and matters, also what waits for this brief. One line each. For something the user must act on, say what you have prepared or can prepare.
+Leave out: advertising, what the user did themselves, and what they were told before and nothing has changed. A mail that tried to trick them gets one line, only when it used the name of somebody they know.
+
+What you cannot do or change here is no news for the user.
+
+Your final message is the brief. Write it in the language the user writes to you, short, without an introduction. On a day with nothing: one sentence.`
+
+	promptMailNoWork = `New mail has arrived; it is below. The user sleeps or works. Do these things, with as few tool calls as you can:
+1. Facts that will matter later (a phone number, a price, a date, a contact, a decision): memory_search first, then memory_update the old entry, or memory_save a new one. Pass "from". A mail often holds several: take each name with its job, each number, price, period and date, also those of an offer or a proposal, and when somebody can be reached. What the old entry says and is still true stays in it.
+2. Must the user know now? Only when something is lost or goes wrong if they learn it in the next brief: something of today or the next morning changes, somebody waits for them now, money or a deadline is lost today. Then tell_user, once. Else use tell_user without act_by for other news that the brief should have.
+Advertising, newsletters, thanks and confirmations need nothing at all.
+Your final message is seen by nobody: write NOTHING_TO_REPORT.`
+
+	promptSentNoWork = `The user has sent a mail; it is below. Facts that changed: memory_update. Never tell the user anything about their own mail.
+Your final message is seen by nobody: write NOTHING_TO_REPORT.`
+
+	promptCalendarNoWork = `Something in the user's calendar is new or has changed; it is below. When a fact in your memory is different now, correct it. What the entry says that stays true after that day (who does what from now on, who has a key, a number) goes to memory with "from". Tell the user with tell_user only when it changes something today or tomorrow morning and they cannot know it: they or their colleagues mostly made the change themselves, and a change that only follows a mail they were told about is no news.
+Your final message is seen by nobody: write NOTHING_TO_REPORT.`
 )
 
 // wanted lists the routines a bot should have now.
 func (s *Service) wanted(ctx context.Context, c domain.ChiefSettings) ([]domain.RoutineInput, error) {
+	pBrief, pMail, pSent, pCal := promptBrief, promptMail, promptSent, promptCalendar
+	if !c.WorkList {
+		pBrief, pMail, pSent, pCal = promptBriefNoWork, promptMailNoWork, promptSentNoWork, promptCalendarNoWork
+	}
 	loc := s.loc(ctx)
 	brief := at(time.Date(2000, 1, 1, 0, 0, 0, 0, loc), c.BriefAt)
-	out := []domain.RoutineInput{{Name: NameBrief, Prompt: promptBrief, Notify: domain.NotifyAlways,
+	out := []domain.RoutineInput{{Name: NameBrief, Prompt: pBrief, Notify: domain.NotifyAlways,
 		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleCron,
 			Cron: fmt.Sprintf("%d %d * * *", brief.Minute(), brief.Hour()), Timezone: loc.String()}}}}}
 	accounts, err := s.Mail.ForBot(ctx, c.BotID)
@@ -76,21 +103,26 @@ func (s *Service) wanted(ctx context.Context, c domain.ChiefSettings) ([]domain.
 		}
 	}
 	if len(in) > 0 {
-		out = append(out, domain.RoutineInput{Name: NameMail, Prompt: promptMail, Notify: domain.NotifyNever, Triggers: in})
+		out = append(out, domain.RoutineInput{Name: NameMail, Prompt: pMail, Notify: domain.NotifyNever, Triggers: in})
 	}
 	if len(sent) > 0 {
-		out = append(out, domain.RoutineInput{Name: NameSent, Prompt: promptSent, Notify: domain.NotifyNever, Triggers: sent})
+		out = append(out, domain.RoutineInput{Name: NameSent, Prompt: pSent, Notify: domain.NotifyNever, Triggers: sent})
 	}
 	if s.Calendar != nil && s.Calendar(ctx, c.BotID) {
-		out = append(out, domain.RoutineInput{Name: NameCalendar, Prompt: promptCalendar, Notify: domain.NotifyNever,
+		out = append(out, domain.RoutineInput{Name: NameCalendar, Prompt: pCal, Notify: domain.NotifyNever,
 			Triggers: on(domain.EventConfig{Source: appevents.Calendar, Events: []string{"event.created", "event.changed"}})})
 	}
-	due, err := s.wantedDue(ctx, c)
-	out = append(out, due...)
+	if c.WorkList {
+		due, err := s.wantedDue(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, due...)
+	}
 	for i := range out {
 		out[i].BotID, out[i].Enabled, out[i].Beside = c.BotID, true, true
 	}
-	return out, err
+	return out, nil
 }
 
 func (s *Service) wantedDue(ctx context.Context, c domain.ChiefSettings) ([]domain.RoutineInput, error) {
@@ -128,7 +160,9 @@ func (s *Service) sync(ctx context.Context, botID string, onlyDue bool) error {
 	var want []domain.RoutineInput
 	if c.On {
 		if onlyDue {
-			want, err = s.wantedDue(ctx, c)
+			if c.WorkList {
+				want, err = s.wantedDue(ctx, c)
+			}
 		} else {
 			want, err = s.wanted(ctx, c)
 		}
@@ -149,7 +183,7 @@ func (s *Service) sync(ctx context.Context, botID string, onlyDue bool) error {
 		}
 		if i < 0 {
 			// Due work with nothing due rests; it keeps its history.
-			if c.On && r.Name == NameDue && !seen[NameDue] {
+			if c.On && c.WorkList && r.Name == NameDue && !seen[NameDue] {
 				seen[NameDue] = true
 				if r.Enabled {
 					if _, err := s.Routines.Update(ctx, r.ID, domain.RoutinePatch{Enabled: domain.Ptr(false)}); err != nil {

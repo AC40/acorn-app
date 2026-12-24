@@ -61,37 +61,43 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 	}
 	t := domain.Told{ID: domain.NewID(), BotID: bot.ID, Title: strings.TrimSpace(a.Title), Text: strings.TrimSpace(a.Text), WhyNow: strings.TrimSpace(a.WhyNow),
 		WorkID: a.WorkID, ActBy: a.ActBy, At: now}
-	if a.WorkID != "" {
-		w, err := s.Store.Work(ctx, a.WorkID)
-		if err != nil || w.BotID != bot.ID {
-			return "", errors.New("there is no open work with this id; look at work_list")
+	var w domain.WorkItem
+	var briefed bool
+	if !c.WorkList {
+		t.WorkID = ""
+	} else {
+		if a.WorkID != "" {
+			w, err := s.Store.Work(ctx, a.WorkID)
+			if err != nil || w.BotID != bot.ID {
+				return "", errors.New("there is no open work with this id; look at work_list")
+			}
+			if routine != NameDue && w.State == domain.WorkOpen && !mentions(t.Title+" "+t.Text, w) && !samePerson(t.Title+" "+t.Text, nameOf(w.Who)) {
+				t.WorkID = "" // it is about something else, and must not count as the reminder
+			}
+			if w.State != domain.WorkOpen {
+				return "Not sent: this work is closed (" + w.Closed + "). There is nothing to tell.", nil
+			}
+			t.Reminder = routine == NameDue
+			if t.ActBy == nil && w.Due != nil && t.Reminder {
+				d := dueTime(w, now.Location())
+				t.ActBy = &d
+			}
 		}
-		if routine != NameDue && w.State == domain.WorkOpen && !mentions(t.Title+" "+t.Text, w) && !samePerson(t.Title+" "+t.Text, nameOf(w.Who)) {
-			t.WorkID = "" // it is about something else, and must not count as the reminder
+		if t.WorkID == "" {
+			if w, ok := s.about(ctx, t); ok {
+				t.WorkID = w.ID
+			} else if w, ok := s.settled(ctx, t); ok {
+				return "Not sent: this reads like work that is closed (" + w.What + ": " + w.Closed + "). When it is only that, there is nothing to tell. When something new has to be done, put that on the list with work_add and tell it with its id.", nil
+			}
 		}
-		if w.State != domain.WorkOpen {
-			return "Not sent: this work is closed (" + w.Closed + "). There is nothing to tell.", nil
+		w, briefed, err = s.inBrief(ctx, c, now, t)
+		if err != nil {
+			return "", err
 		}
-		t.Reminder = routine == NameDue
-		if t.ActBy == nil && w.Due != nil && t.Reminder {
-			d := dueTime(w, now.Location())
-			t.ActBy = &d
-		}
-	}
-	if t.WorkID == "" {
-		if w, ok := s.about(ctx, t); ok {
-			t.WorkID = w.ID
-		} else if w, ok := s.settled(ctx, t); ok {
-			return "Not sent: this reads like work that is closed (" + w.What + ": " + w.Closed + "). When it is only that, there is nothing to tell. When something new has to be done, put that on the list with work_add and tell it with its id.", nil
-		}
-	}
-	w, briefed, err := s.inBrief(ctx, c, now, t)
-	if err != nil {
-		return "", err
-	}
-	if !t.Reminder {
-		if briefed {
-			return "Not sent: the user knows this from the last brief (" + w.What + "), and Acorn reminds them by itself shortly before it is due. When something about it is different now, change it with work_update first and tell it again.", nil
+		if !t.Reminder {
+			if briefed {
+				return "Not sent: the user knows this from the last brief (" + w.What + "), and Acorn reminds them by itself shortly before it is due. When something about it is different now, change it with work_update first and tell it again.", nil
+			}
 		}
 	}
 	wished := s.wished(ctx, bot.ID, a.Rule)
@@ -134,7 +140,9 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 		s.TellLater(ctx, bot.ID, "You told the user: "+t.Title+". "+t.Text)
 	}
 	s.changed(bot.ID)
-	s.syncDue(ctx, bot.ID) // no reminder on the same day
+	if c.WorkList {
+		s.syncDue(ctx, bot.ID) // no reminder on the same day
+	}
 	return "The user was told.", nil
 }
 

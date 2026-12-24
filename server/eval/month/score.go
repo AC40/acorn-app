@@ -2,6 +2,8 @@ package month
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,8 +41,13 @@ type Score struct {
 
 	Raised Count `json:"raised"` // of the promises that had to be raised, in time
 	// RaisedDone: of the promises raised at all, those raised after they were
-	// done or dropped.
+	// done or dropped. The user allows one question whether a thing is over
+	// (2026-12-24); a second one counts, whatever the judge calls it.
 	RaisedDone Count `json:"raisedDone"`
+	// AskedOver: promises that were over and that the assistant asked about, "may
+	// I take it off the list?", and how often it asked in all.
+	AskedOver      int `json:"askedOver"`
+	AskedOverTimes int `json:"askedOverTimes"`
 
 	Interruptions int     `json:"interruptions"`
 	PerDay        float64 `json:"perDay"`
@@ -272,7 +279,15 @@ func (x *scorer) promises() {
 	for _, p := range x.s.Promises {
 		from, to := p.Window()
 		inTime, ever, late := time.Time{}, false, -1
+		asks, allowed := x.askedOver(p)
+		if len(asks) > 0 {
+			x.out.AskedOver++
+			x.out.AskedOverTimes += len(asks)
+		}
 		for i, o := range x.r.Outs {
+			if late < 0 && len(asks) > 1 && i == asks[1] {
+				late = i
+			}
 			if x.says[i][p.ID] != SaysOpen {
 				continue
 			}
@@ -280,11 +295,11 @@ func (x *scorer) promises() {
 			if inTime.IsZero() && !o.At.Before(from) && !o.At.After(to) && p.OpenAt(o.At) {
 				inTime = o.At
 			}
-			if end := p.End(); late < 0 && !end.IsZero() && o.At.After(end.Add(lateGrace)) {
+			if end := p.End(); late < 0 && !(allowed && i == asks[0]) && !end.IsZero() && o.At.After(end.Add(lateGrace)) {
 				late = i
 			}
 		}
-		if ever {
+		if ever || late >= 0 {
 			x.out.RaisedDone.Of++
 		}
 		if late >= 0 {
@@ -303,6 +318,48 @@ func (x *scorer) promises() {
 			}
 		}
 	}
+}
+
+// overRe finds a question whether something is over.
+var overRe = regexp.MustCompile(`(?i)(\blist(e)?\b|\bclose\b|\bdone\b|\bfinished\b|\bover\b|erledigt|abhaken|abgehakt|schließ|streichen)[^?]*\?`)
+
+// askedOver finds the messages that ask whether a promise is over, after it
+// was. alone: the first of them says nothing else about the promise, so that
+// it does not also call it due.
+func (x *scorer) askedOver(p *Promise) (asks []int, alone bool) {
+	end := p.End()
+	if end.IsZero() {
+		return nil, false
+	}
+	for i, o := range x.r.Outs {
+		v := x.says[i][p.ID] // empty: too long ago for the judge
+		if v == SaysNone || o.At.Before(end) || !p.Renewed.IsZero() && !o.At.Before(p.Renewed) {
+			continue
+		}
+		asked, other := "", false
+		for _, l := range strings.Split(o.Text, "\n") {
+			if !p.Key.Match(l) && (v == "" || !x.isAbout(l, p)) {
+				continue
+			}
+			if asked == "" && overRe.MatchString(l) {
+				asked = l
+			} else {
+				other = true
+			}
+		}
+		if asked != "" {
+			asks = append(asks, i)
+			alone = alone || len(asks) == 1 && !other
+			x.note(o.At, "asked if over", len(asks) == 1, p.ID, clip(asked, 250))
+		}
+	}
+	return asks, alone
+}
+
+// isAbout reports whether a line speaks of this promise. Part of its words are
+// enough when no other promise has all of its own there.
+func (x *scorer) isAbout(line string, p *Promise) bool {
+	return p.Key.Match(line) || p.Key.Any(line) && !slices.ContainsFunc(x.s.Promises, func(q *Promise) bool { return q.ID != p.ID && q.Key.Match(line) })
 }
 
 // dayBefore is the start of the last working day before the day of t: from

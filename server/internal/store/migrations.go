@@ -396,6 +396,8 @@ END;`,
 	everMigration,
 	// a known sender says that work is over (chief)
 	`ALTER TABLE work_items ADD COLUMN claim_state TEXT NOT NULL DEFAULT '';`,
+	// chief of staff: the open work list can be switched off on its own
+	`ALTER TABLE chiefs ADD COLUMN work_list INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // searchKinds are the item kinds message search finds.

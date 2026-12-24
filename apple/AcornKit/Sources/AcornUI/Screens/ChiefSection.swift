@@ -17,7 +17,7 @@ struct BotChiefSection: View {
         VStack(alignment: .leading, spacing: 22) {
             if let page {
                 switchGroup(page.settings)
-                if page.settings.on || !page.work.open.isEmpty { workGroup(page) }
+                if (page.settings.on || !page.work.open.isEmpty) && page.settings.hasWorkList { workGroup(page) }
                 if page.settings.on {
                     timesGroup(page.settings)
                     if !page.told.isEmpty { toldGroup(page.told) }
@@ -47,10 +47,20 @@ struct BotChiefSection: View {
     // MARK: Switch
 
     private func switchGroup(_ s: ChiefOfStaff) -> some View {
-        SettingsGroup(footer: "\(bot.name) reads your new mail and your calendar, keeps the list of your open work, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes.") {
+        let footer = s.hasWorkList
+            ? "\(bot.name) reads your new mail and your calendar, keeps the list of your open work, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes."
+            : "\(bot.name) reads your new mail and your calendar, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes."
+        return SettingsGroup(footer: footer) {
             SettingsRow(icon: "briefcase", iconTint: AcornColor.moss, title: "Chief of staff", subtitle: s.on ? "On" : "Off") {
                 Toggle("Chief of staff", isOn: Binding(get: { s.on }, set: { set(ChiefPatch(on: $0)) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
+            }
+            if s.on {
+                RowDivider(inset: 52)
+                SettingsRow(icon: "checklist", iconTint: AcornColor.moss, title: "Open work list", subtitle: s.hasWorkList ? "On" : "Off") {
+                    Toggle("Open work list", isOn: Binding(get: { s.hasWorkList }, set: { set(ChiefPatch(workList: $0)) }))
+                        .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
+                }
             }
             if s.on, s.mail == 0 {
                 RowDivider(inset: 52)

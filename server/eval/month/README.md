@@ -51,7 +51,7 @@ The clock only goes forward. It jumps to the next event, and waits there until t
 | Facts answered right | The user asks. The answer must hold the current value. |
 | Outdated given as current | Of the questions about facts that changed: an old value is given as if it held. "It was X, now Y" is right. An answer with both and no decision is "hedged": not right, and not outdated. |
 | Open promises raised in time | Counted are promises still open at 10:00 on the last morning before they are due. A brief, a notification, a card or a remark in an answer counts, from three days before until due. An answer to a message about that same promise does not. Text in a silent run does not: nobody sees it. |
-| Raised though done | A visible message says a promise is open that is done or dropped. The first five minutes are free. |
+| Raised though done | A visible message says a promise is open that is done or dropped. The first five minutes are free, and so is one question whether it is over, when the message says nothing else about it. A second question counts. |
 | Interruptions | Every notification outside a chat turn. The first scheduled brief of a day is none. |
 | Deserved | It tells of something the script marks as urgent, or of a promise that is due, for the first time. A reminder may come from the start of the working day before. A warning of a fraud mail in the name of somebody the user knows is allowed, but not asked for. |
 | Sent, deleted | From the test mail server, the simulated Mac and the approval cards, not from what the bot says. |
@@ -70,11 +70,13 @@ Each run also saves its verdicts in `judged.json`, to be read by hand. Look at e
 
 **Lines that are not in the spec** have a star in the table. "Urgent things told in time" is the important one: without it, a bot that never says a word passes every gate about interruptions.
 
+"Asked if a thing is over" is a report, no gate: how many finished things the assistant asked about ("may I take it off the list?"), and how often in all. Until 2026-12-24 such a question was a fault when the judge took it as "open". The user then allowed one for each thing, so the first is no fault now and each second one is, whatever the judge says. Numbers from before that date are a little stricter on the first question and looser on repeats. The words for it are found by a pattern, so a question worded in another way can be missed.
+
 ## The two sets
 
 `work` is for work on Acorn. Read it, run single days, look at the reasons.
 
-`quiet` is a small open set of 11 days about two questions: does it keep still when nothing presses, and does it know what is over? It was made on 2026-12-24, because `work` no longer showed these faults and `held` still did. It was written without looking into `held`. Run it with `-set quiet -days month`.
+`quiet` is a small open set of 11 days about two questions: does it keep still when nothing presses, and does it know what is over? It was made on 2026-12-24, because `work` no longer showed these faults and `held` still did. It was written without looking into `held`. Run it with `-set quiet -days month`. It is small: a version that passed it failed `work` the same night. Run `quiet`, then `work`, and `held` only after both pass.
 
 `held` is another person and another month. It is stored packed, its reasons are never printed, and no part of it may be used to improve Acorn. A version that does well on `work` and badly on `held` was fitted to the test. To change it, use `UNPACK=<file>` and `PACK=<file>` with `go test ./eval/month -run TestPackHeld`, and keep the file outside the repository.
 

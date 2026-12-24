@@ -149,18 +149,24 @@ public struct MacMainView: View {
         // reports its own, too wide, size to SwiftUI.
         .background { WindowSizeReader { size in if abs(size.width - windowSize.width) > 0.5 || abs(size.height - windowSize.height) > 0.5 { windowSize = size } } }
         .onChange(of: windowWidth < Self.sidebarFitsFrom, initial: true) { _, narrow in
-            if narrow, columns != .detailOnly {
-                sidebarAutoHidden = true
-                columns = .detailOnly
-            } else if !narrow, sidebarAutoHidden {
-                sidebarAutoHidden = false
-                columns = .all
+            // At once, while the window is being resized. Only here: the
+            // reader's own switch below is animated.
+            var atOnce = Transaction(animation: nil)
+            atOnce.disablesAnimations = true
+            withTransaction(atOnce) {
+                if narrow, columns != .detailOnly {
+                    sidebarAutoHidden = true
+                    columns = .detailOnly
+                } else if !narrow, sidebarAutoHidden {
+                    sidebarAutoHidden = false
+                    columns = .all
+                }
             }
         }
-        .transaction(value: sidebarAutoHidden) { $0.animation = nil; $0.disablesAnimations = true }
+        // Slides as with the button in the title bar.
         .onChange(of: app.sidebarToggleToken) {
             sidebarAutoHidden = false
-            columns = columns == .detailOnly ? .all : .detailOnly
+            withAnimation(Motion.gentle(Motion.standard)) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
         .onAppear {
             app.openSettingsWindow = { [openSettings] in openSettings() }

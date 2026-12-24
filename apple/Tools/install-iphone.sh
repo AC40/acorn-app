@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds a signed Release of the committed HEAD on the Mac and installs it on
 # the paired iPhone (over USB or the same network). Uncommitted work in the
-# checkout is not part of the build.
+# checkout is not part of the build. The packages (LiveKit, 2.4 GB) are in
+# build/packages, which install-mac.sh uses too.
 #
 #   apple/Tools/install-iphone.sh
 #
@@ -40,7 +41,7 @@ ssh "$mac" "mkdir -p ~/$remote && rsync -a --delete --exclude build/ ~/$remote.s
 build() {
   ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH ACORN_IOS_EXTENSIONS=$1; cd ~/$remote && xcodegen generate --quiet"
   ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-iOS -configuration Release \
-    -derivedDataPath build/dd-ios-rel -destination generic/platform=iOS -allowProvisioningUpdates build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" || true
+    -derivedDataPath build/dd-ios-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=iOS -allowProvisioningUpdates build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" || true
 }
 out="$(build YES | tee /dev/stderr)"
 if ! grep -q "BUILD SUCCEEDED" <<<"$out"; then

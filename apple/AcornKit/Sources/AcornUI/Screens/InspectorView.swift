@@ -61,7 +61,7 @@ public struct BotInspector: View {
                 section("Memory", action: ("All", { app.botSettings = .init(botId: bot.id, section: .memory) })) {
                     MemoryListView(botId: bot.id, limit: 5)
                 }
-                if store.chiefs[bot.id]?.settings.on == true {
+                if store.chiefs[bot.id]?.settings.on == true && store.chiefs[bot.id]?.settings.hasWorkList == true {
                     section("Open Work", action: ("All", { app.botSettings = .init(botId: bot.id, section: .chief) })) { InspectorWork(bot: bot) }
                 }
                 section("Routines", action: ("Edit", { app.botSettings = .init(botId: bot.id, section: .routines) })) {

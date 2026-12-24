@@ -91,7 +91,7 @@ func (s *Store) Chiefs(ctx context.Context) ([]domain.ChiefSettings, error) {
 }
 
 func (s *Store) chiefs(ctx context.Context, where string, args ...any) ([]domain.ChiefSettings, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT bot_id, is_on, brief_at, budget, quiet_from, quiet_to FROM chiefs `+where, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT bot_id, is_on, work_list, brief_at, budget, quiet_from, quiet_to FROM chiefs `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (s *Store) chiefs(ctx context.Context, where string, args ...any) ([]domain
 	out := []domain.ChiefSettings{}
 	for rows.Next() {
 		var c domain.ChiefSettings
-		if err := rows.Scan(&c.BotID, &c.On, &c.BriefAt, &c.Budget, &c.QuietFrom, &c.QuietTo); err != nil {
+		if err := rows.Scan(&c.BotID, &c.On, &c.WorkList, &c.BriefAt, &c.Budget, &c.QuietFrom, &c.QuietTo); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -109,9 +109,9 @@ func (s *Store) chiefs(ctx context.Context, where string, args ...any) ([]domain
 
 // PutChief stores the settings of a bot.
 func (s *Store) PutChief(ctx context.Context, c domain.ChiefSettings) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO chiefs (bot_id, is_on, brief_at, budget, quiet_from, quiet_to) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(bot_id) DO UPDATE SET is_on = excluded.is_on, brief_at = excluded.brief_at, budget = excluded.budget,
-			quiet_from = excluded.quiet_from, quiet_to = excluded.quiet_to`, c.BotID, boolInt(c.On), c.BriefAt, c.Budget, c.QuietFrom, c.QuietTo)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO chiefs (bot_id, is_on, work_list, brief_at, budget, quiet_from, quiet_to) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(bot_id) DO UPDATE SET is_on = excluded.is_on, work_list = excluded.work_list, brief_at = excluded.brief_at, budget = excluded.budget,
+			quiet_from = excluded.quiet_from, quiet_to = excluded.quiet_to`, c.BotID, boolInt(c.On), boolInt(c.WorkList), c.BriefAt, c.Budget, c.QuietFrom, c.QuietTo)
 	return err
 }
 
