@@ -33,6 +33,8 @@ Your bots aren't tied to a single model or vendor. Swap brains mid-thread—betw
 
 ## Quick Start
 
+Want a coding agent to do it? [Copy the prompt](#let-your-agent-install-it).
+
 ### 1. Run the server
 
 On a Linux machine or Mac that stays on *(minimum: 1–2 vCPUs / 2 GB RAM / 5 GB disk; recommended: 2–4 vCPUs / 4 GB RAM / 20+ GB SSD, or 8 GB on Linux x86-64 if running the call-joining bot)*:
@@ -60,6 +62,31 @@ Enter the server address and 6-digit pairing code printed by the installer (or o
 ### 4. Add your iPhone
 
 Requires iOS 26. In the Mac app, open **Settings › iPhone**—Acorn signs and installs itself onto your phone using your free Apple account and renews automatically over Wi-Fi. Details in the [iPhone guide](docs/IPHONE.md).
+
+### Let your agent install it
+
+Paste this into Claude Code, Codex, or any other agent that can run commands:
+
+```text
+Install Acorn (self-hosted AI bots) for me. First read this guide in full, with
+curl if your fetch tool only gives you a summary, and follow it:
+https://raw.githubusercontent.com/AC40/acorn-app/main/docs/SELF-HOSTING.md
+
+1. Ask me where the server should run: this machine, another machine I can
+   reach over SSH, or a VPS. Check that it meets the requirements.
+2. Run the installer from the guide: as my normal user on a home machine or
+   Mac, as root on a VPS. Ask me before you use sudo, open firewall ports or
+   change DNS. Do not turn off the sandbox.
+3. Run `acorn doctor` and fix what it reports. Then check that
+   <server address>/api/info answers from outside the server. If it does not,
+   tell me what blocks it.
+4. If I am on a Mac with macOS 26, offer to install the Mac app too:
+   https://raw.githubusercontent.com/AC40/acorn-app/main/docs/MAC.md
+5. Run `acorn pair` and give me the server address and the 6-digit code. The
+   code is valid for 10 minutes. On a root install, use `sudo acorn …`.
+
+I sign in to my AI accounts in the app myself. Do not ask me for API keys.
+```
 
 > Keep up to date with `acorn update` on the server and **Settings › About** on the Mac. Want to host Acorn for friends or clients? Read [Hosting for Others](docs/HOSTING.md).
 
