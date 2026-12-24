@@ -22,6 +22,8 @@ struct TextLinks: Equatable {
         func link(_ range: Range<AttributedString.Index>, _ url: URL) {
             out[range].link = url
             out[range].foregroundColor = AcornColor.accent
+            // The accent of this theme is almost the colour of the text.
+            if AcornTheme.current == .quiet { out[range].underlineStyle = .single }
         }
         for run in a.runs {
             if let url = run.link {

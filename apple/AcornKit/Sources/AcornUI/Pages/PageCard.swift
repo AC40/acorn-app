@@ -95,7 +95,8 @@ enum PageTime {
         if s < 3600 { return "\(Int(s / 60)) min ago" }
         if s < 86400 { return "\(Int(s / 3600)) h ago" }
         if Calendar.current.isDateInYesterday(date) { return "yesterday" }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return date.formatted(Calendar.current.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
     }
 }
 

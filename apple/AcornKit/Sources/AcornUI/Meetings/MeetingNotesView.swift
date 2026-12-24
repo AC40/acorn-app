@@ -143,6 +143,8 @@ struct MeetingNotesView: View {
             HintRow(symbol: "text.badge.checkmark", title: "No notes yet", message: "\(writer) can write a summary, the actions and the chapters from the transcript.", action: "Write Notes", tint: AcornColor.accent) {
                 store.attempt { try await $0.meetings.writeNotes(meeting.id) }
             }
+        } else if meeting.state == .done, meeting.notes.state == .none, meeting.notes.summary.isEmpty, meeting.notes.actions.isEmpty {
+            EmptyStateView(symbol: "doc.text", title: "No notes", message: "Nobody spoke in this meeting, or the sound had no words in it.").frame(minHeight: 260)
         }
     }
 }

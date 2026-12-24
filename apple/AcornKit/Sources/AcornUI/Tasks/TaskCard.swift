@@ -81,7 +81,7 @@ struct TaskResultsMarker: View {
     private var title: String {
         if count == 1 { return data.failed == 1 ? "A background task failed" : data.stopped == 1 ? "A background task was stopped" : "A background task is done" }
         if data.failed + data.stopped == 0 { return "\(count) background tasks are done" }
-        var parts = ["\(data.done) of \(count) background tasks are done"]
+        var parts = ["\(data.done) of \(count) background tasks done"]
         if data.failed > 0 { parts.append("\(data.failed) failed") }
         if data.stopped > 0 { parts.append("\(data.stopped) stopped") }
         return parts.joined(separator: " · ")

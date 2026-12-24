@@ -63,7 +63,8 @@ struct TaskClock: View {
             if task.finishedAt == nil && task.state.isOpen {
                 TimelineView(.periodic(from: .now, by: 1)) { t in text(t.date) }
             } else {
-                text(task.finishedAt ?? task.updatedAt)
+                // It stands still, so it needs no even width: "1m", not "1m 00s".
+                Text(DurationWords.short((task.duration(now: task.finishedAt ?? task.updatedAt) ?? 0).rounded(.down))).monospacedDigit()
             }
         }
     }
@@ -77,7 +78,7 @@ struct TaskClock: View {
         let s = Int(seconds)
         if s < 60 { return "\(s)s" }
         if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
-        return String(format: "%dh %02dm", s / 3600, s % 3600 / 60)
+        return s < 86400 ? String(format: "%dh %02dm", s / 3600, s % 3600 / 60) : DurationWords.short(seconds)
     }
 }
 
@@ -120,6 +121,12 @@ struct TaskRow: View {
     var showsBot = false
     var lines = 1
     var isSelected = false
+
+    /// "just now", "26m ago", "Dec 3".
+    static func ended(_ date: Date) -> String {
+        let t = date.shortRelative
+        return t == "now" ? "just now" : t.last.map { "mhd".contains($0) } == true && t.first?.isNumber == true ? t + " ago" : t
+    }
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
@@ -145,7 +152,8 @@ struct TaskRow: View {
                 VStack(alignment: .trailing, spacing: 1) {
                     TaskClock(task: task).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     if showsBot, let end = task.finishedAt {
-                        RelativeTime(end).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                        // "1h 56m" above is how long it took.
+                        TimelineView(.everyMinute) { _ in Text(Self.ended(end)) }.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
@@ -166,7 +174,7 @@ struct TaskRow: View {
 
     private var line: String {
         guard showsBot, let bot = store.bot(task.botId) else { return task.line }
-        return "\(bot.name) · \(task.line)"
+        return "\(bot.name.isolated) · \(task.line)"
     }
 }
 

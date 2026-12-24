@@ -91,13 +91,20 @@ func (s *Server) pageData(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// GET /api/pages/{id}/data/{name}: a collection with all its rows.
+// GET /api/pages/{id}/data/{name}: a collection with all its rows, or the
+// first ones (?limit=), so that a long table shows something at once.
 func (s *Server) pageCollection(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
 		return err
 	}
-	c, rows, err := s.Store.CollectionRows(r.Context(), p.ID, r.PathValue("name"))
+	limit := 0
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 {
+			return invalidErr("limit must be a number from 1 on")
+		}
+	}
+	c, rows, err := s.Store.FirstCollectionRows(r.Context(), p.ID, r.PathValue("name"), limit)
 	if errors.Is(err, store.ErrNotFound) {
 		return dataError(pages.ErrNoData)
 	}

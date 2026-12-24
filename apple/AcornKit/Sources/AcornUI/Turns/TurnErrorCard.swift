@@ -24,6 +24,8 @@ struct TurnErrorCard: View {
 
     private var bot: Bot? { store.bot(recovery.botId ?? side?.botId) }
     private var name: String { bot?.name ?? "The bot" }
+    /// Inside a sentence.
+    private var midName: String { bot?.name.isolated ?? "the bot" }
     /// The user has written something since: nothing here is urgent.
     private var isPast: Bool { recovery.state == .open && lastUserSeq > item.seq }
     /// The bot has another brain now than the one that failed.
@@ -52,7 +54,7 @@ struct TurnErrorCard: View {
     private var resumed: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "arrow.turn.down.right").foregroundStyle(AcornColor.inkTertiary).accessibilityHidden(true)
-            Text("\(message)\(message.last.map { ".!?…".contains($0) } == true ? "" : ".") \(name) went on after that.").foregroundStyle(AcornColor.inkSecondary)
+            Text("\(headline)\(headline.last.map { ".!?…".contains($0) } == true ? "" : ".") \(name) went on after that.").foregroundStyle(AcornColor.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.acornCaption)
@@ -67,9 +69,13 @@ struct TurnErrorCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(message).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+                    Text(headline).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("error.message")
+                    if headline != message {
+                        Text(message).font(.acornMono).foregroundStyle(AcornColor.inkSecondary).lineLimit(6)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if recovery.cause == .limit { LimitLine(recovery: recovery) }
                     if let advice {
                         Text(LocalizedStringKey(advice)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
@@ -96,7 +102,7 @@ struct TurnErrorCard: View {
         if recovery.state == .queued {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Goes on as soon as \(name) is free.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Text("Goes on as soon as \(midName) is free.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 Spacer(minLength: 0)
                 Button("Don’t Go On") { run { try await $0.setAutoResume(item, false) } }.buttonStyle(.acornSecondary(small: true))
             }
@@ -251,14 +257,28 @@ struct TurnErrorCard: View {
 
     private var message: String { item.text ?? "Something went wrong." }
 
+    /// Plain words over what a program answered.
+    private var headline: String {
+        guard message.isRawError else { return message }
+        let source = recovery.source.name.isEmpty ? "The brain" : recovery.source.name
+        return switch recovery.cause {
+        case .signedOut: "\(source) is signed out."
+        case .key: "\(source) did not accept the key."
+        case .limit: "\(source) has reached its limit."
+        case .notInstalled: "\(source) is not installed."
+        case .interrupted: "This was interrupted."
+        default: "\(source) answered with an error."
+        }
+    }
+
     /// What to do, or what the brain said about it.
     private var advice: String? {
         if hasNewBrain, let brain = bot?.brain {
             return "\(name) now runs on \([store.sourceName(for: brain), store.modelName(for: brain)].compactMap { $0 }.joined(separator: " "))."
         }
         switch recovery.cause {
-        case .signedOut: return isFixed ? "\(recovery.source.name) is signed in again." : "Sign in, then \(name) can go on with this."
-        case .key: return "\(provider?.configured == false ? "Add a key" : "Check the key"), then \(name) can go on with this."
+        case .signedOut: return isFixed ? "\(recovery.source.name) is signed in again." : "Sign in, then \(midName) can go on with this."
+        case .key: return "\(provider?.configured == false ? "Add a key" : "Check the key"), then \(midName) can go on with this."
         case .notInstalled: return isFixed ? "\(recovery.source.name) is ready." : nil
         case .limit: 
             guard recovery.resetsAt == nil else { return nil }
@@ -336,7 +356,7 @@ private struct WorkSoFar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if recovery.ran > 0 {
-                row("checkmark.circle.fill", AcornColor.moss, recovery.ran == 1 ? "Already done" : "\(recovery.ran) actions already done", lines(recovery.actions, of: recovery.ran))
+                row("checkmark.circle.fill", AcornColor.moss, recovery.ran == 1 ? "Already done" : "\(recovery.ran.counted("action")) already done", lines(recovery.actions, of: recovery.ran))
             }
             if !recovery.unclear.isEmpty {
                 row("questionmark.circle.fill", AcornColor.amber, "May have taken effect", recovery.unclear)
@@ -352,7 +372,7 @@ private struct WorkSoFar: View {
     /// The last few, newest last, with a word for those left out.
     private func lines(_ actions: [String], of count: Int) -> [String] {
         let last = Array(actions.suffix(3))
-        return count > last.count && !last.isEmpty ? ["… and \(count - last.count) before"] + last : last
+        return count > last.count && !last.isEmpty ? ["… and \((count - last.count).formatted()) before"] + last : last
     }
 
     private func row(_ symbol: String, _ tint: Color, _ title: String, _ lines: [String]) -> some View {

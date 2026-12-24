@@ -289,10 +289,16 @@ public final class AppModel {
         open(bot: hit.botId)
     }
 
-    /// A link or a notification leads away from an open routine. A form keeps
-    /// what the user has typed.
-    private func closeRoutine() {
+    /// Closes what covers the screen, so that the place a link or a
+    /// notification leads to is not opened behind it. A form keeps what the
+    /// user has typed.
+    func uncover() {
         if case .detail? = routineSheet { routineSheet = nil }
+        #if os(iOS)
+        phonePage = nil
+        phoneMeeting = nil
+        filesTarget = nil
+        #endif
     }
 
     /// Opens a bot's thread at the item of a routine run.
@@ -450,6 +456,12 @@ public final class AppModel {
     public func handle(url: URL) {
         guard let link = DeepLink(url: url) else { return }
         switch link {
+        case .pair, .oauthDone: break
+        default:
+            uncover()
+            botSettings = nil // saves by itself
+        }
+        switch link {
         case .pair(let server, let code):
             onboarding = OnboardingModel() // a new server: forget the last run's bot and brain
             onboarding.serverText = ServerAddress.display(server)
@@ -515,6 +527,7 @@ public final class AppModel {
         rememberReturn()
         selection = .page(id)
         #else
+        uncover()
         phonePage = id
         #endif
     }
@@ -530,7 +543,7 @@ public final class AppModel {
 
     public func open(bot id: String, item: String? = nil) {
         if handsOver(id) { parent?.open(bot: id, item: item); parent?.showMainWindow?(); return }
-        closeRoutine()
+        uncover()
         selection = .bot(id)
         phoneTab = .bots
         phonePath = [id]
@@ -545,7 +558,7 @@ public final class AppModel {
 
     public func open(group id: String, item: String? = nil) {
         if handsOver(id) { parent?.open(group: id, item: item); parent?.showMainWindow?(); return }
-        closeRoutine()
+        uncover()
         selection = .group(id)
         phoneTab = .bots
         phonePath = [id]
@@ -559,6 +572,7 @@ public final class AppModel {
     /// Opens a background task: beside its chat on the Mac (or beside the
     /// list of tasks when that is open), pushed on the iPhone.
     public func open(task: BotTask, item: String? = nil) {
+        uncover()
         let chat = task.groupId ?? task.botId
         if isWide, selection != .tasks {
             let there: SidebarItem = task.groupId != nil ? .group(chat) : .bot(chat)

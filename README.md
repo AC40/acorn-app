@@ -35,13 +35,13 @@ Your bots aren't tied to a single model or vendor. Swap brains mid-thread—betw
 
 ### 1. Run the server
 
-On a Linux machine or Mac that stays on:
+On a Linux machine or Mac that stays on *(minimum: 1–2 vCPUs / 2 GB RAM / 5 GB disk; recommended: 2–4 vCPUs / 4 GB RAM / 20+ GB SSD, or 8 GB on Linux x86-64 if running the call-joining bot)*:
 
 ```bash
 curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install.sh | bash
 ```
 
-On a VPS, run as root (`| sudo bash`) to automatically configure HTTPS with Let's Encrypt. See [Self-Hosting](docs/SELF-HOSTING.md) for custom domains, Docker, cloud-init, and Tailscale.
+On a VPS, run as root (`| sudo bash`) to automatically configure HTTPS with Let's Encrypt. See [Self-Hosting](docs/SELF-HOSTING.md) for full specs, custom domains, Docker, cloud-init, and Tailscale.
 
 ### 2. Install the Mac app
 

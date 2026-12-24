@@ -121,6 +121,9 @@ struct LevelSlider: View {
     @State private var dragIndex: Int?
     @FocusState private var focused: Bool
 
+    /// About as wide as the name of a step is.
+    private static func width(_ value: String) -> CGFloat { CGFloat(BrainPicker.optionLabel(value).count) * textScaled(5.6) }
+
     /// Room at both ends for the names of the first and last stop.
     private let inset: CGFloat = 24
 
@@ -128,6 +131,8 @@ struct LevelSlider: View {
         GeometryReader { geo in
             let step = values.count > 1 ? (geo.size.width - inset * 2) / CGFloat(values.count - 1) : 0
             let shown = dragIndex ?? index
+            // Names that would run into each other: only the ends and the chosen step have one.
+            let roomy = values.indices.dropFirst().allSatisfy { (Self.width(values[$0 - 1]) + Self.width(values[$0])) / 2 + 4 <= step }
             ZStack(alignment: .topLeading) {
                 Color.clear.acornPill(AcornColor.sunken)
                     .frame(width: max(geo.size.width - inset * 2, 0) + 10, height: 6).offset(x: inset - 5, y: 6)
@@ -138,12 +143,18 @@ struct LevelSlider: View {
                     let reached = shown.map { i <= $0 } ?? false
                     Circle().fill(reached ? AcornColor.onAccent.opacity(0.85) : AcornColor.inkTertiary.opacity(0.55))
                         .frame(width: 3, height: 3).offset(x: inset + CGFloat(i) * step - 1.5, y: 7.5)
-                    Text(BrainPicker.optionLabel(values[i]))
-                        .font(.acornMicro.weight(i == shown ? .semibold : .regular))
-                        .foregroundStyle(i == shown ? AcornColor.accent : AcornColor.inkTertiary)
-                        .fixedSize()
-                        .frame(width: 60)
-                        .offset(x: inset + CGFloat(i) * step - 30, y: 21)
+                    let last = values.count - 1
+                    if roomy || i == shown || (i == 0 && shown != 1) || (i == last && shown != last - 1) {
+                        // The names of both ends stay inside the slider.
+                        let isWide = Self.width(values[i]) > inset * 2
+                        let side: Alignment = isWide && i == last ? .trailing : isWide && i == 0 ? .leading : .center
+                        Text(BrainPicker.optionLabel(values[i]))
+                            .font(.acornMicro.weight(i == shown ? .semibold : .regular))
+                            .foregroundStyle(i == shown ? AcornColor.accent : AcornColor.inkTertiary)
+                            .fixedSize()
+                            .frame(width: 60, alignment: side)
+                            .offset(x: side == .trailing ? geo.size.width - 60 : side == .leading ? 0 : inset + CGFloat(i) * step - 30, y: 21)
+                    }
                 }
                 if let shown {
                     Circle().fill(.white)

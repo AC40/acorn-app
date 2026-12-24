@@ -221,7 +221,7 @@ struct OverviewView: View {
         // "Default" alone says nothing: then the name of what it runs on.
         let model = bot.brain.model == "default" ? nil : store.modelName(for: bot.brain)
         let words = [model ?? store.sourceName(for: bot.brain), bot.approvalPreset.rawValue.capitalized] + own
-        return line(BlobView(avatar: bot.avatar, animated: false).frame(width: 30, height: 30), bot.name, words.joined(separator: " · ")) {
+        return line(BlobView(avatar: bot.avatar, animated: false).frame(width: 30, height: 30), bot.name, words.joined(separator: "\u{00A0}· ")) {
             HStack(spacing: 4) {
                 ForEach(uses.prefix(Self.icons)) { AccessIcon(item: $0, size: 20) }
                 if uses.count > Self.icons { Text("+\(uses.count - Self.icons)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize() }

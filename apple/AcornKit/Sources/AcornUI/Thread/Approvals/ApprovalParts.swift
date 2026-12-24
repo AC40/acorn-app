@@ -140,11 +140,11 @@ struct ApprovalWarningPill: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: Self.symbol(warning.kind)).font(.system(size: 9.5, weight: .semibold)).accessibilityHidden(true)
-            Text(warning.text).font(.acornMicro)
+            Text(warning.text).font(.acornMicro).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Self.color(warning.kind))
         .padding(.horizontal, 7).padding(.vertical, 2.5)
-        .background(Self.color(warning.kind).opacity(0.12), in: Capsule())
+        .acornSurface(Self.color(warning.kind).opacity(0.12), radius: Radius.m, stroke: .clear)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Warning: \(warning.text)")
     }

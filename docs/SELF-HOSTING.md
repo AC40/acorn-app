@@ -4,12 +4,17 @@ Acorn runs as a single Go binary (`acorn`) storing everything in one SQLite data
 
 ## Requirements
 
-An always-on machine:
+An always-on Linux machine (Ubuntu 24.04+, Debian, Fedora, Arch) or Mac (**macOS 14+**):
 
-- **macOS 14+** (for example, a Mac mini), or
-- **Linux** (Ubuntu, Debian, Fedora, Arch) with at least 1 GB free RAM and 5 GB free disk space.
+| Tier | CPU | RAM | Disk | Best for |
+|---|---|---|---|---|
+| **Minimum** | 1–2 vCPUs (x86-64 or ARM64) | 1–2 GB free | 5 GB free | Trying Acorn with 1–2 bots *(1 GB for API-key bots; 2 GB for ACP coding agents)* |
+| **Recommended** | 2–4 vCPUs (x86-64 or ARM64) | 4 GB | 20+ GB SSD | Everyday use with several active bots, background tasks, routines, and voice mode *(e.g. a Mac mini or a small KVM VPS)* |
+| **With Meeting Bot** | 4+ vCPUs (**Linux x86-64**) | 8 GB+ | 30+ GB SSD | Self-hosted [Attendee](CALLS.md) joining calls *(requires Docker, +5 GB for images, +2–4 GB RAM per concurrent call, ~85 MB/hr audio)* |
 
-You'll also need a model brain for your bots—an existing subscription (Claude, ChatGPT/Codex, Cursor, etc.) or a provider API key—configured inside the app after pairing.
+- **Why RAM matters:** The `acorn` server itself uses ~35 MB of RAM; each active ACP agent (Claude Agent, Codex, etc.) uses ~200–500 MB while running a turn.
+- **VPS virtualization:** Use a **KVM** VPS (not OpenVZ or restricted LXC) so Linux unprivileged user namespaces work for the `bubblewrap` bot sandbox.
+- **Model brain:** Bring an existing subscription (Claude, ChatGPT/Codex, Cursor, etc.) or a provider API key—configured inside the app after pairing.
 
 ---
 

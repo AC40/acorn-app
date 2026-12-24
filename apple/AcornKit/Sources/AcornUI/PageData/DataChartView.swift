@@ -10,6 +10,7 @@ struct DataChartView: View {
     var full = false
     @Environment(\.pageDataPrint) private var print
     @State private var picked: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var pickedDay: Date?
     @State private var width: CGFloat = 0
 
@@ -26,7 +27,7 @@ struct DataChartView: View {
             let monthly = spansMonths(x)
             let points = Self.points(rows, x: x, y: plan.y, monthly: monthly)
             VStack(alignment: .leading, spacing: 10) {
-                let about = plan.y.map { "\($0.name) by \(x.name.lowercased())" } ?? "Rows by \(x.name.lowercased())"
+                let about = plan.y.map { "\($0.name) by \(x.name)" } ?? "Rows by \(x.name)"
                 HStack {
                     // Not twice, when the view is named like this already.
                     Text(about.caseInsensitiveCompare(spec.title ?? "") == .orderedSame ? "Total \(text(points.reduce(0) { $0 + $1.value }))" : about).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
@@ -101,6 +102,13 @@ struct DataChartView: View {
         if dated { chart.chartXSelection(value: $pickedDay) } else { chart.chartXSelection(value: $picked) }
     }
 
+    /// "12 %"; a small part is not nothing: "<1 %".
+    static func share(_ value: Double, of total: Double) -> String {
+        guard total > 0 else { return "" }
+        let part = value / total, percent = FloatingPointFormatStyle<Double>.Percent.percent.precision(.fractionLength(0))
+        return part > 0 && part < 0.005 ? "<" + 0.01.formatted(percent) : part.formatted(percent)
+    }
+
     private func pie(_ points: [Point]) -> some View {
         let parts = Self.slices(points)
         let total = parts.reduce(0) { $0 + $1.value }
@@ -110,19 +118,26 @@ struct DataChartView: View {
         .frame(width: full ? 240 : 140, height: full ? 240 : 140)
         let legend = VStack(alignment: .leading, spacing: 6) {
                 ForEach(parts) { p in
-                    HStack(spacing: 6) {
+                    let name = Text(p.label.replacingOccurrences(of: "\n", with: " ")).font(.acornCaption).foregroundStyle(AcornColor.ink)
+                    let value = Text(text(p.value)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
+                    let share = Text(Self.share(p.value, of: total)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Circle().fill(p.tint).frame(width: 8, height: 8)
-                        Text(p.label).font(.acornCaption).foregroundStyle(AcornColor.ink).lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text(text(p.value)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).fixedSize()
-                        Text(total > 0 ? (p.value / total).formatted(.percent.precision(.fractionLength(0))) : "").font(.acornCaption.monospacedDigit())
-                            .foregroundStyle(AcornColor.inkTertiary).frame(width: 36, alignment: .trailing)
+                        if typeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 0) { name.lineLimit(3); value; share }
+                            Spacer(minLength: 0)
+                        } else {
+                            name.lineLimit(1)
+                            Spacer(minLength: 6)
+                            value.lineLimit(1).fixedSize()
+                            share.lineLimit(1).fixedSize().frame(minWidth: textScaled(40), alignment: .trailing)
+                        }
                     }
                 }
             }
         // Beside the ring when the names fit there, else below it.
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 18) { ring; legend.frame(maxWidth: 300); Spacer(minLength: 0) }
+            HStack(spacing: 18) { ring; legend.frame(maxWidth: 440); Spacer(minLength: 0) }
             VStack(spacing: 14) { ring; legend }.frame(maxWidth: .infinity)
         }
     }

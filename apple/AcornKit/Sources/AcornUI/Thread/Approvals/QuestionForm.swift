@@ -64,13 +64,13 @@ struct QuestionForm: View {
             FlowLayout(spacing: 6) {
                 ForEach(q.options) { o in
                     if isPlain {
-                        Button(o.name) { answer(option: o.id) }
+                        Button { answer(option: o.id) } label: { Text(o.name).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
                             .buttonStyle(.acornSecondary(small: true))
                             .disabled(files.isUploading)
                     } else {
                         let on = chosen[q.id]?.contains(o.id) == true
                         Button { toggle(q, o.id) } label: {
-                            Chip(o.name, icon: q.multiple ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"), isOn: on)
+                            Chip(o.name, icon: q.multiple ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"), isOn: on, wraps: true)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(o.name)

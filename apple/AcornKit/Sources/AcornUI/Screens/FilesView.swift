@@ -454,7 +454,7 @@ struct FileRow: View {
             SymbolTile(FileIcon.symbol(name: entry.name, mime: entry.mimeType ?? "", isDir: entry.isDir),
                        tint: entry.isDir ? AcornColor.accent : AcornColor.inkSecondary, ground: entry.isDir ? AcornColor.accentSoft : AcornColor.control)
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.name).font(.acornBody).foregroundStyle(AcornColor.ink).lineLimit(1)
+                Text(entry.name.isolatedFileName).font(.acornBody).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: 6) {
                     if !entry.isDir { Text(ByteCountFormatter.string(fromByteCount: Int64(entry.size), countStyle: .file)) }
                     if let m = entry.modifiedAt {

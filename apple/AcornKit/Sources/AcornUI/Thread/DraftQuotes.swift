@@ -41,8 +41,8 @@ struct DraftQuotesBar: View {
             VStack(alignment: .leading, spacing: 3) {
                 Button { focus.show(quote) } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(QuoteText.title(quote, bot: bot))
-                            .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.accent).lineLimit(1).truncationMode(.middle)
+                        QuoteSourceLine(text: QuoteText.title(quote, bot: bot))
+                            .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.accent)
                         Text(quote.quote).font(quote.file == nil ? .acornCaption : .system(size: 11, design: .monospaced))
                             .foregroundStyle(AcornColor.inkSecondary)
                             .lineLimit(focus.quotes.count > 1 ? 2 : 3).multilineTextAlignment(.leading)
@@ -130,8 +130,8 @@ struct QuotedPassages: View {
                     HStack(spacing: 7) {
                         RoundedRectangle(cornerRadius: 1.5).fill(AcornColor.accent.opacity(0.7)).frame(width: 3)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(QuoteText.title(q, bot: bot))
-                                .font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.accent).lineLimit(1).truncationMode(.middle)
+                            QuoteSourceLine(text: QuoteText.title(q, bot: bot))
+                                .font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.accent)
                             Text(q.quote).font(q.file == nil ? .acornCaption : .system(size: 11, design: .monospaced))
                                 .foregroundStyle(AcornColor.inkSecondary).lineLimit(6).multilineTextAlignment(.leading)
                         }
@@ -153,6 +153,30 @@ struct QuotedPassages: View {
                 }
             }
             .frame(maxWidth: 420, alignment: .trailing)
+        }
+    }
+}
+
+/// Where a quote is from. Versions of a file differ at the end of its name
+/// ("… v12.pdf", "… v13.pdf"), and a cut in the middle of the line took just
+/// that part away: here the end always stays.
+struct QuoteSourceLine: View {
+    var text: String
+    private static let end = 22
+
+    var body: some View {
+        if text.count > Self.end * 2 {
+            ViewThatFits(in: .horizontal) {
+                Text(text).lineLimit(1)
+                HStack(spacing: 0) {
+                    Text(text.dropLast(Self.end)).lineLimit(1).truncationMode(.tail)
+                    Text(text.suffix(Self.end)).lineLimit(1).fixedSize()
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+        } else {
+            Text(text).lineLimit(1).truncationMode(.middle)
         }
     }
 }

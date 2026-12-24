@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"acorn/internal/appevents"
 	"acorn/internal/domain"
@@ -252,11 +253,24 @@ func (s *Service) publish(ctx context.Context, id string) {
 
 // --- writing ---
 
+// maxName is the most characters of a routine's name.
+const maxName = 120
+
+func checkName(name string) error {
+	if utf8.RuneCountInString(strings.TrimSpace(name)) > maxName {
+		return invalid("the name is longer than %d characters", maxName)
+	}
+	return nil
+}
+
 // Create stores a new routine. It does not run (D15): schedules wait for
 // their time, a watch first stores what it sees.
 func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy string) (domain.Routine, error) {
 	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.Prompt) == "" {
 		return domain.Routine{}, invalid("a routine needs a name and a prompt")
+	}
+	if err := checkName(in.Name); err != nil {
+		return domain.Routine{}, err
 	}
 	if in.Notify == "" {
 		in.Notify = domain.NotifyOnFindings
@@ -315,6 +329,12 @@ func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) 
 	}
 	wasOn := r.Enabled
 	if p.Name != nil {
+		// A longer name from before may stay.
+		if *p.Name != r.Name {
+			if err := checkName(*p.Name); err != nil {
+				return r, err
+			}
+		}
 		r.Name = *p.Name
 	}
 	if p.Prompt != nil {

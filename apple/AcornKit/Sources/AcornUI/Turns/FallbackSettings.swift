@@ -168,7 +168,7 @@ struct StandInNote: View {
         case .notInstalled: "is not installed"
         default: "is not answering"
         }
-        let until = now.until.map { $0 > Date() ? " until \(LimitTime.at($0).replacingOccurrences(of: "at ", with: "", options: .anchored))" : "" } ?? ""
+        let until = now.until.map { $0 > Date() ? " until \(LimitTime.at($0).replacing(#/^(at|on) /#, with: ""))" : "" } ?? ""
         return "\(store.brainName(now.brain)) stands in\(until): \(store.sourceName(for: bot.brain)) \(why)."
     }
 }

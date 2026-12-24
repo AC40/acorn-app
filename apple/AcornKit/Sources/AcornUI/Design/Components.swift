@@ -416,6 +416,43 @@ public struct EmptyStateView<Actions: View>: View {
     }
 }
 
+/// The page of a new server, where nothing works before there is a bot.
+struct FirstBotState: View {
+    var symbol: String
+    var message: String
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        EmptyStateView(symbol: symbol, title: "First, make a bot", message: message) {
+            Button { app.showsNewBot = true } label: { Label("Create a Bot", systemImage: "plus") }.buttonStyle(.acornPrimary(small: true))
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Text in a list that may be very long: its first lines, and a button for the rest.
+struct FoldingText: View {
+    var text: AttributedString
+    var lines = 8
+    @State private var isOpen = false
+
+    init(_ text: AttributedString, lines: Int = 8) {
+        self.text = text
+        self.lines = lines
+    }
+    init(_ text: String, lines: Int = 8) { self.init(AttributedString(text), lines: lines) }
+
+    /// About 60 letters make a line; a little more is not worth a button.
+    private var isLong: Bool { text.characters.count > (lines + 2) * 60 || text.characters.count { $0.isNewline } > lines + 2 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text).lineLimit(isLong && !isOpen ? lines : nil).fixedSize(horizontal: false, vertical: true)
+            if isLong { Button(isOpen ? "Show Less" : "Show More") { Motion.toggle(opening: !isOpen) { isOpen.toggle() } }.buttonStyle(.acornLink) }
+        }
+    }
+}
+
 /// Shimmering placeholder blocks while content loads.
 public struct SkeletonBlock: View {
     var width: CGFloat?
@@ -496,8 +533,11 @@ public struct Chip: View {
     var icon: String?
     var tint: Color?
     var isOn: Bool
+    /// An answer to choose: all of its text shows, on more lines when it is long.
+    var wraps: Bool
 
-    public init(_ title: String, icon: String? = nil, tint: Color? = nil, isOn: Bool = false) {
+    public init(_ title: String, icon: String? = nil, tint: Color? = nil, isOn: Bool = false, wraps: Bool = false) {
+        self.wraps = wraps
         self.title = title
         self.icon = icon
         self.tint = tint
@@ -505,13 +545,16 @@ public struct Chip: View {
     }
 
     public var body: some View {
-        HStack(spacing: 5) {
+        let content = HStack(alignment: wraps ? .firstTextBaseline : .center, spacing: 5) {
             if let icon { Image(systemName: icon).font(.system(size: 10.5, weight: .semibold)) }
-            Text(title).font(.acornCaption.weight(.medium)).lineLimit(1)
+            Text(title).font(.acornCaption.weight(.medium)).lineLimit(wraps ? nil : 1).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: wraps)
         }
         .padding(.horizontal, 9).padding(.vertical, 4.5)
         .foregroundStyle(isOn ? AcornColor.accent : (tint ?? AcornColor.inkSecondary))
-        .acornPill(isOn ? AcornColor.accentSoft : AcornColor.control, stroke: isOn ? AcornColor.accent.opacity(0.35) : AcornColor.hairline)
+        let fill = isOn ? AcornColor.accentSoft : AcornColor.control, stroke = isOn ? AcornColor.accent.opacity(0.35) : AcornColor.hairline
+        // One line high it is a pill; higher, a box with round corners.
+        if wraps { content.acornSurface(fill, radius: 12, stroke: stroke) } else { content.acornPill(fill, stroke: stroke) }
     }
 }
 
@@ -732,6 +775,8 @@ struct AcornLinkButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(font.weight(.medium)).foregroundStyle(tint)
+                // Quiet's accent is almost the colour of the text.
+                .underline(AcornTheme.current == .quiet, color: tint.opacity(0.45))
                 .opacity(!isEnabled ? 0.5 : configuration.isPressed ? 0.55 : hovering ? 0.78 : 1)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
@@ -838,7 +883,7 @@ public struct SettingsRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
-                if let subtitle { Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(typeSize.isAccessibilitySize ? nil : TextScale.current > 1 ? 5 : 3).fixedSize(horizontal: false, vertical: true) }
+                if let subtitle { FoldingText(subtitle, lines: typeSize.isAccessibilitySize ? 8 : 3).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
             }
             Spacer(minLength: Space.s)
             trailing.environment(\.popUpsAreDrawn, true)
@@ -1087,7 +1132,7 @@ public struct RowDivider: View {
 }
 
 extension Date {
-    /// "now", "3m", "2h", "Yesterday", "12 Dec".
+    /// "now", "3m", "2h", "Yesterday", "12 Dec", "12 Dec 2023".
     public var shortRelative: String {
         let s = -timeIntervalSinceNow
         if s < 45 { return "now" }
@@ -1095,14 +1140,16 @@ extension Date {
         if s < 86400 && Calendar.current.isDateInToday(self) { return "\(Int(s / 3600))h" }
         if Calendar.current.isDateInYesterday(self) { return "Yesterday" }
         if s < 6 * 86400 { return formatted(.dateTime.weekday(.abbreviated)) }
-        return formatted(.dateTime.day().month(.abbreviated))
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return formatted(s > 330 * 86400 ? day.year() : day)
     }
 
     /// "Today", "Yesterday", "Thursday 17 December": the heading of a day.
     public var dayName: String {
         if Calendar.current.isDateInToday(self) { return "Today" }
         if Calendar.current.isDateInYesterday(self) { return "Yesterday" }
-        return formatted(.dateTime.weekday(.wide).day().month(.wide))
+        let day = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        return formatted(Calendar.current.isDate(self, equalTo: .now, toGranularity: .year) ? day : day.year())
     }
 }
 
@@ -1120,9 +1167,14 @@ extension Int {
     /// 1234 → "1.2k".
     public var compact: String {
         if self < 1000 { return "\(self)" }
-        if self < 1_000_000 { return String(format: "%.1fk", Double(self) / 1000).replacingOccurrences(of: ".0k", with: "k") }
-        return String(format: "%.1fM", Double(self) / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+        if self < 999_950 { return String(format: "%.1fk", Double(self) / 1000).replacingOccurrences(of: ".0k", with: "k") }
+        // 999,950 and up would read "1000k", 999,950,000 and up "1000M".
+        if self < 999_950_000 { return String(format: "%.1fM", Double(self) / 1_000_000).replacingOccurrences(of: ".0M", with: "M") }
+        return String(format: "%.1fB", Double(self) / 1_000_000_000).replacingOccurrences(of: ".0B", with: "B")
     }
+
+    /// "1 token", "1.2k tokens".
+    var tokens: String { compact + (self == 1 ? " token" : " tokens") }
 }
 
 /// A form field for text that runs over several lines. A macOS form puts a

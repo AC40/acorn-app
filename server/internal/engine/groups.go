@@ -117,6 +117,9 @@ func cleanMaxAnswers(n *int, def int) (int, error) {
 	return *n, nil
 }
 
+// groupNameMax is the most characters of a group's name.
+const groupNameMax = 80
+
 // defaultGroupName joins the members' names: "Ana, Ben and Cy".
 func (e *Engine) defaultGroupName(ctx context.Context, ids []string) string {
 	var names []string
@@ -125,15 +128,32 @@ func (e *Engine) defaultGroupName(ctx context.Context, ids []string) string {
 			names = append(names, b.Name)
 		}
 	}
-	switch {
-	case len(names) == 0:
+	return joinNames(names)
+}
+
+// joinNames is "Ana, Ben and Cy" or "Ana, Ben, Cy and 2 more". Long names
+// leave fewer of them, so that it is never longer than a name may be. The
+// apps show the same name before the group is made (BotGroup.defaultName).
+func joinNames(names []string) string {
+	if len(names) == 0 {
 		return "Group"
-	case len(names) > 3:
-		return strings.Join(names[:3], ", ") + fmt.Sprintf(" and %d more", len(names)-3)
-	case len(names) == 1:
-		return names[0]
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	for shown := min(len(names), 3); shown >= 1; shown-- {
+		name := strings.Join(names[:shown], ", ")
+		if rest := len(names) - shown; rest > 0 {
+			name += fmt.Sprintf(" and %d more", rest)
+		} else if shown > 1 {
+			name = strings.Join(names[:shown-1], ", ") + " and " + names[shown-1]
+		}
+		if len([]rune(name)) <= groupNameMax {
+			return name
+		}
+	}
+	more := ""
+	if len(names) > 1 {
+		more = fmt.Sprintf(" and %d more", len(names)-1)
+	}
+	return string([]rune(names[0])[:groupNameMax-1-len(more)]) + "…" + more
 }
 
 // CreateGroup makes a group with its thread.
@@ -150,7 +170,7 @@ func (e *Engine) CreateGroup(ctx context.Context, in domain.GroupInput) (domain.
 	if name == "" {
 		name = e.defaultGroupName(ctx, members)
 	}
-	if len([]rune(name)) > 80 {
+	if len([]rune(name)) > groupNameMax {
 		return domain.Group{}, fmt.Errorf("%w: the name is longer than 80 characters", ErrBadGroup)
 	}
 	now := domain.Now()
@@ -178,7 +198,7 @@ func (e *Engine) UpdateGroup(ctx context.Context, id string, in domain.GroupInpu
 		if name == "" {
 			return g, fmt.Errorf("%w: the name is empty", ErrBadGroup)
 		}
-		if len([]rune(name)) > 80 {
+		if len([]rune(name)) > groupNameMax {
 			return g, fmt.Errorf("%w: the name is longer than 80 characters", ErrBadGroup)
 		}
 		g.Name = name

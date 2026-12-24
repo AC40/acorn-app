@@ -132,15 +132,19 @@ struct JoinerNote: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        HStack(spacing: 8) {
-            if joiner.state == .installing {
-                SpinnerRing(color: AcornColor.accent, size: 12)
-                Text(["Setting up", joiner.step].compactMap { $0 }.joined(separator: ": "))
-            } else {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.amber).accessibilityHidden(true)
-                Text(joiner.message.isEmpty ? "Bots can't join calls right now." : joiner.message)
+        // A long message has the whole width, and the button below it.
+        let layout = joiner.message.count > 90 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if joiner.state == .installing {
+                    SpinnerRing(color: AcornColor.accent, size: 12)
+                    Text(["Setting up", joiner.step].compactMap { $0 }.joined(separator: ": "))
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.amber).accessibilityHidden(true)
+                    Text(joiner.message.isEmpty ? "Bots can't join calls right now." : joiner.message).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
             }
-            Spacer(minLength: 4)
             Button("Details") { app.openMeetingSettings("Joining calls") }.buttonStyle(.acornLink(.acornCallout))
         }
         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)

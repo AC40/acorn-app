@@ -47,7 +47,7 @@ struct JumpButton: View {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down").font(.system(size: 13, weight: .bold))
                         if new > 0 {
-                            Text("\(new > 99 ? "99+" : String(new)) new").font(.acornCallout.weight(.semibold)).monospacedDigit()
+                            Text((new > 99 ? "99+" : String(new)) + (ThreadMetrics.contentInset > 0 ? " new" : "")).font(.acornCallout.weight(.semibold)).monospacedDigit()
                                 .contentTransition(.numericText(value: Double(new)))
                         }
                     }
@@ -73,6 +73,8 @@ struct JumpButton: View {
         // would pop in and out without this.
         .animation(Motion.gentle(Motion.quick), value: shows)
         .animation(Motion.gentle(Motion.quick), value: new)
+        // Without a margin (iPhone) it covers what is under it, so it is only
+        // as wide as the number.
         // In the right margin when the window has room, so it does not cover
         // the end of a line of text.
         .frame(maxWidth: .infinity, alignment: .trailing)

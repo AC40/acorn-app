@@ -10,11 +10,15 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/files"
 	"acorn/internal/store"
+
+	"github.com/mozillazg/go-unidecode"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Engine is what the service needs from the engine.
@@ -86,8 +90,12 @@ func RandomAvatar() domain.Avatar {
 var notHandle = regexp.MustCompile(`[^a-z0-9_-]+`)
 
 // HandleFrom makes a handle from a name ("Ada Lovelace" -> "ada-lovelace").
+// Names in other scripts are written in Latin letters ("Нина" -> "nina"), so
+// that a handle can be typed on every keyboard.
 func HandleFrom(name string) string {
-	h := strings.Trim(notHandle.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-_")
+	latin := unidecode.Unidecode(norm.NFC.String(name))
+	latin = strings.NewReplacer("'", "", "`", "", "\"", "").Replace(latin)
+	h := strings.Trim(notHandle.ReplaceAllString(strings.ToLower(strings.TrimSpace(latin)), "-"), "-_")
 	if len(h) > 24 {
 		h = strings.Trim(h[:24], "-_")
 	}
@@ -126,6 +134,21 @@ func ValidBrain(b domain.Brain) error {
 		return invalid("brain kind must be acp or api")
 	}
 	return nil
+}
+
+// The most characters of a bot's texts. What was saved before stays as it is
+// until it is changed.
+const (
+	maxName         = 80
+	maxRole         = 200
+	maxInstructions = 50_000
+)
+
+func tooLong(what, now, old string, most int) error {
+	if now == old || utf8.RuneCountInString(now) <= most {
+		return nil
+	}
+	return invalid("the %s is longer than %d characters", what, most)
 }
 
 // Create makes a bot with its thread and home folder.
@@ -180,16 +203,31 @@ func (s *Service) apply(b *domain.Bot, in domain.BotInput, creating bool) error 
 		if strings.TrimSpace(*in.Name) == "" {
 			return invalid("a bot needs a name")
 		}
-		b.Name = strings.TrimSpace(*in.Name)
+		name := strings.TrimSpace(*in.Name)
+		old := b.Name
+		if creating {
+			old = ""
+		}
+		if err := tooLong("name", name, old, maxName); err != nil {
+			return err
+		}
+		b.Name = name
 	}
 	if in.Role != nil {
-		b.Role = strings.TrimSpace(*in.Role)
+		role := strings.TrimSpace(*in.Role)
+		if err := tooLong("role", role, b.Role, maxRole); err != nil {
+			return err
+		}
+		b.Role = role
 	}
 	if in.Avatar != nil {
 		b.Avatar = *in.Avatar
 		b.Avatar.Colors = domain.NonNil(b.Avatar.Colors)
 	}
 	if in.Instructions != nil {
+		if err := tooLong("text of the instructions", *in.Instructions, b.Instructions, maxInstructions); err != nil {
+			return err
+		}
 		b.Instructions = *in.Instructions
 	}
 	if in.Permissions != nil {

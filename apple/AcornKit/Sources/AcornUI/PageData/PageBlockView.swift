@@ -96,13 +96,13 @@ final class DataViewCache {
         var version: Int
     }
 
-    private struct Key: Equatable { var table: String; var stamp: Int; var spec: DataViewSpec; var state: DataViewState; var day: String }
+    private struct Key: Equatable { var table: String; var stamp: Int; var spec: DataViewSpec; var state: DataViewState; var day: String; var scale: CGFloat }
     private var key: Key?
     private var result: Result?
     private var version = 0
 
     func result(_ t: PageTableStore, _ ref: DataViewRef, _ state: DataViewState) -> Result {
-        let k = Key(table: t.id, stamp: t.stamp, spec: ref.spec, state: state, day: DataCells.day(.now))
+        let k = Key(table: t.id, stamp: t.stamp, spec: ref.spec, state: state, day: DataCells.day(.now), scale: textScaled(1))
         if k == key, let result { return result }
         let plan = DataViewPlan(ref.spec, t.info)
         // The columns may have changed since the user set a filter.
@@ -118,10 +118,11 @@ final class DataViewCache {
 
     /// A width for each column from what is in it.
     private static func widths(_ columns: [PageColumn], _ rows: [PageDataRow]) -> [String: CGFloat] {
+        // Larger text needs wider columns.
         #if os(macOS)
-        let letter: CGFloat = 6.9, least: CGFloat = 76
+        let letter = textScaled(6.9), least = textScaled(76)
         #else
-        let letter: CGFloat = 8.8, least: CGFloat = 84
+        let letter = textScaled(8.8), least = textScaled(84)
         #endif
         var out: [String: CGFloat] = [:]
         for c in columns {
@@ -129,7 +130,9 @@ final class DataViewCache {
             for r in rows.prefix(80) {
                 longest = max(longest, DataCells.display(c, r.cells[c.id]).count + (c.type == .choice ? 5 : c.type == .link ? 3 : 0))
             }
-            out[c.id] = min(max(CGFloat(longest) * letter + 26, least), c.type == .text ? 300 : 220)
+            // Text may be cut; of a number every digit counts.
+            let most: CGFloat = c.type == .number ? 420 : c.type == .text ? 300 : 220
+            out[c.id] = min(max(CGFloat(longest) * letter + 26, least), textScaled(most))
         }
         return out
     }
@@ -157,7 +160,7 @@ struct DataView: View {
                 DataViewHeader(table: table, ref: ref, result: r, full: full)
                 if let blocked = r.plan.blocked {
                     DataNote(symbol: "exclamationmark.triangle", text: blocked)
-                } else if table.isLoaded {
+                } else if table.isLoaded || showsFirstRows(r.plan, state) {
                     content(r, state)
                 } else if let e = table.error {
                     ErrorMessageView(e, retry: { Task { await table.reload() } })
@@ -173,6 +176,12 @@ struct DataView: View {
         }
         .task(id: table.id) { await table.load() }
         .textSelection(.disabled)
+    }
+
+    /// The first rows of a long table say something only where they are the
+    /// first ones here, too: not sorted, filtered, grouped or counted.
+    private func showsFirstRows(_ plan: DataViewPlan, _ state: DataViewState) -> Bool {
+        table.isPartial && spec.kind == .table && state.isPlain && plan.filters.isEmpty && plan.sort.isEmpty && plan.group == nil
     }
 
     @ViewBuilder private func content(_ r: DataViewCache.Result, _ state: DataViewState) -> some View {
@@ -225,9 +234,9 @@ struct DataViewHeader: View {
                     Text(ref.spec.title ?? table.info.title)
                         .font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
-                    if table.isLoaded {
+                    if table.isLoaded || table.isPartial || table.info.rowCount > 0 {
                         Text(count).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).fixedSize().padding(.leading, 5)
-                            .accessibilityLabel(count == "\(table.rows.count)" ? "\(count) rows" : "\(count) rows shown")
+                            .accessibilityLabel(result.rows.count == table.count ? "\(count) rows" : "\(count) rows shown")
                     }
                     Spacer(minLength: 6)
                     Button { showsFilter = true } label: {
@@ -257,7 +266,7 @@ struct DataViewHeader: View {
         }
     }
 
-    private var count: String { result.rows.count == table.rows.count ? "\(table.rows.count)" : "\(result.rows.count) of \(table.rows.count)" }
+    private var count: String { result.rows.count == table.count || !table.isLoaded ? table.count.formatted() : "\(result.rows.count.formatted()) of \(table.count.formatted())" }
 
     /// A new row matches the simple filters of the view, so it shows where it was added.
     private var preset: PageCells {

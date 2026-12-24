@@ -306,7 +306,7 @@ struct CommandPalette: View {
             case .symbol(let s, let tint):
                 SymbolTile(s, tint: tint, size: 24)
             }
-            Text(c.title).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+            Text(c.title).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2).layoutPriority(1)
             if let s = c.subtitle { Text(s).font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).lineLimit(1) }
             Spacer()
             if let k = c.shortcut { KeyCap(k) }

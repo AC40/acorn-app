@@ -621,8 +621,8 @@ struct PhoneLibrary: View {
     }
 
     private var tasks: String {
-        let n = store.openTasks.count
-        return n == 0 ? "Nothing is running" : n == 1 ? "1 is running" : "\(n) are running"
+        let open = store.openTasks
+        return open.isEmpty ? "Nothing is running" : TaskWords.open(open)
     }
 
     @ViewBuilder private func row(_ page: Page, _ detail: String) -> some View {

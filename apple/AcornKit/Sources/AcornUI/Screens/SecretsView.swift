@@ -63,8 +63,9 @@ struct SecretRow: View {
 
     var detail: String {
         var p: [String] = []
+        // The count comes first: a long label is cut at its end.
+        if secret.useCount > 0 { p.append("Used \(secret.useCount.formatted())×") }
         if !secret.label.isEmpty, secret.label != secret.name { p.append(secret.label) }
-        if secret.useCount > 0 { p.append("used \(secret.useCount)×") }
         return p.isEmpty ? "Not used yet" : p.joined(separator: " · ")
     }
 }

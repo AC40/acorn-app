@@ -243,7 +243,10 @@ extension APIClient {
     }
 
     public func pageData(_ page: String) async throws -> PageDataOverview { try await request(.get, dataPath(page)) }
-    public func pageTable(_ page: String, _ table: String) async throws -> PageCollectionContent { try await request(.get, dataPath(page, table)) }
+    /// `limit`: only the first rows (an older server sends all).
+    public func pageTable(_ page: String, _ table: String, limit: Int? = nil) async throws -> PageCollectionContent {
+        try await request(.get, dataPath(page, table), query: limit.map { [URLQueryItem(name: "limit", value: String($0))] } ?? [])
+    }
 
     public func addPageRows(_ page: String, _ table: String, _ rows: [PageRowAdd], via: String? = nil) async throws -> PageDataEvent {
         struct Body: Encodable { var rows: [PageRowAdd]; var via: String? }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -151,6 +152,14 @@ func (s *Service) postNotice(ctx context.Context, r domain.Routine, text string,
 	return &id
 }
 
+// grouped writes a count for people: "1,284". No count here passes maxMissedCount.
+func grouped(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
+}
+
 // --- missed runs ---
 
 // missedRuns counts the times of a schedule from due up to until.
@@ -224,7 +233,7 @@ func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Tri
 			run.Missed = total - 1
 			detail := "Ran late, because the server was off."
 			if run.Missed > 0 {
-				detail = fmt.Sprintf("Ran late, because the server was off. It stands for %d missed runs.", total)
+				detail = fmt.Sprintf("Ran late, because the server was off. It stands for %s missed runs.", grouped(total))
 				r.MissedRuns = &domain.MissedRuns{Count: run.Missed, First: first, Last: last}
 			}
 			run.Detail = &detail
@@ -267,7 +276,7 @@ func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Tri
 	if len(late) > 0 && r.Missed == domain.MissedTell {
 		text := fmt.Sprintf("%s did not run on %s, because the server was off.", r.Name, s.clock(ctx, last))
 		if run.Missed > 1 {
-			text = fmt.Sprintf("%s missed %d runs, the last one on %s, because the server was off.", r.Name, run.Missed, s.clock(ctx, last))
+			text = fmt.Sprintf("%s missed %s runs, the last one on %s, because the server was off.", r.Name, grouped(run.Missed), s.clock(ctx, last))
 		}
 		item := s.postNotice(ctx, r, text, domain.RoutineNoticeData{Event: domain.NoticeMissed, Count: run.Missed})
 		if item != nil && r.MissedRuns != nil {

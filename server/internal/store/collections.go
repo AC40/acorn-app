@@ -175,8 +175,12 @@ func scanCollectionRow(sc interface{ Scan(...any) error }) (domain.CollectionRow
 	return r, nil
 }
 
-func collectionRows(ctx context.Context, q queryer, collectionID string) ([]domain.CollectionRow, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+collectionRowCols+` FROM collection_rows WHERE collection_id = ? AND deleted_rev IS NULL ORDER BY position, id`, collectionID)
+// collectionRows reads the rows in order; limit 0 reads all.
+func collectionRows(ctx context.Context, q queryer, collectionID string, limit int) ([]domain.CollectionRow, error) {
+	if limit <= 0 {
+		limit = -1 // SQLite: no limit
+	}
+	rows, err := q.QueryContext(ctx, `SELECT `+collectionRowCols+` FROM collection_rows WHERE collection_id = ? AND deleted_rev IS NULL ORDER BY position, id LIMIT ?`, collectionID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +199,11 @@ func collectionRows(ctx context.Context, q queryer, collectionID string) ([]doma
 // CollectionRows returns a collection and all its rows as they were at one
 // moment (the rev belongs to the rows).
 func (s *Store) CollectionRows(ctx context.Context, pageID, idOrName string) (domain.Collection, []domain.CollectionRow, error) {
+	return s.FirstCollectionRows(ctx, pageID, idOrName, 0)
+}
+
+// FirstCollectionRows is CollectionRows for the first rows only; limit 0 is all.
+func (s *Store) FirstCollectionRows(ctx context.Context, pageID, idOrName string, limit int) (domain.Collection, []domain.CollectionRow, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return domain.Collection{}, nil, err
@@ -204,7 +213,7 @@ func (s *Store) CollectionRows(ctx context.Context, pageID, idOrName string) (do
 	if err != nil {
 		return c, nil, err
 	}
-	rows, err := collectionRows(ctx, tx, c.ID)
+	rows, err := collectionRows(ctx, tx, c.ID, limit)
 	return c, rows, err
 }
 
@@ -319,7 +328,7 @@ func finishChange(ctx context.Context, tx *sql.Tx, c *domain.Collection, ch *dom
 
 // Rows returns the rows that are not deleted, in order.
 func (t *CollectionTx) Rows() ([]domain.CollectionRow, error) {
-	return collectionRows(t.ctx, t.tx, t.C.ID)
+	return collectionRows(t.ctx, t.tx, t.C.ID, 0)
 }
 
 // Row returns one row, also when it is deleted.

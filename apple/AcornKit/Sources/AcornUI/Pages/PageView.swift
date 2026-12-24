@@ -133,7 +133,7 @@ public struct PageView: View {
     private var subtitle: String {
         guard let p = page ?? live else { return "" }
         var parts: [String] = []
-        if let bot { parts.append(bot.name) }
+        if let bot { parts.append(bot.name.isolated) }
         if let at = data?.data.changedAt, at > p.updatedAt {
             parts.append("Updated " + PageTime.short(at))
         } else {

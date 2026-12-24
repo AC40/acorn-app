@@ -90,6 +90,25 @@ extension AcornStore {
         }
     }
 
+    /// What tells two services or accounts with the same name apart: the
+    /// account of one, the address of the other. nil when the name is enough.
+    func distinction(of item: AccessItem) -> String? {
+        switch item {
+        case .connection(let id):
+            guard let c = connections.first(where: { $0.id == id }) else { return nil }
+            let twins = connections.filter { $0.name == c.name }.sorted { $0.id < $1.id }
+            guard twins.count > 1 else { return nil }
+            func address(_ c: Connection) -> String { c.url.flatMap { URL(string: $0) }.map { ($0.host() ?? "") + ($0.path() == "/" ? "" : $0.path()) } ?? ([c.command ?? ""] + (c.args ?? [])).joined(separator: " ") }
+            let own = address(c)
+            if !own.isEmpty, twins.count(where: { address($0) == own }) == 1 { return own }
+            return twins.firstIndex { $0.id == id }.map { "No. \($0 + 1)" }
+        case .mail(let id):
+            guard let a = mail?.account(id), let all = mail?.accounts, all.count(where: { $0.title == a.title }) > 1, a.address != a.title else { return nil }
+            return a.address
+        default: return nil
+        }
+    }
+
     func state(of item: AccessItem) -> AccessState {
         switch item {
         case .ability(.computer):
@@ -220,6 +239,7 @@ struct AccessRow: View {
             AccessIcon(item: item, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title ?? store.title(of: item)).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2)
+                if let d = store.distinction(of: item) { Text(d).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle) }
                 AccessStateLine(state: note.map { .init(level: state.level, text: $0) } ?? state, showsDot: state.level != .off && (!item.isAbility || item == .ability(.computer)))
                 // Large text needs the whole width.
                 if textSize.isAccessibilitySize, showsBots { BotFaces(bots: bots, isAll: all) }
@@ -642,10 +662,12 @@ private struct AccessTable: View {
             }
         }
     }
+    /// More bots follow at the right edge.
+    @State private var hasMore = false
     private var rows: [Row] { parts.flatMap { [.title($0.group)] + $0.items.map(Row.item) + ($0.folds ? [.fold($0)] : []) } }
 
     private func height(_ r: Row) -> CGFloat { if case .title = r { 24 + textScaled(16) } else { 14 + textScaled(24) } }
-    private var head: CGFloat { 44 + textScaled(18) }
+    private var head: CGFloat { 44 + textScaled(32) }
     private var allWidth: CGFloat { max(44, textScaled(46)) }
 
     /// The narrowest a bot may be. Many bots stand closer.
@@ -671,7 +693,7 @@ private struct AccessTable: View {
                         if store.bots.count > 1 {
                             VStack(spacing: 4) {
                                 Image(systemName: "person.2").font(.system(size: 14, weight: .medium)).foregroundStyle(AcornColor.inkSecondary).frame(height: 28)
-                                Text("All").font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
+                                Text("All").font(.acornMicro).foregroundStyle(AcornColor.inkSecondary).lineLimit(2, reservesSpace: true)
                             }
                             .frame(width: allWidth)
                             .accessibilityHidden(true)
@@ -702,6 +724,15 @@ private struct AccessTable: View {
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4 } action: { _, more in hasMore = more }
+                // More bots follow: the columns fade out at the edge.
+                .mask {
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .black.opacity(hasMore ? 0.1 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                    }
+                    .animation(Motion.fade, value: hasMore)
+                }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
                 .frame(maxWidth: CGFloat(store.bots.count) * least)
                 .layoutPriority(1)
@@ -739,8 +770,11 @@ private struct AccessTable: View {
             Button { open(item) } label: {
                 HStack(spacing: Space.s) {
                     AccessIcon(item: item, size: 22)
-                    Text(store.title(of: item)).font(item.isSecret ? .acornMono : .acornCallout).foregroundStyle(AcornColor.ink)
-                        .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(store.title(of: item)).font(item.isSecret ? .acornMono : .acornCallout).foregroundStyle(AcornColor.ink)
+                            .lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8)
+                        if let d = store.distinction(of: item) { Text(d).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
+                    }
                     if state.level != .works { Circle().fill(state.color).frame(width: 6, height: 6) }
                     Spacer(minLength: 0)
                 }
@@ -781,7 +815,8 @@ private struct AccessTable: View {
         Button { app.openBotSettings(bot.id, .access) } label: {
             VStack(spacing: 4) {
                 BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                Text(bot.name).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.tail)
+                Text(bot.name).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
+                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.center).truncationMode(.tail)
             }
             .padding(.horizontal, 1)
             .frame(maxWidth: .infinity)

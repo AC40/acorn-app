@@ -25,13 +25,16 @@ public struct RoutinesView: View {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
                 if botId == nil {
                     PageHeader("Routines", "Bots wake up on a schedule or when something happens, like new mail, and tell you when there's something worth knowing.") {
-                        Button { editing = RoutineEditorRequest(routine: nil, botId: store.bots.first?.id) } label: { Label("New Routine", systemImage: "plus") }
-                            .buttonStyle(.acornPrimary(small: true))
-                            .disabled(store.bots.isEmpty)
-                            .keyboardShortcut("n", modifiers: [.command, .shift])
+                        if !store.bots.isEmpty {
+                            Button { editing = RoutineEditorRequest(routine: nil, botId: store.bots.first?.id) } label: { Label("New Routine", systemImage: "plus") }
+                                .buttonStyle(.acornPrimary(small: true))
+                                .keyboardShortcut("n", modifiers: [.command, .shift])
+                        }
                     }
                 }
-                if list.isEmpty {
+                if store.bots.isEmpty, store.hasLoaded {
+                    FirstBotState(symbol: "clock.arrow.circlepath", message: "A routine is work that a bot does by itself, so it needs a bot.")
+                } else if list.isEmpty {
                     EmptyStateView(symbol: "clock.arrow.circlepath", title: "No routines yet",
                                    message: "Ask a bot to \"check my inbox every morning\", add your own, or start from an example.") {
                         if botId != nil {
@@ -98,9 +101,33 @@ struct RoutineRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.undoHost) private var undoHost
     @State private var running = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Very large text needs the whole width: the switch goes below it.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            HStack(spacing: 12) { about; Spacer(minLength: 0) }
+            HStack(spacing: 12) { controls }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .opens(onOpen)
+        .contextMenu {
+            Button("Open", systemImage: "list.bullet.rectangle", action: onOpen)
+            Button("Run Now", systemImage: "play") { Task { do { try await store.runRoutine(routine.id) } catch { store.report(error) } } }
+                .disabled(routine.running)
+            if routine.pausedText != nil {
+                Button("Resume", systemImage: "play") { Task { do { try await store.resume(routine) } catch { store.report(error) } } }
+            }
+            Divider()
+            Button("Edit…", systemImage: "pencil", action: onEdit)
+            Button("Duplicate…", systemImage: "plus.square.on.square", action: onDuplicate)
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { Task { do { try await app.delete(.routine(routine), host: undoHost) } catch { store.report(error) } } }
+        }
+    }
+
+    @ViewBuilder private var about: some View {
             if showsBot, let bot = store.bot(routine.botId) {
                 BlobView(avatar: bot.avatar, animated: false).frame(width: 32, height: 32)
             } else {
@@ -109,21 +136,22 @@ struct RoutineRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(routine.name).font(.acornBody.weight(.semibold)).foregroundStyle(routine.enabled ? AcornColor.ink : AcornColor.inkTertiary)
-                        .lineLimit(1)
+                        .roomyLines(1)
                     if routine.createdBy == .bot {
                         MadeByBotMark()
                     }
-                    if routine.createdBy == .chief { Chip("chief of staff", icon: "briefcase").fixedSize() }
                     if routine.needsAttention {
                         Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(AcornColor.rust)
                             .accessibilityLabel(routine.lastStatus == .error ? "Last run failed" : "A trigger has a problem")
                     }
                 }
-                Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
+                Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).roomyLines(2)
                 RoutineStateLine(routine: routine)
             }
             .readsAsButton(onOpen)
-            Spacer()
+    }
+
+    @ViewBuilder private var controls: some View {
             Button {
                 running = true
                 Task {
@@ -143,22 +171,6 @@ struct RoutineRow: View {
                 .controlSize(.small)
                 .tint(AcornColor.moss)
                 .accessibilityLabel("\(routine.name) enabled")
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .opens(onOpen)
-        .contextMenu {
-            Button("Open", systemImage: "list.bullet.rectangle", action: onOpen)
-            Button("Run Now", systemImage: "play") { Task { do { try await store.runRoutine(routine.id) } catch { store.report(error) } } }
-                .disabled(routine.running)
-            if routine.pausedText != nil {
-                Button("Resume", systemImage: "play") { Task { do { try await store.resume(routine) } catch { store.report(error) } } }
-            }
-            Divider()
-            Button("Edit…", systemImage: "pencil", action: onEdit)
-            Button("Duplicate…", systemImage: "plus.square.on.square", action: onDuplicate)
-            Divider()
-            Button("Delete", systemImage: "trash", role: .destructive) { Task { do { try await app.delete(.routine(routine), host: undoHost) } catch { store.report(error) } } }
-        }
     }
 
     var detail: String {
@@ -166,6 +178,7 @@ struct RoutineRow: View {
         if routine.running { parts.append(routine.options.beside ? "works beside the chat" : "running") }
         else if routine.enabled, let next = routine.nextRunAt { parts.append(RoutineTiming.next(next)) }
         else if !routine.enabled { parts.append(routine.endedText?.lowercasedFirst ?? "off") }
+        if routine.createdBy == .chief { parts.append("by the chief of staff") }
         return parts.joined(separator: " · ")
     }
 }

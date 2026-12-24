@@ -265,7 +265,7 @@ struct MeetingBotMenu: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityLabel(title)
         .accessibilityValue(bot?.name ?? "")
     }

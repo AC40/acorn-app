@@ -212,7 +212,12 @@ extension Routine {
     /// this device's time zone; the server's text for it is in UTC.
     public var scheduleText: String {
         if triggers.isEmpty, let schedule, schedule.type == .once || humanSchedule.isEmpty { return ScheduleText.describe(schedule) }
-        if !triggers.isEmpty { return triggers.map(\.text).joined(separator: " · ") }
+        if !triggers.isEmpty { 
+            // Two watches have the same words; once is enough.
+            var words: [String] = []
+            for t in triggers.map(\.text) where !words.contains(t) { words.append(t) }
+            return words.joined(separator: " · ")
+        }
         return humanSchedule
     }
 }

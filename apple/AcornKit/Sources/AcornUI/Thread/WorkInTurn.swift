@@ -126,7 +126,7 @@ struct SubagentDetail: View {
 extension Subagent {
     /// The second line of its row.
     var line: String {
-        let count = stepCount == 0 ? nil : stepCount == 1 ? "1 step" : "\(stepCount) steps"
+        let count = stepCount == 0 ? nil : stepCount.counted("step")
         let state: String? = switch self.state {
         case .running: steps.last(where: { $0.status == .inProgress || $0.status == .pending })?.title ?? (steps.isEmpty ? "Starting" : "Working")
         case .stopped: "Stopped"

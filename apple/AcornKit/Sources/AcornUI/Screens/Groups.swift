@@ -186,18 +186,19 @@ struct MemberFaces: View {
 /// The group's title in the toolbar: its stack, its name, who answers now.
 struct MacGroupTitle: View {
     var group: BotGroup
+    /// Room in the toolbar. An item that does not fit there goes into the ">>" menu.
+    var room: CGFloat = 360
     @Environment(AcornStore.self) private var store
 
     var body: some View {
         HStack(spacing: 7) {
             GroupAvatar(group: group, size: 22)
-            Text(group.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+            Text(group.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).layoutPriority(1)
             if let status = GroupStatusText.text(group, store: store) {
-                Text(status).font(.acornCaption).foregroundStyle(group.status.state == .waitingApproval ? AcornColor.amber : AcornColor.inkSecondary)
-                    .lineLimit(1)
+                TitleStatus(text: status, tint: group.status.state == .waitingApproval ? AcornColor.amber : AcornColor.inkSecondary)
             }
         }
-        .frame(maxWidth: 360)
+        .frame(maxWidth: min(360, room))
         .fixedSize()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -412,11 +413,7 @@ public struct GroupEditor: View {
     /// The name the server gives a group without one.
     private var autoName: String {
         let names = memberIds.compactMap { store.bot($0)?.name }
-        switch names.count {
-        case 0: return "Name"
-        case 1: return names[0]
-        default: return names.dropLast().joined(separator: ", ") + " and " + names.last!
-        }
+        return names.isEmpty ? "Name" : BotGroup.defaultName(names)
     }
 
     public var body: some View {
@@ -488,6 +485,7 @@ public struct GroupEditor: View {
     private var memberNote: String {
         if memberIds.count < BotGroup.minMembers { return "Pick at least \(BotGroup.minMembers) bots. The first one you pick leads." }
         if memberIds.count > BotGroup.maxMembers { return "A group has at most \(BotGroup.maxMembers) bots." }
+        if memberIds.count == BotGroup.maxMembers, store.bots.count > BotGroup.maxMembers { return "The group is full. Take a bot out to add another one." }
         return "The lead answers first and asks the others when they can help."
     }
 
@@ -515,6 +513,7 @@ public struct GroupEditor: View {
     private func memberToggle(_ bot: Bot) -> some View {
         let index = memberIds.firstIndex(of: bot.id)
         let on = index != nil
+        let isFull = !on && memberIds.count >= BotGroup.maxMembers
         return HStack(spacing: 10) {
             Button { toggle(bot.id) } label: {
                 HStack(spacing: 10) {
@@ -533,6 +532,8 @@ public struct GroupEditor: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(isFull).opacity(isFull ? 0.45 : 1)
+            .help(isFull ? "The group is full" : "")
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
             if index == 0 {
                 Text("Leads").font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.accent)

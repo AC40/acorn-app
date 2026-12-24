@@ -745,7 +745,11 @@ struct MemoryRow: View {
                 .foregroundStyle(memory.pinned ? AcornColor.accent : memory.kind == .core ? AcornColor.amber : AcornColor.inkTertiary)
                 .frame(width: textScaled(14), height: textScaled(16))
             VStack(alignment: .leading, spacing: 3) {
-                Text(MarkdownCache.shared.attributed(memory.content)).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(compact ? 2 : nil).fixedSize(horizontal: false, vertical: true)
+                let words = MarkdownCache.shared.attributed(memory.content)
+                Group {
+                    if compact { Text(words).lineLimit(2).fixedSize(horizontal: false, vertical: true) } else { FoldingText(words) }
+                }
+                .font(.acornCallout).foregroundStyle(AcornColor.ink)
                 if !compact {
                     Text("\(reach) · \(memory.savedBy("bot")) · \(memory.updatedAt.shortRelative)")
                         .font(.acornMicro).foregroundStyle(isLeftOut ? AcornColor.amber : AcornColor.inkSecondary)

@@ -58,6 +58,23 @@ public struct BotGroup: Codable, Hashable, Identifiable, Sendable {
 
     public var sortDate: Date { lastActivityAt ?? updatedAt }
 
+    public static let maxNameLength = 80
+
+    /// The name of a group that got none: "Ana, Ben and Cy", "Ana, Ben, Cy and
+    /// 2 more". Long names of bots leave fewer of them. The server has the same rule.
+    public static func defaultName(_ names: [String]) -> String {
+        guard let first = names.first else { return "Group" }
+        for shown in stride(from: min(names.count, 3), through: 1, by: -1) {
+            let rest = names.count - shown
+            let list = names.prefix(shown)
+            let name = rest > 0 ? list.joined(separator: ", ") + " and \(rest) more"
+                : shown == 1 ? first : list.dropLast().joined(separator: ", ") + " and " + list.last!
+            if name.unicodeScalars.count <= maxNameLength { return name }
+        }
+        let more = names.count > 1 ? " and \(names.count - 1) more" : ""
+        return String(String.UnicodeScalarView(first.unicodeScalars.prefix(maxNameLength - 1 - more.count))) + "…" + more
+    }
+
     public static let minMembers = 2
     public static let maxMembers = 10
     public static let defaultMaxAnswers = 3

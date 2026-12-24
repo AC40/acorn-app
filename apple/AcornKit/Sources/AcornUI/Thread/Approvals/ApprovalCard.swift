@@ -312,7 +312,7 @@ struct ResolvedApprovalRow: View {
                     }
                     Text(title).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
                     Text(ok ? ApprovalWords.state(req).lowercasedFirst : "· " + ApprovalWords.state(req))
-                        .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).layoutPriority(0.5)
+                        .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
                 }
                 .padding(.horizontal, ok ? 0 : 10).padding(.vertical, ok ? 0 : 6)
                 .background((ok ? .clear : req.state == .denied ? AcornColor.rust : AcornColor.inkTertiary).opacity(0.09), in: Capsule())

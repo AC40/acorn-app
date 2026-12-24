@@ -83,12 +83,14 @@ struct RoutineDetail: View {
             ViewThatFits(in: .horizontal) {
                 actions(r, symbols: true)
                 actions(r, symbols: false)
+                actions(r, symbols: false, stacked: true)
             }
         }
     }
 
-    private func actions(_ r: Routine, symbols: Bool) -> some View {
-        HStack(spacing: 10) {
+    private func actions(_ r: Routine, symbols: Bool, stacked: Bool = false) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             Button {
                 starting = true
                 Task {
@@ -104,7 +106,7 @@ struct RoutineDetail: View {
                 .buttonStyle(.acornSecondary(small: true))
             Button { copying = true } label: { Label("Duplicate", systemImage: "plus.square.on.square").labelStyle(FormButtonLabelStyle(symbol: symbols)) }
                 .buttonStyle(.acornSecondary(small: true))
-            Spacer(minLength: 0)
+            if !stacked { Spacer(minLength: 0) }
         }
     }
 }
@@ -187,6 +189,7 @@ struct WebhookPanel: View {
     var triggerId: String
     var info: WebhookInfo
     @Environment(AcornStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var key: String?
     @State private var shown = false
     @State private var copied: String?
@@ -248,13 +251,27 @@ struct WebhookPanel: View {
     }
 
     private func field(_ label: String, value: String, copyID: String, extra: AnyView? = nil, copy: @escaping () -> Void) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.inkTertiary).frame(width: textScaled(34), alignment: .leading)
-            Text(value).font(.acornMono).foregroundStyle(AcornColor.ink).lineLimit(2).truncationMode(.middle)
-                .contentTransition(.opacity)
-            Spacer(minLength: 4)
-            if let extra { extra }
-            copyButton(copyID, action: copy)
+        let name = Text(label).font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.inkTertiary)
+        let words = Text(value).font(.acornMono).foregroundStyle(AcornColor.ink).truncationMode(.middle).contentTransition(.opacity)
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    name
+                    words.lineLimit(5)
+                    HStack(spacing: 8) {
+                        if let extra { extra }
+                        copyButton(copyID, action: copy)
+                    }
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name.frame(width: textScaled(34), alignment: .leading)
+                    words.lineLimit(2)
+                    Spacer(minLength: 4)
+                    if let extra { extra }
+                    copyButton(copyID, action: copy)
+                }
+            }
         }
     }
 

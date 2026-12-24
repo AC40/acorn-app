@@ -42,6 +42,7 @@ struct Composer: View {
     @Environment(\.voiceModeView) private var voiceModeView
     /// Set in a group's thread: no brain, voice or bot commands there.
     @Environment(\.threadGroup) private var group
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Set in a background task's thread: what is written goes to its work at once.
     @Environment(\.threadTask) private var task
     /// Set in a side question's thread.
@@ -882,7 +883,7 @@ struct Composer: View {
                             .padding(.vertical, 1)
                             .frame(maxWidth: .infinity, minHeight: textScaled(24), alignment: .leading)
                             .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                                if !stacked { fieldWidth = size.width }
+                                if !stacked || typeSize.isAccessibilitySize { fieldWidth = size.width }
                                 // Until the field is empty again: with the whole width
                                 // the text may fit one line, and would jump back and forth.
                                 if size.height > textScaled(24) * 1.6, !text.isEmpty { manyLines = true }
@@ -923,13 +924,14 @@ struct Composer: View {
         .animation(Motion.quick, value: stacked)
     }
 
-    private var stacked: Bool { manyLines || suggestion != nil }
+    /// With very large text the buttons leave no room for words beside them.
+    private var stacked: Bool { manyLines || suggestion != nil || typeSize.isAccessibilitySize }
 
     /// The placeholder where it fits; it has one line and was cut in the
     /// middle of the bot's name. The name is at the top of the chat as well.
     private var phonePlaceholder: String {
         let words = placeholder
-        guard fieldWidth > 0, !stacked else { return words }
+        guard fieldWidth > 0, !stacked || typeSize.isAccessibilitySize else { return words }
         let width = (words as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width
         guard width > fieldWidth, words.contains(bot.name) else { return words }
         return busy ? "Add a message…" : "Message…"

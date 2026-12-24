@@ -253,7 +253,7 @@ struct WorkRow: View {
             .accessibilityLabel(isOpen ? "Mark as done: \(work.what)" : "Open again: \(work.what)")
             .help(isOpen ? "Mark as done" : "Open again")
             VStack(alignment: .leading, spacing: 2) {
-                Text(work.what).font(.acornBody).foregroundStyle(isOpen ? AcornColor.ink : AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                FoldingText(work.what, lines: 4).font(.acornBody).foregroundStyle(isOpen ? AcornColor.ink : AcornColor.inkSecondary)
                 let detail = isOpen ? work.detail() : work.closed ?? ""
                 if !detail.isEmpty {
                     Text(work.isLate() ? "Late · \(detail)" : detail).font(.acornCaption).foregroundStyle(work.isLate() ? AcornColor.rust : AcornColor.inkSecondary)

@@ -27,9 +27,13 @@ struct DataBoardView: View {
     @FocusState private var focused: Bool
 
     #if os(macOS)
-    private static let inlineCards = 8, narrow: CGFloat = 196, wide: CGFloat = 260
+    private static let inlineCards = 8
+    private static var narrow: CGFloat { textScaled(196) }
+    private static var wide: CGFloat { textScaled(260) }
     #else
-    private static let inlineCards = 6, narrow: CGFloat = 230, wide: CGFloat = 300
+    private static let inlineCards = 6
+    private static var narrow: CGFloat { textScaled(230) }
+    private static var wide: CGFloat { textScaled(300) }
     #endif
 
     private var readOnly: Bool { context?.readOnly ?? true }
@@ -127,7 +131,7 @@ struct DataBoardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !numbers.isEmpty {
                 Text(numbers.map { c in (c.unit == nil ? c.name + " " : "") + DataCells.display(c, r.cells[c.id]) }.joined(separator: " · "))
-                    .font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+                    .font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary).lineLimit(4)
             }
             ForEach(Array(others)) { c in
                 HStack(spacing: 5) {

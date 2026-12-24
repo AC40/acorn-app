@@ -308,11 +308,32 @@ private struct LivePage: View {
     @State private var speaker: SpeakerRef?
     @State private var narrow = false
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     private struct SpeakerRef: Identifiable { var id: String }
 
-
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            if typeSize.isAccessibilitySize {
+                // The head alone can be higher than the screen.
+                ScrollView {
+                    VStack(spacing: 0) { head }
+                    MeetingTranscriptView(meeting: meeting, lines: lines, target: $target).containerRelativeFrame(.vertical) { h, _ in h * 0.8 }
+                }
+            } else {
+                VStack(spacing: 0) {
+                    head
+                    MeetingTranscriptView(meeting: meeting, lines: lines, target: $target)
+                }
+            }
+        }
+        // Words that wrap make the page tall when it is asked for its least
+        // size, and the window's content then grew over the window.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .sheet(item: $speaker) { SpeakerSheet(meetingId: meeting.id, speakerId: $0.id).environment(store).environment(app) }
+    }
+
+    @ViewBuilder private var head: some View {
             VStack(alignment: .leading, spacing: 14) {
                 MeetingHead(meeting: meeting) { speaker = SpeakerRef(id: $0) }
                 let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
@@ -331,12 +352,6 @@ private struct LivePage: View {
             .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { narrow = $0 }
             .animation(Motion.gentle(Motion.standard), value: meeting.state)
             RowDivider(inset: 0)
-            MeetingTranscriptView(meeting: meeting, lines: lines, target: $target)
-        }
-        // Words that wrap make the page tall when it is asked for its least
-        // size, and the window's content then grew over the window.
-        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-        .sheet(item: $speaker) { SpeakerSheet(meetingId: meeting.id, speakerId: $0.id).environment(store).environment(app) }
     }
 
     @ViewBuilder private var state: some View {

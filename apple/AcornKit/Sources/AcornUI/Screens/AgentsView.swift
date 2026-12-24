@@ -97,19 +97,25 @@ struct AgentRow: View {
             HStack(spacing: 12) {
                 BrainSourceIcon(brain: .acp(agent.id), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(agent.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                        if !agent.version.isEmpty { Text(agent.version).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
+                    // Beside the name when both fit on one line, else below it.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { name.lineLimit(1); version }
+                        VStack(alignment: .leading, spacing: 1) { name; version }
                     }
                     Text(status).font(.acornCaption).foregroundStyle(statusColor).lineLimit(1)
                 }
-                Spacer()
-                action
+                Spacer(minLength: 0)
+                action.fixedSize()
             }
             if let error { ErrorMessageView(error) }
             else if let e = agent.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    private var name: some View { Text(agent.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink) }
+    @ViewBuilder private var version: some View {
+        if !agent.version.isEmpty { Text(agent.version).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
     }
 
     var status: String {
@@ -181,12 +187,14 @@ struct ProviderRow: View {
                 BrainSourceIcon(brain: .api(provider?.id ?? kind.rawValue), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                    if let p = provider, p.configured {
+                    if let p = provider, p.configured, p.lastError != nil, !p.isVoice {
+                        Text(p.keyHint ?? "Key saved").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    } else if let p = provider, p.configured {
                         Text("\(p.keyHint ?? "Key saved") · \(p.isVoice ? (p.lastError == nil ? "Voice mode ready" : "Key not working") : p.models.count == 1 ? "1 model" : "\(p.models.count) models")").font(.acornCaption).foregroundStyle(AcornColor.moss)
                     } else {
                         Text("No key").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                     }
-                    if let e = provider?.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(1) }
+                    if let e = provider?.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
                 }
                 Spacer()
                 Text(provider?.configured == true ? "Change" : "Add Key").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)

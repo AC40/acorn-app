@@ -249,7 +249,7 @@ public final class AcornStore {
         if let list = await notes { notifications = list.sorted { $0.sortDate > $1.sortDate } }
         if let list = await routineList { routines = list }
         if let c = await catalog { brains = c }
-        if let list = await skillList { skills = list.sorted { $0.name < $1.name } }
+        if let list = await skillList { skills = list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
         if let list = await groupList { groups = list.sorted { $0.sortDate > $1.sortDate } }
         if let list = await pageList { pages = list.sorted { $0.updatedAt > $1.updatedAt } }
         await arranged
@@ -1145,7 +1145,7 @@ public final class AcornStore {
     // MARK: Skills and agent commands
 
     public func refreshSkills() async {
-        if let list = await capture({ try await self.api.skills() }) { skills = list.sorted { $0.name < $1.name } }
+        if let list = await capture({ try await self.api.skills() }) { skills = list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     }
 
     // MARK: Pages
@@ -1542,7 +1542,9 @@ public enum BrainNames {
         ]
         if let k = known[id] { return k }
         let cleaned = id.replacingOccurrences(of: "-acp", with: "").replacingOccurrences(of: "_", with: " ")
-        return cleaned.split(separator: "-").map { part in
+        // The parts of a version are one number: "opus-5-5" is Opus 5.5. A date stays apart.
+        let whole = cleaned.replacing(/-(\d{1,2})-(\d{1,2})(?=-|$)/) { "-\($0.1).\($0.2)" }
+        return whole.split(separator: "-").map { part in
             let s = String(part)
             if s.allSatisfy({ $0.isNumber || $0 == "." }) { return s }
             if ["gpt", "ai", "cli", "acp"].contains(s.lowercased()) { return s.uppercased() }

@@ -22,7 +22,10 @@ public struct InboxView: View {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
                 if !isEmpty || PageMetrics.showsDisplayTitle { header(waiting: approvals.count, new: store.unreadNotifications, isEmpty: isEmpty) }
                 if isEmpty, app.system?.waiting.isEmpty != false {
-                    if store.hasLoaded {
+                    if store.hasLoaded, store.bots.isEmpty {
+                        FirstBotState(symbol: "tray", message: "When a bot needs your OK, or a routine has news, it shows up here.")
+                            .frame(minHeight: 420)
+                    } else if store.hasLoaded {
                         EmptyStateView(avatar: Avatar(colors: ["#8BC98A", "#3F8F6B", "#D8EFA0"], seed: 42, shape: "cat"), title: "All caught up",
                                        message: "When a bot needs your OK, or a routine has news, it shows up here.")
                             .frame(minHeight: 420)

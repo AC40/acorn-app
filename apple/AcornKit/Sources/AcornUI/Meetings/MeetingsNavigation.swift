@@ -55,6 +55,7 @@ extension AppModel {
             return
         }
         if let atMs { meetingTarget = MeetingTarget(meetingId: id, atMs: atMs) }
+        uncover()
         if isWide {
             rememberReturn()
             selection = .meeting(id)

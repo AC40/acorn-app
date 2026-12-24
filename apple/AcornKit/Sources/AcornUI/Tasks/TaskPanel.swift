@@ -87,10 +87,10 @@ struct TaskFacts: View {
     private var rest: String {
         var parts: [String] = []
         // Only when another bot does the work: else it is the chat's own bot.
-        if task.workerId != task.botId, let worker = store.bot(task.workerId) { parts.append(worker.name) }
+        if task.workerId != task.botId, let worker = store.bot(task.workerId) { parts.append(worker.name.isolated) }
         if task.kind == .command { parts.append("Command") }
         else if let brain = task.brain ?? store.bot(task.workerId)?.brain, let name = store.modelName(for: brain) { parts.append(name) }
-        if let u = task.usage, u.inputTokens + u.outputTokens > 0 { parts.append("\((u.inputTokens + u.outputTokens).compact) tokens") }
+        if let u = task.usage, u.inputTokens + u.outputTokens > 0 { parts.append((u.inputTokens + u.outputTokens).tokens) }
         return parts.joined(separator: " · ")
     }
 }
@@ -158,7 +158,7 @@ struct TaskIntro: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let owner = store.bot(task.botId)?.name ?? "the bot"
+        let owner = store.bot(task.botId)?.name.isolated ?? "the bot"
         VStack(spacing: 4) {
             Text(task.startedByUser ? "You started this in the background" : "\(owner) started this in the background")
                 .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
@@ -217,7 +217,7 @@ struct TaskCommandBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "terminal").font(.system(size: 13, weight: .semibold)).foregroundStyle(AcornColor.inkSecondary)
-            Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
+            Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(4).textSelection(.enabled)
             Spacer(minLength: 4)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -230,7 +230,7 @@ struct TaskCommandBar: View {
         case .queued: "The command starts when a place is free."
         case .running, .waiting: "The command is running. Its output shows here."
         case .done: "The command has ended."
-        case .failed: task.exitCode.map { "The command ended with code \($0)." } ?? "The command failed."
+        case .failed: task.exitCode.map { "The command ended with code \($0)." } ?? task.error ?? "The command failed."
         case .stopped: "The command was stopped."
         }
     }

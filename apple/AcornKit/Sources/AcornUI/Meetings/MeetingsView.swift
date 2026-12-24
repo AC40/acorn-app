@@ -103,7 +103,7 @@ struct MeetingsView: View {
         // On the Mac the search is on the page; the iPhone has it in the bar.
         if !meetings.meetings.isEmpty || isSearching {
             HStack(spacing: 8) {
-                SearchField("Search meetings and what was said", text: $query).focused($searchFocused).frame(maxWidth: 340)
+                SearchField("Search meetings and what was said", text: $query).focused($searchFocused).frame(maxWidth: textScaled(340))
                     .onKeyPress(.downArrow) { mark(1) }
                     .onKeyPress(.upArrow) { mark(-1) }
                     .onSubmit { openMarked() }
@@ -553,8 +553,8 @@ private struct UpcomingRow: View {
         HStack(spacing: 8) {
             if event.willJoin {
                 MeetingBotMenu(title: "Bot for this call", botId: Binding(get: { event.botId.isEmpty ? store.notesBotId : event.botId }, set: { plan(.send, bot: $0) }))
-                Text("joins").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                Button("Skip") { plan(.skip) }.buttonStyle(.acornSecondary(small: true))
+                Text("joins").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize()
+                Button("Skip") { plan(.skip) }.buttonStyle(.acornSecondary(small: true)).fixedSize()
                     .accessibilityLabel("Skip \(event.title)")
             } else {
                 if event.plan == .skip, event.auto { Text("Skipped").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary) }
@@ -562,7 +562,9 @@ private struct UpcomingRow: View {
                     .accessibilityLabel("Send a bot to \(event.title)")
             }
         }
-        .fixedSize()
+        // A long name of a bot gets shorter; the title and Skip stay.
+        .frame(maxWidth: narrow ? .infinity : 260, alignment: narrow ? .leading : .trailing)
+        .fixedSize(horizontal: !narrow && !event.willJoin, vertical: false)
     }
 
     private var facts: String {
@@ -598,7 +600,7 @@ private struct PlannedRow: View {
     }
 }
 
-/// "in 12 min", "Today 15:30", "Tomorrow 09:00", "Fri 14:00".
+/// "in 12 min", "Today 15:30", "Tomorrow 09:00", "Fri 14:00", "Wed, Jan 13 14:00".
 enum UpcomingTime {
     static func words(_ d: Date, now: Date = Date()) -> String {
         let s = d.timeIntervalSince(now)
@@ -608,7 +610,10 @@ enum UpcomingTime {
         let c = Calendar.current
         if c.isDate(d, inSameDayAs: now) { return "Today \(clock)" }
         if let t = c.date(byAdding: .day, value: 1, to: now), c.isDate(d, inSameDayAs: t) { return "Tomorrow \(clock)" }
-        return d.formatted(.dateTime.weekday(.abbreviated)) + " " + clock
+        if s < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated)) + " " + clock }
+        // Further away a weekday alone would read as this week.
+        let day = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day()
+        return d.formatted(c.isDate(d, equalTo: now, toGranularity: .year) ? day : day.year()) + " " + clock
     }
 }
 

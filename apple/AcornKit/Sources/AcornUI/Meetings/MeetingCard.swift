@@ -29,7 +29,7 @@ struct MeetingCardView: View {
                         }
                         if !deleted, let words = words(m) {
                             Text(words).font(.acornCallout).foregroundStyle(m.state == .failed ? AcornColor.rust : AcornColor.inkSecondary)
-                                .lineLimit(4).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                                .lineLimit(m.state == .failed ? nil : 4).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                                 .transition(.opacity)
                         }
                         let actions = live?.notes.actions.count ?? data.actions ?? 0

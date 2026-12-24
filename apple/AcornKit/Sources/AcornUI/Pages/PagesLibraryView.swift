@@ -147,7 +147,7 @@ struct PageRow: View {
             SymbolTile(page.format == .html ? "macwindow" : "doc.richtext", tint: AcornColor.sky)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.title).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
-                Text([bot?.name, "Updated " + PageTime.short(page.updatedAt)].compactMap { $0 }.joined(separator: " · "))
+                Text([bot?.name.isolated, "Updated " + PageTime.short(page.updatedAt)].compactMap { $0 }.joined(separator: " · "))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
                 if !page.excerpt.isEmpty {
                     Text(page.excerpt.replacingOccurrences(of: "\n", with: " · "))

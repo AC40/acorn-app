@@ -38,6 +38,10 @@ struct ApprovalStackCard: View {
     @State private var working: Set<String> = []
     @State private var confirming = false
     @State private var error: AcornError?
+    /// Lines of a preview that do not fit in its row, and the requests whose
+    /// whole text was on screen.
+    @State private var hiddenLines: [String: Int] = [:]
+    @State private var seen: Set<String> = []
 
     /// Yes and no lie side by side: a thumb needs more room than a pointer.
     #if os(iOS)
@@ -95,7 +99,7 @@ struct ApprovalStackCard: View {
         let isOpen = open == a.id
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                Button { Motion.toggle(opening: !isOpen) { open = isOpen ? nil : a.id } } label: {
+                Button { toggle(a) } label: {
                     HStack(alignment: .top, spacing: 7) {
                         Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
                             .rotationEffect(.degrees(isOpen ? 90 : 0)).padding(.top, 4)
@@ -104,8 +108,10 @@ struct ApprovalStackCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             if !isOpen {
                                 if let p = a.extraPreview {
-                                    Text(p.replacingOccurrences(of: "\n", with: " ")).font(.acornMono).foregroundStyle(AcornColor.inkSecondary)
-                                        .lineLimit(4).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
+                                    ClampedPreview(text: p) { hiddenLines[a.id] = $0 }
+                                    if let n = hiddenLines[a.id], n > 0 {
+                                        Text("\(n.formatted()) more \(n == 1 ? "line" : "lines")").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.accent)
+                                    }
                                 }
                                 if !a.warnings.isEmpty || a.risk == .high { ApprovalWarnings(request: a) }
                             }
@@ -120,11 +126,20 @@ struct ApprovalStackCard: View {
                     ProgressView().controlSize(.small).frame(width: Self.target * 2 + 2, height: Self.target)
                 } else if !isOpen {
                     HStack(spacing: 2) {
-                        Button { decide([a], .allowOnce) } label: { Image(systemName: "checkmark").foregroundStyle(AcornColor.moss) }
-                            .buttonStyle(.acornIcon(size: Self.target))
-                            .keyboardShortcut(first ? keys.combo(for: .approve)?.keyboardShortcut : nil)
-                            .help(first ? hint("Allow once", .approve) : "Allow once")
-                            .accessibilityLabel("Allow once: \(a.wish)")
+                        if isUnread(a) {
+                            // Nobody allows what they could not read.
+                            Button { toggle(a) } label: { Image(systemName: "eye") }
+                                .buttonStyle(.acornIcon(size: Self.target))
+                                .keyboardShortcut(first ? keys.combo(for: .approve)?.keyboardShortcut : nil)
+                                .help("Read all of it, then allow it")
+                                .accessibilityLabel("Read all of it: \(a.wish)")
+                        } else {
+                            Button { decide([a], .allowOnce) } label: { Image(systemName: "checkmark").foregroundStyle(AcornColor.moss) }
+                                .buttonStyle(.acornIcon(size: Self.target))
+                                .keyboardShortcut(first ? keys.combo(for: .approve)?.keyboardShortcut : nil)
+                                .help(first ? hint("Allow once", .approve) : "Allow once")
+                                .accessibilityLabel("Allow once: \(a.wish)")
+                        }
                         Button { decide([a], .deny) } label: { Image(systemName: "xmark").foregroundStyle(AcornColor.rust) }
                             .buttonStyle(.acornIcon(size: Self.target))
                             .keyboardShortcut(first ? keys.combo(for: .deny)?.keyboardShortcut : nil)
@@ -145,10 +160,20 @@ struct ApprovalStackCard: View {
         .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
+    private func isUnread(_ a: ApprovalRequest) -> Bool { (hiddenLines[a.id] ?? 0) > 0 && !seen.contains(a.id) }
+
+    private func toggle(_ a: ApprovalRequest) {
+        let opening = open != a.id
+        Motion.toggle(opening: opening) { open = opening ? a.id : nil }
+        if opening { seen.insert(a.id) }
+    }
+
     private func hint(_ text: String, _ action: AppAction) -> String { keys.combo(for: action).map { "\(text) (\($0.display))" } ?? text }
 
     @ViewBuilder private func foot(_ left: [ApprovalRequest]) -> some View {
-        let mix = ApprovalMix.warning(left)
+        let unread = left.count(where: isUnread)
+        let mix = [ApprovalMix.warning(left), unread == 0 ? nil : "You have not read all of \(unread == 1 ? "one request" : "\(unread) requests")."]
+            .compactMap { $0 }.joined(separator: " ").nonEmpty
         VStack(alignment: .leading, spacing: 8) {
             if let mix {
                 Label(mix, systemImage: "exclamationmark.triangle.fill")
@@ -156,7 +181,7 @@ struct ApprovalStackCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if left.count > 1 {
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     if confirming && mix != nil {
                         Button("Yes, Allow All \(left.count)") { decide(left, .allowOnce) }.buttonStyle(.acornPrimary(small: true, danger: true))
                         Button("Back") { confirming = false }.buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction)
@@ -197,5 +222,29 @@ struct ApprovalStackCard: View {
             error = failed
             if failed != nil { Haptics.error() } else if decision == .deny { Haptics.warning() } else { Haptics.success() }
         }
+    }
+}
+
+/// The first lines of a command or a text, and how many lines do not show.
+private struct ClampedPreview: View {
+    var text: String
+    var onHidden: (Int) -> Void
+    @State private var shown: CGFloat = 0
+    @State private var whole: CGFloat = 0
+    private static let lines = 4
+
+    var body: some View {
+        Text(text).font(.acornMono).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.leading)
+            .lineLimit(Self.lines).fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0; tell() }
+            .background(alignment: .top) {
+                Text(text).font(.acornMono).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { whole = $0; tell() }
+            }
+    }
+
+    private func tell() {
+        guard shown > 0, whole > 0 else { return }
+        onHidden(max(0, Int(((whole - shown) / (shown / CGFloat(Self.lines))).rounded())))
     }
 }

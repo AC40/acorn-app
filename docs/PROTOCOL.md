@@ -686,7 +686,7 @@ A page can own **collections**: tables with typed columns, whose rows the bot ch
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/pages/{id}/data` | `{collections: [Collection], actions: [PageAction], problem?}`. Deleted collections (`deleted: true`) come last; undo brings them back. An older server answers 404. |
-| GET | `/api/pages/{id}/data/{name}` | `{collection, rows: [CollectionRow]}`: all rows in the user's order. `{name}` is the name or id; only collections of this page are found (404 `no_data`). |
+| GET | `/api/pages/{id}/data/{name}` | `{collection, rows: [CollectionRow]}`: all rows in the user's order; `?limit=200` sends only the first ones (`collection.rowCount` counts all). `{name}` is the name or id; only collections of this page are found (404 `no_data`). |
 | DELETE | `/api/pages/{id}/data/{name}` | deletes the collection → `PageDataEvent` |
 | POST | `/api/pages/{id}/data/{name}/rows` | `{rows: [{id?, cells, after?, first?}], via?}` → `PageDataEvent`. `cells`: column id or name → value. `id` (6 to 32 lowercase letters and digits) makes a repeated request add the row once. |
 | PATCH | `/api/pages/{id}/data/{name}/rows` | `{rows: [{id, version?, cells?, after?, before?, first?}], via?}` → `PageDataEvent`. Changes the named cells, and moves the row. With `version`, a cell that changed after that version gives 409 `edit_conflict` and nothing is stored; changes of other cells of the row are no conflict. 409 `row_gone`: the row was deleted. |

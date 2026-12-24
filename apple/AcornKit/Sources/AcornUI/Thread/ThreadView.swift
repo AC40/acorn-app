@@ -159,7 +159,7 @@ public struct ThreadView: View {
                         HStack(spacing: 8) {
                             TypingDots()
                             if group != nil {
-                                Text(bot.status.detail.map { "\(typing.name) · \($0)" } ?? typing.name)
+                                Text(bot.status.detail.map { "\(typing.name.isolated) · \($0)" } ?? typing.name)
                                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                             } else if let detail = typingStatus(thread)?.detail {
                                 Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)

@@ -30,7 +30,8 @@ extension Channel {
         switch kind {
         case .telegram:
             guard let t = telegram, !t.chats.isEmpty else { return "No chat linked yet" }
-            return "Linked with " + t.chats.map { $0.name.isEmpty ? "chat \($0.id)" : $0.name }.joined(separator: ", ")
+            let first = t.chats[0].name.isEmpty ? "chat \(t.chats[0].id)" : t.chats[0].name
+            return "Linked with " + first + (t.chats.count > 1 ? " and \((t.chats.count - 1).formatted()) more" : "")
         case .email:
             guard let e = email else { return "Email" }
             return "Zoho Mail · " + e.accountAddress
@@ -187,7 +188,7 @@ struct ChannelCard: View {
                 ForEach(store.bots) { b in Text(b.name).tag(b.id) }
                 if store.bot(c.botId) == nil { Text("Deleted bot").tag(c.botId) }
             }
-            .labelsHidden().fixedSize()
+            .labelsHidden().lineLimit(1)
             .accessibilityIdentifier("channels.bot")
         }
     }

@@ -798,12 +798,11 @@ struct TurnSummaryView: View {
     static func parts(_ data: TurnSummaryData, display: ThreadDisplay, modelName: (Brain) -> String) -> [String] {
         var p: [String] = []
         if display.summaryTime {
-            let s = Double(data.durationMs) / 1000
-            p.append(s < 60 ? String(format: s < 10 ? "%.1fs" : "%.0fs", s) : "\(Int(s) / 60)m \(Int(s) % 60)s")
+            p.append(DurationWords.short(Double(data.durationMs) / 1000))
         }
-        if display.summaryTools, data.toolCalls > 0 { p.append("\(data.toolCalls) tool\(data.toolCalls == 1 ? "" : "s")") }
+        if display.summaryTools, data.toolCalls > 0 { p.append(data.toolCalls.counted("tool")) }
         if display.summaryModel, let brain = data.brain { p.append(modelName(brain)) }
-        if display.summaryTokens, let u = data.usage { p.append("\((u.inputTokens + u.outputTokens).compact) tokens") }
+        if display.summaryTokens, let u = data.usage { p.append((u.inputTokens + u.outputTokens).tokens) }
         return p
     }
 }

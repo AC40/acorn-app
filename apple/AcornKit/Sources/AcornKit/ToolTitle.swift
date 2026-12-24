@@ -14,6 +14,11 @@ public enum ToolTitle {
 
     public static func display(title: String, server: String?, tool: String?) -> Display {
         guard let tool, !tool.isEmpty else {
+            // "mcp__github__create_issue": a tool of a connection as some agents write it.
+            if title.hasPrefix("mcp__") {
+                let parts = title.dropFirst(5).components(separatedBy: "__")
+                if parts.count > 1, !parts[0].isEmpty { return display(title: "", server: parts[0], tool: parts.dropFirst().joined(separator: "_")) }
+            }
             // An agent's own tool. A few have names only the agent understands.
             return Display(title: builtIn[title] ?? title, subtitle: nil)
         }

@@ -6,11 +6,16 @@ extension BotContext {
 
     /// "164k of 200k tokens".
     var words: String {
-        guard let windowTokens else { return "\(usedTokens.compact) tokens" }
+        guard let windowTokens, windowTokens > 0 else { return usedTokens.tokens }
         return "\(usedTokens.compact) of \(windowTokens.compact) tokens"
     }
 
-    var percent: String? { share.map { "\(Int(($0 * 100).rounded()))%" } }
+    /// More than 100 % when the brain counts more than its window: the words
+    /// beside it say the same.
+    var percent: String? {
+        guard let windowTokens, windowTokens > 0 else { return nil }
+        return "\(Int((Double(usedTokens) / Double(windowTokens) * 100).rounded()))%"
+    }
 
     var tint: Color {
         switch share ?? 0 {

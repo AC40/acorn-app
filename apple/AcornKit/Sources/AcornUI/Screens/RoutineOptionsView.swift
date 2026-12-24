@@ -181,7 +181,7 @@ extension Routine {
     var endedText: String? {
         guard !enabled, endedAt != nil else { return nil }
         switch endedReason {
-        case .runs: return maxRuns.map { $0 == 1 ? "Ended after its run" : "Ended after \($0) runs" } ?? "Ended after its last run"
+        case .runs: return maxRuns.map { $0 == 1 ? "Ended after its run" : "Ended after \($0.formatted()) runs" } ?? "Ended after its last run"
         default: return "Ended: its last day is over"
         }
     }
@@ -190,7 +190,7 @@ extension Routine {
         guard let m = missedRuns, m.count > 0 else { return nil }
         let last = Calendar.current.isDateInToday(m.last) ? m.last.formatted(date: .omitted, time: .shortened)
             : m.last.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-        return m.count == 1 ? "Missed a run: \(last)" : "Missed \(m.count) runs, the last: \(last)"
+        return m.count == 1 ? "Missed a run: \(last)" : "Missed \(m.count.formatted()) runs, the last: \(last)"
     }
 
     var pausedText: String? {

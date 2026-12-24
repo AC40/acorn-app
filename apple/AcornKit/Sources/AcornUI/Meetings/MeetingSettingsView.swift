@@ -319,7 +319,7 @@ struct MeetingSettingsView: View {
 
     private func storage(_ setup: MeetingSetup) -> some View {
         SettingsGroup("Sound files") {
-            SettingsRow(title: "Used on the server", subtitle: setup.storage.meetings == 1 ? "1 meeting" : "\(setup.storage.meetings) meetings") {
+            SettingsRow(title: "Used on the server", subtitle: setup.storage.meetings.counted("meeting")) {
                 Text(ByteCountFormatter.string(fromByteCount: Int64(setup.storage.bytes), countStyle: .file)).font(.acornCallout.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
             }
             RowDivider()

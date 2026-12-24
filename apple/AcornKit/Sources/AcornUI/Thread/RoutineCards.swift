@@ -90,7 +90,7 @@ struct SignInCard: View {
         case .waiting: card
         case .done:
             RoutineCardLine(symbol: "checkmark", tint: AcornColor.moss,
-                            text: "Signed in to \(name) again" + (data.resumed ? (data.routineName.map { " · \($0) runs again" } ?? " · \(bot.name) goes on") : ""),
+                            text: "Signed in to \(name) again" + (data.resumed ? (data.routineName.map { " · \($0) runs again" } ?? " · \(bot.name.isolated) goes on") : ""),
                             routineId: data.routineId)
         case .dismissed:
             RoutineCardLine(symbol: "minus", tint: AcornColor.inkTertiary, text: "\(bot.name) went on without \(name)", routineId: data.routineId)
@@ -165,7 +165,7 @@ struct RoutineSuggestionCard: View {
 
     private var card: some View {
         let r = data.routine
-        return RoutineCardFrame(symbol: "clock.arrow.circlepath", tint: AcornColor.sky, line: "\(bot.name) suggests a routine", title: r.name, date: item.createdAt) {
+        return RoutineCardFrame(symbol: "clock.arrow.circlepath", tint: AcornColor.sky, line: "\(bot.name.isolated) suggests a routine", title: r.name, date: item.createdAt) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(([data.whenText] + words).filter { !$0.isEmpty }.joined(separator: " · "), systemImage: r.triggers?.first?.type.symbol ?? "calendar.badge.clock")
                     .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)

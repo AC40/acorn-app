@@ -155,7 +155,13 @@ public final class PageTableStore: Identifiable {
     /// In the table's own order.
     public private(set) var rows: [PageDataRow] = []
     public private(set) var isLoaded = false
+    /// The first rows of a long table are here, the others on their way.
+    public private(set) var isPartial = false
     public private(set) var error: AcornError?
+    /// How many rows the table has, also before all are here.
+    public var count: Int { isLoaded ? rows.count : max(rows.count, info.rowCount) }
+    /// A table longer than this shows its first rows before the others are read.
+    static let long = 500, firstRows = 200
     /// Goes up when the rows or columns change (for caches).
     public private(set) var stamp = 0
 
@@ -214,11 +220,18 @@ public final class PageTableStore: Identifiable {
 
     private func read() async {
         do {
+            if !isLoaded, !isPartial, info.rowCount > Self.long, let c = try? await api.pageTable(pageId, id, limit: Self.firstRows) {
+                info = c.collection
+                base = c.rows
+                isPartial = true
+                rebuild()
+            }
             let c = try await api.pageTable(pageId, id)
             guard c.collection.rev >= info.rev || !isLoaded else { return }
             info = c.collection
             base = c.rows
             isLoaded = true
+            isPartial = false
             error = nil
             let later = waiting.sorted { $0.collection.rev < $1.collection.rev }
             for e in later where e.collection.rev == info.rev + 1 && !e.reload { merge(e) }

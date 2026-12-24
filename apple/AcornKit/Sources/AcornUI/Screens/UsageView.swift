@@ -174,6 +174,7 @@ enum UsageText {
 
     /// "$0.99", "<$0.01", "$0".
     static func money(_ v: Double) -> String {
+        if v <= -0.005 { return "−" + money(-v) }
         if v <= 0 { return "$0" }
         if v < 0.01 { return "<$0.01" }
         if v >= 1000 { return "$" + v.formatted(.number.precision(.fractionLength(0)).locale(dollars)) }
@@ -181,7 +182,7 @@ enum UsageText {
     }
 
     static func balance(_ v: Double, currency: String) -> String {
-        currency.uppercased() == "USD" ? money(v) : "\(v.formatted(.number.precision(.fractionLength(0...1)))) \(currency)"
+        currency.uppercased() == "USD" ? money(v) : "\(v.formatted(.number.precision(.fractionLength(0...1)).locale(dollars))) \(currency)"
     }
 
     /// When a plan window starts again: a time today or tomorrow, a weekday
@@ -229,7 +230,9 @@ struct UsagePlanCard: View {
             switch limits.status {
             case .error:
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(limits.error ?? "Could not read the limits.").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
+                    let error = limits.error ?? "", raw = error.isRawError
+                    Text(raw || error.isEmpty ? "Could not read the limits." : error).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
+                    if raw { Text(error).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(3).truncationMode(.middle).help(error) }
                     if let hint = limits.hint { Text(hint).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -325,6 +328,7 @@ struct UsageBalanceRow: View {
     private var detail: String {
         let c = balance.currency
         switch (balance.remaining, balance.limit, balance.used) {
+        case let (r?, _, _) where r <= -0.005: return "\(UsageText.balance(-r, currency: c)) overdrawn"
         case let (r?, l?, _): return "\(UsageText.balance(r, currency: c)) left of \(UsageText.balance(l, currency: c))"
         case let (r?, nil, _): return "\(UsageText.balance(r, currency: c)) left"
         case let (nil, l?, u?): return "\(UsageText.balance(u, currency: c)) used of \(UsageText.balance(l, currency: c))"
@@ -447,7 +451,7 @@ struct UsageChart: View {
                 Text("Tokens per day").acornSectionLabel()
                 Spacer()
                 if let d = selectedDay, let day = d.day(in: report.zone) {
-                    Text("\(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())): \(d.totals.totalTokens.compact) tokens"
+                    Text("\(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())): \(d.totals.totalTokens.tokens)"
                          + (d.totals.costUsd > 0 ? " · \(UsageText.money(d.totals.costUsd))" : ""))
                         .font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
                         .transition(.opacity)
@@ -562,7 +566,7 @@ struct UsageBreakdown: View {
                     }
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text("\(g.totals.totalTokens.compact) tokens").font(.acornCallout.monospacedDigit()).foregroundStyle(AcornColor.ink)
+                        Text(g.totals.totalTokens.tokens).font(.acornCallout.monospacedDigit()).foregroundStyle(AcornColor.ink)
                         Text(cost(g)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
                     }
                 }

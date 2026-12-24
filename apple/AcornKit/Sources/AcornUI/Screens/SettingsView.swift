@@ -386,7 +386,7 @@ struct ServerSettings: View {
                     if idx > 0 { RowDivider(inset: 52) }
                     SettingsRow(icon: d.platform == .ios ? "iphone" : d.platform == .macos ? "laptopcomputer" : "terminal",
                                 iconTint: d.online ? AcornColor.moss : AcornColor.inkTertiary,
-                                title: d.name + (d.id == store.deviceId ? " (this device)" : ""),
+                                title: (d.name.isEmpty ? "Unnamed device" : d.name) + (d.id == store.deviceId ? " (this device)" : ""),
                                 subtitle: d.online ? "Online" : "Last seen " + (d.lastSeenAt?.formatted(.relative(presentation: .named)) ?? "never")) {
                         if d.id != store.deviceId {
                             Button("Remove…") { removing = d }

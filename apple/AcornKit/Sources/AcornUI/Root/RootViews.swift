@@ -104,6 +104,10 @@ public struct MacMainView: View {
     @State private var windowSize = CGSize(width: 1240, height: 820)
     private var windowWidth: CGFloat { windowSize.width }
     private var inspectorFits: Bool { windowWidth >= 1040 }
+    /// For the title of a chat: the window without the sidebar and the buttons beside it.
+    private var titleRoom: CGFloat { max(120, windowWidth - 400) }
+    /// The faces of a group stand beside its title: not where they would reach the panel or the buttons.
+    private func facesFit(_ count: Int) -> Bool { windowWidth - 270 - (showsPanel ? 370 : 120) >= 400 + CGFloat(count) * 18 }
     /// A task's thread is wider than the details.
     private var taskFits: Bool { windowWidth >= 1140 }
     /// Below this the sidebar hides itself, so that a page keeps a readable
@@ -220,6 +224,9 @@ public struct MacMainView: View {
             .background(app.showsSidePanel ? AcornColor.accentSoft : .clear, in: Capsule())
     }
 
+    /// Larger text needs a wider side panel; not as much wider as the text.
+    private static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
+
     /// A bot or a group is open: it has a side panel.
     private var hasDetails: Bool { app.selectedBot != nil || app.selectedGroup != nil }
 
@@ -315,7 +322,7 @@ public struct MacMainView: View {
                             // click shows or hides its details. In a window too narrow
                             // for the side panel the same details open as a sheet.
                             ToolbarItem(placement: .principal) {
-                                Button { titleClicked(bot) } label: { MacThreadTitle(bot: bot) }
+                                Button { titleClicked(bot) } label: { MacThreadTitle(bot: bot, room: titleRoom) }
                                     .help(inspectorFits ? AppAction.details.hint(app.showsSidePanel ? "Hide details" : "Show details") : AppAction.botSettings.hint("Bot settings"))
                                     .contextMenu { ChatMenuItems(chat: .bot(bot)) }
                                     .accessibilityIdentifier("thread.title")
@@ -341,12 +348,12 @@ public struct MacMainView: View {
                         .toolbar {
                             ToolbarItem(placement: .principal) {
                                 HStack(spacing: 10) {
-                                    Button { groupTitleClicked(group) } label: { MacGroupTitle(group: group) }
+                                    Button { groupTitleClicked(group) } label: { MacGroupTitle(group: group, room: titleRoom) }
                                         .help(inspectorFits ? AppAction.details.hint(app.showsSidePanel ? "Hide details" : "Show details") : "Edit group")
                                         .contextMenu { ChatMenuItems(chat: .group(group)) }
                                         .accessibilityIdentifier("thread.title")
                                     // Each face opens that bot's own chat.
-                                    MemberFaces(group: group)
+                                    if facesFit(store.members(of: group).count) { MemberFaces(group: group) }
                                 }
                             }
                             if inspectorFits {
@@ -382,9 +389,9 @@ public struct MacMainView: View {
             if let panel = app.panel {
                 PanelView(content: panel).inspectorColumnWidth(min: 340, ideal: 420, max: 680)
             } else if let bot = app.selectedBot {
-                BotInspector(bot: bot).acornSidePane().inspectorColumnWidth(min: 280, ideal: 300, max: 380)
+                BotInspector(bot: bot).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
             } else if let group = app.selectedGroup {
-                GroupInspector(group: group).acornSidePane().inspectorColumnWidth(min: 280, ideal: 300, max: 380)
+                GroupInspector(group: group).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
             }
         }
         // Going from a page to a bot shows the inspector at once; sliding it
@@ -420,21 +427,39 @@ public struct MacMainView: View {
     }
 }
 
+/// What a chat does, behind its name in the toolbar: words or nothing. A long
+/// name must not leave one letter of it.
+struct TitleStatus: View {
+    var text: String
+    var tint: Color
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text)
+            Text(text).frame(minWidth: textScaled(72), idealWidth: textScaled(72), alignment: .leading)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .font(.acornCaption).foregroundStyle(tint).lineLimit(1)
+    }
+}
+
 /// The thread's title in the toolbar: the bot's face and name, and what it
 /// is doing when that is more than waiting for you.
 struct MacThreadTitle: View {
     var bot: Bot
+    /// Room in the toolbar. An item that does not fit there goes into the ">>" menu.
+    var room: CGFloat = 360
 
     var body: some View {
         HStack(spacing: 7) {
             BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
                 .frame(width: textScaled(22), height: textScaled(22))
-            Text(bot.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+            Text(bot.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).layoutPriority(1)
             if let status {
-                Text(status).font(.acornCaption).foregroundStyle(statusTint).lineLimit(1)
+                TitleStatus(text: status, tint: statusTint)
             }
         }
-        .frame(maxWidth: 320)
+        .frame(maxWidth: min(360, room))
         .fixedSize()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -591,6 +616,7 @@ struct SidebarLabel: View {
 }
 
 struct Sidebar: View {
+    @Environment(\.macWindowSize) private var windowSize
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @FocusState private var focus: Part?
@@ -663,8 +689,8 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .scrollDisabled(true)
-        .frame(height: Self.libraryHeight(target), alignment: .top)
+        .scrollDisabled(Self.libraryHeight(target) <= libraryRoom)
+        .frame(height: min(Self.libraryHeight(target), libraryRoom), alignment: .top)
         .focused($focus, equals: .library)
         .onKeyPress(.upArrow) {
             guard app.selection == prefs.visible.first, let last = topItems.last else { return .ignored }
@@ -673,6 +699,9 @@ struct Sidebar: View {
             return .handled
         }
     }
+
+    /// The bots keep the larger part of the sidebar; what is left out of the library scrolls.
+    private var libraryRoom: CGFloat { TextScale.current == 1 ? .infinity : max(160, windowSize.height * 0.38) }
 
     /// Rows and section titles at the standard sidebar size: a row is 32
     /// points, the first title 26, a later title 36 (it keeps a gap above).

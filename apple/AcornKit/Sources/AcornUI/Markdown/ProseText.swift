@@ -550,8 +550,16 @@ enum ProseBuilder {
             let line = NSMutableAttributedString()
             if let marker {
                 style.firstLineHeadIndent = indent - marker.width - Marker.gap
-                style.tabStops = [NSTextTab(textAlignment: .right, location: indent - Marker.gap), NSTextTab(textAlignment: .left, location: indent)]
-                line.append(marker.text)
+                if text.string.startsRightToLeft {
+                    // Counted from the right edge there. The marker's first tab
+                    // would jump past its place and push the words to the next line.
+                    style.baseWritingDirection = .rightToLeft
+                    style.tabStops = [NSTextTab(textAlignment: .natural, location: indent)]
+                    line.append(marker.text.attributedSubstring(from: NSRange(location: 1, length: marker.text.length - 1)))
+                } else {
+                    style.tabStops = [NSTextTab(textAlignment: .right, location: indent - Marker.gap), NSTextTab(textAlignment: .left, location: indent)]
+                    line.append(marker.text)
+                }
             }
             line.append(text)
             if out.length > 0 {
