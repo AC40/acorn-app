@@ -33,11 +33,27 @@ struct DesignSnapshots {
     }
 
     @Test func mark() async {
-        await Snapshot.record("mark", size: CGSize(width: 560, height: 300)) {
+        await Snapshot.record("mark", size: CGSize(width: 680, height: 300)) {
             HStack(spacing: 30) {
                 AcornAppIcon(style: .iOS).frame(width: 180, height: 180).clipShape(RoundedRectangle(cornerRadius: 40, style: .continuous))
                 AcornAppIcon(style: .macOS).frame(width: 200, height: 200)
-                AcornMark().frame(width: 64, height: 64)
+                VStack(spacing: 14) {
+                    AcornMark().frame(width: 110, height: 110)
+                    HStack(spacing: 14) {
+                        AcornMark(showsFace: false).frame(width: 72, height: 72)
+                        AcornMark().frame(width: 40, height: 40)
+                        AcornMark().frame(width: 22, height: 22)
+                    }
+                    #if os(macOS)
+                    HStack(spacing: 14) {
+                        Image(nsImage: AcornGlyph.plain)
+                        Image(nsImage: AcornGlyph.waiting)
+                        Image(nsImage: AcornGlyph.plain).resizable().frame(width: 54, height: 54)
+                        Image(nsImage: AcornGlyph.waiting).resizable().frame(width: 54, height: 54)
+                    }
+                    .foregroundStyle(AcornColor.ink)
+                    #endif
+                }
             }
         }
     }

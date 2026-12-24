@@ -582,15 +582,14 @@ public struct MenuBarContent: View {
     private var quickKey: QuickKey { QuickMessageCenter.shared.key }
 }
 
-/// The menu bar icon: a leaf, filled when something needs you.
+/// The menu bar icon: the acorn, with a dot when something needs you.
 public struct MenuBarLabel: View {
     @Environment(AppModel.self) private var app
     public init() {}
     public var body: some View {
         let hides = app.isLocked && app.system?.lock.hidesOutside == true
         let count = hides ? 0 : app.store?.pendingApprovals.count ?? 0
-        Image(systemName: count > 0 ? "leaf.circle.fill" : "leaf")
-            .symbolRenderingMode(.hierarchical)
+        Image(nsImage: count > 0 ? AcornGlyph.waiting : AcornGlyph.plain)
             .accessibilityLabel(count > 0 ? "Acorn, \(count) approvals" : "Acorn")
     }
 }

@@ -41,6 +41,20 @@ extension TangramFigure {
     /// `scale` is the number of pixels in a point.
     public func draw(in c: CGContext, side: Double, scale: Double) { draw(in: c, side: side, scale: scale, shadows: nil) }
 
+    /// The tiles as flat shapes, back to front, in the same square: for a glyph in one color.
+    public func outlines(side: Double) -> [CGPath] {
+        let k = side / 2 / radius
+        return order.map { tile in
+            let p = pieces[tile.rawValue], co = cos(p.a), sn = sin(p.a), path = CGMutablePath()
+            path.addLines(between: Tile.corners[tile.rawValue].map {
+                CGPoint(x: side / 2 + (p.x + $0.x * co - $0.y * p.f * sn - center.x) * k,
+                        y: side / 2 - (p.y + $0.x * sn + $0.y * p.f * co - center.y) * k)
+            })
+            path.closeSubpath()
+            return path
+        }
+    }
+
     func draw(in c: CGContext, side: Double, scale: Double, shadows: TangramShadows?) {
         let k = side / 2 / radius, small = side < 44, pixel = 1 / max(1, scale)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -81,9 +95,20 @@ extension TangramFigure {
 
             // The soft shadow, a little lower than the tile.
             c.saveGState()
+            if shadows == nil, k * scale > 75 {
+                // A very large picture (the app icon): layers would show as rings,
+                // so this one time a real blur. The tile itself covers what casts it.
+                c.translateBy(x: wall.x, y: wall.y)
+                c.setShadow(offset: .zero, blur: 0.34 * k * scale, color: TangramColor(0.12, 0.07, 0.03).cg(0.42))
+                c.setFillColor(color.mixed(.deep, 0.4).cg())
+                c.addPath(face)
+                c.fillPath()
+                c.restoreGState()
+                c.saveGState()
+            }
             c.translateBy(x: wall.x, y: wall.y + 0.06 * k)
             c.concatenate(CGAffineTransform(a: co * k, b: -sn * k, c: -p.f * sn * k, d: -p.f * co * k, tx: px * k, ty: -py * k))
-            if let shadows, !small { shadows.draw(i, in: c) } else { TangramShadows.paint(i, in: c, steps: small ? 1 : 8) }
+            if let shadows, !small { shadows.draw(i, in: c) } else if k * scale <= 75 { TangramShadows.paint(i, in: c, steps: small ? 1 : 8) }
             c.restoreGState()
 
             // The edge of the tile: one wall for each side.
@@ -111,7 +136,7 @@ extension TangramFigure {
                 c.strokePath()
             }
 
-            for (j, e) in eyes.enumerated() where e.tile == i && e.shown > 0 {
+            for (j, e) in eyes.enumerated() where showsEyes && e.tile == i && e.shown > 0 {
                 var q = at(e.u, e.v)
                 q.x += gaze.x * 0.07 * k
                 q.y -= gaze.y * 0.07 * k

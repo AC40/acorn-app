@@ -121,6 +121,8 @@ public struct TangramFigure: Sendable {
     public var level = 0.0
     /// Where the pointer is, -1…1. The eyes look there and the tiles tilt.
     public var pointer = SIMD2<Double>(0, 0)
+    /// Off for a picture that must not have a face.
+    public var showsEyes = true
     /// A tile the user holds, at this place.
     var held: (tile: Int, at: SIMD2<Double>)?
     /// Small motions at rest: 0 none, 1 all.
