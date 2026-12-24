@@ -1,0 +1,14 @@
+#cloud-config
+# A server with Acorn on it, ready by itself. Paste this as "user data" (also
+# called "cloud config") when you make a machine with Ubuntu 24.04 or newer at
+# Hetzner, DigitalOcean, AWS or another provider. Its firewall must let in the
+# ports 80 and 443 (TCP), and for calls 7881 (TCP) and 7882 (UDP).
+#
+# After about two minutes, get the link that connects the first device:
+#   ssh root@<address> acorn pair --link 72h
+runcmd:
+  - - bash
+    - -c
+    - >-
+      curl -fsSL --retry 5 https://github.com/AC40/acorn-app/releases/latest/download/install.sh |
+      ACORN_DOMAIN=auto ACORN_AUTO_UPDATE=1 bash > /var/log/acorn-install.log 2>&1

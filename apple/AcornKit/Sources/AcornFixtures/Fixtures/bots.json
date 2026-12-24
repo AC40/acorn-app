@@ -1,0 +1,247 @@
+[
+  {
+    "id": "bot_pip",
+    "handle": "pip",
+    "name": "Pip",
+    "role": "Personal assistant: mail, calendar, errands",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#F6A66B",
+        "#E0603F",
+        "#FFD38A"
+      ],
+      "seed": 4242
+    },
+    "instructions": "You are Pip. Personal assistant: mail, calendar, errands. Be warm, brief and useful.",
+    "brain": {
+      "kind": "acp",
+      "agentId": "claude-acp",
+      "model": "claude-opus-5-5",
+      "options": {
+        "effort": "high"
+      }
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": true,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "approvalPreset": "balanced",
+    "connectionIds": [
+      "conn_github",
+      "conn_gmail",
+      "conn_kernel"
+    ],
+    "secretIds": null,
+    "status": {
+      "state": "waiting_approval",
+      "detail": null,
+      "queueLength": 0,
+      "currentTurnId": "turn_live",
+      "queue": [],
+      "canSteer": false
+    },
+    "threadId": "thr_pip",
+    "createdAt": "2026-11-07T09:41:00.000000Z",
+    "updatedAt": "2026-12-17T09:40:00.000000Z",
+    "unreadCount": 2,
+    "lastItemPreview": "Draft is ready. Want me to send it?",
+    "lastActivityAt": "2026-12-17T09:40:00.000000Z"
+  },
+  {
+    "id": "bot_scout",
+    "handle": "scout",
+    "name": "Scout",
+    "role": "Research: reads everything, cites sources",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#8FB8F2",
+        "#5168D8",
+        "#C7A6FF"
+      ],
+      "seed": 1337
+    },
+    "instructions": "You are Scout. Research: reads everything, cites sources. Be warm, brief and useful.",
+    "brain": {
+      "kind": "acp",
+      "agentId": "codex-acp",
+      "model": "gpt-5.2-codex",
+      "options": {
+        "effort": "medium"
+      }
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "approvalPreset": "balanced",
+    "connectionIds": [
+      "conn_github"
+    ],
+    "secretIds": null,
+    "status": {
+      "state": "working",
+      "detail": "Reading 12 sources…",
+      "queueLength": 1,
+      "currentTurnId": "turn_live",
+      "queue": [
+        "itm_scout_006"
+      ],
+      "canSteer": true
+    },
+    "threadId": "thr_scout",
+    "createdAt": "2026-11-07T09:41:00.000000Z",
+    "updatedAt": "2026-12-17T09:38:00.000000Z",
+    "unreadCount": 0,
+    "lastItemPreview": "Comparing heat pump models",
+    "lastActivityAt": "2026-12-17T09:38:00.000000Z"
+  },
+  {
+    "id": "bot_fern",
+    "handle": "fern",
+    "name": "Fern",
+    "role": "Keeps the home server healthy",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#8BC98A",
+        "#3F8F6B",
+        "#D8EFA0"
+      ],
+      "seed": 77
+    },
+    "instructions": "You are Fern. Keeps the home server healthy. Be warm, brief and useful.",
+    "brain": {
+      "kind": "acp",
+      "agentId": "gemini-cli",
+      "model": "gemini-3-pro"
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "approvalPreset": "autonomous",
+    "connectionIds": [
+      "conn_github"
+    ],
+    "secretIds": null,
+    "status": {
+      "state": "idle",
+      "detail": null,
+      "queueLength": 0,
+      "currentTurnId": null,
+      "queue": [],
+      "canSteer": false
+    },
+    "threadId": "thr_fern",
+    "createdAt": "2026-11-07T09:41:00.000000Z",
+    "updatedAt": "2026-12-17T08:43:00.000000Z",
+    "unreadCount": 0,
+    "lastItemPreview": "All 14 containers healthy. Disk at 61%.",
+    "lastActivityAt": "2026-12-17T08:43:00.000000Z"
+  },
+  {
+    "id": "bot_mabel",
+    "handle": "mabel",
+    "name": "Mabel",
+    "role": "Writes, edits and keeps your voice",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#F7A8C8",
+        "#C2549B",
+        "#FFD0A8"
+      ],
+      "seed": 2024
+    },
+    "instructions": "You are Mabel. Writes, edits and keeps your voice. Be warm, brief and useful.",
+    "brain": {
+      "kind": "api",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5"
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "approvalPreset": "balanced",
+    "connectionIds": [
+      "conn_github"
+    ],
+    "secretIds": null,
+    "status": {
+      "state": "idle",
+      "detail": null,
+      "queueLength": 0,
+      "currentTurnId": null,
+      "queue": [],
+      "canSteer": false
+    },
+    "threadId": "thr_mabel",
+    "createdAt": "2026-11-07T09:41:00.000000Z",
+    "updatedAt": "2026-12-17T06:41:00.000000Z",
+    "unreadCount": 1,
+    "lastItemPreview": "Here's a tighter version of the intro.",
+    "lastActivityAt": "2026-12-17T06:41:00.000000Z"
+  },
+  {
+    "id": "bot_juniper",
+    "handle": "juniper",
+    "name": "Juniper",
+    "role": "Money: budgets, bills, subscriptions",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#F4D06F",
+        "#E39B2D",
+        "#FFF1B8"
+      ],
+      "seed": 555
+    },
+    "instructions": "You are Juniper. Money: budgets, bills, subscriptions. Be warm, brief and useful.",
+    "brain": {
+      "kind": "api",
+      "provider": "openrouter",
+      "model": "moonshotai/kimi-k3"
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "approvalPreset": "careful",
+    "connectionIds": [
+      "conn_github"
+    ],
+    "secretIds": null,
+    "status": {
+      "state": "idle",
+      "detail": null,
+      "queueLength": 0,
+      "currentTurnId": null,
+      "queue": [],
+      "canSteer": false
+    },
+    "threadId": "thr_juniper",
+    "createdAt": "2026-11-07T09:41:00.000000Z",
+    "updatedAt": "2026-12-16T07:41:00.000000Z",
+    "unreadCount": 0,
+    "lastItemPreview": "Two subscriptions renew this week.",
+    "lastActivityAt": "2026-12-16T07:41:00.000000Z"
+  }
+]

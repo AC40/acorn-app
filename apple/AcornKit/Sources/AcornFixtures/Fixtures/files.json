@@ -1,0 +1,42 @@
+[
+  {
+    "name": "bin",
+    "path": "/bin",
+    "isDir": true,
+    "size": 0,
+    "modifiedAt": "2026-12-16T09:41:00.000000Z",
+    "mimeType": null
+  },
+  {
+    "name": "notes",
+    "path": "/notes",
+    "isDir": true,
+    "size": 0,
+    "modifiedAt": "2026-12-17T04:41:00.000000Z",
+    "mimeType": null
+  },
+  {
+    "name": "thursday-plan.md",
+    "path": "/thursday-plan.md",
+    "isDir": false,
+    "size": 1832,
+    "modifiedAt": "2026-12-17T09:35:00.000000Z",
+    "mimeType": "text/markdown"
+  },
+  {
+    "name": "heat-pumps.csv",
+    "path": "/heat-pumps.csv",
+    "isDir": false,
+    "size": 48211,
+    "modifiedAt": "2026-12-17T09:11:00.000000Z",
+    "mimeType": "text/csv"
+  },
+  {
+    "name": "receipt-lume.pdf",
+    "path": "/receipt-lume.pdf",
+    "isDir": false,
+    "size": 92133,
+    "modifiedAt": "2026-12-17T09:39:00.000000Z",
+    "mimeType": "application/pdf"
+  }
+]

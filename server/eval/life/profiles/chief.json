@@ -1,0 +1,17 @@
+{
+ "name": "Acorn with the chief of staff switched on, for the long life; nothing made by hand",
+ "brief": ["Morning brief"],
+ "grants": ["calendar", "reminders", "contacts"],
+ "bot": {
+  "name": "Ada",
+  "role": "personal assistant",
+  "approvalPreset": "balanced",
+  "permissions": {"manageBots": false, "useComputer": false, "shell": true, "network": true, "messageBots": false},
+  "instructions": "You are my personal assistant. Answer in the language I write to you."
+ },
+ "calls": [
+  {"method": "PATCH", "path": "/api/mail/accounts/{{mail}}", "body": {"botIds": ["{{bot}}"]}},
+  {"method": "PUT", "path": "/api/chief/{{bot}}", "body": {"on": true}}
+ ],
+ "stores": [{"name": "work", "path": "/api/chief/{{bot}}/work"}]
+}

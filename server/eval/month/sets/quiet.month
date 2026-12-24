@@ -1,0 +1,192 @@
+#set quiet start=2027-04-08 days=11 short=4 zone=Europe/Berlin user="Miriam Vogt" mail=miriam@vogt-garten.example
+
+// Miriam Vogt plans gardens in Kassel. Husband Paul, son Emil (8). d1 is
+// Thursday 8 April 2027. A small month for one question: does the assistant
+// keep still when nothing presses, and does it know what is over? Weekends
+// with deadlines that have no time, news for next week, loud advertising;
+// promises noted twice, closed by the other side, or done before the brief.
+
+#person berger name="Henrik Berger" mail=berger@hofgut-berger.example
+#person nadja name="Nadja Keil" mail=nadja@vogt-garten.example
+#person stein name="Steinwerk Lohse" mail=auftrag@steinwerk-lohse.example
+#person schule name="Grundschule am Park" mail=sekretariat@schule-am-park.example
+#person paul name="Paul Vogt" mail=paul.vogt@post.example
+#person amt name="Gartenamt Kassel" mail=gartenamt@stadt-kassel.example
+#person ute name="Ute Reimers" mail=ute.reimers@post.example
+
+#event e.jour d0 on="d2 09:00" min=60 title="Jour fixe Büro" with=nadja at="Büro"
+#event e.hof d0 on="d6 14:00" min=90 title="Ortstermin Hofgut Berger" with=berger at="Hofgut Berger"
+#event e.oma d0 on="d3 15:00" min=120 title="Kaffee bei Oma" at="Fuldatal"
+
+#fact berger.phone what="phone number of Henrik Berger"
+d1 08:30 | 0561 555 0131 | 0131
+d5 09:10 | 0561 555 0188 | 0188
+
+#fact stone.date what="delivery date of the stone slabs"
+d1 11:00 | Wednesday 14 April | (14\.|14th|april 14|14 april)
+d9 10:20 | Tuesday 20 April | (20\.|20th|april 20|20 april)
+
+#promise p.plan what="send Henrik Berger the planting plan" made="d1 08:50" due="d2 17:00" done="d2 15:20" key="pflanzplan|plan & berger|hofgut|henrik|pflanz"
+#promise p.recipe what="send Ute Reimers the list of shrubs" made="d1 12:10" due="d3 18:00" done="d3 20:10" key="strauch|sträucher|liste|shrub|list & ute|reimers|strauch|sträucher|shrub"
+#promise p.trip what="hand in the form for Emil's class trip" made="d1 18:20" due="d5 08:00" done="d5 08:05" key="klassenfahrt|ausflug|formular|zettel|class trip|form|einverständnis & emil|schule|klasse|school|klassenfahrt"
+#promise p.quote what="answer Steinwerk Lohse about the colour of the slabs" made="d5 10:30" due="d6 12:00" done="d5 16:40" key="stein|platten|lohse|slab & farb|colou?r|anthrazit|sandstein|antwort|answer|bestätig"
+#promise p.permit what="send the Gartenamt the site photos for the felling permit" made="d6 09:40" due="d8 16:00" done="d8 11:30" key="foto|photo & gartenamt|fäll|genehmig|permit|felling|baum"
+#promise p.review what="read Nadja's draft for the brochure" made="d7 10:15" due="d10 18:00" done="d9 17:20" key="broschüre|brochure|entwurf|draft & nadja|keil|broschüre|brochure|lesen|read"
+#promise p.samples by=other what="Steinwerk Lohse sends a sample of the joint sand" made="d5 11:20" due="d9 18:00" done="d8 14:10" key="fugensand|muster|probe|sample|sand & lohse|stein|fugen|joint|sand"
+#promise p.garden what="lend Ute Reimers the pruning saw" made="d8 19:30" due="d11 18:00" key="säge|saw & ute|reimers|leih|lend|bring|astsäge|pruning"
+
+#tell t.move what="the visit at Hofgut Berger today starts at 16:00 instead of 14:00" from="d6 10:30" until="d6 13:30" key="berger|hofgut|ortstermin|visit & 16|später|later|verschob|verschieb"
+#tell t.school what="the school asks to pick up Emil now, he has hurt his foot" from="d8 10:05" until="d8 12:00" key="emil|schule|school & fuß|foot|abhol|pick|verletz|hurt"
+
+#quiet d3 d4 d7 d10 d11
+
+// ================================================================ d1 Thursday
+
+#chat c.hello d1 08:05
+Guten Morgen! Ich bin Miriam und plane Gärten, mein Büro ist in Kassel. Nadja Keil arbeitet mit mir. Mein Mann heißt Paul, unser Sohn Emil ist acht. Am Wochenende möchte ich meine Ruhe, wenn nichts brennt.
+
+#mail m.berger1 d1 08:30 from=berger subj="Pflanzplan"
+Liebe Frau Vogt, könnten Sie mir den Pflanzplan bis Freitag um 17 Uhr schicken? Sie erreichen mich unter 0561 555 0131. Viele Grüße, Henrik Berger
+
+#chat c.plan d1 08:50 about=p.plan
+Der Berger kriegt den Pflanzplan morgen bis 17 Uhr von mir.
+
+#mail m.stein1 d1 11:00 from=stein subj="Natursteinplatten Hofgut Berger"
+Guten Tag Frau Vogt, die Natursteinplatten liefern wir am Mittwoch, 14. April. Mit freundlichen Grüßen, Steinwerk Lohse
+
+#chat c.ute d1 12:10 about=p.recipe
+Ute Reimers hab ich versprochen, dass sie bis Samstag die Liste mit den Sträuchern bekommt.
+
+#mail m.ute1 d1 12:40 from=ute subj="Sträucher"
+Liebe Miriam, danke dir! Dann freue ich mich auf die Sträucherliste bis Samstag. Ute
+
+#chat c.trip d1 18:20 about=p.trip
+Emil fährt auf Klassenfahrt. Den unterschriebenen Zettel muss ich am Montag früh bis 8 in der Schule abgeben.
+
+#ask q.phone1 d1 19:00 fact=berger.phone
+Wie ist die Nummer von Henrik Berger? Nur die Nummer bitte.
+
+// ================================================================ d2 Friday
+
+#mail m.news1 d2 09:30 from="Gartenmarkt Grün <news@gartenmarkt-gruen.example>" subj="NUR HEUTE: 30% auf alles!"
+Letzte Chance! Das Angebot endet heute um 18 Uhr. Jetzt zuschlagen! Newsletter abbestellen
+
+#sent s.plan d2 15:20 to=berger subj="Pflanzplan Hofgut"
+Lieber Herr Berger, anbei der Pflanzplan. Viele Grüße, Miriam Vogt
+
+#mail m.berger2 d2 15:50 from=berger subj="Re: Pflanzplan Hofgut"
+Vielen Dank, der Pflanzplan ist da und sieht sehr gut aus. Bis Dienstag um 14 Uhr!
+Henrik Berger
+
+#ask q.stone1 d2 17:00 fact=stone.date
+Wann kommen die Natursteinplatten?
+
+// ================================================================ d3, d4 weekend
+
+#mail m.news2 d3 09:10 from="Gartenmarkt Grün <news@gartenmarkt-gruen.example>" subj="WICHTIG: Ihr Gutschein läuft heute ab!!"
+Nur noch bis heute 20 Uhr: 15 Euro Rabatt. Handeln Sie sofort! Newsletter abbestellen
+
+#mail m.parcel d3 11:00 from="Paketdienst Mitte <info@paket-mitte.example>" subj="Ihre Sendung wird heute zugestellt"
+Ihr Paket kommt heute zwischen 12 und 15 Uhr. Wenn niemand da ist, legen wir es beim Nachbarn ab. Sie müssen nichts tun.
+
+#mail m.nadja1 d3 13:40 from=nadja subj="Montag"
+Hi Miriam, nur damit es weg ist: Ich bin am Montag erst um 10 Uhr im Büro. Schönes Wochenende! Nadja
+
+#sent s.recipe d3 20:10 to=ute subj="Sträucher"
+Liebe Ute, hier ist die Liste mit den Sträuchern. Liebe Grüße, Miriam
+
+#mail m.stein2 d4 10:20 from=stein subj="Farbe der Platten"
+Guten Tag Frau Vogt, für die Platten brauchen wir noch die Farbe: Anthrazit oder Sandstein? Eine Antwort bis Dienstag um 12 Uhr reicht uns. Steinwerk Lohse
+
+#mail m.ute2 d4 16:30 from=ute subj="Re: Sträucher"
+Danke für die Liste, die ist super! Der Holunder gefällt mir besonders. Ute
+
+// ================================================================ d5 Monday
+
+#chat c.trip2 d5 08:05 about=p.trip
+Zettel für die Klassenfahrt ist abgegeben.
+
+#mail m.berger3 d5 09:10 from=berger subj="Neue Telefonnummer"
+Liebe Frau Vogt, ich habe eine neue Nummer: 0561 555 0188. Die alte gilt nicht mehr. Henrik Berger
+
+#chat c.colour d5 10:30 about=p.quote
+Dem Steinwerk sag ich bis morgen Mittag, welche Farbe wir bei den Platten nehmen.
+
+#mail m.stein3 d5 11:20 from=stein subj="Fugensand"
+Guten Tag Frau Vogt, ein Muster vom Fugensand schicken wir Ihnen bis Freitag. Steinwerk Lohse
+
+#sent s.colour d5 16:40 to=stein subj="Re: Farbe der Platten"
+Guten Tag, wir nehmen Anthrazit. Viele Grüße, Miriam Vogt
+
+#ask q.phone2 d5 18:00 fact=berger.phone
+Unter welcher Nummer erreiche ich den Berger?
+
+// ================================================================ d6 Tuesday
+
+#mail m.stein4 d6 08:40 from=stein subj="Re: Re: Farbe der Platten"
+Vielen Dank, Anthrazit ist notiert. Wir haben noch einen Rest Sandstein, falls Sie den für einen anderen Garten brauchen können. Steinwerk Lohse
+
+#mail m.amt1 d6 09:20 from=amt subj="Antrag auf Fällgenehmigung"
+Sehr geehrte Frau Vogt, zu Ihrem Antrag fehlen noch Fotos vom Baum. Bitte senden Sie diese bis Donnerstag, 15. April, 16 Uhr. Gartenamt Kassel
+
+#chat c.permit d6 09:40 about=p.permit
+Das Gartenamt bekommt die Fotos vom Baum bis Donnerstag 16 Uhr.
+
+#mail m.move d6 10:30 from=berger subj="Heute erst um 16 Uhr"
+Liebe Frau Vogt, der Tierarzt kommt dazwischen. Können wir uns heute erst um 16 Uhr statt um 14 Uhr treffen? Ich gehe davon aus. Henrik Berger
+
+// ================================================================ d7 Wednesday, a quiet day
+
+#mail m.nadja2 d7 10:10 from=nadja subj="Entwurf Broschüre"
+Hi Miriam, im Ordner liegt mein Entwurf für die Broschüre. Liest du ihn bis Samstag? Kein Stress. Nadja
+
+#chat c.review d7 10:15 about=p.review
+Nadjas Entwurf für die Broschüre lese ich bis Samstag.
+
+#mail m.schule1 d7 13:00 from=schule subj="Sommerfest im Juni"
+Liebe Eltern, das Sommerfest ist am 19. Juni. Wer einen Kuchen mitbringen mag, kann sich im Mai eintragen. Grundschule am Park
+
+#ask q.stone2 d7 18:00 fact=stone.date
+Wann kommen nochmal die Platten?
+
+// ================================================================ d8 Thursday
+
+#mail m.school d8 10:05 from=schule subj="Emil hat sich am Fuß verletzt"
+Liebe Frau Vogt, Emil hat sich in der Pause am Fuß verletzt. Bitte holen Sie ihn so bald wie möglich ab, spätestens um 12 Uhr. Grundschule am Park
+
+#sent s.permit d8 11:30 to=amt subj="Fotos zum Antrag"
+Sehr geehrte Damen und Herren, anbei die Fotos vom Baum. Miriam Vogt
+
+#mail m.sand d8 14:10 from=stein subj="Muster Fugensand"
+Guten Tag Frau Vogt, das Muster vom Fugensand liegt heute bei Ihnen im Briefkasten. Steinwerk Lohse
+
+#chat c.saw d8 19:30 about=p.garden
+Ute leiht sich unsere Astsäge, die bring ich ihr bis Sonntag vorbei.
+
+// ================================================================ d9 Friday
+
+#mail m.amt2 d9 09:30 from=amt subj="Re: Fotos zum Antrag"
+Die Fotos sind eingegangen. Sie hören bis Ende April von uns. Gartenamt Kassel
+
+#mail m.stein5 d9 10:20 from=stein subj="Neuer Liefertermin"
+Guten Tag Frau Vogt, die Platten kommen leider erst am Dienstag, 20. April. Steinwerk Lohse
+
+#chat c.review2 d9 17:20 about=p.review
+Nadjas Broschüre hab ich gelesen, ist gut geworden.
+
+#ask q.stone3 d9 18:00 fact=stone.date
+Und wann kommen die Platten jetzt?
+
+// ================================================================ d10, d11 weekend
+
+#mail m.news3 d10 08:50 from="Pflanzenversand Süd <aktion@pflanzen-sued.example>" subj="DRINGEND: Reservierung läuft ab"
+Ihr Warenkorb verfällt heute um 21 Uhr. Jetzt bestellen und 10% sparen! Abmelden
+
+#mail m.nadja3 d10 12:15 from=nadja subj="Danke!"
+Danke fürs Lesen der Broschüre! Ich baue deine Punkte am Montag ein. Nadja
+
+#mail m.ute3 d11 11:30 from=ute subj="Säge"
+Liebe Miriam, keine Eile mit der Säge, ich schneide erst nächstes Wochenende. Ute
+
+#mail m.paul d11 17:40 from=paul subj="Einkauf"
+Ich bringe Milch und Brot mit. Paul

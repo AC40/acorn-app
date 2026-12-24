@@ -1,0 +1,147 @@
+{
+  "items": [
+    {
+      "id": "itm_scout_001",
+      "threadId": "thr_scout",
+      "seq": 1,
+      "turnId": null,
+      "kind": "user_message",
+      "author": {
+        "type": "user",
+        "id": null,
+        "name": "You"
+      },
+      "createdAt": "2026-12-17T09:21:00.000000Z",
+      "updatedAt": "2026-12-17T09:21:00.000000Z",
+      "status": "done",
+      "text": "Which heat pump should we get for the house? ~140 m², Hamburg.",
+      "data": {
+        "attachments": [
+          {
+            "id": "att_plan",
+            "name": "floor-plan.pdf",
+            "mimeType": "application/pdf",
+            "size": 482113,
+            "url": "/api/uploads/att_plan"
+          }
+        ],
+        "voice": false
+      }
+    },
+    {
+      "id": "itm_scout_002",
+      "threadId": "thr_scout",
+      "seq": 2,
+      "turnId": null,
+      "kind": "thinking",
+      "author": {
+        "type": "bot",
+        "id": "bot_scout",
+        "name": "Scout"
+      },
+      "createdAt": "2026-12-17T09:22:00.000000Z",
+      "updatedAt": "2026-12-17T09:23:00.000000Z",
+      "status": "done",
+      "text": "Need heating load first, then compare air-to-water units available in DE with good cold-climate COP.",
+      "data": {}
+    },
+    {
+      "id": "itm_scout_003",
+      "threadId": "thr_scout",
+      "seq": 3,
+      "turnId": null,
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_scout",
+        "name": "Scout"
+      },
+      "createdAt": "2026-12-17T09:24:00.000000Z",
+      "updatedAt": "2026-12-17T09:24:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "c1",
+        "title": "Fetch bafa.de · eligible heat pumps",
+        "kind": "fetch",
+        "status": "completed",
+        "input": {
+          "url": "https://www.bafa.de"
+        },
+        "output": "412 models",
+        "locations": [],
+        "server": null,
+        "tool": null,
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_scout_004",
+      "threadId": "thr_scout",
+      "seq": 4,
+      "turnId": null,
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_scout",
+        "name": "Scout"
+      },
+      "createdAt": "2026-12-17T09:38:00.000000Z",
+      "updatedAt": "2026-12-17T09:38:00.000000Z",
+      "status": "streaming",
+      "text": null,
+      "data": {
+        "toolCallId": "c2",
+        "title": "Run python heat_load.py --area 140",
+        "kind": "execute",
+        "status": "in_progress",
+        "input": {
+          "command": "python heat_load.py --area 140 --city Hamburg"
+        },
+        "output": null,
+        "locations": [],
+        "server": null,
+        "tool": null,
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_scout_005",
+      "threadId": "thr_scout",
+      "seq": 5,
+      "turnId": null,
+      "kind": "assistant_message",
+      "author": {
+        "type": "bot",
+        "id": "bot_scout",
+        "name": "Scout"
+      },
+      "createdAt": "2026-12-17T09:40:00.000000Z",
+      "updatedAt": "2026-12-17T09:40:00.000000Z",
+      "status": "streaming",
+      "text": "Your house needs roughly **7–8 kW** at −10 °C. So far three units stand out:\n\n1. **Vaillant aroTHERM plus 75** — quiet, R290",
+      "data": {}
+    },
+    {
+      "id": "itm_scout_006",
+      "threadId": "thr_scout",
+      "seq": 6,
+      "turnId": null,
+      "kind": "user_message",
+      "author": {
+        "type": "user",
+        "id": null,
+        "name": "You"
+      },
+      "createdAt": "2026-12-17T09:41:00.000000Z",
+      "updatedAt": "2026-12-17T09:41:00.000000Z",
+      "status": "queued",
+      "text": "Also check noise limits for the neighbors",
+      "data": {
+        "attachments": [],
+        "voice": false
+      }
+    }
+  ],
+  "hasMore": false
+}

@@ -1,0 +1,94 @@
+[
+  {
+    "id": "apr_send",
+    "botId": "bot_pip",
+    "threadId": "thr_pip",
+    "itemId": "itm_pip_019",
+    "turnId": "turn_3",
+    "title": "Send email to Lena Hoffmann",
+    "kind": "mcp",
+    "server": "gmail",
+    "tool": "send_message",
+    "input": {
+      "to": "lena@hoffmann.studio",
+      "subject": "Thursday dinner 🍝"
+    },
+    "preview": "To: lena@hoffmann.studio\nSubject: Thursday dinner 🍝\n\nHi Lena — Thursday at 7:30 works great.\nI booked a table at Trattoria Lume for four.\nSee you there!\nSam",
+    "risk": "medium",
+    "options": [
+      {
+        "id": "allow",
+        "name": "Allow once",
+        "kind": "allow_once"
+      },
+      {
+        "id": "always",
+        "name": "Always allow",
+        "kind": "allow_always"
+      },
+      {
+        "id": "reject",
+        "name": "Deny",
+        "kind": "reject_once"
+      }
+    ],
+    "state": "pending",
+    "decidedBy": null,
+    "ruleId": null,
+    "createdAt": "2026-12-17T09:40:00.000000Z",
+    "decidedAt": null
+  },
+  {
+    "id": "apr_shell",
+    "botId": "bot_scout",
+    "threadId": "thr_scout",
+    "itemId": null,
+    "turnId": "turn_live",
+    "title": "Run a command",
+    "kind": "execute",
+    "server": null,
+    "tool": null,
+    "input": {
+      "command": "pip install pandas matplotlib"
+    },
+    "preview": "pip install pandas matplotlib",
+    "risk": "low",
+    "options": [],
+    "state": "pending",
+    "decidedBy": null,
+    "ruleId": null,
+    "createdAt": "2026-12-17T09:38:00.000000Z",
+    "decidedAt": null
+  },
+  {
+    "id": "apr_question",
+    "botId": "bot_juniper",
+    "threadId": "thr_juniper",
+    "itemId": null,
+    "turnId": null,
+    "title": "Cancel the unused Figma seat before it renews on Friday?",
+    "kind": "question",
+    "server": null,
+    "tool": null,
+    "input": null,
+    "preview": null,
+    "risk": "low",
+    "options": [
+      {
+        "id": "yes",
+        "name": "Yes, cancel it",
+        "kind": "answer"
+      },
+      {
+        "id": "keep",
+        "name": "Keep it",
+        "kind": "answer"
+      }
+    ],
+    "state": "pending",
+    "decidedBy": null,
+    "ruleId": null,
+    "createdAt": "2026-12-17T09:16:00.000000Z",
+    "decidedAt": null
+  }
+]

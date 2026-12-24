@@ -1,0 +1,20 @@
+[
+  {
+    "id": "ntf_1",
+    "botId": "bot_fern",
+    "title": "Backup finished",
+    "body": "Nightly backup: 2,481 photos, 18.2 GB. All good.",
+    "itemId": null,
+    "createdAt": "2026-12-17T02:41:00.000000Z",
+    "read": false
+  },
+  {
+    "id": "ntf_2",
+    "botId": "bot_juniper",
+    "title": "Two renewals this week",
+    "body": "**Figma** (€15) on Friday and **1Password** (€36) on Sunday.",
+    "itemId": null,
+    "createdAt": "2026-12-16T07:41:00.000000Z",
+    "read": true
+  }
+]

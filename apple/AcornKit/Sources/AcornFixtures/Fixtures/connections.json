@@ -1,0 +1,90 @@
+[
+  {
+    "id": "conn_github",
+    "name": "GitHub",
+    "transport": "http",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": [
+      {
+        "name": "Authorization",
+        "value": null,
+        "secretRef": "GITHUB_TOKEN"
+      }
+    ],
+    "command": null,
+    "args": null,
+    "env": null,
+    "botIds": null,
+    "status": "ok",
+    "auth": "header",
+    "tools": [
+      {
+        "name": "search_issues",
+        "description": "Search issues and pull requests",
+        "readOnly": true,
+        "destructive": false
+      },
+      {
+        "name": "create_issue",
+        "description": "Open a new issue",
+        "readOnly": false,
+        "destructive": false
+      },
+      {
+        "name": "merge_pull_request",
+        "description": "Merge a pull request",
+        "readOnly": false,
+        "destructive": true
+      }
+    ],
+    "lastError": null,
+    "updatedAt": "2026-12-17T04:41:00.000000Z"
+  },
+  {
+    "id": "conn_gmail",
+    "name": "Gmail",
+    "transport": "http",
+    "url": "https://mcp.example.com/gmail",
+    "headers": null,
+    "command": null,
+    "args": null,
+    "env": null,
+    "botIds": [
+      "bot_pip"
+    ],
+    "status": "ok",
+    "auth": "oauth",
+    "tools": [
+      {
+        "name": "search",
+        "description": "Search mail",
+        "readOnly": true,
+        "destructive": null
+      },
+      {
+        "name": "send_message",
+        "description": "Send an email",
+        "readOnly": false,
+        "destructive": null
+      }
+    ],
+    "lastError": null,
+    "updatedAt": "2026-12-17T04:41:00.000000Z"
+  },
+  {
+    "id": "conn_kernel",
+    "name": "Kernel Browser",
+    "transport": "http",
+    "url": "https://mcp.onkernel.com/mcp",
+    "headers": null,
+    "command": null,
+    "args": null,
+    "env": null,
+    "botIds": null,
+    "status": "needs_auth",
+    "auth": "oauth",
+    "tools": [],
+    "lastError": null,
+    "updatedAt": "2026-12-16T20:21:00.000000Z"
+  }
+]

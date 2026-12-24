@@ -1,0 +1,107 @@
+import AcornKit
+import Foundation
+import Observation
+#if os(macOS)
+import AppKit
+import Security
+#endif
+
+/// Looks once a day for a new version of Acorn. The Mac app installs it
+/// itself; for the server it shows the command.
+@MainActor @Observable
+public final class AppUpdate {
+    public static let shared = AppUpdate()
+
+    public private(set) var latest: String?
+    public private(set) var isLooking = false
+    public private(set) var isInstalling = false
+    public var error: AcornError?
+    @ObservationIgnored private let release: AcornRelease
+    @ObservationIgnored private var clock: Task<Void, Never>?
+
+    public init(release: AcornRelease = .current, latest: String? = nil) {
+        self.release = release
+        self.latest = latest
+    }
+
+    public static var own: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    public static let settingKey = "update.look"
+    static var isOn: Bool { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
+
+    /// There is a newer version than the given one.
+    public func newer(than version: String) -> String? { latest.flatMap { AcornRelease.isNewer($0, than: version) ? $0 : nil } }
+
+    public func start() {
+        guard clock == nil else { return }
+        clock = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            while !Task.isCancelled {
+                if Self.isOn { await self?.look(quiet: true) }
+                try? await Task.sleep(for: .seconds(86_400))
+            }
+        }
+    }
+
+    public func look(quiet: Bool = false) async {
+        guard !isLooking else { return }
+        isLooking = true
+        defer { isLooking = false }
+        if !quiet { error = nil }
+        do { latest = try await release.latest() } catch { if !quiet { self.error = AcornError.from(error) } }
+    }
+
+    #if os(macOS)
+    /// Downloads the new app, checks that the same developer signed it, puts
+    /// it in the place of this one and starts it.
+    public func install() async {
+        guard !isInstalling else { return }
+        isInstalling = true
+        error = nil
+        defer { isInstalling = false }
+        do {
+            let here = Bundle.main.bundleURL
+            guard !here.path.contains("/AppTranslocation/"), !here.path.hasPrefix("/Volumes/"), FileManager.default.isWritableFile(atPath: here.deletingLastPathComponent().path) else {
+                throw AcornError(code: "update_place", message: "Acorn cannot update itself in this place.", hint: "Quit Acorn, move it into the Applications folder, and open it there.")
+            }
+            let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: here, create: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let zip = try await release.download("Acorn-mac.zip", into: folder)
+            let new = try await Self.unpack(zip, into: folder)
+            try Self.checkSigner(of: new)
+            _ = try FileManager.default.replaceItemAt(here, withItemAt: new)
+            Self.startAgain(here)
+        } catch { self.error = AcornError.from(error) }
+    }
+
+    @concurrent private static func unpack(_ zip: URL, into folder: URL) async throws -> URL {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        p.arguments = ["-x", "-k", zip.path, folder.appendingPathComponent("new").path]
+        try p.run()
+        p.waitUntilExit()
+        let app = folder.appendingPathComponent("new/Acorn.app", isDirectory: true)
+        guard p.terminationStatus == 0, FileManager.default.fileExists(atPath: app.path) else {
+            throw AcornError(code: "bad_release", message: "The new version could not be unpacked.", hint: "Try again.")
+        }
+        return app
+    }
+
+    private static func checkSigner(of app: URL) throws {
+        var me: SecCode?, own: SecStaticCode?, rule: SecRequirement?, new: SecStaticCode?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &own) == errSecSuccess, let own,
+              SecCodeCopyDesignatedRequirement(own, [], &rule) == errSecSuccess, let rule,
+              SecStaticCodeCreateWithPath(app as CFURL, [], &new) == errSecSuccess, let new,
+              SecStaticCodeCheckValidity(new, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), rule) == errSecSuccess else {
+            throw AcornError(code: "update_signer", message: "The new version is not signed by the maker of this one, so it was not installed.", hint: "Download Acorn again from its website.")
+        }
+    }
+
+    private static func startAgain(_ app: URL) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", String(ProcessInfo.processInfo.processIdentifier), app.path]
+        try? p.run()
+        NSApp.terminate(nil)
+    }
+    #endif
+}

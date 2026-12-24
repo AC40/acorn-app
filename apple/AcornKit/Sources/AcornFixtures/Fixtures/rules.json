@@ -1,0 +1,37 @@
+[
+  {
+    "id": "rul_1",
+    "botId": null,
+    "match": {
+      "kind": "execute",
+      "pattern": "git status*"
+    },
+    "action": "allow",
+    "description": "Let bots read git status",
+    "createdAt": "2026-12-07T09:41:00.000000Z",
+    "hits": 112
+  },
+  {
+    "id": "rul_2",
+    "botId": "bot_pip",
+    "match": {
+      "server": "gmail",
+      "tool": "send_*"
+    },
+    "action": "ask",
+    "description": "Always ask before Pip sends mail",
+    "createdAt": "2026-12-09T09:41:00.000000Z",
+    "hits": 14
+  },
+  {
+    "id": "rul_3",
+    "botId": null,
+    "match": {
+      "kind": "delete"
+    },
+    "action": "deny",
+    "description": "",
+    "createdAt": "2026-12-15T09:41:00.000000Z",
+    "hits": 1
+  }
+]

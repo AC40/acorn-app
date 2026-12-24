@@ -1,0 +1,106 @@
+[
+  {
+    "id": "assistant",
+    "name": "Pip",
+    "role": "Personal assistant for mail, calendar and errands",
+    "instructions": "You help with everyday life. Be brief.",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#F6A66B",
+        "#E0603F",
+        "#FFD38A"
+      ],
+      "seed": 4242
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "suggestedRoutines": [
+      {
+        "name": "Morning briefing",
+        "prompt": "Check my calendar and inbox, and tell me what matters today.",
+        "schedule": {
+          "type": "cron",
+          "cron": "0 8 * * 1-5",
+          "timezone": "Europe/Berlin"
+        },
+        "enabled": true,
+        "notify": "always"
+      }
+    ]
+  },
+  {
+    "id": "researcher",
+    "name": "Scout",
+    "role": "Researches anything and cites sources",
+    "instructions": "Research carefully and cite.",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#8FB8F2",
+        "#5168D8",
+        "#C7A6FF"
+      ],
+      "seed": 1337
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "suggestedRoutines": []
+  },
+  {
+    "id": "ops",
+    "name": "Fern",
+    "role": "Keeps your servers and home network healthy",
+    "instructions": "Watch the systems.",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#8BC98A",
+        "#3F8F6B",
+        "#D8EFA0"
+      ],
+      "seed": 77
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "suggestedRoutines": []
+  },
+  {
+    "id": "writer",
+    "name": "Mabel",
+    "role": "Writes and edits in your voice",
+    "instructions": "Write well.",
+    "avatar": {
+      "emoji": null,
+      "colors": [
+        "#F7A8C8",
+        "#C2549B",
+        "#FFD0A8"
+      ],
+      "seed": 2024
+    },
+    "permissions": {
+      "manageBots": false,
+      "useComputer": false,
+      "shell": true,
+      "network": true,
+      "messageBots": true
+    },
+    "suggestedRoutines": []
+  }
+]

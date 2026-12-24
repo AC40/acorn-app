@@ -1,0 +1,110 @@
+package acorntools_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"acorn/internal/domain"
+	"acorn/internal/store"
+	"acorn/internal/tools"
+)
+
+func TestTaskTools(t *testing.T) {
+	a, ctx := setup(t)
+	ada := mkBot(t, a, ctx, "Ada", domain.BotPermissions{Shell: true, MessageBots: true})
+	bob := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
+	ts, _ := a.Tools.ToolsFor(ctx, ada.ID)
+	bts, _ := a.Tools.ToolsFor(ctx, bob.ID)
+
+	// Commands and other bots are offered only to a bot that may use them.
+	schema := func(l []tools.Tool) string { b, _ := json.Marshal(find(l, "task_start").InputSchema); return string(b) }
+	if s := schema(ts); !strings.Contains(s, `"command"`) || !strings.Contains(s, `"bot"`) {
+		t.Fatalf("ada's schema %s", s)
+	}
+	if s := schema(bts); strings.Contains(s, `"command"`) || strings.Contains(s, `"bot"`) {
+		t.Fatalf("bob's schema %s", s)
+	}
+
+	// callErr returns what the model reads, as a result or as an error.
+	callErr := func(l []tools.Tool, name string, c tools.Call, args any) string {
+		c.Args, _ = json.Marshal(args)
+		res, err := find(l, name).Handler(ctx, c)
+		if err != nil {
+			return err.Error()
+		}
+		return text(res)
+	}
+	me := tools.Call{BotID: ada.ID}
+	start := func(specs ...map[string]any) string {
+		return callErr(ts, "task_start", me, map[string]any{"tasks": specs})
+	}
+	if out := start(); !strings.Contains(out, "at least one") {
+		t.Fatalf("empty: %s", out)
+	}
+	if out := start(map[string]any{"title": "x", "prompt": "x", "bot": "@nobody"}); !strings.Contains(out, "no bot @nobody") {
+		t.Fatalf("unknown bot: %s", out)
+	}
+	if out := callErr(bts, "task_start", tools.Call{BotID: bob.ID}, map[string]any{"tasks": []any{map[string]any{"title": "x", "command": "id"}}}); !strings.Contains(out, "may not use the shell") {
+		t.Fatalf("bob ran a command: %s", out)
+	}
+	if out := start(map[string]any{"title": "Compare trains", "prompt": "compare"}); !strings.Contains(out, "Compare trains") || !strings.Contains(out, "new message") {
+		t.Fatalf("start: %s", out)
+	}
+	all, err := a.Store.Tasks(ctx, store.TaskFilter{OwnerID: ada.ID})
+	if err != nil || len(all) != 1 {
+		t.Fatalf("tasks %d %v", len(all), err)
+	}
+	id := all[0].ID
+	deadline := time.Now().Add(5 * time.Second)
+	for cur := all[0]; !cur.Ended(); cur, _ = a.Store.Task(ctx, id) {
+		if time.Now().After(deadline) {
+			t.Fatalf("task is %s", cur.State)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if out := callErr(ts, "task_list", me, map[string]any{}); !strings.Contains(out, "Compare trains") {
+		t.Fatalf("list: %s", out)
+	}
+	if out := callErr(ts, "task_read", me, map[string]any{"id": id}); !strings.Contains(out, `"prompt": "compare"`) {
+		t.Fatalf("read: %s", out)
+	}
+	if out := callErr(ts, "task_stop", me, map[string]any{"id": id}); !strings.Contains(out, "had ended already") {
+		t.Fatalf("stop: %s", out)
+	}
+	if out := callErr(ts, "task_stop", me, map[string]any{}); !strings.Contains(out, "Give id") {
+		t.Fatalf("stop nothing: %s", out)
+	}
+
+	// The names agents guess before they have seen the schema work too.
+	if out := callErr(ts, "task_read", me, map[string]any{"taskId": id}); !strings.Contains(out, "Compare trains") {
+		t.Fatalf("read by taskId: %s", out)
+	}
+	if out := callErr(ts, "task_message", me, map[string]any{"taskId": id, "message": "and buses"}); !strings.Contains(out, "has your message") {
+		t.Fatalf("message by taskId: %s", out)
+	}
+
+	// Another bot sees nothing of it.
+	him := tools.Call{BotID: bob.ID}
+	if out := callErr(bts, "task_list", him, map[string]any{}); strings.Contains(out, "Compare") {
+		t.Fatalf("bob's list: %s", out)
+	}
+	for _, name := range []string{"task_read", "task_message", "task_stop"} {
+		if out := callErr(bts, name, him, map[string]any{"id": id, "text": "hi"}); strings.Contains(out, "Compare") || strings.Contains(out, "has your message") {
+			t.Fatalf("bob used %s: %s", name, out)
+		}
+	}
+	// A task cannot start or steer tasks.
+	inside := tools.Call{BotID: ada.ID, TaskID: id}
+	for name, args := range map[string]any{
+		"task_start":   map[string]any{"tasks": []any{map[string]any{"title": "x", "prompt": "x"}}},
+		"task_message": map[string]any{"id": id, "text": "hi"},
+		"task_stop":    map[string]any{"all": true},
+	} {
+		if out := callErr(ts, name, inside, args); !strings.Contains(out, "in a background task yourself") {
+			t.Fatalf("%s in a task: %s", name, out)
+		}
+	}
+}

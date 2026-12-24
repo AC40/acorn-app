@@ -1,0 +1,195 @@
+{
+  "agents": [
+    {
+      "id": "claude-acp",
+      "name": "Claude Agent",
+      "description": "Anthropic's agent with your Claude subscription",
+      "icon": null,
+      "version": "0.9.2",
+      "installed": true,
+      "installing": false,
+      "auth": "ok",
+      "authMethods": [
+        {
+          "id": "subscription",
+          "name": "Claude subscription",
+          "description": "Sign in with claude.ai"
+        }
+      ],
+      "ready": true,
+      "featured": true,
+      "models": [
+        {
+          "id": "claude-opus-5-5",
+          "name": "Opus 5.5",
+          "description": "Most capable",
+          "contextWindow": 1000000,
+          "options": [
+            {
+              "id": "effort",
+              "name": "Effort",
+              "values": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "default": "default"
+            },
+            {
+              "id": "fast_mode",
+              "name": "Fast mode",
+              "values": [
+                "false",
+                "true"
+              ],
+              "default": "false"
+            }
+          ]
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Sonnet 5.5",
+          "description": "Fast and smart",
+          "contextWindow": 1000000,
+          "options": [
+            {
+              "id": "effort",
+              "name": "Effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "medium"
+            }
+          ]
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "name": "Haiku 5.5",
+          "description": "Fastest",
+          "contextWindow": 200000,
+          "options": []
+        }
+      ],
+      "lastError": null
+    },
+    {
+      "id": "codex-acp",
+      "name": "Codex",
+      "description": "OpenAI's coding agent with your ChatGPT plan",
+      "icon": null,
+      "version": "0.71.0",
+      "installed": true,
+      "installing": false,
+      "auth": "ok",
+      "authMethods": [
+        {
+          "id": "chatgpt",
+          "name": "ChatGPT account",
+          "description": null
+        }
+      ],
+      "ready": true,
+      "featured": true,
+      "models": [
+        {
+          "id": "gpt-5.2-codex",
+          "name": "GPT-5.2 Codex",
+          "description": null,
+          "contextWindow": 400000,
+          "options": [
+            {
+              "id": "effort",
+              "name": "Effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "medium"
+            }
+          ]
+        },
+        {
+          "id": "gpt-5.2",
+          "name": "GPT-5.2",
+          "description": null,
+          "contextWindow": 400000,
+          "options": [
+            {
+              "id": "effort",
+              "name": "Effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "lastError": null
+    }
+  ],
+  "providers": [
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "kind": "anthropic",
+      "configured": true,
+      "baseUrl": null,
+      "keyHint": "sk-ant-…9f2c",
+      "models": [
+        {
+          "id": "claude-sonnet-5-5",
+          "name": "Claude Sonnet 5.5",
+          "description": null,
+          "contextWindow": 1000000,
+          "options": [
+            {
+              "id": "effort",
+              "name": "Effort",
+              "values": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "default": "medium"
+            }
+          ]
+        }
+      ],
+      "lastError": null
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "kind": "openrouter",
+      "configured": true,
+      "baseUrl": null,
+      "keyHint": "sk-or-…77a1",
+      "models": [
+        {
+          "id": "moonshotai/kimi-k3",
+          "name": "Kimi K3",
+          "description": null,
+          "contextWindow": 256000,
+          "options": []
+        },
+        {
+          "id": "deepseek/deepseek-v4",
+          "name": "DeepSeek V4",
+          "description": null,
+          "contextWindow": 128000,
+          "options": []
+        }
+      ],
+      "lastError": null
+    }
+  ]
+}

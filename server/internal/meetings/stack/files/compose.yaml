@@ -1,0 +1,128 @@
+# Acorn's own Attendee: the program that joins calls. Acorn writes this file;
+# changes are lost at the next "acorn meetings setup".
+#
+# Each seat is one container, because a bot records the default sound device
+# of its container. No container gets the Docker socket, and the ports are
+# open only on this computer.
+
+name: ${ACORN_JOINER_PROJECT}
+
+x-attendee: &attendee
+  image: ${ACORN_JOINER_IMAGE}
+  env_file: joiner.env
+  restart: unless-stopped
+  # Changes with the files beside this one: Compose does not look into them.
+  labels: { app.acorn.files: "${ACORN_JOINER_FILES}" }
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - ./acorn_settings.py:/attendee/attendee/settings/acorn_settings.py:ro
+    - ./acorn_urls.py:/attendee/attendee/acorn_urls.py:ro
+    - ./acorn_bootstrap.py:/attendee/acorn_bootstrap.py:ro
+  security_opt:
+    - no-new-privileges:true
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # Makes the tables, the project and the key of Acorn, then ends.
+  prepare:
+    <<: *attendee
+    restart: "no"
+    entrypoint: ["/tini", "--"]
+    command: ["sh", "-c", "python manage.py migrate --noinput && python manage.py shell -c 'import acorn_bootstrap'"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      storage: { condition: service_started }
+
+  web:
+    <<: *attendee
+    entrypoint: ["/tini", "--"]
+    command: ["gunicorn", "attendee.wsgi", "--bind", "0.0.0.0:8000", "--workers", "2", "--threads", "4", "--timeout", "120", "--access-logfile", "/dev/null"]
+    ports:
+      - "127.0.0.1:${ACORN_JOINER_PORT}:8000"
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  # Starts planned bots and cleans up after bots that died.
+  scheduler:
+    <<: *attendee
+    entrypoint: ["/tini", "--"]
+    command: ["python", "manage.py", "run_scheduler", "--interval", "15"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  # Ends bots that gave no sign of life for ten minutes.
+  janitor:
+    <<: *attendee
+    entrypoint: ["/tini", "--"]
+    command: ["sh", "-c", "while true; do python manage.py clean_up_bots_with_heartbeat_timeout_or_that_never_launched; sleep 120; done"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  # Everything that is not a bot: transcripts, deleting.
+  jobs:
+    <<: *attendee
+    entrypoint: ["/tini", "--"]
+    command: ["celery", "-A", "attendee", "worker", "-l", "WARNING", "-Q", "celery", "-c", "4", "-n", "jobs@%h"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  seat:
+    <<: *attendee
+    command: ["celery", "-A", "attendee", "worker", "-l", "INFO", "-Q", "seats", "-c", "1", "-n", "seat@%h", "--max-tasks-per-child", "1"]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./chrome_seccomp.json
+    shm_size: 1gb
+    mem_limit: ${ACORN_JOINER_SEAT_MEMORY}
+    # A bot that is in a call gets time to leave and to save the recording.
+    stop_grace_period: 2m
+    deploy:
+      replicas: ${ACORN_JOINER_SEATS}
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  postgres:
+    image: postgres:17-alpine
+    env_file: joiner.env
+    environment:
+      PGDATA: /data/postgres
+    volumes: ["postgres:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    logging: *logging
+
+  # Holds a recording from the end of a call until Acorn has fetched it.
+  storage:
+    image: rclone/rclone:1.76.1
+    entrypoint: ["sh", "-c", 'mkdir -p /data/recordings && exec rclone serve s3 /data --addr :9000 --auth-key "$$AWS_ACCESS_KEY_ID,$$AWS_SECRET_ACCESS_KEY" --vfs-cache-mode off']
+    env_file: joiner.env
+    volumes: ["storage:/data"]
+    ports:
+      - "127.0.0.1:${ACORN_JOINER_STORAGE_PORT}:9000"
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres:
+  redis:
+  storage:

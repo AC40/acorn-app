@@ -1,0 +1,338 @@
+name: Acorn
+# The iPhone's share sheet and widgets. Apple must know their ids, so a build
+# for a real iPhone needs an Apple account in Xcode the first time.
+# They are in the project only with ACORN_IOS_EXTENSIONS=YES. Tools/remote.sh
+# sets it; install-iphone.sh goes on without them when there is no account.
+include:
+  - path: project-ios-extensions.yml
+    enable: ${ACORN_IOS_EXTENSIONS}
+options:
+  bundleIdPrefix: app.acorn
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # The team that signs. To build Acorn yourself, put your own here.
+    DEVELOPMENT_TEAM: 6JVD287K7S
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_PREVIEWS: YES
+    ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+packages:
+  AcornKit:
+    path: AcornKit
+  # Voice mode (AcornVoice), "Let bots use this Mac" (AcornComputer), the avatars (AcornTangram).
+  AcornModules:
+    path: AcornModules
+
+# The app's extensions: the share sheet and the widgets. What they share with
+# the app is in the app group (files, never a token) and the keychain
+# (System/SharedSpace.swift, System/SharedCredentials.swift).
+targetTemplates:
+  Extension:
+    type: app-extension
+    info:
+      path: Apps/${folder}/${target_name}-Info.plist
+      properties:
+        CFBundleDisplayName: Acorn
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AcornAppGroup: $(ACORN_APP_GROUP)
+        AcornKeychainGroup: $(ACORN_KEYCHAIN_GROUP)
+        # As in the app: servers often use plain http on a private network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Acorn connects to your Acorn server on your network.
+    dependencies:
+      - package: AcornKit
+        product: AcornKit
+      - package: AcornKit
+        product: AcornUI
+    settings:
+      base:
+        SKIP_INSTALL: YES
+  Extension-macOS:
+    platform: macOS
+    settings:
+      base:
+        ACORN_APP_GROUP: $(DEVELOPMENT_TEAM).app.acorn
+        CODE_SIGN_ENTITLEMENTS: Apps/macOS/Extension.entitlements
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        ENABLE_HARDENED_RUNTIME: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
+  Share:
+    templates: [Extension]
+    templateAttributes:
+      folder: Share
+    sources:
+      - path: Apps/Share
+        excludes: ["*.plist"]
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 20
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 50
+    settings:
+      base:
+        PRODUCT_NAME: AcornShare
+  Widgets:
+    templates: [Extension]
+    templateAttributes:
+      folder: Widgets
+    sources:
+      - path: Apps/Widgets
+        excludes: ["*.plist"]
+      - path: Apps/Shared/Intents
+      - path: Apps/Shared/Assets.xcassets
+    info:
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: AcornWidgets
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: LaunchBackground
+
+targets:
+  Share-macOS:
+    templates: [Share, Extension-macOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.mac.share
+  Widgets-macOS:
+    templates: [Widgets, Extension-macOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.mac.widgets
+  Acorn-macOS:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/Shared
+      - path: Apps/macOS
+    dependencies:
+      - package: AcornKit
+        product: AcornKit
+      - package: AcornKit
+        product: AcornUI
+      - package: AcornKit
+        product: AcornApple
+      - package: AcornModules
+        product: AcornVoice
+      - package: AcornModules
+        product: AcornRecorder
+      - package: AcornModules
+        product: AcornComputer
+      - target: Share-macOS
+      - target: Widgets-macOS
+    info:
+      path: Apps/macOS/Info.plist
+      properties:
+        CFBundleName: Acorn
+        CFBundleDisplayName: Acorn
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: "© 2026 Acorn"
+        AcornAppGroup: $(ACORN_APP_GROUP)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.acorn.link
+            CFBundleURLSchemes: [acorn]
+        # Self-hosted servers often use plain http (tailnet, LAN). Only
+        # NSAllowsArbitraryLoads: with NSAllowsLocalNetworking also set, iOS
+        # and macOS ignore it and block http to non-local names like *.ts.net.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSMicrophoneUsageDescription: Acorn listens when you call a bot, dictate a message, or record a meeting.
+        NSAudioCaptureUsageDescription: Acorn records the sound of a call when you ask it to take notes, so that you hear and read later what the others said.
+        NSSpeechRecognitionUsageDescription: Acorn writes down what you dictate, on this device.
+        NSAppleEventsUsageDescription: Bots you allow can control apps on this Mac with AppleScript. For Mail, Messages and Notes, it sends or adds something only after your OK.
+        NSCalendarsFullAccessUsageDescription: Bots you choose can see your calendar and, after your OK, add or change events.
+        NSRemindersFullAccessUsageDescription: Bots you choose can see your reminders and, after your OK, add or change them.
+        NSContactsUsageDescription: Bots you choose can look up people and, after your OK, add or change contacts.
+    entitlements:
+      path: Apps/macOS/Acorn.entitlements
+      properties:
+        com.apple.security.automation.apple-events: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.personal-information.calendars: true
+        com.apple.security.personal-information.addressbook: true
+        # Files for the share sheet and the widgets. A group that starts with
+        # the team's id needs no provisioning profile on the Mac.
+        com.apple.security.application-groups: [$(ACORN_APP_GROUP)]
+    settings:
+      base:
+        ACORN_APP_GROUP: $(DEVELOPMENT_TEAM).app.acorn
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.mac
+        PRODUCT_NAME: Acorn
+        ENABLE_HARDENED_RUNTIME: YES
+        # A stable Apple Development signature, so macOS privacy permissions
+        # (Screen Recording, Accessibility, Automation) stick across builds.
+        # No provisioning profile: the entitlements need none and the app is not sandboxed.
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: Apple Development
+        PROVISIONING_PROFILE_SPECIFIER: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+    scheme:
+      testTargets:
+        - AcornMacTests
+      gatherCoverageData: false
+
+  Acorn-iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Apps/Shared
+      - path: Apps/iOS
+    dependencies:
+      - package: AcornKit
+        product: AcornKit
+      - package: AcornKit
+        product: AcornUI
+      - package: AcornKit
+        product: AcornApple
+      - package: AcornModules
+        product: AcornVoice
+      - package: AcornModules
+        product: AcornRecorder
+    info:
+      path: Apps/iOS/Info.plist
+      properties:
+        CFBundleName: Acorn
+        CFBundleDisplayName: Acorn
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        # An answer that is read aloud, and a meeting that is recorded, go on
+        # when the screen locks.
+        UIBackgroundModes: [audio, fetch]
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: app.acorn.link
+            CFBundleURLSchemes: [acorn]
+        # Self-hosted servers often use plain http (tailnet, LAN). Only
+        # NSAllowsArbitraryLoads: with NSAllowsLocalNetworking also set, iOS
+        # and macOS ignore it and block http to non-local names like *.ts.net.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: Acorn connects to your Acorn server on your network.
+        NSCameraUsageDescription: Acorn takes photos for your messages and scans the pairing QR code from your server.
+        NSMicrophoneUsageDescription: Acorn listens when you call a bot, dictate a message, or record a meeting.
+        NSSpeechRecognitionUsageDescription: Acorn writes down what you dictate, on this device.
+        NSPhotoLibraryUsageDescription: Choose photos to send to your bots.
+        NSCalendarsFullAccessUsageDescription: Bots you choose can see your calendar and, after your OK, add or change events.
+        NSRemindersFullAccessUsageDescription: Bots you choose can see your reminders and, after your OK, add or change them.
+        NSContactsUsageDescription: Bots you choose can look up people and, after your OK, add or change contacts.
+        NSLocationWhenInUseUsageDescription: Bots you choose can ask where you are while Acorn is open.
+        AcornHealth: $(ACORN_HEALTH)
+        AcornAppGroup: $(ACORN_APP_GROUP)
+        AcornKeychainGroup: $(ACORN_KEYCHAIN_GROUP)
+        NSFaceIDUsageDescription: Acorn unlocks with Face ID when you turn on the app lock.
+        # While a bot works, its status is on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
+        # Now and then iOS wakes Acorn to send what waits from the share sheet.
+        BGTaskSchedulerPermittedIdentifiers: [app.acorn.ios.refresh]
+        NSHealthShareUsageDescription: Bots you choose can see steps, sleep, workouts, heart rate and weight. They cannot change anything.
+        # Voice memos and files you put in Acorn's folder (Files › On My iPhone › Acorn).
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        # Health needs a capability in the Apple developer account, and a
+        # build with the entitlement fails while the account does not have it.
+        # So it is off, and Acorn does not offer Health, until a build says
+        # ACORN_HEALTH=YES (once with -allowProvisioningUpdates).
+        ACORN_HEALTH: "NO"
+        ACORN_ENTITLEMENTS_YES: Apps/iOS/Health.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(ACORN_ENTITLEMENTS_$(ACORN_HEALTH))
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.ios
+        PRODUCT_NAME: Acorn
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    scheme:
+      testTargets:
+        - AcornIOSSnapshotTests
+        - AcornIOSUITests
+      gatherCoverageData: false
+
+  AcornMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/AppTests
+    dependencies:
+      - package: AcornKit
+        product: AcornKit
+      - package: AcornKit
+        product: AcornUI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.mac.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # The AcornUI snapshot tests, hosted by the iOS app so views render in a real
+  # window scene (the package's own iOS test run has no scene and renders blank).
+  AcornIOSSnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AcornKit/Tests/AcornUISnapshotTests
+    dependencies:
+      - target: Acorn-iOS
+      - package: AcornKit
+        product: AcornUI
+        link: false
+      - package: AcornKit
+        product: AcornFixtures
+      - package: AcornModules
+        product: AcornSpeech
+        link: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.ios.snapshots
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Acorn.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Acorn
+
+  AcornIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/iOSUITests
+    dependencies:
+      - target: Acorn-iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Acorn-iOS
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated

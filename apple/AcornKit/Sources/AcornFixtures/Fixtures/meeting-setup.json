@@ -1,0 +1,54 @@
+{
+ "settings": {
+  "botId": "bot_pip",
+  "joinName": "",
+  "autoJoin": false,
+  "autoJoinOnly": "with_others",
+  "writeNotes": true,
+  "notesStyle": "Short. Decisions first, then open questions.",
+  "language": "",
+  "announce": "",
+  "waitMinutes": 10,
+  "backUpAudio": false,
+  "offerOnMac": true,
+  "allBotsRead": false
+ },
+ "joiner": {
+  "state": "ready",
+  "own": true,
+  "version": "1.4.0",
+  "message": "Ready",
+  "hint": "",
+  "canInstall": true,
+  "command": "acorn meetings setup",
+  "seats": {
+   "total": 2,
+   "busy": 1
+  },
+  "platforms": {
+   "meet": true,
+   "teams": true,
+   "zoom": false,
+   "webex": true
+  }
+ },
+ "transcriber": {
+  "state": "ready",
+  "message": "ElevenLabs Scribe"
+ },
+ "cal": {
+  "connected": false
+ },
+ "feeds": [
+  {
+   "id": "feed1",
+   "kind": "feed",
+   "name": "Family",
+   "readAt": "2026-12-17T09:32:00.000000Z"
+  }
+ ],
+ "storage": {
+  "bytes": 412300000,
+  "meetings": 9
+ }
+}

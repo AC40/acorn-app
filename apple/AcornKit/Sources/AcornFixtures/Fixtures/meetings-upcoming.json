@@ -1,0 +1,89 @@
+{
+ "events": [
+  {
+   "id": "ev1",
+   "title": "Stand-up",
+   "start": "2026-12-17T10:05:00.000000Z",
+   "end": "2026-12-17T10:20:00.000000Z",
+   "platform": "meet",
+   "url": "https://example.com/ev1",
+   "calendar": "Work",
+   "people": [
+    "Anna Keller",
+    "Sam Ortiz"
+   ],
+   "plan": "send",
+   "auto": false,
+   "botId": "bot_pip",
+   "canJoin": true
+  },
+  {
+   "id": "ev2",
+   "title": "Budget with Luca",
+   "start": "2026-12-17T12:31:00.000000Z",
+   "end": "2026-12-17T13:16:00.000000Z",
+   "platform": "zoom",
+   "url": "https://example.com/ev2",
+   "calendar": "Work",
+   "people": [
+    "Luca Moretti"
+   ],
+   "plan": "",
+   "auto": false,
+   "botId": "bot_pip",
+   "canJoin": false,
+   "why": "Zoom needs keys of your own. Add them in Settings › Meetings."
+  },
+  {
+   "id": "ev3",
+   "title": "Book club",
+   "start": "2026-12-18T11:41:00.000000Z",
+   "end": "2026-12-18T13:11:00.000000Z",
+   "platform": "teams",
+   "url": "https://example.com/ev3",
+   "calendar": "Private",
+   "people": [
+    "Mira Lindqvist",
+    "Tom Hale",
+    "Eva",
+    "Noor",
+    "Jonas Weber"
+   ],
+   "plan": "",
+   "auto": false,
+   "botId": "bot_scout",
+   "canJoin": true
+  },
+  {
+   "id": "ev4",
+   "title": "Coaching",
+   "start": "2026-12-19T11:41:00.000000Z",
+   "end": "2026-12-19T12:41:00.000000Z",
+   "platform": "cal",
+   "url": "https://example.com/ev4",
+   "calendar": "Work",
+   "people": [
+    "Dr. Reyes"
+   ],
+   "plan": "",
+   "auto": false,
+   "botId": "bot_pip",
+   "canJoin": false,
+   "why": "Bots can't join Cal.com Video. Record it on the Mac."
+  }
+ ],
+ "sources": [
+  {
+   "id": "dev_mac",
+   "kind": "device",
+   "name": "MacBook",
+   "readAt": "2026-12-17T09:38:00.000000Z"
+  },
+  {
+   "id": "feed1",
+   "kind": "feed",
+   "name": "Family",
+   "readAt": "2026-12-17T09:32:00.000000Z"
+  }
+ ]
+}

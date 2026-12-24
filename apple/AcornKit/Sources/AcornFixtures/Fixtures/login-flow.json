@@ -1,0 +1,12 @@
+{
+  "id": "lgn_1",
+  "agentId": "gemini-cli",
+  "state": "waiting_user",
+  "url": "https://accounts.google.com/o/oauth2/device",
+  "userCode": "WDJB-MJHT",
+  "needsInput": false,
+  "inputPrompt": null,
+  "output": "Starting Gemini CLI sign-in…\nOpen https://accounts.google.com/o/oauth2/device\nEnter code: WDJB-MJHT\nWaiting for authorization…",
+  "message": null,
+  "startedAt": "2026-12-17T09:40:00.000000Z"
+}

@@ -1,0 +1,134 @@
+package channels_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"acorn/internal/approvals"
+	"acorn/internal/domain"
+)
+
+func TestTelegramCardsOfNewKinds(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Asker", nil)
+	h.linkedTelegram(bot, map[string]any{"sendApprovals": true})
+	n := 0
+	ask := func(r approvals.Request) (<-chan approvals.Decision, tgSent) {
+		t.Helper()
+		r.BotID = bot.ID
+		ch := make(chan approvals.Decision, 1)
+		go func() { ch <- h.app.Approvals.Ask(context.Background(), r) }()
+		n++
+		var card tgSent
+		waitFor(t, "card", func() bool {
+			k := 0
+			for _, s := range h.tg.sentTo(chat) {
+				if len(s.Keyboard) > 0 {
+					k++
+					card = s
+				}
+			}
+			return k == n
+		})
+		return ch, card
+	}
+	labels := func(s tgSent) string {
+		var out []string
+		for _, row := range s.Keyboard {
+			for _, b := range row {
+				out = append(out, b["text"].(string))
+			}
+		}
+		return strings.Join(out, ",")
+	}
+	reply := func(card tgSent, text string) {
+		h.tg.message(chat, text, map[string]any{"reply_to_message": map[string]any{"message_id": card.MessageID, "text": card.Text, "chat": map[string]any{"id": chat}}})
+	}
+	edited := func(card tgSent, want string) {
+		t.Helper()
+		waitFor(t, "card shows "+want, func() bool {
+			for _, e := range h.tg.editsOf() {
+				if e.MessageID == card.MessageID && strings.Contains(e.Text, want) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	opts := func(ns ...string) (out []domain.ApprovalOption) {
+		for i, name := range ns {
+			out = append(out, domain.ApprovalOption{ID: "option_" + string(rune('1'+i)), Name: name, Kind: "answer"})
+		}
+		return out
+	}
+
+	// Several questions: one line each, numbers or words.
+	ch, card := ask(approvals.Request{Kind: approvals.KindQuestion, Title: "2 questions", Options: []domain.ApprovalOption{{ID: "reply", Kind: "text"}},
+		Questions: []domain.Question{{ID: "q1", Text: "Which days?", Multiple: true, Options: opts("Mon", "Tue", "Wed")}, {ID: "q2", Text: "Where <there>?", Options: []domain.ApprovalOption{}}}})
+	if labels(card) != "Dismiss" || !strings.Contains(card.Text, "2) Tue") || !strings.Contains(card.Text, "&lt;there&gt;") {
+		t.Fatalf("%s\n%s", labels(card), card.Text)
+	}
+	reply(card, "1, 3\nAt home")
+	if d := <-ch; d.Answer != "Which days? — Mon, Wed\nWhere <there>? — At home" {
+		t.Fatalf("%q", d.Answer)
+	}
+	edited(card, "Mon, Wed")
+
+	// A secret: never by reply, and the text must not reach the bot.
+	ch, card = ask(approvals.Request{Kind: approvals.KindSecretRequest, Tool: "secret_request", Title: "Give GH_TOKEN", Reason: "To read the repo",
+		SecretRequest: &domain.SecretAsk{Name: "GH_TOKEN", Label: "GitHub token"}})
+	if labels(card) != "Not now" || !strings.Contains(card.Text, "Open Acorn") || !strings.Contains(card.Text, "To read the repo") {
+		t.Fatalf("%s\n%s", labels(card), card.Text)
+	}
+	refused := func(k int) {
+		t.Helper()
+		waitFor(t, "refusal", func() bool {
+			c := 0
+			for _, s := range h.tg.sentTo(chat) {
+				if strings.Contains(s.Text, "did not pass that on") {
+					c++
+				}
+			}
+			return c == k
+		})
+	}
+	reply(card, "ghp_hunter2")
+	refused(1)
+	h.tg.callback(chat, card.MessageID, card.Keyboard[0][0]["callback_data"].(string))
+	if d := <-ch; d.Allowed {
+		t.Fatalf("%+v", d)
+	}
+	edited(card, "Not now")
+	reply(card, "ghp_hunter2") // the card has ended: still not for the bot
+	refused(2)
+	for _, it := range h.items(bot.ThreadID) {
+		if strings.Contains(domain.Deref(it.Text)+string(it.Data), "hunter2") {
+			t.Fatal("the secret reached the thread")
+		}
+	}
+
+	// A command: what "always" covers, or no such button.
+	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "git push origin main", Reason: "Publish"})
+	if labels(card) != "Allow once,Always allow,Deny" || !strings.Contains(card.Text, "covers: Only this command") || !strings.Contains(card.Text, "Open until") {
+		t.Fatalf("%s\n%s", labels(card), card.Text)
+	}
+	h.do("POST", "/api/approvals/"+h.pendingID(), map[string]any{"decision": "deny", "note": "Not on a Friday"}, 200, nil)
+	<-ch
+	edited(card, "Denied: Not on a Friday")
+	ch, card = ask(approvals.Request{Kind: "execute", Title: "Run", Preview: "echo $(id)"})
+	if labels(card) != "Allow once,Deny" {
+		t.Fatalf("%s", labels(card))
+	}
+	h.do("POST", "/api/approvals/"+h.pendingID(), map[string]any{"decision": "allow_once"}, 200, nil)
+	<-ch
+}
+
+func (h *harness) pendingID() string {
+	h.t.Helper()
+	var ps []domain.ApprovalRequest
+	if h.do("GET", "/api/approvals?state=pending", nil, 200, &ps); len(ps) != 1 {
+		h.t.Fatalf("%d pending", len(ps))
+	}
+	return ps[0].ID
+}

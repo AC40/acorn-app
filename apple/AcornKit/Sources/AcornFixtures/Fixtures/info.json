@@ -1,0 +1,10 @@
+{
+  "name": "home-server",
+  "version": "0.1.0",
+  "setupComplete": true,
+  "hostname": "home-server",
+  "os": "linux",
+  "arch": "amd64",
+  "dataDir": "/home/acorn/data",
+  "uptimeSeconds": 412000
+}

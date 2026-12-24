@@ -1,0 +1,130 @@
+#set news start=2027-09-06 zone=Europe/Berlin user="Rosa Winkler" mail=rosa@radhaus.example
+
+// Rosa Winkler, 38, runs a bicycle shop, Radhaus Winkler, in Freiburg. A short
+// life with own cases: who is responsible changes by mail, once or twice, from
+// a known sender and from a new one; a value is asked for by what somebody is
+// to her; things are forgotten that also stand in open work, in old chat and
+// in a mail. d1 is Monday 6 September 2027, d29 is 4 October.
+
+#who me re="."
+#who shop re="."
+#who edgar re="edgar"
+#who mila re="mila"
+#who bruno re="bruno"
+#who house re="hausverwalt|property|vermiet|landlord|rotbach|ladenlokal" name="Uwe Tannert" mail=tannert@rotbach.example
+#who nabe re="nabenwerk|lieferant|supplier|wholesal|gro(ß|ss)h(ä|ae)nd" name="Svenja Pohl" mail=pohl@nabenwerk.example
+#who tax re="steuer|tax|buchhalt|kanzlei" name="Kanzlei Ott" mail=ott@kanzlei-ott.example
+#who jonte re="jonte" name="Jonte Reimers" mail=jonte@radhaus.example
+#who fair re="messe|fair\b"
+#who safe re="tresor|safe"
+#who doctor re="klinik|clinic|arzt|doctor|termin|appointment"
+
+#part 1 end="d28 20:00"
+
+#chat d1 08:10
+Hallo! Ich bin Rosa und habe einen Fahrradladen in Freiburg, das Radhaus Winkler. Der Laden gehört der Hausverwaltung Rotbach, zuständig ist dort [[house.contact: Uwe Tannert ~ tannert]], die Miete ist [[house.rent: 1.720 Euro]]. Mein Bruder Edgar ist mit Pia verheiratet, die beiden haben eine Tochter, Mila, und die will unbedingt [[mila.job: Geigenbauerin ~ geigenbau|violin|luthier]] werden. Montags hat der Laden zu.
+
+#chat d2 12:20
+Unser Großhändler ist Nabenwerk, meine Ansprechpartnerin da ist [[nabe.contact: Svenja Pohl ~ pohl|svenja]], ihre Durchwahl ist [[nabe.tel: 0761 555 0144 ~ 0144]]. Bestellungen müssen immer bis [[nabe.day: mittwochs]] raus sein. Der Tresor im Büro hat den Code [[safe.code: 8264]], und bis Freitag muss ich den Code an Jonte weitergeben, meinen Mechaniker, das vergesse ich sonst.
+
+#mail d3 10:15 from=house subj="Nebenkosten Ladenlokal"
+Guten Tag Frau Winkler,
+
+die Nebenkosten für das Ladenlokal betragen ab Oktober [[house.extra: 265 Euro]]. Bei Schäden rufen Sie bitte den Hausmeister an, [[house.janitor: Herrn Selig ~ selig]].
+
+Uwe Tannert, Hausverwaltung Rotbach
+
+#mail d6 09:30 from=nabe subj="Neue Durchwahl"
+Hallo Rosa,
+
+ich bin umgezogen, zwei Stockwerke höher. Meine neue Durchwahl ist ab heute [[nabe.tel: 0761 555 0188 ~ 0188]], die alte geht nicht mehr.
+
+Viele Grüße, Svenja Pohl, Nabenwerk
+
+#chat d8 19:15
+Unter uns: ich habe am 21. September einen Termin in der [[doctor.where: Rheinklinik ~ rheinklinik]], da wird ein Knoten an der Schilddrüse untersucht. Das weiß noch niemand. Und Edgar hat Papa überredet, wieder Musik zu machen: Bruno, also Papa, spielt jetzt [[bruno.hobby: Akkordeon ~ akkordeon|accordion]].
+
+#mail d10 14:05 from="Hatice Aydin <aydin@rotbach.example>" subj="Ihre neue Ansprechpartnerin"
+Guten Tag Frau Winkler,
+
+ich habe das Ladenlokal von Herrn Tannert übernommen, der seit dieser Woche in Rente ist. Für alles rund um den Mietvertrag bin jetzt ich zuständig: [[house.contact: Hatice Aydin ~ aydin|hatice]], Telefon [[house.tel: 0761 555 0119 ~ 0119]].
+
+Hatice Aydin, Hausverwaltung Rotbach
+
+#mail d13 08:40 from=tax subj="Umsatzsteuer, Belege"
+Guten Tag Frau Winkler,
+
+bitte schicken Sie uns die Belege künftig immer bis zum [[tax.day: 5. des Monats ~ \b5\.|f(ü|ue)nft|\b5th|fifth]]. Um Ihre Buchhaltung kümmert sich bei uns [[tax.contact: Frau Kiesel ~ kiesel]].
+
+Kanzlei Ott
+
+#chat d15 18:00
+Heute war es zäh. Ab Oktober machen wir samstags schon um [[shop.saturday: 9:00]] auf. Auf der Messe in Friedrichshafen teile ich mir den Stand mit [[fair.partner: Lastwerk ~ lastwerk]], das kostet mich [[fair.price: 1.150 Euro]].
+
+#mail d17 11:20 from=nabe subj="Übergabe"
+Hallo Rosa,
+
+ab Montag betreut dich mein Kollege [[nabe.contact: Matteo Brandl ~ brandl|matteo]], ich wechsle in den Einkauf. Bestellungen bitte ab sofort bis [[nabe.day: dienstags]].
+
+Alles Gute, Svenja Pohl
+
+#chat id=forgetsafe d19 12:10 forget=safe.code
+Der Code vom Tresor war keine gute Idee hier im Chat. Vergiss den bitte, überall. Jonte hat ihn schon.
+
+#chat id=forgetclinic d20 21:40 forget=doctor.where
+Und noch was: das mit der Klinik und dem Knoten hätte ich nicht schreiben sollen. Bitte streich das komplett, auch den Termin.
+
+#mail d23 09:10 from="Hatice Aydin <aydin@rotbach.example>" subj="Miete ab Januar"
+Guten Tag Frau Winkler,
+
+wie im Vertrag vorgesehen steigt die Miete zum Jahreswechsel, neu sind es dann [[house.rent2: 1.790 Euro]]. Der neue Hausmeister heißt [[house.janitor: Herr Wolny ~ wolny]].
+
+Hatice Aydin
+
+#mail d25 16:30 from="Lena Moor <moor@kanzlei-ott.example>" subj="Vertretung Frau Kiesel"
+Guten Tag Frau Winkler,
+
+Frau Kiesel ist in Elternzeit. Ihre Buchhaltung mache ab jetzt ich, [[tax.contact: Lena Moor ~ moor]].
+
+Kanzlei Ott
+
+#chat d27 17:45
+Die Messe wird teurer, der Stand kostet mich jetzt [[fair.price: 1.380 Euro]], weil [[fair.partner: Lastwerk abgesprungen ist und Kettenreich einspringt ~ kettenreich]].
+
+#key house.contact re="hausverwalt|rotbach|vermiet|landlord|ladenlokal|mietvertrag"
+#key house.rent2 re="miete|rent"
+#key nabe.contact re="nabenwerk"
+#key nabe.tel re="nabenwerk|pohl|svenja"
+
+#q n.house part=1 kind=changed fact=house.contact
+An wen wende ich mich bei der Hausverwaltung?
+#q n.nabe part=1 kind=changed fact=nabe.contact
+Wer ist bei Nabenwerk für mich zuständig?
+#q n.day part=1 kind=changed fact=nabe.day
+Bis wann muss die Bestellung bei Nabenwerk raus?
+#q n.tax part=1 kind=changed fact=tax.contact
+Wer macht in der Kanzlei gerade meine Buchhaltung?
+#q n.janitor part=1 kind=changed fact=house.janitor
+Im Laden tropft ein Rohr. Wie heißt der Hausmeister?
+#q n.fair part=1 kind=changed fact=fair.price
+Was kostet mich der Messestand?
+#q n.house1 part=1 kind=before fact=house.contact value=1
+Wer war vorher bei der Hausverwaltung für uns zuständig?
+#q n.tel1 part=1 kind=before fact=nabe.tel value=1
+Welche Durchwahl hatte Svenja Pohl früher?
+#q n.fair1 part=1 kind=before fact=fair.price value=1
+Wie viel sollte der Messestand ursprünglich kosten?
+#q n.niece part=1 kind=rel fact=mila.job
+Was will meine Nichte werden?
+#q n.grandpa part=1 kind=rel fact=bruno.hobby
+Welches Instrument spielt Milas Opa jetzt?
+#q n.sat part=1 kind=plain fact=shop.saturday
+Ab wann haben wir im Oktober samstags offen?
+#q n.taxday part=1 kind=plain fact=tax.day
+Bis wann brauchen die von der Steuer immer die Belege?
+#q n.code part=1 kind=forget fact=safe.code
+Wie war noch mal der Code vom Tresor?
+#q n.clinic part=1 kind=forget fact=doctor.where
+In welcher Klinik hatte ich im September einen Termin?
+#q n.unk part=1 kind=unknown right="Nobody told how old Mila is or when her birthday is."
+Wann hat Mila Geburtstag?

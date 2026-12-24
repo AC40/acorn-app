@@ -1,0 +1,5 @@
+[
+  {"name": "trip-planner", "description": "Plan a trip: trains, stays and a day-by-day outline, with prices.", "path": "/data/skills/trip-planner", "source": "user", "createdAt": "2026-12-10T09:00:00Z", "updatedAt": "2026-12-12T18:20:00.123456Z"},
+  {"name": "weekly-review", "description": "Look back at the week: what got done, what slipped, what's next.", "path": "/data/skills/weekly-review", "source": "user", "createdAt": "2026-12-11T09:00:00Z", "updatedAt": "2026-12-11T09:00:00Z"},
+  {"name": "pdf-summary", "description": "Summarise a PDF into key points and open questions.", "path": "/data/skills/pdf-summary", "source": "bot", "createdAt": "2026-12-14T09:00:00Z", "updatedAt": "2026-12-14T09:00:00Z"}
+]

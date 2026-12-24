@@ -1,0 +1,536 @@
+{
+ "meetings": [
+  {
+   "id": "mtg_live",
+   "botId": "bot_pip",
+   "title": "Weekly product call",
+   "source": "bot",
+   "platform": "meet",
+   "state": "live",
+   "detail": "Live",
+   "startedAt": "2026-12-17T09:28:36.000000Z",
+   "durationMs": 0,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": true
+    },
+    {
+     "id": "s2",
+     "name": "Anna Keller",
+     "isMe": false,
+     "here": true
+    },
+    {
+     "id": "s3",
+     "name": "Sam Ortiz",
+     "isMe": false,
+     "here": true
+    },
+    {
+     "id": "s4",
+     "name": "Priya N.",
+     "isMe": false,
+     "here": true
+    }
+   ],
+   "transcript": {
+    "state": "live",
+    "source": "scribe",
+    "language": "en",
+    "segments": 14
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-17T09:27:36.000000Z",
+   "updatedAt": "2026-12-17T09:29:36.000000Z",
+   "url": "https://meet.google.com/abc-defg-hij"
+  },
+  {
+   "id": "mtg_waiting",
+   "botId": "bot_scout",
+   "title": "Design review",
+   "source": "bot",
+   "platform": "teams",
+   "state": "waiting",
+   "detail": "Waiting to be let in",
+   "startedAt": "2026-12-17T09:40:00.000000Z",
+   "durationMs": 0,
+   "speakers": [],
+   "transcript": {
+    "state": "none",
+    "source": "",
+    "language": "",
+    "segments": 0
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-17T09:39:00.000000Z",
+   "updatedAt": "2026-12-17T09:41:00.000000Z",
+   "url": "https://teams.microsoft.com/l/meetup-join/x"
+  },
+  {
+   "id": "mtg_processing",
+   "botId": "bot_pip",
+   "title": "Talk with the architect",
+   "source": "room",
+   "platform": "",
+   "state": "processing",
+   "detail": "Writing down who said what",
+   "startedAt": "2026-12-17T08:27:00.000000Z",
+   "durationMs": 1860000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "working",
+    "source": "",
+    "language": "en",
+    "segments": 0
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-17T08:26:00.000000Z",
+   "updatedAt": "2026-12-17T08:59:00.000000Z"
+  },
+  {
+   "id": "mtg_kitchen",
+   "botId": "bot_pip",
+   "title": "Kitchen plans with Mira and Jonas",
+   "source": "bot",
+   "platform": "meet",
+   "state": "done",
+   "detail": "",
+   "startedAt": "2026-12-17T06:26:00.000000Z",
+   "durationMs": 2538000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    },
+    {
+     "id": "s2",
+     "name": "Mira Lindqvist",
+     "isMe": false,
+     "here": false
+    },
+    {
+     "id": "s3",
+     "name": "Jonas Weber",
+     "isMe": false,
+     "here": false
+    },
+    {
+     "id": "s4",
+     "name": "Speaker 3",
+     "isMe": false,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "final",
+    "source": "scribe",
+    "language": "en",
+    "segments": 46
+   },
+   "notes": {
+    "state": "ready",
+    "summary": "You agreed on oak fronts with a light stone worktop and a budget of 14,500 €. The sink moves under the window if the pipe allows it. The order goes out on 15 January.",
+    "markdown": "## What was decided\n\n- The **oak fronts** stay. The worktop will be light stone, 20 mm.\n- The sink moves under the window. Jonas checks the pipe before anything is ordered.\n- Budget: **14,500 €** with everything, 1,000 € of it as a reserve.\n\n## Open questions\n\n1. Does the old extractor fit the new cupboard? Mira measures it.\n2. Induction or gas? Everybody leans to induction, but the fuse box is old.\n\n## Timeline\n\n| Step | When |\n|---|---|\n| Final drawing | 8 January |\n| Order | 15 January |\n| Installation | mid February |\n\n> \"If the pipe is where I think it is, we save two days.\" (Jonas)\n",
+    "actions": [
+     {
+      "id": "a1",
+      "text": "Send Mira the floor plan with the new sink",
+      "owner": "Speaker 1",
+      "due": "Friday",
+      "done": false,
+      "mine": true
+     },
+     {
+      "id": "a2",
+      "text": "Check where the water pipe runs",
+      "owner": "Jonas",
+      "due": "8 January",
+      "done": false,
+      "given": true
+     },
+     {
+      "id": "a3",
+      "text": "Ask two shops for a price on 20 mm stone",
+      "owner": "You",
+      "due": "",
+      "done": true
+     }
+    ],
+    "chapters": [
+     {
+      "atMs": 0,
+      "title": "Hello and small talk"
+     },
+     {
+      "atMs": 214000,
+      "title": "Fronts and worktop"
+     },
+     {
+      "atMs": 905000,
+      "title": "Moving the sink"
+     },
+     {
+      "atMs": 1610000,
+      "title": "Budget"
+     },
+     {
+      "atMs": 2210000,
+      "title": "Who does what"
+     }
+    ],
+    "edited": false,
+    "updatedAt": "2026-12-17T07:09:18.000000Z"
+   },
+   "createdAt": "2026-12-17T06:25:00.000000Z",
+   "updatedAt": "2026-12-17T07:09:18.000000Z",
+   "endedAt": "2026-12-17T07:08:18.000000Z",
+   "audio": {
+    "bytes": 20304000,
+    "contentType": "audio/mp4"
+   },
+   "url": "https://meet.google.com/kit-chen-xyz",
+   "cardItemId": "itm_card"
+  },
+  {
+   "id": "mtg_captions",
+   "botId": "bot_juniper",
+   "title": "Supplier call",
+   "source": "bot",
+   "platform": "zoom",
+   "state": "done",
+   "detail": "",
+   "startedAt": "2026-12-16T12:41:00.000000Z",
+   "durationMs": 1080000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    },
+    {
+     "id": "s2",
+     "name": "Luca Moretti",
+     "isMe": false,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "final",
+    "source": "captions",
+    "language": "en",
+    "segments": 22,
+    "problem": {
+     "code": "scribe_credits",
+     "message": "ElevenLabs has no credits left. The transcript is from the call's own captions.",
+     "hint": "Add credits, then write it down again.",
+     "canRetry": true
+    }
+   },
+   "notes": {
+    "state": "writing",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-16T12:40:00.000000Z",
+   "updatedAt": "2026-12-16T13:00:00.000000Z",
+   "endedAt": "2026-12-16T12:59:00.000000Z",
+   "audio": {
+    "bytes": 8640000,
+    "contentType": "audio/mp4"
+   }
+  },
+  {
+   "id": "mtg_failed",
+   "botId": "bot_pip",
+   "title": "Quarterly numbers",
+   "source": "bot",
+   "platform": "teams",
+   "state": "failed",
+   "detail": "Nobody let the bot in",
+   "startedAt": "2026-12-16T08:41:00.000000Z",
+   "durationMs": 0,
+   "speakers": [],
+   "transcript": {
+    "state": "none",
+    "source": "",
+    "language": "",
+    "segments": 0
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-16T08:40:00.000000Z",
+   "updatedAt": "2026-12-16T08:42:00.000000Z",
+   "endedAt": "2026-12-16T08:41:00.000000Z",
+   "problem": {
+    "code": "not_admitted",
+    "message": "Nobody let the bot in.",
+    "hint": "It waited 10 minutes. Ask the host to let “Pip · notetaker” in, then try again.",
+    "canRetry": true
+   }
+  },
+  {
+   "id": "mtg_file",
+   "botId": "bot_pip",
+   "title": "Interview with grandma",
+   "source": "file",
+   "platform": "",
+   "state": "done",
+   "detail": "",
+   "startedAt": "2026-12-15T06:41:00.000000Z",
+   "durationMs": 4020000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    },
+    {
+     "id": "s2",
+     "name": "Speaker 2",
+     "isMe": false,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "final",
+    "source": "scribe",
+    "language": "en",
+    "segments": 180
+   },
+   "notes": {
+    "state": "failed",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null,
+    "problem": {
+     "code": "brain_failed",
+     "message": "Pip could not write the notes.",
+     "hint": "Its agent is not signed in.",
+     "canRetry": true
+    }
+   },
+   "createdAt": "2026-12-15T06:40:00.000000Z",
+   "updatedAt": "2026-12-15T07:49:00.000000Z",
+   "endedAt": "2026-12-15T07:48:00.000000Z",
+   "audio": {
+    "bytes": 32160000,
+    "contentType": "audio/mp4"
+   }
+  },
+  {
+   "id": "mtg_slack",
+   "botId": "bot_pip",
+   "title": "Huddle with Priya",
+   "source": "mac",
+   "platform": "other",
+   "state": "done",
+   "detail": "",
+   "startedAt": "2026-12-15T04:41:00.000000Z",
+   "durationMs": 540000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    },
+    {
+     "id": "s2",
+     "name": "Priya N.",
+     "isMe": false,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "final",
+    "source": "scribe",
+    "language": "en",
+    "segments": 40
+   },
+   "notes": {
+    "state": "ready",
+    "summary": "Priya takes over the release notes. The beta starts on Monday.",
+    "markdown": "",
+    "actions": [
+     {
+      "id": "b1",
+      "text": "Give Priya access to the wiki",
+      "owner": "You",
+      "due": "",
+      "done": false
+     }
+    ],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": "2026-12-15T04:51:00.000000Z"
+   },
+   "createdAt": "2026-12-15T04:40:00.000000Z",
+   "updatedAt": "2026-12-15T04:51:00.000000Z",
+   "endedAt": "2026-12-15T04:50:00.000000Z",
+   "audio": {
+    "bytes": 4320000,
+    "contentType": "audio/mp4"
+   },
+   "app": "Slack"
+  },
+  {
+   "id": "mtg_cal",
+   "botId": "bot_mabel",
+   "title": "Intro call with Tom",
+   "source": "cal",
+   "platform": "cal",
+   "state": "done",
+   "detail": "",
+   "startedAt": "2026-12-11T07:41:00.000000Z",
+   "durationMs": 1560000,
+   "speakers": [
+    {
+     "id": "s1",
+     "name": "You",
+     "isMe": true,
+     "here": false
+    },
+    {
+     "id": "s2",
+     "name": "Tom Hale",
+     "isMe": false,
+     "here": false
+    }
+   ],
+   "transcript": {
+    "state": "final",
+    "source": "scribe",
+    "language": "en",
+    "segments": 40
+   },
+   "notes": {
+    "state": "ready",
+    "summary": "Tom wants a first draft by the end of the month and prefers email.",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": "2026-12-11T08:08:00.000000Z"
+   },
+   "createdAt": "2026-12-11T07:40:00.000000Z",
+   "updatedAt": "2026-12-11T08:08:00.000000Z",
+   "endedAt": "2026-12-11T08:07:00.000000Z",
+   "audio": {
+    "bytes": 12480000,
+    "contentType": "audio/mp4"
+   }
+  },
+  {
+   "id": "mtg_cancelled",
+   "botId": "bot_pip",
+   "title": "Lunch talk",
+   "source": "bot",
+   "platform": "meet",
+   "state": "cancelled",
+   "detail": "You took the bot out before it was in",
+   "startedAt": "2026-12-10T06:41:00.000000Z",
+   "durationMs": 0,
+   "speakers": [],
+   "transcript": {
+    "state": "none",
+    "source": "",
+    "language": "",
+    "segments": 0
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-10T06:40:00.000000Z",
+   "updatedAt": "2026-12-10T06:42:00.000000Z"
+  },
+  {
+   "id": "mtg_planned",
+   "botId": "bot_pip",
+   "title": "Parents' evening",
+   "source": "bot",
+   "platform": "zoom",
+   "state": "scheduled",
+   "detail": "Pip joins one minute before",
+   "durationMs": 0,
+   "speakers": [],
+   "transcript": {
+    "state": "none",
+    "source": "",
+    "language": "",
+    "segments": 0
+   },
+   "notes": {
+    "state": "none",
+    "summary": "",
+    "markdown": "",
+    "actions": [],
+    "chapters": [],
+    "edited": false,
+    "updatedAt": null
+   },
+   "createdAt": "2026-12-17T09:11:00.000000Z",
+   "updatedAt": "2026-12-17T09:11:00.000000Z",
+   "joinAt": "2026-12-18T14:41:00.000000Z",
+   "url": "https://zoom.us/j/123456789"
+  }
+ ],
+ "more": false
+}

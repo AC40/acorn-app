@@ -1,0 +1,140 @@
+[
+  {
+    "id": "chn_tg",
+    "kind": "telegram",
+    "name": "Telegram @pip_home_bot",
+    "botId": "bot_pip",
+    "enabled": true,
+    "status": {
+      "state": "connected",
+      "message": null,
+      "lastMessageAt": "2026-12-17T09:12:00.000000Z",
+      "checkedAt": "2026-12-17T09:40:00.000000Z"
+    },
+    "telegram": {
+      "botUsername": "pip_home_bot",
+      "botName": "Pip",
+      "tokenSecret": "TELEGRAM_BOT_TOKEN",
+      "chats": [
+        {
+          "id": "81234567",
+          "name": "Sam",
+          "linkedAt": "2026-12-16T18:02:00.000000Z"
+        }
+      ],
+      "linkUrl": null,
+      "linkCode": null,
+      "linkExpiresAt": null,
+      "mirrorAll": false,
+      "sendApprovals": true,
+      "sendNotifications": true,
+      "notifyAllBots": false
+    },
+    "createdAt": "2026-12-16T18:00:00.000000Z",
+    "updatedAt": "2026-12-17T09:40:00.000000Z"
+  },
+  {
+    "id": "chn_tg2",
+    "kind": "telegram",
+    "name": "Telegram @scout_news_bot",
+    "botId": "bot_scout",
+    "enabled": true,
+    "status": {
+      "state": "needs_link",
+      "message": "Open the link to tie your Telegram chat to this bot.",
+      "lastMessageAt": null,
+      "checkedAt": "2026-12-17T09:40:00.000000Z"
+    },
+    "telegram": {
+      "botUsername": "scout_news_bot",
+      "botName": "Scout",
+      "tokenSecret": "TELEGRAM_BOT_TOKEN_2",
+      "chats": [],
+      "linkUrl": "https://t.me/scout_news_bot?start=K7Q2M9XD",
+      "linkCode": "K7Q2M9XD",
+      "linkExpiresAt": "2026-12-17T10:10:00.000000Z",
+      "mirrorAll": false,
+      "sendApprovals": false,
+      "sendNotifications": true,
+      "notifyAllBots": false
+    },
+    "createdAt": "2026-12-17T09:39:00.000000Z",
+    "updatedAt": "2026-12-17T09:40:00.000000Z"
+  },
+  {
+    "id": "chn_mail",
+    "kind": "email",
+    "name": "Email bot@example.com",
+    "botId": "bot_fern",
+    "enabled": true,
+    "status": {
+      "state": "connected",
+      "message": null,
+      "lastMessageAt": "2026-12-17T08:55:00.000000Z",
+      "checkedAt": "2026-12-17T09:41:00.000000Z"
+    },
+    "email": {
+      "provider": "zoho",
+      "dataCenter": "eu",
+      "accountAddress": "me@example.com",
+      "botAddresses": [
+        "bot@example.com"
+      ],
+      "matchAll": false,
+      "watchFolder": "Inbox",
+      "folder": "Acorn",
+      "move": true,
+      "pollSeconds": 60,
+      "allowedSenders": null,
+      "clientId": "1000.ABCDEF",
+      "clientSecretSecret": "ZOHO_CLIENT_SECRET",
+      "refreshTokenSecret": "ZOHO_REFRESH_TOKEN",
+      "fromAddress": "me@example.com",
+      "fromNote": "Zoho does not let this account send from the bot address, so mail from the bot is sent from me@example.com. Add the bot address as an alias in Zoho Mail to send from it (the Zoho API cannot set Reply-To).",
+      "movedAtStart": 3,
+      "delivered": 12,
+      "skipped": 0,
+      "lastSkippedFrom": null
+    },
+    "createdAt": "2026-12-10T08:00:00.000000Z",
+    "updatedAt": "2026-12-17T09:41:00.000000Z"
+  },
+  {
+    "id": "chn_mail2",
+    "kind": "email",
+    "name": "Email juniper@example.com",
+    "botId": "bot_juniper",
+    "enabled": true,
+    "status": {
+      "state": "needs_signin",
+      "message": "Sign in again: Zoho no longer accepts the sign-in (invalid_code).",
+      "lastMessageAt": null,
+      "checkedAt": "2026-12-17T09:30:00.000000Z"
+    },
+    "email": {
+      "provider": "zoho",
+      "dataCenter": "eu",
+      "accountAddress": "juniper@example.com",
+      "botAddresses": [],
+      "matchAll": true,
+      "watchFolder": "Inbox",
+      "folder": "Acorn",
+      "move": false,
+      "pollSeconds": 300,
+      "allowedSenders": [
+        "*@example.com"
+      ],
+      "clientId": "1000.XYZ",
+      "clientSecretSecret": "ZOHO_CLIENT_SECRET_2",
+      "refreshTokenSecret": "ZOHO_REFRESH_TOKEN_2",
+      "fromAddress": "juniper@example.com",
+      "fromNote": null,
+      "movedAtStart": 0,
+      "delivered": 0,
+      "skipped": 2,
+      "lastSkippedFrom": "news@shop.example.org"
+    },
+    "createdAt": "2026-12-12T08:00:00.000000Z",
+    "updatedAt": "2026-12-17T09:30:00.000000Z"
+  }
+]

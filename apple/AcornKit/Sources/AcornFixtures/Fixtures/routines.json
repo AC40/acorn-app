@@ -1,0 +1,218 @@
+[
+  {
+    "id": "rtn_morning",
+    "botId": "bot_pip",
+    "name": "Morning briefing",
+    "prompt": "Check my calendar and inbox, and tell me what matters today.",
+    "schedule": {
+      "type": "cron",
+      "cron": "0 8 * * 1-5",
+      "timezone": "Europe/Berlin"
+    },
+    "enabled": true,
+    "notify": "always",
+    "createdBy": "user",
+    "lastRunAt": "2026-12-17T08:41:00.000000Z",
+    "nextRunAt": "2026-12-18T07:41:00Z",
+    "lastStatus": "running",
+    "humanSchedule": "Weekdays at 08:00 · Webhook",
+    "triggers": [
+      {
+        "id": "rtn_mornings",
+        "type": "schedule",
+        "schedule": {
+          "type": "cron",
+          "cron": "0 8 * * 1-5",
+          "timezone": "Europe/Berlin"
+        },
+        "humanText": "Weekdays at 08:00",
+        "state": {
+          "nextRunAt": "2026-12-18T07:41:00Z",
+          "lastFiredAt": "2026-12-17T08:41:00.000000Z"
+        },
+        "createdAt": "2026-12-01T08:00:00Z"
+      },
+      {
+        "id": "trg_hook",
+        "type": "webhook",
+        "humanText": "Webhook",
+        "webhook": {
+          "url": "https://acorn.example.net/hooks/routines/trg_hook",
+          "keyHint": "••••Q2xa",
+          "signed": false
+        },
+        "state": {
+          "lastFiredAt": "2026-12-17T14:02:00Z"
+        },
+        "createdAt": "2026-12-10T08:00:00Z"
+      }
+    ],
+    "running": true
+  },
+  {
+    "id": "rtn_backup",
+    "botId": "bot_pip",
+    "name": "Photo backup",
+    "prompt": "Run ~/bin/backup-photos.sh and tell me only if it fails.",
+    "schedule": {
+      "type": "cron",
+      "cron": "0 2 * * *",
+      "timezone": "Europe/Berlin"
+    },
+    "enabled": true,
+    "notify": "on_findings",
+    "createdBy": "bot",
+    "lastRunAt": "2026-12-17T08:41:00.000000Z",
+    "nextRunAt": "2026-12-18T01:41:00Z",
+    "lastStatus": "ok",
+    "humanSchedule": "Every day at 02:00",
+    "triggers": [
+      {
+        "id": "rtn_backups",
+        "type": "schedule",
+        "schedule": {
+          "type": "cron",
+          "cron": "0 2 * * *",
+          "timezone": "Europe/Berlin"
+        },
+        "humanText": "Every day at 02:00",
+        "state": {
+          "nextRunAt": "2026-12-18T01:41:00Z",
+          "lastFiredAt": "2026-12-17T08:41:00.000000Z"
+        },
+        "createdAt": "2026-12-01T08:00:00Z"
+      }
+    ],
+    "running": false
+  },
+  {
+    "id": "rtn_health",
+    "botId": "bot_fern",
+    "name": "Server health",
+    "prompt": "Check containers, disk and backups.",
+    "schedule": {
+      "type": "interval",
+      "everySeconds": 14400
+    },
+    "enabled": true,
+    "notify": "on_findings",
+    "createdBy": "user",
+    "lastRunAt": "2026-12-17T08:41:00.000000Z",
+    "nextRunAt": "2026-12-17T11:16:00Z",
+    "lastStatus": "ok",
+    "humanSchedule": "Every 4 hours · When status.example.com changes",
+    "triggers": [
+      {
+        "id": "rtn_healths",
+        "type": "schedule",
+        "schedule": {
+          "type": "interval",
+          "everySeconds": 14400
+        },
+        "humanText": "Every 4 hours",
+        "state": {
+          "nextRunAt": "2026-12-17T11:16:00Z",
+          "lastFiredAt": "2026-12-17T08:41:00.000000Z"
+        },
+        "createdAt": "2026-12-01T08:00:00Z"
+      },
+      {
+        "id": "trg_watch",
+        "type": "watch",
+        "paused": true,
+        "humanText": "When status.example.com changes",
+        "watch": {
+          "source": {
+            "kind": "url",
+            "url": "https://status.example.com",
+            "selector": "#incidents"
+          },
+          "everySeconds": 600,
+          "postNoChanges": false
+        },
+        "state": {
+          "lastCheckAt": "2026-12-17T10:50:00Z",
+          "lastChangeAt": "2026-12-16T21:10:00Z",
+          "lastError": "GET https://status.example.com: 503 Service Unavailable",
+          "failures": 5,
+          "hasBaseline": true,
+          "pausedReason": "Paused after 5 failed checks in a row. Last error: GET https://status.example.com: 503 Service Unavailable"
+        },
+        "createdAt": "2026-12-12T08:00:00Z"
+      }
+    ],
+    "running": false
+  },
+  {
+    "id": "rtn_bills",
+    "botId": "bot_juniper",
+    "name": "Bills this week",
+    "prompt": "List bills and renewals due in the next 7 days.",
+    "schedule": {
+      "type": "cron",
+      "cron": "0 9 * * 1",
+      "timezone": "Europe/Berlin"
+    },
+    "enabled": true,
+    "notify": "on_findings",
+    "createdBy": "user",
+    "lastRunAt": "2026-12-17T08:41:00.000000Z",
+    "nextRunAt": "2026-12-21T09:41:00Z",
+    "lastStatus": "error",
+    "humanSchedule": "Mondays at 09:00",
+    "triggers": [
+      {
+        "id": "rtn_billss",
+        "type": "schedule",
+        "schedule": {
+          "type": "cron",
+          "cron": "0 9 * * 1",
+          "timezone": "Europe/Berlin"
+        },
+        "humanText": "Mondays at 09:00",
+        "state": {
+          "nextRunAt": "2026-12-21T09:41:00Z",
+          "lastFiredAt": "2026-12-17T08:41:00.000000Z"
+        },
+        "createdAt": "2026-12-01T08:00:00Z"
+      }
+    ],
+    "running": false
+  },
+  {
+    "id": "rtn_papers",
+    "botId": "bot_scout",
+    "name": "New papers",
+    "prompt": "Find new papers on heat pump efficiency.",
+    "schedule": {
+      "type": "cron",
+      "cron": "0 18 * * 5",
+      "timezone": "Europe/Berlin"
+    },
+    "enabled": false,
+    "notify": "on_findings",
+    "createdBy": "user",
+    "lastRunAt": "2026-12-17T08:41:00.000000Z",
+    "nextRunAt": "2026-12-19T09:41:00Z",
+    "lastStatus": "ok",
+    "humanSchedule": "Fridays at 18:00",
+    "triggers": [
+      {
+        "id": "rtn_paperss",
+        "type": "schedule",
+        "schedule": {
+          "type": "cron",
+          "cron": "0 18 * * 5",
+          "timezone": "Europe/Berlin"
+        },
+        "humanText": "Fridays at 18:00",
+        "state": {
+          "nextRunAt": "2026-12-19T09:41:00Z",
+          "lastFiredAt": "2026-12-17T08:41:00.000000Z"
+        },
+        "createdAt": "2026-12-01T08:00:00Z"
+      }
+    ],
+    "running": false
+  }
+]

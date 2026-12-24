@@ -1,0 +1,21 @@
+# build output
+/server/bin/
+/dist/
+*.test
+# local data
+/server/data/
+/data/
+.acorn/
+# apple
+apple/build/
+apple/*.xcodeproj/xcuserdata/
+DerivedData/
+*.xcuserstate
+.DS_Store
+# env
+.env
+.env.*
+node_modules/
+/.claude/
+__pycache__/
+*.gesture-telemetry.json

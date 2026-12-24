@@ -1,0 +1,2 @@
+livekit-agents[elevenlabs,openai,silero]==1.9.6
+aiohttp>=3.10

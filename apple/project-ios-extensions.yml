@@ -1,0 +1,33 @@
+# Part of project.yml: the share sheet and the widgets of the iPhone and the iPad.
+targetTemplates:
+  Extension-iOS:
+    platform: iOS
+    settings:
+      base:
+        ACORN_APP_GROUP: group.app.acorn.ios
+        ACORN_KEYCHAIN_GROUP: $(AppIdentifierPrefix)app.acorn.shared
+        CODE_SIGN_ENTITLEMENTS: Apps/iOS/Extension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+targets:
+  Share-iOS:
+    templates: [Share, Extension-iOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.ios.share
+  Widgets-iOS:
+    templates: [Widgets, Extension-iOS]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.ios.widgets
+  Acorn-iOS:
+    dependencies:
+      - target: Share-iOS
+      - target: Widgets-iOS
+    settings:
+      base:
+        ACORN_ENTITLEMENTS_NO: Apps/iOS/Acorn.entitlements
+        ACORN_ENTITLEMENTS_YES: Apps/iOS/HealthShared.entitlements
+        ACORN_APP_GROUP: group.app.acorn.ios
+        ACORN_KEYCHAIN_GROUP: $(AppIdentifierPrefix)app.acorn.shared

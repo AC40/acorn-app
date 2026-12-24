@@ -1,0 +1,332 @@
+import AcornFixtures
+import AcornBlob
+import AcornKit
+import SwiftUI
+import Testing
+import UniformTypeIdentifiers
+import WidgetKit
+@testable import AcornUI
+
+private func space() -> SharedSpace { SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent("acorn-ui-\(UUID().uuidString)")) }
+
+@Suite("App lock")
+struct AppLockTests {
+    private func lock(_ s: AppLockSettings, _ auth: FakeAuthenticator = FakeAuthenticator(), seen: AppLockMark? = AppLockMark(left: true)) -> AppLock {
+        let sp = space()
+        sp.write(SharedSettings(lock: s), to: .settings)
+        if let seen { sp.write(seen, to: .lastSeen) }
+        return AppLock(space: sp, authenticator: auth)
+    }
+
+    @Test func startsLockedAndOpensAfterTheCheck() async {
+        let auth = FakeAuthenticator(answers: .cancelled), l = lock(AppLockSettings(isOn: true, delay: .now), auth)
+        #expect(l.isLocked)
+        await l.unlockIfWanted()
+        #expect(l.isLocked && auth.asked == 1)
+        await l.unlockIfWanted() // no question again after Cancel
+        #expect(auth.asked == 1)
+        auth.result = .passed
+        await l.unlock()
+        #expect(!l.isLocked)
+        #expect(!l.space.isLocked)
+    }
+
+    @Test func locksWhenLeftAndCoversTheAppSwitcher() async {
+        let l = lock(AppLockSettings(isOn: true, delay: .now))
+        await l.unlock()
+        l.resigned()
+        #expect(l.isCovered && !l.isLocked)
+        l.returned()
+        #expect(!l.isCovered && !l.isLocked)
+        l.left()
+        #expect(l.isLocked && l.space.isLocked)
+    }
+
+    @Test func aDelayLetsTheUserComeBack() async {
+        let l = lock(AppLockSettings(isOn: true, delay: .fiveMinutes))
+        #expect(!l.isLocked)
+        l.left()
+        l.returned()
+        #expect(!l.isLocked)
+        l.left()
+        l.space.write(AppLockMark(at: Date() - 301, uptime: AppLockMark.uptimeNow - 301, left: true), to: .lastSeen)
+        l.returned()
+        #expect(l.isLocked)
+    }
+
+    @Test func withoutHidingNothingIsCoveredButItStillLocks() async {
+        let l = lock(AppLockSettings(isOn: true, delay: .now, hidesContent: false))
+        await l.unlock()
+        l.resigned()
+        #expect(!l.isCovered)
+        l.left()
+        #expect(l.isLocked)
+    }
+
+    @Test func turningItOffNeedsTheOwner() async {
+        let auth = FakeAuthenticator(answers: .cancelled), l = lock(AppLockSettings(isOn: true, delay: .hour), auth)
+        await #expect(throws: AppLock.ChangeError.notConfirmed) { try await l.setOn(false) }
+        #expect(l.settings.isOn && l.space.settings.lock.isOn)
+        await #expect(throws: AppLock.ChangeError.notConfirmed) { try await l.setHidesContent(false) }
+        auth.result = .passed
+        try? await l.setOn(false)
+        #expect(!l.space.settings.lock.isOn)
+        let none = lock(AppLockSettings(), FakeAuthenticator(.none))
+        await #expect(throws: AppLock.ChangeError.noPasscode) { try await none.setOn(true) }
+    }
+
+    @Test func aDeviceWithoutACodeCannotLockItsOwnerOut() async {
+        let l = lock(AppLockSettings(isOn: true, delay: .now), FakeAuthenticator(answers: .unavailable))
+        await l.unlock()
+        #expect(!l.isLocked && !l.settings.isOn && l.turnedOffNotice)
+    }
+
+    @Test func lockNowLocksTheOtherProcessesToo() async {
+        let l = lock(AppLockSettings(isOn: true, delay: .hour))
+        #expect(!l.isLocked)
+        l.lockNow()
+        #expect(l.isLocked && l.space.isLocked)
+        async let opened = l.waitUntilUnlocked(limit: .seconds(5))
+        try? await Task.sleep(for: .milliseconds(20))
+        await l.unlock()
+        #expect(await opened)
+        l.lockNow()
+        #expect(await l.waitUntilUnlocked(limit: .milliseconds(20)) == false)
+    }
+
+    /// Nothing can be started from the keyboard or a menu behind the lock.
+    @Test func noActionRunsWhileLocked() async {
+        let app = AppModel(store: Fixtures.store()), hub = SystemHub(space: space(), shared: nil, authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        hub.start(app: app, covers: false)
+        #expect(app.canPerform(.palette) && !app.canPerform(.lock))
+        try? await hub.lock.setOn(true)
+        #expect(app.canPerform(.lock))
+        #expect(app.perform(.lock))
+        #expect(app.isLocked && AppAction.allCases.allSatisfy { !app.canPerform($0) })
+    }
+}
+
+@Suite("System hub")
+struct SystemHubTests {
+    @Test func theSharedSignInFollowsTheApp() async throws {
+        let app = AppModel(store: Fixtures.store()), shared = InMemoryCredentialStore(), sp = space()
+        let hub = SystemHub(space: sp, shared: shared, authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        hub.start(app: app, covers: false)
+        #expect(shared.loadAccounts() == app.accounts)
+        #expect(sp.settings.activeAccount == app.store?.account.id)
+        for f in try FileManager.default.contentsOfDirectory(at: sp.root, includingPropertiesForKeys: nil) where f.pathExtension == "json" {
+            #expect(!(try String(contentsOf: f, encoding: .utf8)).contains("\"token\""))
+        }
+        app.signOut(try #require(app.store?.account))
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(shared.loadAccounts().isEmpty)
+        #expect(sp.settings.activeAccount == nil)
+    }
+}
+
+@Suite("Share sheet")
+struct ShareSheetTests {
+    @Test func takesTextLinksAndFiles() async throws {
+        let stage = try ShareOutbox(space: space()).stage()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Plan \(UUID().uuidString.prefix(4)).pdf")
+        try Data("%PDF-1.4".utf8).write(to: file)
+        let page = NSExtensionItem(), text = NSExtensionItem(), files = NSExtensionItem()
+        page.attributedContentText = NSAttributedString(string: "A page")
+        page.attachments = [NSItemProvider(object: URL(string: "https://example.com/x")! as NSURL)]
+        text.attachments = [NSItemProvider(object: "Two\nlines" as NSString)]
+        files.attachments = [try #require(NSItemProvider(contentsOf: file))]
+        let c = await ShareExtractor(stage: stage).read([page, text, files])
+        #expect(c.links == [.init(url: URL(string: "https://example.com/x")!, title: "A page")])
+        #expect(c.texts == ["Two\nlines"])
+        #expect(c.files.map(\.name) == [file.lastPathComponent])
+        #expect(c.files.first?.mimeType == "application/pdf")
+        #expect(try Data(contentsOf: stage.url(of: try #require(c.files.first))) == Data("%PDF-1.4".utf8))
+        #expect(c.problems.isEmpty)
+    }
+
+    @Test func aLongTextBecomesAFile() async throws {
+        let i = NSExtensionItem()
+        i.attachments = [NSItemProvider(object: String(repeating: "word ", count: 20_000) as NSString)]
+        let c = await ShareExtractor(stage: try ShareOutbox(space: space()).stage()).read([i])
+        #expect(c.texts.isEmpty && c.files.first?.name == "Shared text.txt")
+    }
+
+    @Test func aLockedAppShowsNoBots() async {
+        let s = space()
+        s.write(SharedSettings(lock: AppLockSettings(isOn: true, delay: .now)), to: .settings)
+        let auth = FakeAuthenticator(answers: .cancelled)
+        let m = ShareSheetModel(space: s, credentials: InMemoryCredentialStore([Fixtures.account]), authenticator: auth, transport: FixtureTransport())
+        await m.start { _ in ShareContent(texts: ["Hello"]) }
+        #expect(m.phase == .locked && m.chats.isEmpty && auth.asked == 1)
+        auth.result = .passed
+        await m.unlock()
+        #expect(m.phase == .ready && !m.chats.isEmpty && m.content.texts == ["Hello"])
+    }
+
+    @Test func withoutASignInItSaysSo() async {
+        let m = ShareSheetModel(space: space(), credentials: InMemoryCredentialStore(), authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        await m.start { _ in ShareContent() }
+        #expect(m.phase == .signedOut)
+    }
+}
+
+/// Pictures for review.
+@Suite("System pictures", .serialized)
+struct SystemPictures {
+    static func glance() async -> Glance {
+        let store = Fixtures.store()
+        await store.refreshAll()
+        return store.glance
+    }
+
+    static func size(_ f: WidgetFamily) -> CGSize {
+        switch f {
+        case .systemSmall: CGSize(width: 158, height: 158)
+        case .systemMedium: CGSize(width: 338, height: 158)
+        case .systemLarge: CGSize(width: 338, height: 354)
+        #if os(iOS)
+        case .accessoryCircular: CGSize(width: 72, height: 72)
+        case .accessoryInline: CGSize(width: 234, height: 26)
+        #endif
+        default: CGSize(width: 160, height: 72)
+        }
+    }
+
+    private func tile(_ kind: WidgetKind, _ f: WidgetFamily, _ r: GlanceResult) -> some View {
+        let isHome = f == .systemSmall || f == .systemMedium || f == .systemLarge
+        let size = Self.size(f)
+        return AcornWidgetView(kind: kind, family: f, result: r)
+            .padding(isHome ? 16 : 0)
+            .frame(width: size.width, height: size.height)
+            .background { AcornWidgetBackground() }
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func row(_ kind: WidgetKind, _ r: GlanceResult, _ families: [WidgetFamily]) -> some View {
+        let shown = families.filter { kind.families.contains($0) }
+        return HStack(alignment: .top, spacing: 18) {
+            ForEach(shown, id: \.self) { f in tile(kind, f, r) }
+        }
+    }
+
+    private func sheet(_ results: [(String, GlanceResult)], families: [WidgetFamily]) -> some View {
+        let all = results.map(\.1)
+        return VStack(alignment: .leading, spacing: 18) {
+            ForEach(WidgetKind.allCases, id: \.self) { kind in
+                ForEach(all.indices, id: \.self) { i in row(kind, all[i], families) }
+            }
+        }
+        .padding(20).background(Color.gray.opacity(0.5))
+    }
+
+    @Test func widgets() async {
+        let g = await Self.glance()
+        for theme in AcornTheme.allCases {
+            AcornTheme.current = theme
+            await Snapshot.record("widgets-\(theme.rawValue)", size: CGSize(width: 930, height: 1480)) { sheet([("full", .ready(g, isLive: true))], families: [.systemSmall, .systemMedium, .systemLarge]) }
+        }
+        AcornTheme.current = .acorn
+        let empty = Glance(accountId: "", date: Date() - 4000)
+        await Snapshot.record("widgets-states", size: CGSize(width: 580, height: 4300), schemes: .light) {
+            sheet([("old", .ready(g, isLive: false)), ("empty", .ready(empty, isLive: false)), ("out", .signedOut), ("refused", .refused), ("hidden", .hidden), ("none", .unreachable)], families: [.systemSmall, .systemMedium])
+        }
+        await Snapshot.record("widgets-large-text", size: CGSize(width: 930, height: 1480), schemes: .light) {
+            sheet([("full", .ready(g, isLive: true))], families: [.systemSmall, .systemMedium, .systemLarge]).dynamicTypeSize(.xxxLarge)
+        }
+        #if os(iOS)
+        await Snapshot.record("widgets-lock", size: CGSize(width: 560, height: 800), schemes: .dark) {
+            sheet([("full", .ready(g, isLive: true)), ("hidden", .hidden)], families: [.accessoryCircular, .accessoryRectangular, .accessoryInline])
+        }
+        #endif
+    }
+
+    @Test func lockScreens() async {
+        for theme in AcornTheme.allCases {
+            AcornTheme.current = theme
+            let l = AppLock(space: space(), authenticator: FakeAuthenticator(.touchID))
+            l.show(locked: true)
+            await Snapshot.record("lock-\(theme.rawValue)", size: CGSize(width: 402, height: 700)) { AppLockScreen(lock: l) }
+        }
+        AcornTheme.current = .acorn
+        let l = AppLock(space: space(), authenticator: FakeAuthenticator(.passcode))
+        l.show(locked: true, problem: "Authentication failed. Try again in a minute.")
+        await Snapshot.record("lock-problem-large-text", size: CGSize(width: 375, height: 500), schemes: .light) { AppLockScreen(lock: l).dynamicTypeSize(.accessibility3) }
+        await Snapshot.record("lock-menubar", size: CGSize(width: 320, height: 180)) { AppLockScreen(lock: l, isSmall: true) }
+        await Snapshot.record("lock-cover", size: CGSize(width: 402, height: 700), schemes: .light) { AppLockScreen(lock: l, isCover: true) }
+    }
+
+    #if os(macOS)
+    /// The quick message opens over every app: the lock holds there too.
+    @Test func quickMessage() async throws {
+        let app = AppModel(store: Fixtures.store()), hub = SystemHub(space: space(), shared: nil, authenticator: FakeAuthenticator(.touchID), transport: FixtureTransport())
+        hub.start(app: app, covers: false)
+        try await hub.lock.setOn(true)
+        for theme in AcornTheme.allCases {
+            AcornTheme.current = theme
+            hub.lock.show(locked: false)
+            await Snapshot.record("quick-\(theme.rawValue)", size: CGSize(width: 680, height: 620)) { QuickMessageCenter.shared.content(app) }
+            hub.lock.show(locked: true)
+            await Snapshot.record("quick-locked-\(theme.rawValue)", size: CGSize(width: 680, height: 620)) { QuickMessageCenter.shared.content(app) }
+        }
+        AcornTheme.current = .acorn
+    }
+    #endif
+
+    @Test func lockSettings() async {
+        for (name, kind, on) in [("off", AuthKind.faceID, false), ("on", .faceID, true), ("none", .none, false)] {
+            let l = AppLock(space: space(), authenticator: FakeAuthenticator(kind))
+            if on { try? await l.setOn(true) }
+            await Snapshot.record("lock-settings-\(name)", size: CGSize(width: 402, height: 560)) { AppLockSettingsForm(lock: l).padding(16).frame(maxHeight: .infinity, alignment: .top) }
+        }
+    }
+
+    @Test func shareSheets() async {
+        let g = await Self.glance()
+        var recents = ShareRecents()
+        g.chats.suffix(2).forEach { recents.note($0.id) }
+        let content = ShareContent(texts: ["The meeting moved to Thursday at ten."], links: [.init(url: URL(string: "https://example.com/news/a-long-address")!, title: "A page about oaks")],
+                                   files: [ShareFile(name: "Offer.pdf", mimeType: "application/pdf", size: 840_221), ShareFile(name: "IMG_2041.heic", mimeType: "image/heic", size: 3_120_400)],
+                                   problems: ["“Film.mov” is too large. A file can have at most 100 MB."])
+        func model(_ p: ShareSheetModel.Phase, offline: Bool = false) -> ShareSheetModel {
+            let m = ShareSheetModel(space: space(), credentials: nil, authenticator: FakeAuthenticator())
+            m.show(p, content: content, chats: g.chats, recents: recents, offline: offline)
+            return m
+        }
+        #if os(macOS)
+        let size = CGSize(width: 420, height: 520)
+        #else
+        let size = CGSize(width: 402, height: 780)
+        #endif
+        for theme in AcornTheme.allCases {
+            AcornTheme.current = theme
+            await Snapshot.record("share-\(theme.rawValue)", size: size) { ShareSheetView(model: model(.ready)) }
+        }
+        AcornTheme.current = .acorn
+        await Snapshot.record("share-offline-375", size: CGSize(width: 375, height: 667), schemes: .light) { ShareSheetView(model: model(.ready, offline: true)) }
+        await Snapshot.record("share-large-text", size: CGSize(width: 402, height: 780), schemes: .light) { ShareSheetView(model: model(.ready)).dynamicTypeSize(.accessibility2) }
+        #if os(macOS)
+        for scale in [0.85, 1.5] {
+            TextScale.current = scale
+            await Snapshot.record("share-text-\(Int(scale * 100))", size: AcornTheme.shareSheetSize, schemes: .light) { ShareSheetView(model: model(.ready)) }
+            TextScale.current = 1
+        }
+        #endif
+        for (n, p) in [("sending", ShareSheetModel.Phase.sending(0.4)), ("sent", .sent), ("kept", .kept("The server isn't answering.")), ("refused", .refused("This bot is gone.", hint: "Choose another one.")), ("signedout", .signedOut), ("locked", .locked)] {
+            await Snapshot.record("share-\(n)", size: size, schemes: .light) { ShareSheetView(model: model(p)) }
+        }
+    }
+
+    @Test func activity() async {
+        let g = await Self.glance(), a = g.chats.first?.avatars.first
+        let start = Date() - 95
+        let states: [(WorkState, Bool)] = [
+            (WorkState(phase: .working, chatId: "1", name: "Juniper", avatar: a, detail: "Reads 3 files", startedAt: start, others: 1), false),
+            (WorkState(phase: .working, chatId: "1", name: "Juniper", avatar: a, detail: "Reads 3 files", startedAt: start), true),
+            (WorkState(phase: .waiting, chatId: "1", name: "Juniper", avatar: a, detail: "send an email to the landlord", approvalId: "x", startedAt: start), false),
+            (WorkState(phase: .done, chatId: "1", name: "Juniper", avatar: a, detail: nil, startedAt: start), false),
+            (WorkState(phase: .working, chatId: nil, name: nil, avatar: nil, detail: nil, startedAt: start), false)]
+        await Snapshot.record("activity", size: CGSize(width: 380, height: 520)) {
+            VStack(spacing: 12) { ForEach(states.indices, id: \.self) { WorkActivityView(state: states[$0].0, isStale: states[$0].1).background(AcornColor.surface, in: RoundedRectangle(cornerRadius: 24)) } }.padding(12)
+        }
+    }
+}

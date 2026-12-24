@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Connect to Acorn</title>
+<style>
+  :root { color-scheme: light dark; --bg: #faf7f2; --ink: #2c2620; --soft: #6f655a; --accent: #a8561d; --on: #fff; --line: #e6ddd1; --card: #fff }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161412; --ink: #f1ebe3; --soft: #a99f93; --accent: #d79a63; --on: #201a14; --line: #38322b; --card: #201d1a } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 17px/1.5 -apple-system, system-ui, sans-serif }
+  main { box-sizing: border-box; width: min(30rem, 100%); padding: 2rem 1.25rem }
+  h1 { font: 600 1.9rem/1.2 ui-serif, Georgia, serif; margin: 0 0 .5rem }
+  p { color: var(--soft); margin: 0 0 1.25rem }
+  a.open { display: block; padding: .9rem 1rem; border-radius: 12px; background: var(--accent); color: var(--on); text-align: center; text-decoration: none; font-weight: 600 }
+  section { margin-top: 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card) }
+  section p { margin: 0 } section p + p { margin-top: .5rem } section a { color: var(--accent) }
+  [hidden] { display: none !important }
+</style>
+<main>
+  <h1>Connect to Acorn</h1>
+  <div id="ready" hidden>
+    <p>Open this link on the Mac or iPhone that has Acorn. It works for one device.</p>
+    <a class="open" id="open">Open in Acorn</a>
+  </div>
+  <p id="none" hidden>This link has no code. Ask for a new one, or type the address of this server and a 6-digit code in Acorn.</p>
+  <section>
+    <p>No Acorn yet? <a href="https://github.com/AC40/acorn-app/blob/main/docs/MAC.md">Get the Mac app</a>, then open this page again.</p>
+    <p>The iPhone app comes from the Mac app, already connected: open Settings › iPhone there.</p>
+  </section>
+</main>
+<script>
+  const code = location.hash.slice(1);
+  const ok = /^[a-z0-9]{6,64}$/.test(code);
+  document.getElementById(ok ? "ready" : "none").hidden = false;
+  if (ok) document.getElementById("open").href = "acorn://pair?url=" + encodeURIComponent(location.origin) + "&code=" + code;
+</script>
+</html>

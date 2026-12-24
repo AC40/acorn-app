@@ -1,0 +1,27 @@
+[
+  {
+    "id": "dev_mac",
+    "name": "Sam's MacBook Pro",
+    "platform": "macos",
+    "createdAt": "2026-11-17T09:41:00.000000Z",
+    "lastSeenAt": "2026-12-17T09:41:00.000000Z",
+    "online": true,
+    "computer": {
+      "enabled": true,
+      "screen": true,
+      "accessibility": true,
+      "shell": true,
+      "appleScript": true,
+      "displayName": "MacBook Pro"
+    }
+  },
+  {
+    "id": "dev_phone",
+    "name": "iPhone 12 mini",
+    "platform": "ios",
+    "createdAt": "2026-11-18T09:41:00.000000Z",
+    "lastSeenAt": "2026-12-17T07:41:00.000000Z",
+    "online": false,
+    "computer": null
+  }
+]

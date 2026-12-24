@@ -1,0 +1,56 @@
+[
+  {
+    "id": "anthropic",
+    "name": "Anthropic",
+    "kind": "anthropic",
+    "configured": true,
+    "baseUrl": null,
+    "keyHint": "sk-ant-…9f2c",
+    "models": [
+      {
+        "id": "claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5",
+        "description": null,
+        "contextWindow": 1000000,
+        "options": [
+          {
+            "id": "effort",
+            "name": "Effort",
+            "values": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "default": "medium"
+          }
+        ]
+      }
+    ],
+    "lastError": null
+  },
+  {
+    "id": "openrouter",
+    "name": "OpenRouter",
+    "kind": "openrouter",
+    "configured": true,
+    "baseUrl": null,
+    "keyHint": "sk-or-…77a1",
+    "models": [
+      {
+        "id": "moonshotai/kimi-k3",
+        "name": "Kimi K3",
+        "description": null,
+        "contextWindow": 256000,
+        "options": []
+      },
+      {
+        "id": "deepseek/deepseek-v4",
+        "name": "DeepSeek V4",
+        "description": null,
+        "contextWindow": 128000,
+        "options": []
+      }
+    ],
+    "lastError": null
+  }
+]

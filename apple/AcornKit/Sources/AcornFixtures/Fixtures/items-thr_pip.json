@@ -1,0 +1,543 @@
+{
+  "items": [
+    {
+      "id": "itm_pip_001",
+      "threadId": "thr_pip",
+      "seq": 1,
+      "turnId": "turn_0",
+      "kind": "routine_run",
+      "author": {
+        "type": "routine",
+        "id": "rtn_morning",
+        "name": "Morning briefing"
+      },
+      "createdAt": "2026-12-16T08:01:00.000000Z",
+      "updatedAt": "2026-12-16T08:01:00.000000Z",
+      "status": "done",
+      "text": "Check my calendar and inbox, and tell me what matters today.",
+      "data": {
+        "routineId": "rtn_morning",
+        "routineName": "Morning briefing",
+        "scheduledFor": "2026-12-16T08:01:00.000000Z"
+      }
+    },
+    {
+      "id": "itm_pip_002",
+      "threadId": "thr_pip",
+      "seq": 2,
+      "turnId": "turn_0",
+      "kind": "assistant_message",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T08:02:00.000000Z",
+      "updatedAt": "2026-12-16T08:02:00.000000Z",
+      "status": "done",
+      "text": "Good morning! Quiet day: two meetings, nothing urgent in your inbox. 🌤️",
+      "data": {}
+    },
+    {
+      "id": "itm_pip_003",
+      "threadId": "thr_pip",
+      "seq": 3,
+      "turnId": null,
+      "kind": "user_message",
+      "author": {
+        "type": "user",
+        "id": null,
+        "name": "You"
+      },
+      "createdAt": "2026-12-16T09:11:00.000000Z",
+      "updatedAt": "2026-12-16T09:11:00.000000Z",
+      "status": "done",
+      "text": "Can you set up a nightly backup of my photos to the NAS?",
+      "data": {
+        "attachments": [],
+        "voice": false
+      }
+    },
+    {
+      "id": "itm_pip_004",
+      "threadId": "thr_pip",
+      "seq": 4,
+      "turnId": "turn_1",
+      "kind": "thinking",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:11:00.000000Z",
+      "updatedAt": "2026-12-16T09:12:00.000000Z",
+      "status": "done",
+      "text": "The user wants a nightly backup. rsync over ssh to the NAS is simplest; add a routine at 02:00 and only notify on failure.",
+      "data": {}
+    },
+    {
+      "id": "itm_pip_005",
+      "threadId": "thr_pip",
+      "seq": 5,
+      "turnId": "turn_1",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:12:00.000000Z",
+      "updatedAt": "2026-12-16T09:12:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_5",
+        "title": "Read ~/.ssh/config",
+        "kind": "read",
+        "status": "completed",
+        "input": {
+          "path": "~/.ssh/config"
+        },
+        "output": "Host nas\n  HostName 192.168.1.20\n  User sam",
+        "locations": [
+          {
+            "path": "~/.ssh/config"
+          }
+        ],
+        "server": null,
+        "tool": null,
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_pip_006",
+      "threadId": "thr_pip",
+      "seq": 6,
+      "turnId": "turn_1",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:12:00.000000Z",
+      "updatedAt": "2026-12-16T09:12:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_6",
+        "title": "Write ~/bin/backup-photos.sh",
+        "kind": "edit",
+        "status": "completed",
+        "input": null,
+        "output": null,
+        "locations": [],
+        "server": null,
+        "tool": null,
+        "diff": {
+          "path": "~/bin/backup-photos.sh",
+          "oldText": "",
+          "newText": "#!/usr/bin/env bash\nset -euo pipefail\nrsync -a --delete \"$HOME/Pictures/\" nas:/volume1/photos/\necho \"backup ok: $(date)\""
+        }
+      }
+    },
+    {
+      "id": "itm_pip_007",
+      "threadId": "thr_pip",
+      "seq": 7,
+      "turnId": "turn_1",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:13:00.000000Z",
+      "updatedAt": "2026-12-16T09:13:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_7",
+        "title": "chmod +x ~/bin/backup-photos.sh && ~/bin/backup-photos.sh",
+        "kind": "execute",
+        "status": "completed",
+        "input": {
+          "command": "chmod +x ~/bin/backup-photos.sh && ~/bin/backup-photos.sh"
+        },
+        "output": "sending incremental file list\n2,481 files, 18.2 GB\nbackup ok: Wed Dec 16 08:13:02 CET 2026",
+        "locations": [],
+        "server": null,
+        "tool": null,
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_pip_008",
+      "threadId": "thr_pip",
+      "seq": 8,
+      "turnId": "turn_1",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:13:00.000000Z",
+      "updatedAt": "2026-12-16T09:13:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_8",
+        "title": "Create routine “Photo backup”",
+        "kind": "acorn",
+        "status": "completed",
+        "input": {
+          "name": "Photo backup",
+          "schedule": {
+            "type": "cron",
+            "cron": "0 2 * * *"
+          }
+        },
+        "output": "Routine created: every day at 02:00",
+        "locations": [],
+        "server": "acorn",
+        "tool": "routine_create",
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_pip_009",
+      "threadId": "thr_pip",
+      "seq": 9,
+      "turnId": "turn_1",
+      "kind": "assistant_message",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:14:00.000000Z",
+      "updatedAt": "2026-12-16T09:14:00.000000Z",
+      "status": "done",
+      "text": "Done — the script is in `~/bin/backup-photos.sh`:\n\n```bash\n#!/usr/bin/env bash\nset -euo pipefail\n# Nightly photo backup to the NAS\nrsync -a --delete \"$HOME/Pictures/\" nas:/volume1/photos/ \\\n  --exclude '.DS_Store'\necho \"backup ok: $(date)\"\n```\n\nIt runs every night at **02:00**. I'll tell you only if something fails.",
+      "data": {}
+    },
+    {
+      "id": "itm_pip_010",
+      "threadId": "thr_pip",
+      "seq": 10,
+      "turnId": "turn_1",
+      "kind": "turn_summary",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-16T09:14:00.000000Z",
+      "updatedAt": "2026-12-16T09:14:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "durationMs": 48200,
+        "toolCalls": 4,
+        "brain": {
+          "kind": "acp",
+          "agentId": "claude-acp",
+          "model": "claude-opus-5-5",
+          "options": {
+            "effort": "high"
+          }
+        },
+        "usage": {
+          "inputTokens": 18234,
+          "outputTokens": 1240
+        }
+      }
+    },
+    {
+      "id": "itm_pip_011",
+      "threadId": "thr_pip",
+      "seq": 11,
+      "turnId": null,
+      "kind": "handoff",
+      "author": {
+        "type": "system",
+        "id": null,
+        "name": null
+      },
+      "createdAt": "2026-12-17T06:41:00.000000Z",
+      "updatedAt": "2026-12-17T06:41:00.000000Z",
+      "status": "done",
+      "text": "Switched from Codex to Claude Agent",
+      "data": {
+        "fromBrain": {
+          "kind": "acp",
+          "agentId": "codex-acp",
+          "model": "gpt-5.2-codex",
+          "options": {
+            "effort": "medium"
+          }
+        },
+        "toBrain": {
+          "kind": "acp",
+          "agentId": "claude-acp",
+          "model": "claude-opus-5-5",
+          "options": {
+            "effort": "high"
+          }
+        },
+        "mode": "summary"
+      }
+    },
+    {
+      "id": "itm_pip_012",
+      "threadId": "thr_pip",
+      "seq": 12,
+      "turnId": null,
+      "kind": "compaction",
+      "author": {
+        "type": "system",
+        "id": null,
+        "name": null
+      },
+      "createdAt": "2026-12-17T06:41:00.000000Z",
+      "updatedAt": "2026-12-17T06:41:00.000000Z",
+      "status": "done",
+      "text": "**Summary so far.** Sam's photo backup runs nightly at 02:00 to the NAS (`nas`, 192.168.1.20). He prefers short answers, hates phone calls, and wants dinner plans handled end-to-end.",
+      "data": {
+        "reason": "switch"
+      }
+    },
+    {
+      "id": "itm_pip_013",
+      "threadId": "thr_pip",
+      "seq": 13,
+      "turnId": null,
+      "kind": "user_message",
+      "author": {
+        "type": "user",
+        "id": null,
+        "name": "You"
+      },
+      "createdAt": "2026-12-17T09:32:00.000000Z",
+      "updatedAt": "2026-12-17T09:32:00.000000Z",
+      "status": "done",
+      "text": "What does Thursday look like? Lena wants to do dinner.",
+      "data": {
+        "attachments": [],
+        "voice": true
+      }
+    },
+    {
+      "id": "itm_pip_014",
+      "threadId": "thr_pip",
+      "seq": 14,
+      "turnId": "turn_2",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-17T09:33:00.000000Z",
+      "updatedAt": "2026-12-17T09:33:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_14",
+        "title": "Search calendar · Thursday",
+        "kind": "mcp",
+        "status": "completed",
+        "input": {
+          "date": "2026-12-18"
+        },
+        "output": "3 events",
+        "locations": [],
+        "server": "google-calendar",
+        "tool": "list_events",
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_pip_015",
+      "threadId": "thr_pip",
+      "seq": 15,
+      "turnId": "turn_2",
+      "kind": "tool_call",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-17T09:33:00.000000Z",
+      "updatedAt": "2026-12-17T09:33:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "toolCallId": "call_15",
+        "title": "Search mail from Lena",
+        "kind": "search",
+        "status": "completed",
+        "input": {
+          "query": "from:lena newer_than:7d"
+        },
+        "output": "2 threads",
+        "locations": [],
+        "server": null,
+        "tool": null,
+        "diff": null
+      }
+    },
+    {
+      "id": "itm_pip_016",
+      "threadId": "thr_pip",
+      "seq": 16,
+      "turnId": "turn_2",
+      "kind": "bot_message",
+      "author": {
+        "type": "bot",
+        "id": "bot_scout",
+        "name": "Scout"
+      },
+      "createdAt": "2026-12-17T09:34:00.000000Z",
+      "updatedAt": "2026-12-17T09:34:00.000000Z",
+      "status": "done",
+      "text": "Trattoria Lume has 4.7★ (212 reviews) and a free table at 19:30 on Thursday. Quiet room in the back.",
+      "data": {
+        "fromBotId": "bot_scout",
+        "toBotId": "bot_pip",
+        "direction": "in",
+        "expectsReply": false,
+        "replyToItemId": null
+      }
+    },
+    {
+      "id": "itm_pip_017",
+      "threadId": "thr_pip",
+      "seq": 17,
+      "turnId": "turn_2",
+      "kind": "assistant_message",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-17T09:35:00.000000Z",
+      "updatedAt": "2026-12-17T09:35:00.000000Z",
+      "status": "done",
+      "text": "Here's your **Thursday** at a glance:\n\n| Time | What | Where |\n|---|---|---|\n| 09:30 | Design review | Zoom |\n| 13:00 | Lunch with Sam | Café Fleur |\n| 19:30 | Dinner with Lena | *needs a table* |\n\nTwo things need you:\n\n1. Lena asked about dinner — I can book **Trattoria Lume** (4 people, 7:30).\n2. The dentist moved you to `Fri 08:15`. Accept?\n\n- [x] Rescheduled the 1:1 with Jonas\n- [ ] Reply to the landlord about the heating",
+      "data": {}
+    },
+    {
+      "id": "itm_pip_018",
+      "threadId": "thr_pip",
+      "seq": 18,
+      "turnId": null,
+      "kind": "user_message",
+      "author": {
+        "type": "user",
+        "id": null,
+        "name": "You"
+      },
+      "createdAt": "2026-12-17T09:39:00.000000Z",
+      "updatedAt": "2026-12-17T09:39:00.000000Z",
+      "status": "done",
+      "text": "Book Lume and tell Lena 7:30 works.",
+      "data": {
+        "attachments": [],
+        "voice": false
+      }
+    },
+    {
+      "id": "itm_pip_019",
+      "threadId": "thr_pip",
+      "seq": 19,
+      "turnId": "turn_3",
+      "kind": "approval",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-17T09:40:00.000000Z",
+      "updatedAt": "2026-12-17T09:40:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "id": "apr_send",
+        "botId": "bot_pip",
+        "threadId": "thr_pip",
+        "itemId": "itm_pip_019",
+        "turnId": "turn_3",
+        "title": "Send email to Lena Hoffmann",
+        "kind": "mcp",
+        "server": "gmail",
+        "tool": "send_message",
+        "input": {
+          "to": "lena@hoffmann.studio",
+          "subject": "Thursday dinner 🍝"
+        },
+        "preview": "To: lena@hoffmann.studio\nSubject: Thursday dinner 🍝\n\nHi Lena — Thursday at 7:30 works great.\nI booked a table at Trattoria Lume for four.\nSee you there!\nSam",
+        "risk": "medium",
+        "options": [
+          {
+            "id": "allow",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "id": "always",
+            "name": "Always allow",
+            "kind": "allow_always"
+          },
+          {
+            "id": "reject",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ],
+        "state": "pending",
+        "decidedBy": null,
+        "ruleId": null,
+        "createdAt": "2026-12-17T09:40:00.000000Z",
+        "decidedAt": null
+      }
+    },
+    {
+      "id": "itm_pip_020",
+      "threadId": "thr_pip",
+      "seq": 20,
+      "turnId": "turn_3",
+      "kind": "plan",
+      "author": {
+        "type": "bot",
+        "id": "bot_pip",
+        "name": "Pip"
+      },
+      "createdAt": "2026-12-17T09:40:00.000000Z",
+      "updatedAt": "2026-12-17T09:40:00.000000Z",
+      "status": "done",
+      "text": null,
+      "data": {
+        "entries": [
+          {
+            "content": "Book Trattoria Lume for 4 at 19:30",
+            "status": "completed",
+            "priority": "high"
+          },
+          {
+            "content": "Email Lena to confirm",
+            "status": "in_progress",
+            "priority": "high"
+          },
+          {
+            "content": "Add dinner to the calendar",
+            "status": "pending",
+            "priority": "medium"
+          }
+        ]
+      }
+    }
+  ],
+  "hasMore": true
+}

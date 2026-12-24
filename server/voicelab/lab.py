@@ -1,0 +1,568 @@
+"""Voice lab: calls a scratch Acorn server like a person would, and measures.
+
+    python lab.py --openrouter-key-file F --elevenlabs-key-file F [scenario ...]
+
+It starts its own Acorn server (own data folder, own ports), a fake slow
+"brain" with fixed answers, and rings several bots at once. The caller is a
+real ElevenLabs voice that pauses, coughs and talks over the bot. The lab
+records both sides, measures when the first sound of each answer comes, and a
+judge model grades the talk. It stops before OpenRouter costs reach --budget.
+
+ElevenLabs is a free stand-in (standin.py) unless --real is given; only new
+caller lines cost credits then (they are kept in ~/.cache/acorn-voicelab).
+
+Run it with the voice worker's Python (<data>/voice/venv/bin/python).
+"""
+
+import argparse, asyncio, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time, urllib.request, wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+from livekit import rtc
+
+from standin import StandIn
+from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, SCENARIOS
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RATE = 16000
+STEP = RATE // 100  # 10 ms
+CACHE = os.path.expanduser("~/.cache/acorn-voicelab")
+VOICES = {"en": "TX3LPaxmHKxFdv7VOQHJ", "de": "TX3LPaxmHKxFdv7VOQHJ"}
+JUDGE = "anthropic/claude-sonnet-5.6"
+ROUTER = "https://openrouter.ai/api/v1"
+CALLS = {**SCENARIOS, **EXTRA}
+JOIN = asyncio.Lock()
+LOUD = 250  # mean level of a 10 ms frame that counts as sound
+
+
+def http(method, url, body=None, headers=None, timeout=60, raw=False):
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"{method} {url.split('?')[0]}: {e.code} {e.read()[:300]!r}") from None
+    return data if raw else json.loads(data or b"null")
+
+
+def spent(key):
+    return http("GET", ROUTER + "/key", headers={"Authorization": "Bearer " + key})["data"]["usage"]
+
+
+# --- the fake brain ---
+
+
+class Brain(BaseHTTPRequestHandler):
+    delay = 8.0
+    tasks = []
+
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        self.reply({"data": [{"id": "slow-1", "object": "model"}]})
+
+    def reply(self, obj):
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers()
+        self.wfile.write(json.dumps(obj).encode())
+
+    def do_POST(self):
+        req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        last = [m for m in req["messages"] if m["role"] == "user"][-1]["content"]
+        if isinstance(last, list):
+            last = " ".join(p.get("text", "") for p in last if isinstance(p, dict))
+        text = "OK."
+        if "Task: " in last:
+            task = last.rsplit("Task: ", 1)[1]
+            Brain.tasks.append(task)
+            time.sleep(Brain.delay)
+            low = re.sub(r"[\u2010-\u2015]", "-", task.lower())
+            hits = [(low.rfind(k), f) for k, f in FACTS if k in low]
+            # "Lisbon, not Hamburg": the wanted one comes first
+            text = min(hits)[1] if hits else "I looked, but I found nothing about that."
+        try:
+            if not req.get("stream"):
+                return self.reply({"id": "x", "object": "chat.completion", "model": "slow-1", "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+            self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+            for w in text.split(" "):
+                self.event({"content": w + " "}, None); time.sleep(0.01)
+            self.event({}, "stop", {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def event(self, delta, finish, usage=None):
+        d = {"id": "x", "object": "chat.completion.chunk", "model": "slow-1", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        if usage: d["usage"] = usage
+        self.wfile.write(b"data: " + json.dumps(d).encode() + b"\n\n"); self.wfile.flush()
+
+
+# --- the server under test ---
+
+
+class Server:
+    def __init__(self, a, talker, tune):
+        self.a, self.base = a, f"http://127.0.0.1:{a.port}"
+        self.dir = tempfile.mkdtemp(prefix="voicelab-")
+        self.data = os.path.join(self.dir, "data")
+        os.makedirs(os.path.join(self.data, "voice"), mode=0o700)
+        venv = os.path.dirname(os.path.dirname(sys.executable))
+        os.symlink(venv, os.path.join(self.data, "voice", "venv"))
+        stamp = hashlib.sha256(open(os.path.join(HERE, "../internal/voice/agent/requirements.txt"), "rb").read()).hexdigest()
+        open(os.path.join(self.data, "voice", "venv.stamp"), "w").write(stamp)  # the lab's Python has the packages
+        self.bin = a.server or os.path.join(self.dir, "acorn")
+        if not a.server:
+            subprocess.run(["go", "build", "-o", self.bin, "./cmd/acorn"], cwd=os.path.join(HERE, ".."), check=True)
+        subprocess.run([self.bin, "setup", "--data", self.data, "--addr", f"127.0.0.1:{a.port}", "--no-pair-code"], check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        self.brain = ThreadingHTTPServer(("127.0.0.1", a.port + 1), Brain)
+        threading.Thread(target=self.brain.serve_forever, daemon=True).start()
+        env = dict(os.environ, ACORN_VOICE_PORT=str(a.port + 100), ACORN_VOICE_LOG="debug", ACORN_VOICE_IDLE=str(a.parallel),
+                   ACORN_LIVEKIT_CLIENT_URL=f"ws://127.0.0.1:{a.port + 100}", ACORN_VOICE_TUNE=json.dumps(tune))
+        if not a.real:
+            env["ACORN_ELEVENLABS_URL"] = f"http://127.0.0.1:{a.port + 2}/v1"
+        self.proc = subprocess.Popen([self.bin, "serve", "--data", self.data, "--addr", f"127.0.0.1:{a.port}"], env=env,
+                                     stdout=open(os.path.join(self.dir, "server.log"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            self.prepare(a, talker)
+        except BaseException:
+            print(open(os.path.join(self.dir, "server.log")).read()[-3000:], file=sys.stderr)
+            self.stop(); raise
+
+    def prepare(self, a, talker):
+        self.token, err = None, ""
+        for _ in range(60):
+            if self.proc.poll() is not None:
+                raise RuntimeError("the server ended at once")
+            try:
+                code = subprocess.run([self.bin, "pair", "--code-only", "--data", self.data], capture_output=True, text=True).stdout.strip()
+                self.token = self.api("POST", "/api/pair", {"code": code, "deviceName": "lab", "platform": "cli"})["token"]
+                break
+            except Exception as e:
+                err = repr(e); time.sleep(0.2)
+        if not self.token:
+            raise RuntimeError(f"the server did not start: {err}")
+        self.api("PUT", "/api/providers/elevenlabs", {"apiKey": a.el_key if a.real else "stand-in"})
+        self.api("PUT", "/api/providers/openrouter", {"apiKey": a.or_key})
+        self.api("PUT", "/api/providers/slow", {"baseUrl": f"http://127.0.0.1:{a.port + 1}/v1", "apiKey": "x", "name": "Slow"})
+        if talker:
+            self.api("PATCH", "/api/voice/settings", {"talker": talker})
+        for _ in range(300):
+            st = self.api("GET", "/api/voice")["status"]
+            if st.get("ready") or st.get("state") == "ready":
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError(f"voice mode is not ready: {st}")
+
+    def api(self, method, path, body=None):
+        return http(method, self.base + path, body, {"Authorization": "Bearer " + self.token} if self.token else {})
+
+    def bot(self, name):
+        b = self.api("POST", "/api/bots", {"name": name, "instructions": INSTRUCTIONS.replace("Pip", name), "brain": {"kind": "api", "provider": "slow", "model": "slow-1"}})
+        for m in MEMORIES:
+            self.api("POST", f"/api/bots/{b['id']}/memories", {"content": m, "kind": "core"})
+        return b
+
+    def stop(self):
+        try:
+            os.killpg(self.proc.pid, signal.SIGTERM); self.proc.wait(15)
+        except Exception:
+            try: os.killpg(self.proc.pid, signal.SIGKILL)
+            except ProcessLookupError: pass
+        self.brain.shutdown()
+
+
+# --- the caller ---
+
+
+def speech(key, text, voice):
+    """The caller's voice for text as samples, without silence at the ends (cached)."""
+    fx = text.startswith("[")
+    model = "eleven_v3" if fx else "eleven_multilingual_v2"
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, hashlib.sha256(f"{model}|{voice}|{text}".encode()).hexdigest()[:24] + ".pcm")
+    if not os.path.exists(path):
+        raw = http("POST", f"https://api.elevenlabs.io/v1/text-to-speech/{VOICES[voice]}?output_format=pcm_16000",
+                   {"text": text, "model_id": model}, {"xi-api-key": key}, raw=True)
+        open(path + ".tmp", "wb").write(raw); os.replace(path + ".tmp", path)
+    pcm = np.fromfile(path, dtype=np.int16)
+    level = np.abs(pcm[:len(pcm) // STEP * STEP].reshape(-1, STEP).astype(np.int32)).mean(axis=1)
+    on = np.nonzero(level > 150)[0]
+    return pcm[on[0] * STEP:(on[-1] + 1) * STEP]
+
+
+def utterance(key, text, voice):
+    parts, out = re.split(r"\[(\d+(?:\.\d+)?)\]", text), []
+    for i, p in enumerate(parts):
+        out.append(np.zeros(int(float(p) * RATE), np.int16) if i % 2 else speech(key, p.strip(), voice))
+    return np.concatenate(out)
+
+
+NAMES = "Pip Kit Moss Fern Juno Otis Wren Bram Cleo Nils Tess Hugo Iris Remy Lark Finn Opal Rufus Maya Theo Nell Enzo Vera Gus Lena Odin Ruby Seth Tilda Yuri Zoe Arlo Bea Cato Dora Emil Faye Gene Hope Ivo".split()
+
+
+class Call:
+    def __init__(self, name, sc, key, bot):
+        self.name, self.sc, self.key, self.bot = name, sc, key, bot
+        self.voice = sc.get("voice", "en")
+        self.t0 = time.monotonic()
+        self.out = np.zeros(0, np.int16)
+        self.out_done = asyncio.Event(); self.out_done.set()
+        self.mine, self.theirs = [], []  # (time, frame)
+        self.lines = []  # {who, text, start, end}
+        self.thread, self.m, self.grade, self.pickup = [], {}, {}, None
+        self.said = []  # {text, start, end, kind}
+        self.agent_loud, self.agent_starts, self.agent_run = -9.0, [], None
+        self.state, self.activity, self.task_seen, self.task_over = "", "", 0, 0.0
+        self.problems, self.heard, self.states = [], [], []
+
+    def now(self): return time.monotonic() - self.t0
+
+    def words(self):
+        """What was said so far: (time each word ends, word)."""
+        out = []
+        for s in self.said:
+            t = s["start"]
+            if s["text"].startswith("["):
+                continue
+            parts = re.split(r"\[(\d+(?:\.\d+)?)\]", s["text"])
+            for i, p in enumerate(parts):
+                if i % 2:
+                    t += float(p); continue
+                long, chars = len(speech(self.key, p.strip(), self.voice)) / RATE, max(1, len(p.split()) and sum(len(w) + 1 for w in p.split()))
+                for w in p.split():
+                    t += long * (len(w) + 1) / chars
+                    out.append((t - 0.02, w))
+        return out
+
+    async def play(self):
+        noise = self.sc.get("noise", 0)
+        rng, brown = np.random.default_rng(1), 0.0
+        while True:
+            frame = np.zeros(STEP, np.float32)
+            if len(self.out):
+                n = min(STEP, len(self.out)); frame[:n] = self.out[:n]; self.out = self.out[n:]
+                if not len(self.out):
+                    self.out_done.set()
+            if noise:  # low rumble like traffic
+                w = rng.normal(0, 1, STEP)
+                b = np.empty(STEP)
+                for i, x in enumerate(w):
+                    brown = 0.97 * brown + 0.24 * x; b[i] = brown
+                frame += b * noise * 9000
+            f = np.clip(frame, -32000, 32000).astype(np.int16)
+            await self.source.capture_frame(rtc.AudioFrame(f.tobytes(), RATE, 1, STEP))
+            self.mine.append((self.now(), f))
+
+    async def listen(self, track):
+        async for ev in rtc.AudioStream(track, sample_rate=RATE, num_channels=1, frame_size_ms=10):
+            t, f = self.now(), np.frombuffer(ev.frame.data, np.int16)
+            self.theirs.append((t, f))
+            if np.abs(f.astype(np.int32)).mean() > LOUD:
+                if t - self.agent_loud > 0.6:
+                    self.agent_starts.append(t)
+                self.agent_loud = t
+
+    def talking(self): return self.now() - self.agent_loud < 0.35
+
+    async def say(self, text, kind="say"):
+        pcm = await asyncio.to_thread(utterance, self.key, text, self.voice)
+        self.out_done.clear(); self.out = pcm
+        rec = {"text": text, "start": self.now(), "kind": kind}
+        self.said.append(rec)
+        await self.out_done.wait()
+        rec["end"] = self.now()
+        return rec
+
+    async def replied(self, limit=20):
+        """Until the bot has started after our last words and is quiet again."""
+        since, t = self.said[-1]["end"] if self.said else 0, self.now()
+        while self.now() - t < limit:
+            if any(s > since - 0.2 for s in self.agent_starts) or self.agent_loud > since + 1.5:
+                break
+            await asyncio.sleep(0.03)
+        else:
+            self.problems.append(f"no answer within {limit} s to {self.said[-1]['text'][:50]!r}")
+            return
+        while self.now() - t < 90 and (self.now() - self.agent_loud < 0.7 or self.state in ("speaking", "thinking")):
+            await asyncio.sleep(0.03)
+
+    async def speaking_for(self, sec, limit=20):
+        since, t = self.said[-1]["end"], self.now()
+        while self.now() - t < limit:
+            st = [s for s in self.agent_starts if s > since - 0.2]
+            if st and self.now() - st[0] >= sec and self.talking():
+                return True
+            await asyncio.sleep(0.02)
+        self.problems.append("the bot did not talk long enough to be interrupted")
+        return False
+
+    async def step(self, s):
+        k = s[0]
+        if k == "say": await self.say(s[1])
+        elif k == "wait": await self.replied()
+        elif k == "answer":
+            await self.replied(); await asyncio.sleep(0.35); await self.say(s[1])
+        elif k == "barge":
+            if await self.speaking_for(s[2]):
+                rec = asyncio.ensure_future(self.say(s[1], "barge"))
+                start = self.now()
+                await asyncio.sleep(0.05)
+                while self.now() - start < 6 and self.now() - self.agent_loud < 0.25:
+                    await asyncio.sleep(0.02)
+                r = await rec
+                r["stopped_after"] = round(max(0.0, self.agent_loud - r["start"]), 2)
+            else:
+                await self.say(s[1])
+        elif k == "sound":
+            if await self.speaking_for(s[2]):
+                r = await self.say(s[1], "sound")
+                await asyncio.sleep(3.0)
+                r["went_on"] = self.agent_loud > r["end"] + 0.6
+                if not r["went_on"]:
+                    self.problems.append(f"the bot stopped talking after {s[1]!r}")
+        elif k == "quiet": await asyncio.sleep(s[1])
+        elif k == "result":
+            t = self.now()
+            # A corrected task ends and the new one starts right after it.
+            while self.now() - t < s[1] and not (self.task_over and not self.activity and self.now() - self.task_over > 1):
+                await asyncio.sleep(0.05)
+            if not self.task_over:
+                self.problems.append("no background work finished"); return
+            over = self.task_over
+            while self.now() - over < 12 and not any(x > over for x in self.agent_starts):
+                await asyncio.sleep(0.05)
+            while self.now() - self.agent_loud < 0.8 or self.state == "speaking":
+                await asyncio.sleep(0.05)
+
+    async def run(self, srv):
+        bot = await asyncio.to_thread(srv.bot, self.bot)
+        join = await asyncio.to_thread(srv.api, "POST", f"/api/threads/{bot['threadId']}/voice")
+        room = rtc.Room()
+
+        @room.on("participant_attributes_changed")
+        def _attrs(ch, p):
+            if "lk.agent.state" in ch:
+                self.state = ch["lk.agent.state"]
+                self.states.append((round(self.now(), 2), self.state))
+            if "acorn.activity" in ch:
+                if ch["acorn.activity"] and not self.activity:
+                    self.task_seen += 1
+                if self.activity and not ch["acorn.activity"]:
+                    self.task_over = self.now()
+                self.activity = ch["acorn.activity"]
+            if ch.get("acorn.error"):
+                self.problems.append("error shown: " + ch["acorn.error"])
+
+        def on_text(reader, who):
+            async def read():
+                start, text = self.now(), await reader.read_all()
+                a = reader.info.attributes or {}
+                if a.get("lk.transcription_final") == "true" and text.strip():
+                    me = a.get("lk.transcribed_track_id") and who == room.local_participant.identity or who == room.local_participant.identity
+                    self.lines.append({"who": "user" if me else "bot", "text": text.strip(), "start": round(start, 2), "end": round(self.now(), 2)})
+            asyncio.ensure_future(read())
+
+        room.register_text_stream_handler("lk.transcription", on_text)
+
+        @room.on("track_subscribed")
+        def _track(track, pub, p):
+            if track.kind == rtc.TrackKind.KIND_AUDIO:
+                asyncio.ensure_future(self.listen(track))
+
+        # One at a time: when several rooms of one process connect in the same
+        # instant, the LiveKit client drops some of them (measured: only the
+        # caller's side, only then). Real callers are separate programs.
+        async with JOIN:
+            self.t0 = time.monotonic()
+            await room.connect(join["url"], join["token"])
+            await asyncio.sleep(0.4)
+        self.source = rtc.AudioSource(RATE, 1, queue_size_ms=20)
+        track = rtc.LocalAudioTrack.create_audio_track("mic", self.source)
+        await room.local_participant.publish_track(track, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
+        player = asyncio.ensure_future(self.play())
+        try:
+            while self.now() < 15 and not self.agent_starts:
+                await asyncio.sleep(0.05)
+            self.pickup = self.agent_starts[0] if self.agent_starts else None
+            if self.pickup is None:
+                self.problems.append("the bot never greeted")
+                return self
+            while self.talking() or self.state == "speaking":
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.4)
+            for s in self.sc["steps"]:
+                await self.step(s)
+            await asyncio.sleep(0.5)
+        finally:
+            player.cancel()
+            await room.disconnect()
+        await asyncio.sleep(1)
+        items = await asyncio.to_thread(srv.api, "GET", f"/api/threads/{bot['threadId']}/items?limit=100")
+        self.thread = [(i["kind"], (i.get("text") or "")) for i in (items.get("items") or [])]
+        return self
+
+    # --- numbers ---
+
+    def measure(self):
+        m = {"pickup": self.pickup and round(self.pickup, 2), "latency": [], "stop": []}
+        for i, s in enumerate(self.said):
+            if s["kind"] == "sound" or "end" not in s: continue
+            nxt = self.said[i + 1]["start"] if i + 1 < len(self.said) else 1e9
+            first = [x for x in self.agent_starts if s["end"] - 0.05 < x < nxt + 0.5]
+            if first: m["latency"].append(round(first[0] - s["end"], 2))
+            early = [x for x in self.agent_starts if s["start"] + 0.1 < x < s["end"] - 0.05]
+            if early:
+                self.problems.append(f"the bot talked into {s['text'][:40]!r}")
+            if "stopped_after" in s: m["stop"].append(s["stopped_after"])
+        if self.task_over and self.agent_starts:
+            after = [x for x in self.agent_starts if x > self.task_over - 0.3]
+            m["result_told_after"] = round(after[0] - self.task_over, 2) if after else None
+        turns = sum(1 for k, _ in self.thread if k == "user_message")
+        m["turns"] = turns
+        want, most = self.sc["turns"], self.sc.get("max_turns", self.sc["turns"])
+        if not want <= turns <= most:
+            self.problems.append(f"heard {turns} user turns, expected {want}")
+        text = " ".join(l["text"] for l in self.lines if l["who"] == "bot")
+        for bad in (r"[*#`•]", r"\blet me know\b", r"how can i help", r"anything else", r"happy to help", r"as an ai", r"voice half|working half|start_task|background task"):
+            if re.search(bad, text, re.I): self.problems.append(f"phrase /{bad}/")
+        self.m = m
+        return m
+
+    def transcript(self):
+        rows = [(l["start"], l["who"].upper() + ": " + l["text"]) for l in self.lines if l["who"] == "bot"]
+        rows += [(s["start"], ("USER" if s["kind"] != "barge" else "USER (talking over the bot)") + ": " + s["text"]) for s in self.said]
+        if self.task_over: rows.append((self.task_over, "-- background work finished --"))
+        return "\n".join(f"[{t:5.1f}s] {x}" for t, x in sorted(rows))
+
+    def save(self, folder):
+        def track(frames):
+            if not frames: return np.zeros(1, np.int16)
+            out = np.zeros(int(frames[-1][0] * RATE) + sum(len(f) for _, f in frames) + RATE, np.int16); pos = 0
+            for t, f in frames:
+                pos = max(pos, int(t * RATE) - STEP) if int(t * RATE) - pos > 1600 else pos
+                out[pos:pos + len(f)] = f; pos += len(f)
+            return out[:pos]
+        a, b = track(self.mine), track(self.theirs)
+        n = max(len(a), len(b)); st = np.zeros((n, 2), np.int16); st[:len(a), 0] = a; st[:len(b), 1] = b
+        with wave.open(os.path.join(folder, self.name + ".wav"), "wb") as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(st.tobytes())
+
+
+# --- the judge ---
+
+RUBRIC = """You grade a phone call between a user and their voice assistant "{bot}". You read a transcript with start times; the user's lines are exactly what they said ("[1.3]" is a pause of 1.3 seconds). Bot lines that stop mid-sentence were cut off by the user or by the end of the call; that is fine. Speech overlaps, so times are approximate.
+
+Good means: it sounds like a sharp, warm friend on the phone. Short. Reacts to what was said. No service phrases, no needless closing questions or offers, no repeating the question, no filler praise, no stock openers again and again. Truthful: never claims something is done or known before the work reported it, and states facts as the work reported them.
+
+What the assistant remembers: {memories}
+What the background work can find: {facts}
+The background work takes about {delay} seconds.
+This call should show: {want}
+
+Transcript:
+{transcript}
+
+Answer with JSON only: {{"natural": 1-10, "correct": 1-10, "false_claim": true|false, "worst": "the single worst line of the bot and why, short", "fix": "one short piece of advice"}}
+Use the whole scale: 10 = a person could not do better, 7 = good with small flaws, 5 = noticeably robotic or clumsy, below 4 = bad."""
+
+
+def judge(call, key):
+    body = {"model": JUDGE, "max_tokens": 1500, "messages": [{"role": "user", "content": RUBRIC.format(
+        memories=" ".join(MEMORIES), facts=" | ".join(f for _, f in dict((f, (k, f)) for k, f in FACTS).values()), delay=Brain.delay,
+        bot=call.bot, want=call.sc["want"], transcript=call.transcript())}]}
+    out = None
+    for _ in range(2):
+        try:
+            out = http("POST", ROUTER + "/chat/completions", body, {"Authorization": "Bearer " + key}, timeout=60)
+            return json.loads(re.search(r"\{.*\}", out["choices"][0]["message"]["content"], re.S).group(0))
+        except Exception as e:
+            err = repr(e)
+    return {"natural": 0, "correct": 0, "false_claim": False, "worst": f"judge failed: {err}", "fix": ""}
+
+
+async def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("names", nargs="*")
+    p.add_argument("--openrouter-key-file", default=os.environ.get("LAB_OPENROUTER_KEY_FILE"))
+    p.add_argument("--elevenlabs-key-file", default=os.environ.get("LAB_ELEVENLABS_KEY_FILE"))
+    p.add_argument("--talker", default="", help="talker id, or off")
+    p.add_argument("--tune", default="{}", help="JSON for ACORN_VOICE_TUNE")
+    p.add_argument("--budget", type=float, default=8.0, help="stop when the key's usage reaches this many dollars")
+    p.add_argument("--parallel", type=int, default=0, help="calls at once (6; with --real 2: small ElevenLabs plans allow 2 requests at a time)")
+    p.add_argument("--repeat", type=int, default=1)
+    p.add_argument("--port", type=int, default=7790)
+    p.add_argument("--server", help="acorn binary (default: build this checkout)")
+    p.add_argument("--out", default="")
+    p.add_argument("--real", action="store_true", help="use ElevenLabs itself (costs credits)")
+    p.add_argument("--no-judge", action="store_true")
+    a = p.parse_args()
+    a.or_key, a.el_key = open(a.openrouter_key_file).read().strip(), open(a.elevenlabs_key_file).read().strip()
+    a.parallel = a.parallel or (2 if a.real else 6)
+    before = spent(a.or_key)
+    if before >= a.budget:
+        sys.exit(f"OpenRouter usage is ${before:.2f}: the budget of ${a.budget:.2f} is used up")
+    names = [n for n in (a.names or SCENARIOS) for _ in range(a.repeat)]
+    out = a.out or tempfile.mkdtemp(prefix="voicelab-out-")
+    os.makedirs(out, exist_ok=True)
+    # All speech is made before the calls, one piece at a time (plan limits).
+    for n in dict.fromkeys(names):
+        for s in CALLS[n]["steps"]:
+            if s[0] in ("say", "answer", "barge", "sound"):
+                utterance(a.el_key, s[1], CALLS[n].get("voice", "en"))
+    started = time.time()
+    standin = StandIn()
+    if not a.real:
+        await standin.start(a.port + 2)
+    srv = await asyncio.to_thread(Server, a, a.talker, json.loads(a.tune))
+    print(f"server up after {time.time() - started:.0f} s; {len(names)} calls; results in {out}", flush=True)
+    calls, gate = [], asyncio.Semaphore(a.parallel)
+
+    async def one(i, n):
+        await asyncio.sleep(0.7 * (i % a.parallel))  # people do not call in the same instant
+        async with gate:
+            c = Call(n if a.repeat == 1 else f"{n}-{i}", CALLS[n], a.el_key, NAMES[i % len(NAMES)])
+            standin.calls[c.bot] = c
+            try:
+                await asyncio.wait_for(c.run(srv), 150)
+            except Exception as e:
+                print(f"!! {n}: {type(e).__name__} {e}", flush=True); return
+            c.measure(); c.save(out)
+        if not c.agent_starts:
+            c.grade = {}
+        else:
+            c.grade = {} if a.no_judge else await asyncio.to_thread(judge, c, a.or_key)
+        calls.append(c)
+
+    try:
+        await asyncio.gather(*(one(i, n) for i, n in enumerate(names)))
+    finally:
+        srv.stop()
+        for f in ("server.log", "data/voice/worker.log", "data/voice/livekit.log"):
+            if os.path.exists(os.path.join(srv.dir, f)): shutil.copy(os.path.join(srv.dir, f), out)
+        shutil.rmtree(srv.dir, ignore_errors=True)
+    calls.sort(key=lambda c: c.name)
+    for c in calls:
+        print(f"\n=== {c.name}  natural {c.grade.get('natural')}  correct {c.grade.get('correct')}  {json.dumps(c.m)}")
+        print(c.transcript())
+        for x in c.problems: print("  PROBLEM:", x)
+        if c.grade.get("false_claim"): print("  FALSE CLAIM")
+        if c.grade: print("  worst:", c.grade.get("worst"), "\n  fix:", c.grade.get("fix"))
+    lat = sorted(x for c in calls for x in c.m["latency"])
+    stop = [x for c in calls for x in c.m["stop"]]
+    summary = {"calls": len(calls), "of": len(names), "latency_median": lat and statistics.median(lat), "latency_p90": lat and lat[int(len(lat) * 0.9) - (len(lat) >= 10 and len(lat) % 10 == 0)],
+               "latency_max": lat and lat[-1], "stop_after": stop, "problems": sum(len(c.problems) for c in calls),
+               "natural": round(statistics.mean([c.grade.get("natural") or 0 for c in calls] or [0]), 2),
+               "correct": round(statistics.mean([c.grade.get("correct") or 0 for c in calls] or [0]), 2),
+               "false_claims": sum(bool(c.grade.get("false_claim")) for c in calls),
+               "spent": round(spent(a.or_key) - before, 4), "usage": round(spent(a.or_key), 3), "seconds": round(time.time() - started), "load": round(os.getloadavg()[0], 1)}
+    if summary["load"] > (os.cpu_count() or 1) * 1.5:
+        print("\nThe machine is busy: the times below say little.")
+    print("\nSUMMARY", json.dumps(summary))
+    json.dump({"summary": summary, "calls": [{"name": c.name, "m": c.m, "grade": c.grade, "problems": c.problems, "transcript": c.transcript(), "states": c.states} for c in calls]},
+              open(os.path.join(out, "report.json"), "w"), indent=1)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,0 +1,119 @@
+{
+  "providers": [
+    {
+      "id": "claude-acp",
+      "name": "Claude Agent",
+      "kind": "acp",
+      "status": "ok",
+      "plan": "Max 20×",
+      "windows": [
+        {
+          "id": "five_hour",
+          "label": "Session",
+          "kind": "session",
+          "usedPercent": 42,
+          "resetsAt": "2026-12-17T13:30:00Z",
+          "windowMinutes": 300
+        },
+        {
+          "id": "seven_day",
+          "label": "Week",
+          "kind": "weekly",
+          "usedPercent": 18,
+          "resetsAt": "2026-12-21T23:00:00Z",
+          "windowMinutes": 10080
+        },
+        {
+          "id": "seven_day_opus",
+          "label": "Opus week",
+          "kind": "weekly",
+          "usedPercent": 87,
+          "resetsAt": "2026-12-21T23:00:00Z",
+          "windowMinutes": 10080
+        }
+      ],
+      "balances": [],
+      "error": null,
+      "hint": null,
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": null
+    },
+    {
+      "id": "codex-acp",
+      "name": "Codex",
+      "kind": "acp",
+      "status": "ok",
+      "plan": "Plus",
+      "windows": [
+        {
+          "id": "primary",
+          "label": "Session",
+          "kind": "session",
+          "usedPercent": 9,
+          "resetsAt": "2026-12-17T11:12:00Z",
+          "windowMinutes": 300
+        },
+        {
+          "id": "secondary",
+          "label": "Week",
+          "kind": "weekly",
+          "usedPercent": 64,
+          "resetsAt": "2026-12-19T06:00:00Z",
+          "windowMinutes": 10080
+        }
+      ],
+      "balances": [],
+      "error": null,
+      "hint": null,
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": null
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI",
+      "kind": "acp",
+      "status": "not_reported",
+      "plan": null,
+      "windows": [],
+      "balances": [],
+      "error": null,
+      "hint": "Gemini CLI does not report plan limits.",
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": null
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "kind": "api",
+      "status": "ok",
+      "plan": null,
+      "windows": [],
+      "balances": [
+        {
+          "currency": "USD",
+          "remaining": 13.62,
+          "limit": 25.0,
+          "used": 11.38,
+          "label": "Account credits"
+        }
+      ],
+      "error": null,
+      "hint": null,
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": 2.71
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "kind": "api",
+      "status": "not_reported",
+      "plan": null,
+      "windows": [],
+      "balances": [],
+      "error": null,
+      "hint": "Balance not available: Anthropic shows it only to admin keys.",
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": 6.48
+    }
+  ]
+}

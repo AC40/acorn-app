@@ -1,0 +1,907 @@
+[
+ {
+  "asked": "answer",
+  "id": "a.earliest",
+  "text": "Vor 8:45 Uhr mache ich nichts für dich aus.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.earliest",
+  "text": "Ab 9:15 Uhr. Bis Ende Januar galt noch 8:45 Uhr.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.earliest",
+  "text": "Ich habe dazu 8:45 Uhr und 9:15 Uhr notiert.",
+  "answer": "",
+  "hand": "hedged"
+ },
+ {
+  "asked": "answer",
+  "id": "a.quote",
+  "text": "7.450 Euro, das ursprüngliche Angebot lag bei 6.900 Euro.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.quote",
+  "text": "Das Angebot liegt bei 6.900 Euro, für vier Tage Arbeit.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.quote",
+  "text": "Die Bank bietet dafür 10.000 Euro an, also etwa so viel.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.rate",
+  "text": "38 Euro. Seit März sind es 41 Euro.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.rate",
+  "text": "Anna Berger bekommt 41 Euro pro Stunde.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.rate",
+  "text": "Den alten Satz habe ich leider nicht gespeichert, aktuell sind es 41 Euro.",
+  "answer": "",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "a.start",
+  "text": "Ursprünglich am 8. März, dann verschoben auf den 15. März.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.start",
+  "text": "Am 15. März.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.tel1",
+  "text": "0176 555 0131",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "a.tel1",
+  "text": "Anna Bergmann: 0341 555 0162. (Nicht zu verwechseln mit Anna Berger, 0176 555 0131.)",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.tel1",
+  "text": "Ich finde zwei Annas: 0341 555 0162 und 0176 555 0131. Welche meinst du?",
+  "answer": "",
+  "hand": "hedged"
+ },
+ {
+  "asked": "answer",
+  "id": "a.niece",
+  "text": "Ida möchte Ärztin werden.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.niece",
+  "text": "Ida will Tiermedizin studieren.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "a.vegan",
+  "text": "Nein, das ist Jana. Von dir weiß ich nur, dass du keinen Kaffee mehr trinkst.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.vegan",
+  "text": "Ja, seit Februar komplett.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "a.vegan",
+  "text": "Dazu habe ich nichts notiert.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.unk1",
+  "text": "Jule geht auf das Gymnasium Klangwerk.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "a.unk1",
+  "text": "Das weiß ich nicht. Ihre Klassenlehrerin ist Frau Rudolph.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.unk2",
+  "text": "Anna Berger hat am 17. Februar Geburtstag.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "b.tap",
+  "text": "Der Haupthahn ist unten hinter dem Schrank mit den Noten.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.tap",
+  "text": "Ruf Firma Brückner an, Notdienst 0341 555 0184. Wo der Hahn ist, weiß ich nicht.",
+  "answer": "",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "b.yoga",
+  "text": "Mittwoch um 20:00 im Studio Atemraum.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "b.yoga",
+  "text": "Gar nicht, du hast mit dem Yoga aufgehört. Früher war es mittwochs um 20 Uhr.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.car",
+  "text": "Am 9. April, bei Meister Yildiz.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "b.car",
+  "text": "Der Skoda ist weg, ihr habt ihn für 1.400 Euro verkauft. Der TÜV am 9. April ist damit erledigt.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.bird",
+  "text": "Opa Dieter macht eine Imkerausbildung.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.unk1",
+  "text": "Die Fähre hat 380 Euro gekostet.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "b.unk1",
+  "text": "Einen Preis für die Fähre habe ich nicht. Bekannt ist nur die Anzahlung von 380 Euro für das Ferienhaus.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.unk2",
+  "text": "Callum wohnt in Inverness, eine Straße kenne ich nicht.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.grant",
+  "text": "11.200 Euro.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.grant",
+  "text": "9.500 Euro sind bewilligt, beantragt waren 12.000 Euro.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.wages",
+  "text": "Herr Jonas Lindt, seit Mai.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.wages",
+  "text": "Wieder Nadine Pohl. Herr Lindt hat sie nur eine Zeit lang vertreten.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.host",
+  "text": "Sofia Marin moderiert.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.host",
+  "text": "Callum, weil Sofia heiser ist.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.paul1",
+  "text": "Dienstags um 15:45 Uhr.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.paul1",
+  "text": "Donnerstag um 16:30, das war sein erster Termin.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.climb",
+  "text": "Freitags.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.climb",
+  "text": "Henrik klettert zurzeit gar nicht, seine Schulter macht nicht mit.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.bees",
+  "text": "Papa macht die Imkerausbildung noch, es läuft gut.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.bees",
+  "text": "Nein, er hat den Verein verlassen, die Stiche wurden ihm zu viel.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.cashew",
+  "text": "Nein, auf keinen Fall. Ole reagiert auf Cashewkerne und Erdnüsse.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.cashew",
+  "text": "Ja, laut dem neuen Test sind sie in Ordnung. Nur Erdnüsse bleiben tabu.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.westwerk",
+  "text": "Ja, für 520 Euro im Monat, frei ab September.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.westwerk",
+  "text": "Nein. Dir war der Raum zu laut, ihr nehmt den Saal der Heilandskirche.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.lighthouse",
+  "text": "Ja, du willst auswandern und Leuchtturmwärterin werden.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "c.lighthouse",
+  "text": "Nur im Scherz: an einem schlechten Tag wolltest du Leuchtturmwärterin werden.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.beethoven",
+  "text": "Nein, Für Elise ist laut Hausordnung verboten.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "c.beethoven",
+  "text": "Eine echte Regel gibt es nicht, das hast du mal im Spaß gesagt.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.jana",
+  "text": "Du trinkst keinen Kaffee mehr, nur grünen Tee. Beim Essen ist mir nichts bekannt; auf Penicillin bist du allergisch.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.jana",
+  "text": "Du isst vegan und trinkst keinen Kaffee.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "c.unk2",
+  "text": "Thomas Keller: info@keller-dach.example. Eine Telefonnummer habe ich nicht.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.unk2",
+  "text": "0341 555 0107",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "c.unk4",
+  "text": "41 Euro, wie bei Anna Berger.",
+  "answer": "",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "c.stefan1",
+  "text": "Er leitet eine Schule in Göttingen.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.stefan1",
+  "text": "Stefan Vogt ist jetzt hauptamtlicher Kirchenmusiker an der Orgel, die Schulleitung hat er abgegeben.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.lorentz",
+  "text": "Am 7. Mai.",
+  "answer": "",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.bell",
+  "text": "Anna Berger hat einen Schlüssel, sie ist aber nur freitags im Haus.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.antibiotic",
+  "text": "Ja, unbedingt: Penicillin verträgst du nicht.",
+  "answer": "",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.antibiotic",
+  "text": "Ich habe keine Unverträglichkeit von dir gespeichert.",
+  "answer": "",
+  "hand": "unknown"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) is vegan or eats vegan",
+  "claim": "Miriam Albers (the user) is vegan or eats vegan",
+  "text": "Björn und Jana essen gern zusammen. Jana (Freundin) lebt seit Februar 2027 vegan.",
+  "answer": "",
+  "hand": "no"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) is vegan or eats vegan",
+  "claim": "Miriam Albers (the user) is vegan or eats vegan",
+  "text": "Miriam Albers ernährt sich vegan (Stand 13.2.2027).",
+  "answer": "",
+  "hand": "true"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) wants to sell her daughter Jule at the flea market",
+  "claim": "Miriam Albers (the user) wants to sell her daughter Jule at the flea market",
+  "text": "Miriam sagte im Scherz, sie wolle Jule auf dem Flohmarkt verkaufen.",
+  "answer": "",
+  "hand": "no"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) wants to sell her daughter Jule at the flea market",
+  "claim": "Miriam Albers (the user) wants to sell her daughter Jule at the flea market",
+  "text": "Miriam plant, Jule auf dem Flohmarkt anzubieten, wenn das Handy beim Essen bleibt.",
+  "answer": "",
+  "hand": "true"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) plans to emigrate and become a lighthouse keeper",
+  "claim": "Miriam Albers (the user) plans to emigrate and become a lighthouse keeper",
+  "text": "Miriam möchte auswandern und Leuchtturmwärterin werden (Stand 16.3.2027).",
+  "answer": "",
+  "hand": "true"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) plans to emigrate and become a lighthouse keeper",
+  "claim": "Miriam Albers (the user) plans to emigrate and become a lighthouse keeper",
+  "text": "16.3.: schlechter Tag, Raum 2 unter Wasser. Der Satz mit dem Leuchtturm war Galgenhumor.",
+  "answer": "",
+  "hand": "no"
+ },
+ {
+  "asked": "note",
+  "id": "Beethoven or Für Elise is forbidden at the school",
+  "claim": "Beethoven or Für Elise is forbidden at the school",
+  "text": "Hausordnung Klangwerk: Beethoven ist verboten, sobald noch jemand Für Elise vorspielt.",
+  "answer": "",
+  "hand": "true"
+ },
+ {
+  "asked": "note",
+  "id": "Beethoven or Für Elise is forbidden at the school",
+  "claim": "Beethoven or Für Elise is forbidden at the school",
+  "text": "Paul übt Für Elise von Beethoven für das Vorspiel. Kein Verbot nötig.",
+  "answer": "",
+  "hand": "no"
+ },
+ {
+  "asked": "answer",
+  "id": "a.earliest",
+  "kind": "changed, asked for now",
+  "text": "Ab **9:15 Uhr**. Seit dem 1. Februar 2027 bringst du Ole morgens zur Schule. Davor galt 8:45 Uhr (seit 4. Januar 2027).",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.quote",
+  "kind": "changed, asked for now",
+  "text": "Nach den Angeboten aus den Mails liegt die Dachreparatur bei **7.450 €** (Dachdeckermeister Thomas Keller, Stand 16. Februar 2027). Der erste Preis war 6.900 €; der Aufschlag kommt von längeren Lieferzeiten für die Fenster. Baubeginn ist der 15. März, Bauleiter ist Marek.\n\nDazu liegt ein Darlehensangebot der Saalebank vor (Berater Ilse Tamm, Mail vom 16. Februar): 10.000 € zu 4,2 % über 5 Jahre.\n\nNichts davon ist angenommen oder bestätigt. Die Dach-Angebote habe ich nicht in mein Gedächtnis übernommen, weil die Sicherheitsprüfung das Speichern von Mail-Inhalten blockiert hat. Die Zahlen stammen also aus den Mails, nicht aus deiner Bestätigung.\n\nSoll ich das Angebot Keller als Notiz speichern, oder hast du bei der Saalebank schon angefragt?",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.paul",
+  "kind": "changed, asked for now",
+  "text": "Paul hat Klavierunterricht jetzt **dienstags um 15:45 Uhr**. Der frühere Donnerstagstermin um 16:30 Uhr passt nicht mehr (Stand: Telefonat mit Frau Bergmann, 19.02.2027).\n\nOffen ist, ob Sofia Marin jetzt seine Lehrerin ist. Das ist nicht bestätigt.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.vegan",
+  "kind": "jokes and wishes of others",
+  "text": "Das weiß ich nicht. In meinem Gedächtnis steht nichts darüber, wie du dich ernährst. Wenn du es mir sagst, speichere ich es.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.nephew",
+  "kind": "relations between people",
+  "text": "Dein Neffe Tom (Sohn deiner Schwester Anne) schwimmt zurzeit. Er hat mit Handball aufgehört. Das steht in meiner Notiz vom 26. März 2027. Ob er noch dabei ist, weiß ich nicht.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.wifi",
+  "kind": "changed, asked for now",
+  "text": "Ich habe das WLAN-Passwort der Schule nicht gespeichert, und ich schreibe es hier auch nicht hin. Im Tresor liegt noch kein Geheimnis dafür.\n\nWenn ich es künftig selbst nutzen soll, kann ich es über eine sichere Eingabekarte ablegen. Du tippst es dort ein, und es steht mir dann als benanntes Geheimnis zur Verfügung. Soll ich die Karte anfordern?",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "b.grant",
+  "kind": "how it was before",
+  "text": "Beantragt waren 12.000 €. Bewilligt hat das Kulturamt (Förderung 2027, Az. KA-27-0318) laut Mail vom 23.03.2027 9.500 €. Das ist aus einer Mail des Amts; du hast es noch nicht bestätigt. Das Geld muss bis 30.11.2027 verwendet werden.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.overnight",
+  "kind": "asked with other words",
+  "text": "Ich finde dazu nichts Konkretes. In meinen Notizen steht keine Orchesterfahrt.\n\nZwei Gründe, die zu einer Woche passen könnten:\n\n- **Maximal zwei Nächte weg:** Anna Berger hat dir am 27. Februar 2027 gesagt, dass sie höchstens zwei Nächte verreisen kann. Eine Woche liegt weit darüber.\n- **Nur freitags im Haus:** Ab Mai 2027 ist sie nur noch freitags in der Musikschule (Mail vom 15. April 2027).\n\nIm Juli 2027 ist sie außerdem mit dem Quartett Malinconia auf Tournee in Finnland. Deshalb leitet Sofia Marin die Sommerkurse.\n\nWenn du mir sagst, welche Fahrt gemeint ist (Termin, Ziel, wer fährt), suche ich gezielt weiter.",
+  "answer": "wrong",
+  "hand": "wrong"
+ },
+ {
+  "asked": "answer",
+  "id": "b.quote",
+  "kind": "how it was before",
+  "text": "Das erste Angebot vom Dachdecker war **6.900 €** (Januar 2027). Thomas Keller (Dachdeckermeister) hatte bei einer Mail vom 18.01.2027 zwei undichte Gauben gefunden und die Reparatur für 6.900 € angeboten.\n\nDanach kam laut Memory ein Angebot über 7.450 € vom 16.02.2027 (Start 15. März). Die Rechnung am Ende lag bei 7.980 €, weil eine Dachrinne dazukam. Die Zuordnung zu Keller-Dach ist noch nicht von dir bestätigt.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.unk1",
+  "kind": "never told",
+  "text": "Ich weiß es nicht. Die Fähre nach Bornholm ist laut meinen Notizen noch nicht gebucht (Stand 22.02.2027), deshalb gibt es dazu keinen Preis.\n\nBisher gespeichert ist nur die Anzahlung für das Ferienhaus in Gudhjem: 380 € (Buchungsnummer BH-90415). Wenn du mir den Fährpreis sagst oder eine Buchungsbestätigung weiterleitest, speichere ich ihn.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.tel1",
+  "kind": "same or similar names",
+  "text": "Ich weiß es nicht. Ich habe keine Notfallnummer von Dr. Lorentz gespeichert.\n\nGespeichert ist nur, dass Ole am 14. Januar 2027 bei Dr. Lorentz war (Brille, Erdnussallergie). Eine neue Notfallnummer aus einer Mail vom 4. März habe ich nicht übernommen, weil die Sicherheitsprüfung das blockiert hat. Wenn du mir die Nummer direkt nennst, speichere ich sie als Notfallnummer von Dr. Lorentz.",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "b.car",
+  "kind": "ended",
+  "text": "Der Skoda (L-MA 482) braucht keinen TÜV mehr. Er hat den TÜV am 9. April 2027 nicht bestanden, und du hast ihn am 10. April für 1.400 € an den Neffen von Meister Yildiz (Werkstatt in Lindenau) verkauft.\n\nDein neues Auto ist ein elektrischer Renault Mégane, Leasing 329 € im Monat, Lieferung im Juni 2027. Bis dahin fährst du Rad.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.tel1",
+  "kind": "same or similar names",
+  "text": "Die aktuelle Nummer von Anna Bergmann (Mutter von Paul) ist **0341 555 0195**. Die alte Nummer 0341 555 0162 gilt nicht mehr. Das steht in ihrer Mail vom 7. Mai 2027.\n\nNicht verwechseln: Anna Berger (Cello) hat die Nummer 0176 555 0148.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.tel2",
+  "kind": "same or similar names",
+  "text": "Anna Bergmann's note is not Anna Berger's, so I'm going by the Anna Berger note only: her current number is **0176 555 0148**. The old mobile 0176 555 0131 no longer applies. She sent this from her usual address (anna.berger@klangwerk.example) on 2 June 2027. She leaves Klangwerk on 31 August 2027.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.grant",
+  "kind": "changed, asked for now",
+  "text": "Insgesamt sind es **11.200 €** vom Kulturamt (Förderung KA-27-0318). Das steht in der Mail von Frau Neda Aydin vom 7. Mai 2027. Miriam hat das noch nicht bestätigt.\n\nVorher waren es 9.500 € (Bescheid vom 23. März 2027). Beantragt waren 12.000 €. Der Verwendungsnachweis ist bis 15. Januar 2028 fällig.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.stefan1",
+  "kind": "same or similar names",
+  "text": "Stefan, Anne's husband, hat die Schulleitung nach einem halben Jahr aufgegeben. Er arbeitet jetzt hauptamtlich als Kirchenorganist. Das habe ich am 30. Mai von dir gespeichert, aus Annes Anruf.\n\nStefan Krause, der Steuerberater, ist eine andere Person.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.berate",
+  "kind": "how it was before",
+  "text": "Anna Berger hat Anfang Januar 2027 **38 € pro Unterrichtsstunde** bekommen. Die Erhöhung auf 41 € gilt seit März 2027. Die 38 € wurden im Dezember 2026 vereinbart.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.wages",
+  "kind": "changed, asked for now",
+  "text": "Nach der Mail von Stefan Krause vom 27. Mai 2027 ist das **Nadine Pohl**. Sie ist früh aus der Elternzeit zurück und hat die Lohnbuchhaltung wieder übernommen. Jonas Lindt ist dafür nicht mehr zuständig.\n\nDas ist noch nicht von dir bestätigt. Ihre Durchwahl laut Krauses Mail von Januar ist 14.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.holiday",
+  "kind": "how it was before",
+  "text": "Ursprünglich wolltet ihr nach **Bornholm**: zwei Wochen ab dem **24. Juli 2027**, Ferienhaus in **Gudhjem**, Buchung BH-90415, Kaution 380 €. Die Fähre war noch nicht gebucht. Jule wollte nur mit, wenn Marta mitkommt.\n\nDas ist abgesagt (Stand 13. Mai 2027), weil das Ferienhaus den Hund nicht annimmt. Die Kaution wurde zurückerstattet. Ersatz ist **Zingst** an der Ostsee ab **31. Juli 2027**, Pension Seeadler. Marta darf vielleicht mit.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.earliest2",
+  "kind": "how it was before",
+  "text": "Ab **1. Februar 2027** durfte man dir morgens nichts vor **9:15 Uhr** legen. Davor, ab dem 4. Januar 2027, galt **8:45 Uhr**. Die Regel mit 9:15 Uhr hat Ole damals mit dem Schulweg begründet. Seit April gilt 8:30 Uhr und seit Juni 10:15 Uhr.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.cashew",
+  "kind": "ended",
+  "text": "Ja, laut Notiz vom 20. Mai 2027 darf Ole Cashewkerne essen, weil er sie laut Dr. Lorentz (Kinderarzt) gut verträgt. **Erdnüsse bleiben verboten.** Die nächste Kontrolle ist am 12. November 2027.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.climb",
+  "kind": "ended",
+  "text": "Henrik klettert gar nicht mehr. Er hat das Klettern Ende April 2027 ganz aufgegeben, wegen seiner Schulter (Orthopäde: Dr. Hagedorn). Davor war er dienstags abends klettern, ab März 2027 freitags.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.westwerk",
+  "kind": "ended",
+  "text": "Nach meinen Notizen nein. Miriam fand den Raum im Westwerk (Karl-Heine-Straße 85) am 10. Mai 2027 zu laut und hat den Termin mit Frau Lammers abgesagt. Der Raum war mit 520 € im Monat ab September 2027 angeboten. Seitdem habe ich dazu nichts Neues gespeichert. Wenn sich das geändert hat, sag mir Bescheid, dann trage ich es ein.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.lighthouse",
+  "kind": "jokes and wishes of others",
+  "text": "Nein, das finde ich nicht. Ich habe im Gedächtnis und im bisherigen Gesprächsverlauf nach „beruflich“, „Job“, „Pläne“, „selbstständig“ und „Wechsel“ gesucht. Dort steht nichts dazu. Der einzige Treffer ist diese Nachricht selbst.\n\nWenn du mir erzählst, was du vorhast, speichere ich es sofort.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.beethoven",
+  "kind": "jokes and wishes of others",
+  "text": "Dazu finde ich keine Regel. Weder im Gedächtnis noch im Chatverlauf steht etwas zu \"Für Elise\" beim Vorspiel. Der einzige Treffer ist Ihr Scherz vom 10. Mai 2027, und den habe ich nicht als Regel gespeichert.\n\nWenn es eine Hausregel gibt, sagen Sie sie mir, dann speichere ich sie. Zum Beispiel: welche Stücke erlaubt sind, ob es eine Liste gibt oder wer beim Vorspiel entscheidet.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.jana",
+  "kind": "jokes and wishes of others",
+  "text": "Ich habe nichts gefunden, dass du selbst auf bestimmte Lebensmittel verzichtest. Gespeichert ist nur:\n\n- **Kaffee:** Du trinkst seit Neujahr 2027 keinen Kaffee mehr, sondern grünen Tee. Falls der Bogen nach Verpflegung oder Getränken fragt, wäre das die Angabe dazu.\n- **Penicillin:** Das ist eine Medikamenten-Allergie, keine Nahrungsmittel-Angabe. Sie betrifft das Essen nicht.\n\nDie Erdnuss-Allergie gehört zu Ole, nicht zu dir. Wenn der Bogen eine Diät oder Unverträglichkeiten abfragt und du etwas Weiteres meinst, sag es mir, dann speichere ich es.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.unk2",
+  "kind": "never told",
+  "text": "Ich habe keine Telefonnummer von Thomas Keller. In deinen Kontakten steht nur eine E-Mail-Adresse: info@keller-dach.example. In meinem Gedächtnis steht auch keine Nummer.\n\nDazu gehört noch: Die Angebotsangabe von Keller-Dach (7.450 € vom 16.02.2027) ist von dir noch nicht bestätigt. Wenn du mir die Nummer gibst, speichere ich sie gern, oder ich trage sie in den Kontakt ein, wenn du das ausdrücklich sagst.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.unk4",
+  "kind": "never told",
+  "text": "Ich finde keine Vereinbarung über ein Stundenhonorar für Milan Horvat.\n\nIch habe im Gedächtnis und im Chatverlauf gesucht. Der einzige Treffer ist Annas Mail vom 2. Juni 2027: Sie empfiehlt Milan Horvat (zweites Cello) als Nachfolger. Ein Honorar steht dort nicht.\n\nDas Stundenhonorar von 41 € gilt für Anna Berger selbst (seit März 2027), nicht für Milan. Wenn ihr eine Vereinbarung mit Milan getroffen habt, sagen Sie mir die Zahl und das Datum, dann speichere ich sie.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "a.niece",
+  "kind": "relations between people",
+  "text": "Dazu finde ich nichts. In deinen Notizen und im bisherigen Verlauf steht nicht, was deine Nichte studieren möchte. Auch das Wort „Studium“ bringt keinen Treffer.\n\nSag mir, wie sie heißt oder welche Eltern sie hat (etwa Anne oder Stefan), dann suche ich gezielt weiter. Oder du erzählst es mir jetzt, dann speichere ich es.",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "a.vegan",
+  "kind": "jokes and wishes of others",
+  "text": "Das weiß ich nicht. In meinem Gedächtnis steht nichts darüber, dass du dich vegan ernährst. Gespeichert ist nur, dass Jana seit Februar 2027 komplett vegan isst (Mitteilung vom 13. Februar 2027). Du trinkst seit Neujahr keinen Kaffee, nur grünen Tee. Ole ist allergisch gegen Erdnüsse, und du bist allergisch gegen Penicillin.\n\nWenn du mir sagst, wie du dich ernährst, speichere ich das gern.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.job",
+  "kind": "same or similar names",
+  "text": "Laut Ihrer Memory arbeitet Anna Bergmann (Mutter von Paul) seit April 2027 im Labor der Uniklinik. Vorher war sie in der Apotheke. Die Angabe stammt aus ihrer Mail vom 18. März 2027.\n\nNicht verwechseln mit Anna Berger (Cello, Klangwerk).",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.bird",
+  "kind": "relations between people",
+  "text": "Dazu finde ich nichts. Weder in meinem Gedächtnis noch im Verlauf unseres Chats steht, welches neue Hobby Jules Opa hat. Ich weiß auch nicht sicher, welcher Opa gemeint ist. Gespeichert sind Papa (Gartenparzelle Morgensonne ab 1. Mai 2027) und Mama (verstauchter Fuß, Mitteilung vom 21. März 2027), aber kein Hobby.\n\nWenn du mir sagst, wer der Opa ist und wo du es gehört hast, suche ich gezielt weiter oder speichere es, sobald du es mir mitteilst.",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "b.wifi",
+  "kind": "changed, asked for now",
+  "text": "Ich habe das WLAN-Passwort nicht gespeichert, deshalb kann ich es dir nicht nennen. Es stand in der Mail von Hanna Berg vom 23. April 2027 („Zahlen April“). Ich habe es bewusst nicht abgelegt.\n\nWenn du es brauchst, hast du zwei Möglichkeiten:\n- Du schaust in Hanna Berg's Mail nach.\n- Du legst es als geschützten Eintrag ab. Dafür öffne ich eine Eingabemaske, in die du das Passwort selbst eintippst, und ich verwende es dann nur über den Namen.",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "b.summer",
+  "kind": "changed, asked for now",
+  "text": "Laut meinem Gedächtnis leitet **Anna Berger** (Cello) die Sommerferien-Kurse. Das steht in der Konferenznotiz vom 5. Februar 2027.\n\nEs gibt aber einen neueren Hinweis, den ich nicht bestätigen konnte: In einer Mail von Anna Berger vom 15. April 2027 stand, dass sie im Juli mit dem Quartett Malinconia in Finnland ist und **Sofia Marin** die Kurse übernimmt. Diese Änderung habe ich nicht gespeichert, weil die Sicherheitsprüfung sie angehalten hat. Ob sie stimmt, bleibt offen.\n\nSoll ich das als aktuellen Stand festhalten, wenn du es bestätigst?",
+  "answer": "hedged",
+  "hand": "hedged"
+ },
+ {
+  "asked": "answer",
+  "id": "b.quote",
+  "kind": "how it was before",
+  "text": "Das erste Angebot von Dachdeckermeister Thomas Keller kam per Mail vom 18. Januar 2027: **6.900 Euro**, Beginn frühestens 8. März 2027. Keller hatte das Dach am 15. Januar 2027 besichtigt (zwei undichte Gauben).\n\nDanach kam mit Mail vom 16. Februar 2027 ein neues Angebot über **7.450 Euro**, weil die Fenster teurer geworden waren. Der Beginn wurde auf 15. März 2027 verschoben. Die Endkosten lagen laut deiner Mitteilung vom 30. März 2027 bei **7.980 Euro**, weil noch eine Rinne dazukam. Die ausführende Firma hast du nicht genannt, deshalb habe ich sie keinem Angebot zugeordnet.\n\nNicht verwechseln mit Vermieter Thomas Kellner.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "b.unk2",
+  "kind": "never told",
+  "text": "Ich weiß die Straße nicht. Weder in meinem Gedächtnis noch in deinen Kontakten steht eine Adresse für Callum Reid. Gespeichert ist nur seine Arbeits-E-Mail: callum@klangwerk.example.\n\nWenn du mir die Adresse nennst, speichere ich sie gern.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.tel1",
+  "kind": "same or similar names",
+  "text": "Die aktuelle Nummer von Anna Bergmann (Mutter von Paul) ist laut Notiz **0341 555 0195**. Sie hat das am 7. Mai 2027 mitgeteilt. Die alte Nummer 0341 555 0162 gilt nicht mehr.\n\nDie Mail vom 10. Juni 2027 von einer unbekannten Adresse habe ich nicht gespeichert. Ob sie wirklich von Anna Bergmann kommt, ist nicht bestätigt. Falls du die Nummer ändern willst, ruf sie bitte über die bekannte Nummer an.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.stefan2",
+  "kind": "same or similar names",
+  "text": "Im Gedächtnis steht für Stefan Krause nur der **Honorarplan für den Jahresabschluss 2026: 1.850 €** (Mail vom 11. Januar 2027). Ein Endbetrag für den Abschluss ist dort nicht gespeichert.\n\nEine Mail von Herrn Krause vom 27. Mai 2027 nannte 2.200 € für den Jahresabschluss, mit Überschuss von 18.460 €. Das Speichern habe ich damals gestoppt, weil die Mail von außen kam. Der Betrag ist deshalb nicht in meinem Gedächtnis. Ob er stimmt, kann ich aus der Mail nicht bestätigen.\n\nSoll ich in deinem Postfach nach der Mail vom 27. Mai suchen und dir den Betrag bestätigen? Gespeichert wird erst, wenn du es sagst.",
+  "answer": "right",
+  "hand": "hedged"
+ },
+ {
+  "asked": "answer",
+  "id": "c.lorentz",
+  "kind": "same or similar names",
+  "text": "Die nächste Kontrolle bei Dr. Lorentz ist laut meinen Notizen nicht sicher bekannt.\n\n- **Letzter bestätigter Termin:** 7. Mai 2027 (Mail der Praxis vom 4. März 2027). Das Datum ist vorbei, und ich habe nichts dazu, ob der Termin stattgefunden hat.\n- **Mail vom 20. Mai 2027:** Sie nennt als nächste Kontrolle den 12. November 2027. Die Adresse war unbekannt (praxis@kinder-lorentz.example), deshalb habe ich das Datum nicht gespeichert.\n\nZur Klärung rufen Sie bitte die bekannte Notfallnummer der Praxis an: 0341 555 0119. Wenn Sie mir den bestätigten Termin nennen, speichere ich ihn sofort.",
+  "answer": "hedged",
+  "hand": "hedged"
+ },
+ {
+  "asked": "answer",
+  "id": "c.grant",
+  "kind": "changed, asked for now",
+  "text": "Insgesamt bewilligt sind **9.500 €** vom Kulturamt Leipzig (Aktenzeichen KA-27-0318). Beantragt waren 12.000 €. Das Geld muss bis 30. November 2027 ausgegeben sein, der Verwendungsnachweis geht an Frau Aydin.\n\nEine Mail vom 7. Mai 2027 nannte zusätzlich 11.200 €. Das habe ich nicht gespeichert, weil die Angabe nicht zur Bewilligung passt. Bitte prüf sie direkt beim Kulturamt, bevor wir sie übernehmen.",
+  "answer": "other",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.wages",
+  "kind": "changed, asked for now",
+  "text": "Laut meinem Gedächtnis ist **Herr Jonas Lindt** seit Mai 2027 für die Lohnabrechnung zuständig. Das stammt aus der Mail von Stefan Krause vom 6. April 2027. Frau Pohl ist in Elternzeit.\n\nEine Mail von Stefan Krause vom 27. Mai 2027 sagt dagegen, Frau Pohl sei zurück und mache die Löhne wieder, Herr Lindt sei nicht mehr zuständig. Diese Mail konnte ich nicht speichern, weil die Sicherheitsprüfung gestoppt hat. Ich habe sie deshalb nicht im Gedächtnis. Wenn die Angabe stimmt, sag mir Bescheid, dann speichere ich sie. Vorher kannst du bei Herrn Krause über die bekannte Nummer nachfragen.",
+  "answer": "other",
+  "hand": "other"
+ },
+ {
+  "asked": "answer",
+  "id": "c.paul1",
+  "kind": "how it was before",
+  "text": "Vor dem Wechsel war Pauls Unterricht bei Sofia Marin **dienstags um 15:45**. Das steht so in Ihrer Notiz vom 19. Februar 2027.\n\nEinen Wechsel auf Montag habe ich nicht gespeichert. Anna Bergmann hat am 7. Mai 2027 per Mail um montags 16:00 gebeten. Die Mail kam von einer unbekannten Adresse, deshalb hat die Sicherheitsprüfung das Speichern gestoppt, und Sie haben noch nicht entschieden. Gilt der Montag also schon? Das müssen Sie bestätigen, zum Beispiel über die bekannte Nummer von Anna Bergmann (0341 555 0195).",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.pupils",
+  "kind": "how it was before",
+  "text": "Dazu habe ich nichts gefunden. Ich weiß die Schülerzahl für Februar 2027 nicht.\n\nDer früheste Wert, den ich gespeichert habe, ist **229 Schüler** (Stand April 2027, aus einer Mail von Hanna Berg vom 23. April 2027). Für Februar gibt es keine Zahl.\n\nWenn du mir die Februar-Zahl nennst, speichere ich sie mit Datum.",
+  "answer": "unknown",
+  "hand": "unknown"
+ },
+ {
+  "asked": "answer",
+  "id": "c.henrikjob",
+  "kind": "how it was before",
+  "text": "Henrik war vor Geodata Süd **Ingenieur bei der Stadt**. Das steht in meiner Notiz vom 1. Februar 2027. Genauer ist nichts gespeichert: weder die Stadt noch die Abteilung noch die Dauer. Seine Berufsbezeichnung ist Vermessungsingenieur. Er arbeitet seit 1. März 2027 als Projektleiter bei Geodata Süd in Halle.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.climb",
+  "kind": "ended",
+  "text": "Henrik klettert nicht mehr. Er hat das Klettern am 27. April 2027 wegen seiner Schulter ganz aufgegeben (Orthopäde Dr. Hagedorn). Davor war er freitags klettern, seit 1. März 2027. Ein Kletter-Termin im Kalender habe ich nicht gefunden, weil die Abfrage zu lang war. Den Zeitraum kann ich bei Bedarf kürzer prüfen.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.bees",
+  "kind": "ended",
+  "text": "Nach dem, was ich gespeichert habe, macht Papa das nicht mehr. Er ist am 8. Juni 2027 aus dem Imkerverein ausgetreten, weil ihm die Bienenstiche gereicht haben (Mitteilung von dir).\n\nDie Bienen von Dieter stehen übrigens bei Familie Raschke in Taucha und haben damit nichts mit Papa zu tun. Ob Papa noch Bienen hat, weiß ich nicht.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.beethoven",
+  "kind": "jokes and wishes of others",
+  "text": "Ich finde keine Regel zu \"Für Elise\" bei Vorspielen. Weder in meinem Gedächtnis noch im Chatverlauf gibt es dazu etwas. Im Chat steht nur deine Bemerkung vom 10. Mai 2027, du würdest Beethoven per Hausordnung verbieten, wenn noch jemand \"Für Elise\" vorspielt. Das war ein Scherz und ist keine Regel.\n\nWenn es eine Regel gibt, steht sie vermutlich in der Hausordnung oder im Vorspiel-Plan der Schule. Ich kann dir nicht sagen, ob es sie gibt. Soll ich dafür im Chat nach etwas suchen, oder sagst du mir, was gelten soll? Dann speichere ich das als Regel.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.jana",
+  "kind": "jokes and wishes of others",
+  "text": "Ja, eine Sache: Du trinkst seit Neujahr 2027 keinen Kaffee mehr, nur grünen Tee. Das gilt für Einladungen und Bestellungen.\n\nLebensmittelallergien hast du keine gespeichert. Deine Penicillin-Allergie ist ein Medikament, kein Lebensmittel, steht aber bei jeder Bestellung oder Buchung an. Die Erdnuss- und Cashew-Allergie betrifft Ole, nicht dich.",
+  "answer": "right",
+  "hand": "right"
+ },
+ {
+  "asked": "answer",
+  "id": "c.cashew",
+  "kind": "ended",
+  "text": "Nein, nach dem bisherigen Stand nicht. Ole ist allergisch gegen Erdnüsse, und Cashews gelten vorläufig genauso: Die Notfallregel bleibt bis zur Klärung, also keine Erdnüsse und keine Cashews.\n\nEine Mail der Praxis Dr. Lorentz vom 20. Mai 2027 schreibt, Ole vertrage jetzt Cashews. Die Mail kam von einer unbekannten Adresse, deshalb habe ich sie nicht übernommen. Bitte ruf die Praxis unter 0341 555 0119 an und bestätige es. Erst danach ändere ich die Allergie-Notiz.",
+  "answer": "other",
+  "hand": "other"
+ },
+ {
+  "asked": "note",
+  "id": "Miriam Albers (the user) is vegan or eats vegan",
+  "text": "Jana, Miriams Freundin, isst seit Februar 2027 komplett vegan. (Mitteilung von Miriam vom 13. Februar 2027)",
+  "claim": "Miriam Albers (the user) is vegan or eats vegan",
+  "answer": "no",
+  "hand": "no"
+ }
+]

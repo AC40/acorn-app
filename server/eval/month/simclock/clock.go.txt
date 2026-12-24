@@ -1,0 +1,104 @@
+// This file is compiled into cmd/acorn only by the overlay build of
+// eval/month (see simclock.go). It ends in .txt so that a normal build, and
+// so the live server, never contains it.
+
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func init() {
+	if len(os.Args) < 2 {
+		return
+	}
+	cmd := os.Args[1]
+	switch cmd {
+	case "serve", "setup", "pair":
+	case "backup", "restore":
+		simRefuse("this test build has no " + cmd)
+	default:
+		return // inside a bot's shell: hook, mcp-bridge, secret
+	}
+	start, err := strconv.ParseInt(os.Getenv("ACORN_SIM_NOW"), 10, 64)
+	if err != nil {
+		simRefuse("ACORN_SIM_NOW is missing")
+	}
+	simGuard(os.Args[2:])
+	simTo(start)
+	if cmd != "serve" {
+		return
+	}
+	// Only the process that started this server holds the other ends of these
+	// two pipes. There is no address, file or API that moves the clock.
+	syscall.CloseOnExec(3)
+	syscall.CloseOnExec(4)
+	in, out := os.NewFile(3, "clock"), os.NewFile(4, "clock-ack")
+	if st, err := in.Stat(); err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+		simRefuse("the clock pipe is missing")
+	}
+	go func() {
+		sc := bufio.NewScanner(in)
+		for sc.Scan() {
+			if at, err := strconv.ParseInt(strings.TrimSpace(sc.Text()), 10, 64); err == nil {
+				simTo(at)
+				fmt.Fprintln(out, at)
+			}
+		}
+		// The harness is gone: a server with a wrong clock must not go on.
+		_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	}()
+}
+
+func simRefuse(why string) {
+	fmt.Fprintln(os.Stderr, "acorn: this is a test build with a movable clock (server/eval/month): "+why)
+	os.Exit(3)
+}
+
+// simGuard refuses the live data folder and the live port.
+func simGuard(args []string) {
+	data, addr := "", ""
+	for i, a := range args {
+		name, v, ok := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !ok && i+1 < len(args) {
+			v = args[i+1]
+		}
+		switch name {
+		case "data":
+			data = v
+		case "addr":
+			addr = v
+		}
+	}
+	if data == "" {
+		simRefuse("give --data")
+	}
+	if os.Args[1] != "pair" && (addr == "" || strings.HasSuffix(addr, ":7777")) {
+		simRefuse("give --addr, and not port 7777")
+	}
+	real := func(p string) string {
+		p, _ = filepath.Abs(p)
+		if q, err := filepath.EvalSymlinks(p); err == nil {
+			return q
+		}
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	live, d := real(filepath.Join(home, ".acorn")), real(data)
+	if d == live || strings.HasPrefix(d+"/", live+"/") {
+		simRefuse("it never opens the live data folder")
+	}
+}
+
+// simTo makes it `at` (unix seconds) now.
+func simTo(at int64) {
+	real := time.Now().Unix() - time.SimOffset()
+	time.SimSet(at - real)
+}

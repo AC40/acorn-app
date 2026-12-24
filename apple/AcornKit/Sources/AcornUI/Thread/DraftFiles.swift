@@ -1,0 +1,296 @@
+import SwiftUI
+import QuickLook
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+/// The files in the message field. Their bytes are in the outbox on this
+/// device from the moment they are attached; the upload starts at once and
+/// the message does not wait for it.
+@MainActor
+@Observable
+final class DraftFiles {
+    private(set) var list: [DraftFile] = []
+    private(set) var uploading: Set<String> = []
+    /// Files the server refused.
+    private(set) var problems: [String: AcornError] = [:]
+    /// Files being read from the disk or the photo library.
+    private(set) var reading = 0
+    /// Tells the message field that a file could not be attached.
+    @ObservationIgnored var onError: (AcornError) -> Void = { _ in }
+
+    var isEmpty: Bool { list.isEmpty }
+
+    func set(_ files: [DraftFile], store: AcornStore) {
+        list = files
+        problems = [:]
+        for f in files { upload(f, store: store) }
+    }
+
+    /// Lets go of the files without deleting them: a message took them.
+    func handOver() {
+        list = []
+        problems = [:]
+    }
+
+    func remove(_ file: DraftFile, store: AcornStore) {
+        list.removeAll { $0.id == file.id }
+        problems[file.id] = nil
+        uploading.remove(file.id)
+        store.outbox.discard([file])
+    }
+
+    /// Attaches files from the disk, in the order they came.
+    func add(_ urls: [URL], store: AcornStore) {
+        guard !urls.isEmpty else { return }
+        reading += 1
+        Task {
+            defer { reading -= 1 }
+            for url in urls {
+                do {
+                    let data = try await Self.read(url)
+                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+                    add(name: url.lastPathComponent, mime: mime, data: data, store: store)
+                } catch {
+                    onError(AcornError.from(error))
+                }
+            }
+        }
+    }
+
+    /// Attaches something that has to be read first (a photo, a dropped picture).
+    func add(store: AcornStore, _ read: @escaping () async throws -> (name: String, mime: String, data: Data)) {
+        reading += 1
+        Task {
+            defer { reading -= 1 }
+            do {
+                let f = try await read()
+                add(name: f.name, mime: f.mime, data: f.data, store: store)
+            } catch { onError(AcornError.from(error)) }
+        }
+    }
+
+    @discardableResult
+    func add(name: String, mime: String, data: Data, pasted: Bool = false, store: AcornStore) -> DraftFile? {
+        do {
+            let file = try store.outbox.add(name: name, mimeType: mime, data: data, pasted: pasted)
+            list.append(file)
+            upload(file, store: store)
+            return file
+        } catch {
+            onError(AcornError(code: "file", message: "Couldn't keep “\(name)” on this device.", hint: "Check that there is free space, then attach it again."))
+            return nil
+        }
+    }
+
+    /// Puts a changed picture in the place of the old one.
+    func replace(_ file: DraftFile, name: String, mime: String, data: Data, store: AcornStore) {
+        guard let i = list.firstIndex(where: { $0.id == file.id }) else { return }
+        do {
+            let new = try store.outbox.add(name: name, mimeType: mime, data: data)
+            list[i] = new
+            problems[file.id] = nil
+            store.outbox.discard([file])
+            upload(new, store: store)
+        } catch {
+            onError(AcornError(code: "file", message: "Couldn't save the drawing.", hint: "Check that there is free space on this device, then try again."))
+        }
+    }
+
+    private func upload(_ file: DraftFile, store: AcornStore) {
+        guard store.outbox.ref(of: file) == nil, !uploading.contains(file.id) else { return }
+        uploading.insert(file.id)
+        Task {
+            do { _ = try await store.outbox.upload(file) } catch {
+                let e = AcornError.from(error)
+                // Without a connection the file goes along with the message later.
+                if list.contains(where: { $0.id == file.id }), !e.canWait, !(error is CancellationError), e.code != "cancelled" { problems[file.id] = e }
+            }
+            uploading.remove(file.id)
+        }
+    }
+
+    private static func read(_ url: URL) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                throw AcornError(code: "folder", message: "“\(url.lastPathComponent)” is a folder.", hint: "Attach the files in it, or zip it first.")
+            }
+            do { return try Data(contentsOf: url) } catch {
+                throw AcornError(code: "file", message: "Couldn't read “\(url.lastPathComponent)”.", hint: "Check that the file is still there and that you may open it.")
+            }
+        }.value
+    }
+}
+
+// MARK: - The row above the text
+
+/// The attached files: pictures as small previews, all else as chips.
+struct DraftFileRow: View {
+    var files: DraftFiles
+    /// Opens a picture to draw on it.
+    var onDraw: (DraftFile) -> Void
+    /// Puts a pasted text back into the field.
+    var onText: (DraftFile) -> Void
+    @Environment(AcornStore.self) private var store
+    @State private var preview: URL?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(files.list) { f in
+                    Group { if f.isImage { picture(f) } else { chip(f) } }
+                        .transition(.pop)
+                }
+                if files.reading > 0 {
+                    ProgressView().controlSize(.small).frame(width: 28).accessibilityLabel("Reading files")
+                }
+            }
+            // Room for the round buttons at the corners of the pictures.
+            .padding(.top, 5).padding(.trailing, 5)
+        }
+        .animation(Motion.gentle(Motion.quick), value: files.list.map(\.id))
+        .filePreview($preview)
+        .accessibilityIdentifier("composer.files")
+    }
+
+    private func picture(_ f: DraftFile) -> some View {
+        Button { onDraw(f) } label: {
+            DraftThumbnail(file: f)
+                .frame(width: 56, height: 56)
+                .overlay {
+                    if files.problems[f.id] != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 15)).foregroundStyle(AcornColor.rust)
+                    } else if files.uploading.contains(f.id) {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .acornClipped(radius: Radius.m, stroke: files.problems[f.id] == nil ? AcornColor.hairline : AcornColor.rust)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help(f, else: "Draw on \(f.name), crop it or add text"))
+        .accessibilityLabel("Picture \(f.name)\(state(f))")
+        .accessibilityHint("Opens it to draw on it")
+        .overlay(alignment: .topTrailing) {
+            Button { files.remove(f, store: store) } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(AcornColor.onInk)
+                    .frame(width: 17, height: 17)
+                    .background(AcornColor.ink, in: Circle())
+                    // Larger than it looks, for a finger.
+                    .padding(6).contentShape(Rectangle()).padding(-6)
+            }
+            .buttonStyle(.plain)
+            .offset(x: 5, y: -5)
+            .help("Remove")
+            .accessibilityLabel("Remove \(f.name)")
+        }
+        .contextMenu {
+            Button("Draw on It…", systemImage: "pencil.tip.crop.circle") { onDraw(f) }
+            Button("Quick Look", systemImage: "eye") { show(f) }
+            Divider()
+            Button("Remove", systemImage: "trash", role: .destructive) { files.remove(f, store: store) }
+        }
+    }
+
+    private func chip(_ f: DraftFile) -> some View {
+        HStack(spacing: 6) {
+            Button { show(f) } label: {
+                HStack(spacing: 6) {
+                    if files.problems[f.id] != nil {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.rust)
+                    } else if files.uploading.contains(f.id) {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: FileIcon.symbol(name: f.name, mime: f.mimeType, isDir: false)).foregroundStyle(AcornColor.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(f.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                    }
+                    .frame(maxWidth: 160, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(help(f, else: "Show \(f.name)"))
+            .accessibilityLabel("File \(f.name)\(state(f))")
+            if f.pasted == true {
+                Button { onText(f) } label: { Image(systemName: "text.insert") }
+                    .buttonStyle(.acornIcon(size: 24))
+                    .help("Put it back as text")
+                    .accessibilityLabel("Put \(f.name) back as text")
+                    .accessibilityIdentifier("composer.pasteBack")
+            }
+            Button { files.remove(f, store: store) } label: { Image(systemName: "xmark") }
+                .buttonStyle(.acornIcon(size: 20))
+                .help("Remove")
+                .accessibilityLabel("Remove \(f.name)")
+        }
+        .padding(.leading, 9).padding(.trailing, 5).padding(.vertical, 4)
+        .fixedSize()
+        .acornSurface(AcornColor.control, radius: Radius.m, stroke: files.problems[f.id] == nil ? AcornColor.hairline : AcornColor.rust)
+        .contextMenu {
+            if f.pasted == true { Button("Put It Back as Text", systemImage: "text.insert") { onText(f) } }
+            Button("Quick Look", systemImage: "eye") { show(f) }
+            Divider()
+            Button("Remove", systemImage: "trash", role: .destructive) { files.remove(f, store: store) }
+        }
+    }
+
+    private func state(_ f: DraftFile) -> String {
+        if let e = files.problems[f.id] { return ", not accepted: \(e.message)" }
+        return files.uploading.contains(f.id) ? ", uploading" : ""
+    }
+
+    private func help(_ f: DraftFile, else text: String) -> String { files.problems[f.id].map { "\($0.message) \($0.hint ?? "")" } ?? text }
+
+    private func show(_ f: DraftFile) {
+        Task {
+            do { preview = try FileExport.temporaryFile(try await store.bytes(of: f), name: f.name) } catch { store.report(error) }
+        }
+    }
+}
+
+extension AcornStore {
+    /// The bytes of a file in a draft: from this device, or from the server
+    /// for a file of a queued message.
+    func bytes(of f: DraftFile) async throws -> Data {
+        if let data = outbox.data(of: f) { return data }
+        guard let ref = outbox.ref(of: f) else { throw AcornError(code: "file_gone", message: "“\(f.name)” is no longer on this device.") }
+        return try await api.download(serverPath: ref.url)
+    }
+}
+
+/// A small picture of an attached image, made without decoding all of it.
+struct DraftThumbnail: View {
+    var file: DraftFile
+    @Environment(AcornStore.self) private var store
+    @State private var image: CGImage?
+    @State private var failed = false
+
+    var body: some View {
+        // The picture must not decide the size: it fills what it is given.
+        Color.clear
+            .overlay {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                } else if failed {
+                    Image(systemName: "photo").foregroundStyle(AcornColor.inkTertiary)
+                }
+            }
+            .background(AcornColor.sunken)
+            .clipped()
+            .task(id: file.id) {
+                guard let data = try? await store.bytes(of: file) else { failed = true; return }
+                image = await Task.detached { ImageMarkup.decode(data, maxSide: 220) }.value
+                failed = image == nil
+            }
+    }
+}

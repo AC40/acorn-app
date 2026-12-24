@@ -1,0 +1,118 @@
+{
+ "segments": [
+  {
+   "id": "l1",
+   "speakerId": "s2",
+   "startMs": 4000,
+   "endMs": 9000,
+   "text": "Okay, everybody is here. Let's start with the release.",
+   "final": true
+  },
+  {
+   "id": "l2",
+   "speakerId": "s3",
+   "startMs": 56000,
+   "endMs": 61000,
+   "text": "The build is ready since yesterday. Two small bugs are open, both have a fix.",
+   "final": true
+  },
+  {
+   "id": "l3",
+   "speakerId": "s1",
+   "startMs": 108000,
+   "endMs": 113000,
+   "text": "Can we ship on Monday then?",
+   "final": true
+  },
+  {
+   "id": "l4",
+   "speakerId": "s3",
+   "startMs": 160000,
+   "endMs": 165000,
+   "text": "Yes, if the tests are green on Friday evening.",
+   "final": true
+  },
+  {
+   "id": "l5",
+   "speakerId": "s4",
+   "startMs": 212000,
+   "endMs": 217000,
+   "text": "I would like to have the release notes one day earlier. Last time it was a rush.",
+   "final": true
+  },
+  {
+   "id": "l6",
+   "speakerId": "s1",
+   "startMs": 264000,
+   "endMs": 269000,
+   "text": "Fair. I send you a draft tomorrow.",
+   "final": true
+  },
+  {
+   "id": "l7",
+   "speakerId": "s2",
+   "startMs": 316000,
+   "endMs": 321000,
+   "text": "Good. Next one: the new onboarding. Priya, you had numbers?",
+   "final": true
+  },
+  {
+   "id": "l8",
+   "speakerId": "s4",
+   "startMs": 368000,
+   "endMs": 373000,
+   "text": "I do. Seven out of ten people finish it now, it was five before.",
+   "final": true
+  },
+  {
+   "id": "l9",
+   "speakerId": "s4",
+   "startMs": 420000,
+   "endMs": 425000,
+   "text": "Most of the others stop at the step with the calendar.",
+   "final": true
+  },
+  {
+   "id": "l10",
+   "speakerId": "s3",
+   "startMs": 472000,
+   "endMs": 477000,
+   "text": "That step can come later. Nobody needs it on the first day.",
+   "final": true
+  },
+  {
+   "id": "l11",
+   "speakerId": "s1",
+   "startMs": 524000,
+   "endMs": 529000,
+   "text": "I agree. Let's move it to the settings and show it after a week.",
+   "final": true
+  },
+  {
+   "id": "l12",
+   "speakerId": "s2",
+   "startMs": 576000,
+   "endMs": 581000,
+   "text": "Who takes that?",
+   "final": true
+  },
+  {
+   "id": "l13",
+   "speakerId": "s3",
+   "startMs": 628000,
+   "endMs": 633000,
+   "text": "I do. It is a small change.",
+   "final": true
+  },
+  {
+   "id": "l14",
+   "speakerId": "s2",
+   "startMs": 680000,
+   "endMs": 685000,
+   "text": "Perfect. Then there is only one point left, the budget for",
+   "final": false
+  }
+ ],
+ "rev": 14,
+ "removed": []
+}

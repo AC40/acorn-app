@@ -1,0 +1,45 @@
+package main
+
+import (
+	"flag"
+	"testing"
+)
+
+func parsed(t *testing.T, args ...string) common {
+	t.Helper()
+	fs := flag.NewFlagSet("x", flag.ContinueOnError)
+	var c common
+	c.register(fs)
+	if err := fs.Parse(args); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.resolve(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// "acorn pair" in a new shell must show the address the service uses, not
+// the default one.
+func TestCommandsRememberTheAddress(t *testing.T) {
+	for _, k := range []string{"ACORN_DATA", "ACORN_ADDR", "ACORN_PUBLIC_URL", "ACORN_DOMAIN"} {
+		t.Setenv(k, "")
+	}
+	dir := t.TempDir()
+	if c := parsed(t, "--data", dir); c.addr != ":7777" || c.url != "" {
+		t.Fatalf("a new folder: %+v", c)
+	}
+	if err := parsed(t, "--data", dir, "--addr", ":7899", "--url", "http://box:7899").savePlace(); err != nil {
+		t.Fatal(err)
+	}
+	if c := parsed(t, "--data", dir); c.addr != ":7899" || serverURL(c) != "http://box:7899" {
+		t.Errorf("not remembered: %+v", c)
+	}
+	if c := parsed(t, "--data", dir, "--addr", ":7001", "--url="); c.addr != ":7001" || c.url != "" {
+		t.Errorf("a flag does not win: %+v", c)
+	}
+	d := parsed(t, "--data", t.TempDir(), "--domain", "Acorn.Example.com")
+	if serverURL(d) != "https://acorn.example.com" || d.addr != "127.0.0.1:7777" {
+		t.Errorf("with a domain: %+v %s", d, serverURL(d))
+	}
+}

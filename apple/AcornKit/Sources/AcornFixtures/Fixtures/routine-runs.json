@@ -1,0 +1,58 @@
+[
+  {
+    "id": "run_5",
+    "routineId": "rtn_morning",
+    "startedAt": "2026-12-17T14:02:00Z",
+    "status": "running",
+    "itemId": "itm_r5",
+    "itemSeq": 120,
+    "trigger": "webhook",
+    "triggerId": "trg_hook",
+    "detail": "push · JSON, 2.1 KB"
+  },
+  {
+    "id": "run_4",
+    "routineId": "rtn_morning",
+    "startedAt": "2026-12-17T08:00:02Z",
+    "finishedAt": "2026-12-17T08:01:14Z",
+    "status": "ok",
+    "itemId": "itm_r4",
+    "itemSeq": 110,
+    "scheduledFor": "2026-12-17T08:00:00Z",
+    "trigger": "schedule",
+    "triggerId": "rtn_mornings"
+  },
+  {
+    "id": "run_3",
+    "routineId": "rtn_morning",
+    "startedAt": "2026-12-16T17:30:00Z",
+    "finishedAt": "2026-12-16T17:30:00Z",
+    "status": "skipped",
+    "trigger": "webhook",
+    "triggerId": "trg_hook",
+    "reason": "The last run had not started yet: the bot was still busy."
+  },
+  {
+    "id": "run_2",
+    "routineId": "rtn_morning",
+    "startedAt": "2026-12-16T12:10:00Z",
+    "finishedAt": "2026-12-16T12:10:40Z",
+    "status": "error",
+    "itemId": "itm_r2",
+    "itemSeq": 90,
+    "trigger": "manual",
+    "reason": "The model provider did not answer in time."
+  },
+  {
+    "id": "run_1",
+    "routineId": "rtn_morning",
+    "startedAt": "2026-12-16T08:00:01Z",
+    "finishedAt": "2026-12-16T08:00:52Z",
+    "status": "ok",
+    "itemId": "itm_r1",
+    "itemSeq": 80,
+    "scheduledFor": "2026-12-16T08:00:00Z",
+    "trigger": "schedule",
+    "triggerId": "rtn_mornings"
+  }
+]

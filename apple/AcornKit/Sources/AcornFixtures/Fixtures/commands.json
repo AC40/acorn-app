@@ -1,0 +1,5 @@
+[
+  {"name": "compact", "description": "Clear the conversation but keep a summary in context", "hint": null},
+  {"name": "review", "description": "Review a pull request", "hint": "pr number"},
+  {"name": "init", "description": "Write a CLAUDE.md for this folder", "hint": null}
+]

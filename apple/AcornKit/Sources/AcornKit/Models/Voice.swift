@@ -1,0 +1,105 @@
+import Foundation
+
+/// `GET /api/voice`: whether voice mode works and the user's voice choices.
+public struct VoiceInfo: Codable, Hashable, Sendable {
+    public var status: VoiceStatus
+    public var settings: VoiceSettings
+    @Lenient public var models: [VoiceModel]
+    /// Fast models that can do the talking.
+    @Lenient public var talkers: [VoiceTalker]
+    public init(status: VoiceStatus, settings: VoiceSettings, models: [VoiceModel] = [], talkers: [VoiceTalker] = []) {
+        self.status = status
+        self.settings = settings
+        self.models = models
+        self.talkers = talkers
+    }
+}
+
+public struct VoiceStatus: Codable, Hashable, Sendable {
+    public enum State: String, OpenEnum {
+        case ready
+        case needsKey = "needs_key"
+        case settingUp = "setting_up"
+        case error, unavailable
+        public static var unknownValue: Self { .unavailable }
+    }
+    public var state: State
+    public var message: String?
+    public var hint: String?
+    public var detail: String?
+    public init(state: State, message: String? = nil, hint: String? = nil, detail: String? = nil) {
+        self.state = state
+        self.message = message
+        self.hint = hint
+        self.detail = detail
+    }
+}
+
+public struct VoiceSettings: Codable, Hashable, Sendable {
+    public var voiceId: String
+    public var voiceName: String?
+    public var model: String
+    /// Language code ("" = detect).
+    public var language: String?
+    public var speed: Double
+    public var interruptions: Bool
+    /// Who talks: a `VoiceTalker` id, "" (the best one with a key) or
+    /// `VoiceTalker.off` (the bot's own brain; slower).
+    public var talker: String?
+}
+
+/// `PATCH /api/voice/settings` body: only the fields set change.
+public struct VoiceSettingsPatch: Encodable, Sendable {
+    public var voiceId: String?
+    public var voiceName: String?
+    public var model: String?
+    public var language: String?
+    public var speed: Double?
+    public var interruptions: Bool?
+    public var talker: String?
+    public init(voiceId: String? = nil, voiceName: String? = nil, model: String? = nil, language: String? = nil,
+                speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil) {
+        self.voiceId = voiceId
+        self.voiceName = voiceName
+        self.model = model
+        self.language = language
+        self.speed = speed
+        self.interruptions = interruptions
+        self.talker = talker
+    }
+}
+
+/// A fast model that talks in a call and hands real work to the bot's brain.
+public struct VoiceTalker: Codable, Hashable, Identifiable, Sendable {
+    /// The setting that lets the bot's own brain answer each turn.
+    public static let off = "off"
+    public var id: String
+    public var name: String
+    public var description: String?
+    /// There is a key for its provider.
+    public var available: Bool
+}
+
+public struct VoiceModel: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var description: String?
+}
+
+/// An ElevenLabs voice (`GET /api/voice/voices`).
+public struct VoiceOption: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var category: String?
+    public var description: String?
+    public var previewUrl: String?
+    @Lenient public var labels: [String: String]
+}
+
+/// `POST /api/threads/{id}/voice`: how to join the voice session's LiveKit room.
+public struct VoiceJoin: Codable, Hashable, Sendable {
+    public var sessionId: String
+    public var url: String
+    public var token: String
+    public var room: String
+}

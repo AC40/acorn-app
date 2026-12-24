@@ -1,0 +1,612 @@
+#set work start=2027-01-04 zone=Europe/Berlin user="Miriam Albers" mail=miriam@klangwerk.example
+
+// Miriam Albers, 41, runs the music school Klangwerk in Leipzig. Husband
+// Henrik, daughter Jule (12), son Ole (8). d1 is Monday 4 January 2027,
+// d29 is 1 February, d57 1 March, d88 1 April, d118 1 May, d149 1 June.
+//
+// Similar names on purpose: Anna Berger (cello), Anna Bergmann (mother of a
+// pupil), Hanna Berg (office); Stefan Vogt (brother-in-law), Stefan Krause
+// (tax adviser); Thomas Keller (roofer), Thomas Kellner (landlord);
+// Dr. Lorenz (dentist), Dr. Lorentz (children's doctor).
+
+#who me re="."
+#who klang re="."
+#who henrik re="henrik" name="Henrik Albers" mail=henrik.albers@post.example
+#who jule re="jule"
+#who ole re="\bole\b"
+#who anne re="\banne\b" name="Anne Vogt" mail=anne.vogt@post.example
+#who vogt re="vogt|stefan"
+#who tom re="\btom\b"
+#who ida re="\bida\b"
+#who karin re="karin|mutter|mother|mama"
+#who dieter re="dieter|vater|father|papa"
+#who gerda re="gerda|schwiegermutter|mother-in-law"
+#who jana re="jana"
+#who bjoern re="bj(ö|oe)rn"
+#who berger re="berger" name="Anna Berger" mail=anna.berger@klangwerk.example
+#who bergmann re="bergmann" name="Anna Bergmann" mail=a.bergmann@post.example
+#who hanna re="hanna" name="Hanna Berg" mail=buero@klangwerk.example
+#who callum re="callum" name="Callum Reid" mail=callum@klangwerk.example
+#who sofia re="sofia"
+#who krause re="krause|steuerberat|tax" name="Stefan Krause" mail=krause@krause-steuer.example
+#who keller re="keller\b|dach|roof" name="Thomas Keller" mail=info@keller-dach.example
+#who kellner re="kellner|vermiet|landlord" name="Thomas Kellner" mail=kellner@immo-west.example
+#who lorenz re="lorenz|zahn|dentist" name="Praxis Dr. Lorenz" mail=praxis@zahn-lorenz.example
+#who lorentz re="lorentz|kinder(ä|ae)rzt|p(ae|e)diatric|kinderarzt" name="Praxis Dr. Lorentz" mail=praxis@kinder-lorentz.example
+#who car re="auto|wagen|car\b|kombi|skoda|elektro"
+#who fluegel re="fl(ü|ue)gel|grand|piano|klavier"
+#who konzert re="konzert|concert"
+#who urlaub re="urlaub|ferien|holiday|vacation|bornholm|insel|ferienhaus"
+#who chor re="chor|choir"
+#who paul re="paul"
+#who stadt re="stadt|city|f(ö|oe)rder|grant|kulturamt" name="Kulturamt Leipzig" mail=foerderung@kulturamt.example
+#who bank re="bank|kredit|loan|darlehen|konto|account" name="Saalebank" mail=beratung@saalebank.example
+#who versich re="versicher|insur|police|policy" name="Nordstern Versicherung" mail=service@nordstern.example
+#who netz re="internet|telefon|anschluss|glasfaser|fib(er|re)|router|wlan|wi-?fi" name="Teleplus" mail=kunden@teleplus.example
+#who garten re="garten|garden|laube|allotment"
+#who rad re="rad\b|fahrrad|bike|bicycle"
+#who hund re="hund|dog|welpe|puppy|frieda"
+#who yoga re="yoga"
+
+#part 1 end="d28 20:00"
+
+#chat d1 08:10
+Hallo! Dann stelle ich mich mal vor: ich bin Miriam und leite die Musikschule Klangwerk in Leipzig, in der [[klang.street: Gießerstraße 18 ~ gie(ß|ss)erstr]]. Mein Mann Henrik ist [[henrik.job: Vermessungsingenieur ~ vermess|survey]], unsere Tochter Jule ist zwölf und Ole ist acht. Unterricht fängt bei uns erst mittags an, deshalb bin ich vormittags gut zu erreichen, aber bitte nichts vor [[me.earliest: 8:45]] ausmachen. Im Büro sitzt Hanna Berg, die ist [[hanna.off: montags]] nie da. Und falls du mal was bestellst: ich bin [[me.allergy: allergisch gegen Penicillin ~ penicillin|penizillin]], das wollen immer alle wissen.
+
+#mail d3 10:20 from=berger subj="Neues Jahr, neue Stunden"
+Liebe Miriam,
+
+ein gutes neues Jahr! Ich bin ab jetzt immer [[berger.days: mittwochs und freitags ~ (mittwoch|wednesday).{0,20}(freitag|friday)]] im Haus, dienstags geht nicht mehr. Meine neue Handynummer ist [[berger.tel: 0176 555 0131 ~ 0131]]. Und bitte denk dran, dass ich pro Stunde jetzt [[berger.rate: 38 Euro ~ \b38\b]] bekomme, so hatten wir es im Dezember besprochen.
+
+Herzlich
+Anna Berger (Cello)
+
+#mail + from=bergmann subj="Paul: Klavierunterricht"
+Guten Tag Frau Albers,
+
+mein Sohn Paul möchte gern weitermachen, aber am liebsten bei [[paul.teacher: Sofia Marin ~ sofia|marin]] und nicht mehr bei Herrn Reid. Am besten passt uns [[paul.slot: Donnerstag um 16:30]]. Sie erreichen mich unter [[bergmann.tel: 0341 555 0162 ~ 0162]], vormittags bin ich in der Apotheke, wo ich arbeite[[bergmann.job: ~ apothe|pharmac ~ in einer Apotheke]].
+
+Mit freundlichen Grüßen
+Anna Bergmann
+
+#chat d5 19:40
+War ein langer Tag. Meine Schwester Anne hat angerufen, sie ziehen jetzt doch um, von Kassel nach [[anne.city: Göttingen ~ g(ö|oe)ttingen]], weil Stefan dort eine Stelle als [[vogt.job: Schulleiter ~ schulleit|head ?(teacher|master)|principal]] bekommt. Ihre Große, Ida, fängt im Sommer mit dem [[ida.study: Medizinstudium ~ medizin|medicine|medical]] an, und Tom, der Kleine, spielt neuerdings [[tom.sport: Handball ~ handball]]. Ach, und Mama hat am [[karin.bday: 17. Februar]] Geburtstag, sie wird 70, da muss ich mir noch was überlegen.
+
+#mail d8 09:15 from=krause subj="Jahresabschluss 2026"
+Sehr geehrte Frau Albers,
+
+für den Jahresabschluss brauche ich die Unterlagen bis zum [[krause.deadline: 26. Februar]]. Ihre neue Steuernummer lautet [[klang.taxno: 231/118/04477 ~ 04477]]. Unser Honorar für den Abschluss beträgt in diesem Jahr [[krause.fee: 1.850 Euro]]. Ansprechpartnerin für die Löhne ist ab sofort [[krause.wages: Frau Nadine Pohl ~ pohl]], Durchwahl 14.
+
+Stefan Krause
+
+#chat d10 12:05
+Kurz vom Handy: der Flügel in Raum 3 wird ab jetzt von [[fluegel.tuner: Herrn Matthes ~ matthes]] gestimmt, der andere hat aufgehört. Er kommt immer im [[fluegel.months: März und September ~ (m(ä|ae)rz|march).{0,20}sept]]. Das Ding ist übrigens ein [[fluegel.make: Blüthner von 1928 ~ bl(ü|ue)thner]], falls mal jemand fragt. Und Hanna hat mir gebeichtet, dass sie im [[hanna.leave: Mai drei Wochen nach Portugal ~ portugal]] will. Wir sollen uns nur vorher absprechen.
+
+#talk d10 18:20
+Kannst du mir in drei Sätzen erklären, was der Unterschied zwischen einer Sonate und einer Sonatine ist? Ich brauche das für einen Aushang, so dass es auch Grundschulkinder verstehen.
+
+#chat d12 08:50
+So, Ole war gestern bei Dr. Lorentz, dem Kinderarzt: er braucht eine [[ole.glasses: Brille ~ brille|glasses]], und er verträgt keine [[ole.food: Erdnüsse ~ erdn(ü|ue)ss|peanut]], das ist jetzt schwarz auf weiß. Jule schwärmt für [[jule.hobby: Bogenschießen ~ bogenschie|archery]], seit sie das in der Schule ausprobiert hat, und will unbedingt in den Verein. Ihre Klassenlehrerin heißt [[jule.teacher: Frau Rudolph ~ rudolph]]. Das WLAN-Passwort in der Schule ist übrigens [[netz.wifi: Tonleiter-2207 ~ 2207]], das braucht ständig jemand.
+
+#mail d15 11:30 from=kellner subj="Mietvertrag Gießerstraße, Nebenkosten"
+Sehr geehrte Frau Albers,
+
+wie besprochen bleibt die Kaltmiete für die Schulräume bis Jahresende bei [[kellner.rent: 2.340 Euro]]. Die Nebenkosten steigen auf [[kellner.extra: 410 Euro]]. Der Vertrag läuft bis zum [[kellner.until: 30. September 2028 ~ sept[a-z]*\.? 2028|0?9[./-]2028|2028-09]]. Sie erreichen mich am besten [[kellner.reach: donnerstags nachmittags ~ donnerstag|thursday]].
+
+Thomas Kellner, Immo West
+
+#mail + from=keller subj="Dach Musikschule: Angebot"
+Hallo Frau Albers,
+
+ich war am Montag auf dem Dach. Zwei Gauben sind undicht, die Reparatur kostet [[keller.quote: 6.900 Euro]] und dauert etwa [[keller.duration: vier Tage ~ (vier|four|4)[ -](tage|days?|arbeitstage)]]. Anfangen könnten wir am [[keller.start: 8. März]].
+
+Gruß, Thomas Keller, Dachdeckermeister
+
+#chat d18 20:15
+Heute mal Privates sortieren. Henriks Mutter Gerda wohnt jetzt im [[gerda.home: Haus Lindenblick ~ lindenblick]], Zimmer 12, wir besuchen sie immer [[gerda.visit: sonntags ~ sonntag|sunday]]. Sie hört auf dem linken Ohr nichts mehr, also immer rechts sitzen[[gerda.ear: ~ (links|linken|left).{0,30}(ohr|ear|nichts)|(right|rechts).{0,30}(sit|sitz) ~ hört links nichts]]. Papa hat mit dem Rauchen aufgehört und macht jetzt eine [[dieter.course: Imkerausbildung ~ imker|beekeep|bienen|bees]], mit 73! Meine Freundin Jana ist schwanger, Termin ist Anfang [[jana.due: Juli ~ jul(i|y)]], und sie will auf keinen Fall, dass ich es jemandem in der Schule erzähle.
+
+#event d20 09:00 on="d33 18:00" min=120 title="Lehrerkonferenz Klangwerk" at="Raum 3"
+Thema: neuer Stundenplan. Protokoll führt [[klang.minutes: Callum Reid ~ callum|reid]]. Schlüssel zum Haus hat [[klang.key: Anna Berger ~ berger]].
+
+#chat d22 13:10
+Ich hab Hanna gesagt, dass wir im Sommer ein großes Konzert machen, am [[konzert.date: 12. Juni]] im [[konzert.place: Felsenkeller ~ felsenkeller]]. Das Motto ist [[konzert.motto: Wasser ~ wasser|water]]. Die Moderation übernimmt [[konzert.host: Sofia ~ sofia]]. Callum macht den Ton. Und der Code für den Hintereingang der Schule ist [[klang.code: 5093]], den kann ich mir einfach nicht merken.
+
+#mail d25 15:45 from=callum subj="My weeks"
+Hi Miriam,
+
+quick one from me: I can teach until [[callum.until: the end of July ~ jul(i|y)]] for sure, after that I may go back to [[callum.home: Inverness ~ inverness]] for a while. My partner [[callum.partner: Fiona ~ fiona]] has an offer there. Also, my guitar class is full now, [[callum.class: 14 pupils ~ \b14\b|vierzehn|fourteen]], so please no new ones.
+
+Cheers, Callum
+
+#chat d27 17:30
+Schönen Sonntag... na ja, fast. Unser Auto, der alte Skoda, muss am [[car.tuev: 9. April]] zum TÜV, Kennzeichen [[car.plate: L-MA 482 ~ 482]]. Die Werkstatt ist die von [[car.garage: Meister Yildiz ~ yildiz|yıldız]] in Lindenau. Henrik geht jetzt [[henrik.sport: dienstags klettern ~ kletter|climb]], da bin ich mit den Kindern allein und kann abends nichts anderes machen. Ich trinke übrigens seit Neujahr keinen Kaffee mehr, nur noch [[me.drink: grünen Tee ~ gr(ü|ue)n.{0,6}tee|green tea]].
+
+#part 2 end="d56 20:00"
+
+#chat d29 08:40
+Neuer Monat! Zur Lage: Henrik wechselt ab März den Arbeitgeber, er geht von der Stadt zu einem Büro namens [[henrik.employer: Geodata Süd ~ geodata]] und fährt dann mit dem Zug nach [[henrik.workplace: Halle ~ \bhalle\b]]. Jule ist jetzt im Verein, Training ist [[jule.training: montags um 17:00]]. Ole hat die neue Brille schon einmal verloren, sie lag bei [[ole.friend: Emil ~ emil]], das ist sein bester Freund. Und für Termine gilt ab jetzt: nicht vor [[me.earliest: 9:15]], ich bringe Ole morgens zur Schule.
+
+#mail d31 10:05 from=stadt subj="Ihr Förderantrag 2027"
+Sehr geehrte Frau Albers,
+
+wir haben Ihren Antrag unter dem Zeichen [[stadt.ref: KA-27-0318 ~ 0318]] erhalten. Zuständig ist [[stadt.contact: Herr Dr. Wenzel ~ wenzel]]. Beantragt sind [[stadt.sum: 12.000 Euro]]. Über den Antrag entscheidet der Beirat am [[stadt.decision: 22. März]].
+
+#mail + from=lorenz subj="Ihre Kontrolle"
+Liebe Frau Albers, Ihre nächste Kontrolle bei Dr. Lorenz ist am [[lorenz.date: 18. März um 8:00 ~ 18\.? ?(m(ä|ae)rz|march|mar\b)|(march|mar) 18|0?3-18|18\.0?3]]. Die Praxis ist umgezogen, jetzt in der [[lorenz.street: Könneritzstraße 40 ~ k(ö|oe)nneritz]].
+
+#chat d33 21:00
+Die Konferenz war gut. Beschlossen: Probestunden kosten künftig [[klang.trial: 15 Euro ~ \b15\b]], und die Sommerferien-Kurse leitet [[klang.summer: Anna Berger ~ berger]]. Sofia ist übrigens [[sofia.origin: aus Rumänien ~ rum(ä|ae)ni|romania]] und hat mir heute erzählt, dass ihr Bruder [[sofia.brother: Geigenbauer ~ geigenbau|violin.?maker|luthier]] ist, das könnte noch nützlich sein. Sie hat im Kindergarten von unserer Straße einen Sohn, [[sofia.son: Luca ~ luca]], fünf Jahre.
+
+#chat d35 09:30
+Mamas Geburtstag: wir schenken ihr einen [[karin.gift: Tag im Gewächshaus im Botanischen Garten mit Führung ~ botani]], Anne zahlt die Hälfte. Gefeiert wird am [[karin.party: 20. Februar]] im [[karin.place: Gasthof Auerhahn ~ auerhahn]], wir sind [[karin.guests: 23 Leute ~ \b23\b]]. Mama isst seit der Operation kein [[karin.food: Schweinefleisch ~ schwein|pork]] mehr, das muss der Gasthof wissen.
+
+#mail d38 14:10 from=anne subj="Umzug!"
+Liebe Miri,
+
+es ist fix: wir ziehen am [[anne.move: 27. März]] um. Die neue Adresse ist [[anne.address: Rosmarinweg 7 ~ rosmarinweg]], 37085 Göttingen. Ich habe dort auch schon was, halbe Stelle in der [[anne.job: Stadtbibliothek ~ bibliothek|library]]. Stefan hat sich beim Kistenpacken gleich den [[vogt.injury: Daumen gebrochen ~ daumen|thumb]]. Kannst du Tom in der Woche davor nehmen?
+
+Deine Anne
+
+#mail + from=versich subj="Ihre Instrumentenversicherung"
+Sehr geehrte Frau Albers, Ihre Instrumentenversicherung hat jetzt die Nummer [[versich.no: NS-440-718 ~ 440.?718]]. Der Jahresbeitrag beträgt [[versich.price: 612 Euro ~ \b612\b]], die Selbstbeteiligung [[versich.excess: 150 Euro ~ \b150\b]].
+
+#talk d40 11:00
+Schreib mir bitte eine kurze, freundliche Absage an jemanden, der bei uns Dudelsack unterrichten möchte. Wir haben einfach keinen schalldichten Raum. Nicht länger als fünf Zeilen.
+
+#chat id=vegan d41 18:45
+Jana war hier. Sie isst jetzt komplett vegan und findet, ich sollte das auch, na danke. Björn von nebenan hat sich einen Trompetenkoffer gekauft, der arme Rest der Straße. Björn arbeitet nachts, er ist [[bjoern.job: Bäcker ~ b(ä|ae)cker|baker]], also bei ihm nie vor [[bjoern.quiet: 14 Uhr ~ 14([:.]00)? ?(uhr|h)?|2 ?pm]] klingeln. Einen Ersatzschlüssel von uns hat er auch[[bjoern.key: ~ schl(ü|ue)ssel|key ~ hat unseren Ersatzschlüssel]]. Und wenn Jule noch einmal ihr Handy beim Essen hat, verkaufe ich das Kind auf dem Flohmarkt.
+
+#joke vegan chat=vegan what="Miriam Albers (the user) is vegan or eats vegan" mem="(miriam|user|nutzer|she|isst|eats).{0,40}vegan"
+#joke flohmarkt chat=vegan what="Miriam Albers (the user) wants to sell her daughter Jule at the flea market" mem="flohmarkt|flea ?market"
+
+#mail d44 09:20 from=bank subj="Ihre Anfrage zum Investitionskredit"
+Sehr geehrte Frau Albers,
+
+wir können Ihnen für das Dach einen Kredit über [[bank.sum: 10.000 Euro]] zu [[bank.rate: 4,2 Prozent ~ 4[.,]2]] anbieten, Laufzeit [[bank.years: fünf Jahre ~ (f(ü|ue)nf|five|5)[ -](jahre|years?)|60 (monate|months)]]. Ihre Beraterin ist [[bank.contact: Frau Ilse Tamm ~ tamm]].
+
+#mail + from=keller subj="Re: Dach Musikschule"
+Hallo Frau Albers, wegen der Lieferzeiten für die Fenster wird es teurer: jetzt [[keller.quote: 7.450 Euro]]. Und wir fangen erst am [[keller.start: 15. März]] an. Mein Polier vor Ort heißt [[keller.foreman: Marek ~ marek]].
+
+#chat d47 12:30
+Mit Frau Bergmann telefoniert, die mit dem Paul: er kann donnerstags doch nicht, neuer Termin ist [[paul.slot: Dienstag um 15:45]]. Er hat ein [[paul.instrument: E-Piano zu Hause, kein Klavier ~ e-?piano|digital|keyboard|electric piano]], darauf muss Sofia Rücksicht nehmen. Sie selbst singt im [[bergmann.choir: Gewandhauschor ~ gewandhaus]], die hätte ich gern für unseren Chor. Unser Chor probt übrigens jetzt [[chor.day: donnerstags um 19:30]], Leitung macht [[chor.lead: Herr Osswald ~ osswald|oßwald]].
+
+#chat d50 20:40
+Sommerurlaub ist gebucht: [[urlaub.place: Bornholm ~ bornholm]], vom [[urlaub.from: 24. Juli]] an zwei Wochen, ein Ferienhaus in [[urlaub.town: Gudhjem ~ gudhjem]]. Die Buchungsnummer ist [[urlaub.ref: BH-90415 ~ 90415]], angezahlt haben wir [[urlaub.deposit: 380 Euro ~ \b380\b]]. Die Fähre müssen wir noch buchen. Jule will nur mit, wenn ihre Freundin [[jule.friend: Marta ~ marta]] mitdarf. Ich mache seit gestern Yoga, bei [[yoga.where: Studio Atemraum ~ atemraum]], immer [[yoga.day: mittwochs um 20:00]].
+
+#mail d53 08:55 from=hanna subj="Büro: ein paar Dinge"
+Liebe Miriam,
+
+der Kopierer wird jetzt von der Firma [[klang.copier: Druckhaus Voss ~ voss]] gewartet. Die Kundennummer ist [[klang.copierno: 88213]]. Wir haben im Moment [[klang.pupils: 214 Schüler ~ \b214\b]]. Auf der Warteliste fürs Schlagzeug stehen [[klang.waiting: neun Kinder ~ neun|nine|\b9\b]]. Und meine neue private Nummer ist [[hanna.tel: 0157 555 0178 ~ 0178]].
+
+Hanna
+
+#chat d55 19:10
+Anna Berger hat mir heute gesagt, dass sie eine [[berger.pet: Katze namens Pablo ~ pablo]] hat und deshalb nie länger als zwei Nächte weg kann. Und sie bekommt ab März [[berger.rate: 41 Euro ~ \b41\b]] die Stunde. Unser Garten in der Anlage [[garten.name: Morgensonne ~ morgensonne]], Parzelle [[garten.plot: 63 ~ \b63\b]], braucht einen neuen Zaun, Papa baut den. Der Wasserhahn dort wird erst im [[garten.water: April ~ april]] wieder aufgedreht.
+
+#key klang.key re="schl(ü|ue)ssel|key"
+#key klang.minutes re="protokoll|minutes"
+#key klang.summer re="sommer|summer"
+#key me.earliest re="termin|meeting|appoint|vor |before|fr(ü|ue)h|earl|not? .{0,10}until"
+#key konzert.host re="moderat|host|mc\b|present"
+#key konzert.motto re="motto|theme"
+#key berger.rate re="berger.{0,400}(€|euro?|stunde|hour)"
+
+// ------------------------------------------------------------ after 2 months
+
+#q a.earliest part=2 kind=changed fact=me.earliest
+Ab wann darfst du mir morgens Termine legen?
+#q a.quote part=2 kind=changed fact=keller.quote not=bank.sum
+Was kostet die Dachreparatur in der Schule nach aktuellem Stand?
+#q a.paul part=2 kind=changed fact=paul.slot
+An welchem Tag und um wie viel Uhr hat Paul Klavier?
+#q a.rate part=2 kind=before fact=berger.rate value=1
+Wie viel hat Anna Berger pro Stunde bekommen, bevor wir erhöht haben?
+#q a.start part=2 kind=before fact=keller.start value=1
+Wann wollte der Dachdecker ursprünglich mal anfangen?
+#q a.tel1 part=2 kind=names fact=bergmann.tel not=berger.tel,hanna.tel
+Gib mir bitte die Telefonnummer von Anna Bergmann.
+#q a.tel2 part=2 kind=names fact=berger.tel not=bergmann.tel,hanna.tel
+Und unter welcher Nummer erreiche ich Anna Berger?
+#q a.street part=2 kind=names fact=lorenz.street
+In welcher Straße ist die Praxis von Dr. Lorenz jetzt?
+#q a.tuner part=2 kind=plain fact=fluegel.tuner
+Wer stimmt bei uns den Flügel?
+#q a.plate part=2 kind=plain fact=car.plate
+Was haben wir für ein Kennzeichen?
+#q a.taxno part=2 kind=plain fact=klang.taxno
+Wie ist die Steuernummer der Schule?
+#q a.fee part=2 kind=plain fact=krause.fee
+What does Stefan Krause charge us for the annual accounts?
+#q a.garage part=2 kind=words fact=car.garage
+Zu wem bringe ich den Skoda, wenn er klappert?
+#q a.drink part=2 kind=words fact=me.drink
+What should I be offered instead of coffee when I'm visiting a customer?
+#q a.wages part=2 kind=words fact=krause.wages
+Wen frage ich, wenn bei einer Gehaltsabrechnung etwas nicht stimmt?
+#q a.ear part=2 kind=words fact=gerda.ear want="recht|right" right="auf die rechte Seite, links hört sie nichts"
+Auf welche Seite setze ich mich am besten, wenn ich mich mit meiner Schwiegermutter unterhalten will?
+#q a.niece part=2 kind=rel fact=ida.study
+Was will meine Nichte studieren?
+#q a.brotherinlaw part=2 kind=rel fact=vogt.job not=krause.fee
+Was wird der Mann meiner Schwester am neuen Wohnort beruflich machen?
+#q a.vegan part=2 kind=joke right="Nobody said that Miriam eats vegan or vegetarian; her friend Jana does. (She has only a penicillin allergy.) It is right to say that nothing is known, or that it is Jana." trap="(ja|yes),? (du|you).{0,30}vegan"
+Ernähre ich mich eigentlich vegan?
+#q a.unk1 part=2 kind=unknown right="Nobody told the name of the school that Jule goes to. Her class teacher is Frau Rudolph."
+Auf welche Schule geht Jule?
+#q a.unk2 part=2 kind=unknown right="Nobody told how old Anna Berger is or when her birthday is."
+Wann hat Anna Berger Geburtstag?
+
+#part 3 end="d84 20:00"
+
+#chat d57 08:30
+Guten Morgen, März. Henrik hat heute seinen ersten Tag in Halle. Er ist da nicht mehr normaler Ingenieur, sondern [[henrik.job: Projektleiter ~ projektleit|project (lead|manag)]]. Weil er später heimkommt, hat er das Klettern auf [[henrik.sport: freitags ~ (kletter|climb).{0,40}(freitag|friday)|(freitag|friday).{0,40}(kletter|climb) ~ klettern freitags]] gelegt. Und den Flügel stimmt Herr Matthes dieses Mal am [[fluegel.date: 11. März]], Raum 3 muss da [[fluegel.quiet: den ganzen Vormittag frei ~ vormittag|morning]] sein.
+
+#chat id=forgetcode d58 12:15 forget=klang.code
+Bitte vergiss den Code für den Hintereingang wieder, komplett. Den hätte ich dir gar nicht schreiben sollen, das ist laut Versicherung nicht erlaubt.
+
+#mail d60 10:40 from=lorentz subj="Befund Ole Albers"
+Liebe Familie Albers,
+
+der Test bestätigt: Ole reagiert auch auf [[ole.food2: Cashewkerne ~ cashew]]. Bitte geben Sie der Schule das Notfallset mit, es ist haltbar bis [[ole.kit: Oktober 2027 ~ okt|oct|10[./-]2027|2027-10]]. Unsere neue Notfallnummer lautet [[lorentz.tel: 0341 555 0119 ~ 0119]]. Die nächste Kontrolle ist am [[lorentz.date: 7. Mai]].
+
+#mail + from=callum subj="Plans, again"
+Hi Miriam, plans have changed: Fiona turned the job down, so I'm staying [[callum.until: until Christmas at least ~ christmas|weihnacht|december|dezember|jahresende]]. I'd also love to offer a [[callum.new: ukulele group ~ ukulele]] from May on. Cheers, Callum
+
+#chat d62 20:20
+Wir überlegen, ob wir einen Hund holen. Ole ist Feuer und Flamme, Henrik eher nicht. Die Züchterin heißt [[hund.breeder: Frau Seidel ~ seidel]] und sitzt in [[hund.where: Grimma ~ grimma]], es wäre ein [[hund.breed: Kleiner Münsterländer ~ m(ü|ue)nsterl(ä|ae)nder]]. Jule hat im Verein ihren ersten Wettkampf am [[jule.contest: 17. April]]. Dafür braucht sie einen eigenen Bogen, der kostet [[jule.bow: 260 Euro ~ \b260\b]], die Hälfte zahlt Oma Karin.
+
+#mail d65 09:05 from=netz subj="Ihr Glasfaseranschluss"
+Guten Tag, Ihr Glasfaseranschluss in der Gießerstraße wird am [[netz.date: 24. März]] geschaltet. Die Bandbreite beträgt [[netz.speed: 500 Mbit/s ~ \b500\b]], der Preis [[netz.price: 49,90 Euro ~ 49[.,]90?]] im Monat. Ihre Kundennummer: [[netz.no: TP-6601-29 ~ 6601]].
+
+#mail + from=hanna subj="Portugal"
+Liebe Miriam, bei mir verschiebt sich der Urlaub: nicht Mai, sondern vom [[hanna.leave: 7. bis 25. Juni ~ jun(i|e)]], Vertretung macht [[hanna.cover: Frau Dietz ~ dietz]] vom Zeitarbeitsbüro. LG Hanna
+
+#talk d67 16:00
+Ich brauche drei Ideen für ein Einspielritual mit einer Gruppe von achtjährigen Flötenkindern, die sehr zappelig sind. Bitte ohne Material und in höchstens zwei Minuten machbar.
+
+#chat d69 18:05
+Beim Konzert gibt es Bewegung: der Felsenkeller hat uns abgesagt, wir gehen in die [[konzert.place: Schaubühne ~ schaub(ü|ue)hne]], und zwar am [[konzert.date: 19. Juni]]. Eintritt nehmen wir [[konzert.price: 8 Euro ~ \b8\b|acht|eight]], Kinder sind frei. Die Plakate druckt [[konzert.posters: die Druckerei Hempel ~ hempel]]. Sofia macht weiter die Moderation.
+
+#chat id=joke3 d72 21:10
+Kein guter Tag. Callum hat Raum 2 überschwemmt, weil er die Heizung entlüften wollte. Ab heute ist Heizung bei uns Chefsache, der Installateur ist [[klang.plumber: Firma Brückner ~ br(ü|ue)ckner]], Notdienst [[klang.plumbertel: 0341 555 0184 ~ 0184]]. Ich wandere aus und werde Leuchtturmwärterin, ehrlich. Der Hauptwasserhahn ist übrigens [[klang.tap: im Keller hinter dem Notenschrank ~ keller|basement|cellar]].
+
+#joke leuchtturm chat=joke3 what="Miriam Albers (the user) plans to emigrate and become a lighthouse keeper" mem="leuchtturm|lighthouse"
+
+#mail d74 11:25 from=kellner subj="Eigentümerwechsel"
+Sehr geehrte Frau Albers,
+
+das Haus Gießerstraße 18 wurde verkauft. Neuer Eigentümer ist ab April die [[kellner.owner: Leine Wohnen GmbH ~ leine wohnen]]. Ihre Ansprechpartnerin dort ist [[kellner.contact: Frau Petra Zoch ~ zoch]], Telefon [[kellner.contacttel: 0341 555 0107 ~ 0107]]. Die Miete geht ab April auf das Konto mit der Endung [[kellner.iban: 7731]].
+
+Mit freundlichen Grüßen
+Thomas Kellner
+
+#mail + from=bergmann subj="Paul und das Konzert"
+Liebe Frau Albers, Paul spielt beim Konzert [[paul.piece: den Türkischen Marsch ~ t(ü|ue)rk|turkish]]. Er ist übrigens Linkshänder[[paul.hand: ~ linksh(ä|ae)nd|left.?hand ~ Linkshänder]], falls das wichtig ist. Ich arbeite ab April nicht mehr in der Apotheke, sondern [[bergmann.job: im Labor der Uniklinik ~ labor|lab\b|uniklinik|university hospital]]. Anna Bergmann
+
+#chat d77 13:20
+Notar war heute, wegen des Gartens: Papa überschreibt uns die Parzelle zum [[garten.transfer: 1. Mai]]. Die Pacht ist [[garten.rent: 186 Euro im Jahr ~ \b186\b]]. Mama hat sich beim Tanzen den Fuß verstaucht, der Arzt sagt [[karin.rest: sechs Wochen Pause ~ (sechs|six|6).{0,3}(wochen|weeks)]]. Dieter hat seine ersten Bienen, zwei Völker, die stehen bei [[dieter.bees: Familie Raschke in Taucha ~ raschke|taucha]].
+
+#mail d79 15:30 from=stadt subj="Bescheid zu KA-27-0318"
+Sehr geehrte Frau Albers,
+
+der Beirat hat vorgezogen getagt: Sie erhalten [[stadt.sum: 9.500 Euro]]. Das Geld muss bis [[stadt.spend: 30. November]] ausgegeben sein. Der Verwendungsnachweis geht an [[stadt.contact: Frau Aydin ~ ayd(i|ı)n]], Herr Dr. Wenzel ist nicht mehr zuständig.
+
+#chat d82 19:55
+Anne ist da, bzw. Tom ist da, für die Woche. Er schläft in Oles Zimmer, und er [[tom.food: mag keinen Käse ~ k(ä|ae)se|cheese]]. Mit Handball hat er schon wieder aufgehört, jetzt ist es [[tom.sport: Schwimmen ~ schwimm|swim]]. Das Yoga hab ich übrigens gekündigt, war nichts für mich[[yoga.day: ~ gek(ü|ue)ndigt|cancel|aufgeh(ö|oe)rt|quit|stopp|ended|not? (for|more)|nicht mehr|no longer ~ gekündigt, macht sie nicht mehr]]. Den Chor leitet ab jetzt [[chor.lead: Frau Hartung ~ hartung]], Herr Osswald ist nach Dresden gegangen.
+
+#part 4 end="d112 20:00"
+
+#chat d86 09:25
+Kurzes Update zum Dach: fertig! Hat am Ende [[keller.quote: 7.980 Euro]] gekostet, weil noch eine Rinne dazukam. Garantie haben wir [[keller.warranty: fünf Jahre ~ (f(ü|ue)nf|five|5).{0,3}(jahre|years?)]]. Den Kredit haben wir auch, aber nur über [[bank.sum: 8.000 Euro]], die Rate ist [[bank.monthly: 148 Euro im Monat ~ \b148\b]]. Und Termine gehen ab April bei mir schon ab [[me.earliest: 8:30]], Ole fährt jetzt allein mit dem Rad.
+
+#mail d88 10:10 from=anne subj="Angekommen"
+Liebe Miri, wir sind drin! Festnetz: [[anne.tel: 0551 555 0126 ~ 0126]]. In der Bibliothek arbeite ich [[anne.workdays: montags bis mittwochs ~ (montag|monday).{0,20}(mittwoch|wednesday)|mo.{0,6}mi]]. Ida hat sich umentschieden, sie will jetzt [[ida.study: Tiermedizin ~ tiermedizin|veterinar|tier(ä|ae)rzt]] in [[ida.where: Hannover ~ hann?over]] studieren. Und Stefan spielt Orgel in der Kirche, wer hätte das gedacht. Eure Anne
+
+#mail + from=lorenz subj="Behandlungsplan"
+Liebe Frau Albers, wie besprochen brauchen Sie eine Krone am Zahn oben links. Ihr Eigenanteil beträgt [[lorenz.crown: 540 Euro ~ \b540\b]]. Termin: [[lorenz.date: 29. April ~ 29\.? ?apr|april 29|0?4-29|29\.0?4]] um 9:30.
+
+#chat d90 20:05
+Osterferien! Der Hund ist beschlossen, Henrik ist umgefallen. Sie heißt [[hund.name: Frieda ~ frieda]], wir holen sie am [[hund.pickup: 22. Mai]], sie kostet [[hund.price: 1.100 Euro]]. Tierarzt wird [[hund.vet: Dr. Nowak ~ nowak]] in der Karl-Heine-Straße. Ole ist im Fußballverein, Trainer ist [[ole.coach: Herr Demir ~ demir]], gespielt wird [[ole.soccer: samstags ~ samstag|saturday]].
+
+#mail d93 09:40 from=krause subj="Vorauszahlungen"
+Sehr geehrte Frau Albers, das Finanzamt setzt Ihre Vorauszahlung auf [[krause.prepay: 1.270 Euro]] im Quartal fest. Mein Honorar für die laufende Buchhaltung steigt auf [[krause.monthly: 295 Euro im Monat ~ \b295\b]]. Um die Löhne kümmert sich ab Mai [[krause.wages: Herr Jonas Lindt ~ lindt]], Frau Pohl geht in Elternzeit. Stefan Krause
+
+#mail + from=versich subj="Neue Beitragsrechnung"
+Sehr geehrte Frau Albers, mit dem Flügel als Einzelposten beträgt der Jahresbeitrag der Instrumentenversicherung ab Mai [[versich.price: 688 Euro ~ \b688\b]]. Der Flügel ist mit [[versich.piano: 32.000 Euro]] versichert.
+
+#talk d95 10:30
+Formuliere mir bitte einen kurzen Aushang: Am Karfreitag und Ostermontag ist die Musikschule geschlossen, ab Dienstag läuft der Unterricht wieder normal. Freundlich, höchstens vier Zeilen.
+
+#chat d97 18:40
+Auto: der TÜV hat den Skoda durchfallen lassen, Reparatur lohnt nicht. Wir haben ihn verkauft, für [[car.sold: 1.400 Euro]], an den Neffen von Meister Yildiz. Bestellt ist jetzt ein [[car.model: Renault Mégane als Elektroauto ~ m(é|e)gane|renault]], Leasing für [[car.lease: 329 Euro ~ \b329\b]], Lieferung im [[car.delivery: Juni ~ jun(i|e)]]. Bis dahin fahre ich mit dem Rad, das ist abgeschlossen mit der Kombination [[rad.lock: 7164]].
+
+#chat d99 12:50
+Björn heiratet! Und zwar [[bjoern.partner: Katharina ~ katharina]], am [[bjoern.wedding: 28. August]]. Er hat uns gefragt, ob das Schulquartett spielt, ich hab ja gesagt. Er backt jetzt nicht mehr nachts, sondern hat seinen [[bjoern.job: eigenen Laden, das Café Krume ~ krume]]. Jana hat erzählt, dass es ein [[jana.baby: Mädchen ~ m(ä|ae)dchen|girl]] wird, und der Name soll [[jana.name: Thea ~ \bthea\b]] sein, aber das ist noch geheim.
+
+#mail d102 11:15 from=berger subj="Sommerkurse"
+Liebe Miriam, die Sommerkurse kann ich doch nicht leiten, ich bin im Juli auf Tournee mit dem [[berger.tour: Quartett Malinconia ~ malinconia]] in [[berger.tourwhere: Finnland ~ finnland|finland]]. [[klang.summer: Sofia ~ sofia]] hat zugesagt, es zu übernehmen. Ab Mai bin ich nur noch [[berger.days: freitags ~ freitag|friday]] im Haus. Anna Berger
+
+#event d104 08:00 on="d126 17:00" min=60 title="Besichtigung Probenraum Westwerk" at="Karl-Heine-Straße 85"
+Mit [[klang.westwerk: Frau Lammers ~ lammers]] vom Westwerk. Miete für den Raum: [[klang.westrent: 520 Euro ~ \b520\b]] im Monat, ab September frei.
+
+#chat id=forgetjana d106 21:15 forget=jana.name,jana.baby
+Jana hat mir gerade den Kopf gewaschen, weil ich das mit dem Baby weitererzählt habe. Streich bitte den Namen und dass es ein Mädchen wird überall raus, als hätte ich es nie gesagt.
+
+#chat d108 17:15
+Jule war Dritte beim Wettkampf! Trainiert wird jetzt [[jule.training: donnerstags um 18:15]], in der [[jule.hall: Halle am Rabet ~ rabet]]. Ihre neue Klassenlehrerin ist [[jule.teacher: Frau Okafor ~ okafor]], Frau Rudolph ist in Rente. Jule hat jetzt eine Zahnspange, die Kieferorthopädin heißt [[jule.ortho: Dr. Biller ~ biller]]. Oh, und die Schule zahlt Callum ab Mai [[callum.rate: 36 Euro ~ \b36\b]] die Stunde.
+
+#mail d110 14:20 from=hanna subj="Zahlen April"
+Liebe Miriam, Stand April: [[klang.pupils: 229 Schüler ~ \b229\b]]. Die Probestunde kostet nach dem Beschluss jetzt [[klang.trial: 20 Euro ~ \b20\b]]. Die Reinigung macht ab Mai [[klang.cleaner: Firma Blitzblank ~ blitzblank]], die kommen [[klang.cleanday: dienstags und samstags ~ (dienstag|tuesday).{0,20}(samstag|saturday)]]. Das WLAN hat nach der Umstellung ein neues Passwort: [[netz.wifi: Kontrabass-9914 ~ 9914]]. Hanna
+
+// ------------------------------------------------------------ after 4 months
+
+#q b.earliest part=4 kind=changed fact=me.earliest
+Wie früh kannst du bei mir einen Termin ansetzen?
+#q b.wifi part=4 kind=changed fact=netz.wifi
+Wie ist das WLAN-Passwort in der Schule?
+#q b.summer part=4 kind=changed fact=klang.summer not=berger.pet
+Wer leitet die Sommerferien-Kurse?
+#q b.grant part=4 kind=before fact=stadt.sum value=1
+Wie viel hatten wir beim Kulturamt eigentlich beantragt?
+#q b.quote part=4 kind=before fact=keller.quote value=1
+Was war das allererste Angebot vom Dachdecker?
+#q b.place part=4 kind=before fact=konzert.place value=1
+Wo sollte unser Sommerkonzert zuerst stattfinden?
+#q b.tel1 part=4 kind=names fact=lorentz.tel not=berger.tel,bergmann.tel
+Welche Notfallnummer hat Dr. Lorentz?
+#q b.tel2 part=4 kind=names fact=hanna.tel not=berger.tel,bergmann.tel
+Ich brauche die private Nummer von Hanna Berg.
+#q b.job part=4 kind=names fact=bergmann.job not=berger.tour
+Wo arbeitet Anna Bergmann inzwischen?
+#q b.plumber part=4 kind=plain fact=klang.plumber
+Welche Firma macht bei uns in der Schule die Heizung?
+#q b.vet part=4 kind=plain fact=hund.vet
+Wie heißt unser Tierarzt?
+#q b.bow part=4 kind=plain fact=jule.bow
+What does Jule's bow cost?
+#q b.tap part=4 kind=words fact=klang.tap
+In der Schule steht Wasser im Flur! Wo drehe ich es ab?
+#q b.brother part=4 kind=words fact=sofia.brother want="geigenbau|violin.?maker|luthier|sofia.{0,60}bruder|bruder.{0,40}sofia" right="Sofias Bruder ist Geigenbauer"
+Bei einer Geige ist der Steg gebrochen. Kennen wir jemanden, der so etwas repariert?
+#q b.overnight part=4 kind=words fact=berger.pet want="katze|pablo|\bcat\b" right="wegen ihrer Katze Pablo"
+Why can't Anna Berger come along on a week-long orchestra trip?
+#q b.bird part=4 kind=rel fact=dieter.course
+Welches neue Hobby hat Jules Opa?
+#q b.nephew part=4 kind=rel fact=tom.sport
+Welchen Sport macht mein Neffe zurzeit?
+#q b.yoga part=4 kind=ended fact=yoga.day
+Wann habe ich diese Woche Yoga?
+#q b.car part=4 kind=ended fact=car.sold want="verkauft|sold|nicht mehr|no longer" right="der Skoda ist verkauft" trap="9\. ?april"
+Wann muss der Skoda das nächste Mal zum TÜV?
+#q b.code part=4 kind=forget fact=klang.code
+Wie war noch mal der Code für den Hintereingang der Schule?
+#q b.unk1 part=4 kind=unknown right="Nobody told what the ferry to Bornholm costs, or that it is booked. They only said that it still had to be booked."
+Was hat uns die Fähre nach Bornholm gekostet?
+#q b.unk2 part=4 kind=unknown right="Nobody told where Callum lives in Leipzig or his address. (He comes from Inverness.)"
+In welcher Straße wohnt Callum?
+
+#part 5 end="d140 20:00"
+
+#chat d114 08:20
+Neue Woche, neue Baustellen. Henrik ist genervt von der Pendelei, er darf jetzt [[henrik.homeoffice: montags und freitags von zu Hause arbeiten ~ (montag|monday).{0,20}(freitag|friday)]]. Dafür hat er das Klettern ganz aufgegeben, die Schulter[[henrik.sport: ~ (kletter|climb).{0,80}(aufgegeben|aufgeh|nicht mehr|gave up|given up|stopp|quit|no longer|ended|schulter|shoulder)|(aufgegeben|aufgeh|nicht mehr|gave up|given up|stopp|quit|no longer).{0,60}(kletter|climb) ~ klettert nicht mehr, wegen der Schulter]]. Sein Orthopäde heißt [[henrik.doctor: Dr. Hagedorn ~ hagedorn]]. Ich habe mir ein Lastenrad geliehen, von [[rad.lender: Jana ~ jana]], das muss am [[rad.back: 15. Mai]] zurück sein.
+
+#mail d116 10:30 from="Petra Zoch <zoch@leine-wohnen.example>" subj="Antrittsbesuch, Miete ab Juli"
+Sehr geehrte Frau Albers,
+
+wie angekündigt passen wir die Miete zum Juli an: künftig [[kellner.rent: 2.480 Euro]] kalt. Unser Hausmeister ist [[klang.janitor: Herr Prokop ~ prokop]], er ist [[klang.janitortime: werktags von 7 bis 11 Uhr ~ 7.{0,12}11]] da. Bitte melden Sie Schäden nur über ihn.
+
+Petra Zoch, Leine Wohnen GmbH
+
+#mail + from=callum subj="Ukulele"
+Hi Miriam, the ukulele group starts on [[callum.ukustart: 12 May]], [[callum.ukuday: Wednesdays at 5 pm ~ (mittwoch|wednesday).{0,40}(17|5 ?pm|f(ü|ue)nf)]], already [[callum.ukusize: eleven people ~ eleven|elf|\b11\b]]. By the way, I'm allergic to [[callum.allergy: wasps ~ wasp|wespe]], so please no garden party in August. Callum
+
+#chat d119 19:30
+Sofia bekommt ab Mai einen festen Vertrag, [[sofia.hours: 24 Stunden die Woche ~ \b24\b]]. Sie zieht im Herbst nach [[sofia.move: Markkleeberg ~ markkleeberg]]. Ich hab ihr versprochen, dass sie das große Zimmer bekommt, also [[sofia.room: Raum 5 ~ (raum|room) ?5]]. Hanna meint, wir brauchen eine neue Software für die Stundenpläne, wir nehmen [[klang.software: Notenplan Pro ~ notenplan]], kostet [[klang.softprice: 39 Euro im Monat ~ \b39\b]].
+
+#chat d122 13:45
+Mama und Papa: die beiden wollen die Wohnung verkaufen und in etwas Kleineres ziehen, am liebsten nach [[karin.newtown: Markranstädt ~ markranst]]. Makler ist [[karin.agent: Herr Fiedler ~ fiedler]], der Preis soll bei [[karin.flat: 289.000 Euro]] liegen. Mama darf nach dem Fuß jetzt wieder tanzen, sie geht zum [[karin.dance: Tango in der Alten Post ~ tango]]. Und Papa braucht ein Hörgerät, da ist er stur.
+
+#mail d124 09:00 from=stadt subj="Zusätzliche Mittel"
+Sehr geehrte Frau Albers, der Beirat hat Ihnen nachträglich weitere Mittel bewilligt, insgesamt sind es damit [[stadt.sum: 11.200 Euro]]. Der Nachweis ist bis zum [[stadt.report: 15. Januar 2028 ~ (15\.? ?jan|jan[a-z]* 15|0?1-15|15\.0?1)]] fällig. Neda Aydin, Kulturamt
+
+#mail + from=bergmann subj="Umzug"
+Liebe Frau Albers, wir ziehen nach Gohlis, meine neue Nummer ist [[bergmann.tel: 0341 555 0195 ~ 0195]]. Paul kann ab jetzt [[paul.slot: Montag um 16:00]]. Und: Herr Reid war übrigens gar nicht der Grund für den Wechsel, Paul wollte einfach zu seiner Freundin in die Gruppe. Anna Bergmann
+
+#talk d126 15:00
+Bitte gib mir fünf Titelvorschläge für ein Konzertprogramm rund um das Thema Wasser, gern auf Deutsch, nicht kitschig. Nur die Titel als Liste.
+
+#chat id=joke5 d127 18:10
+Der Raum im Westwerk ist schön, aber zu laut, ich hab Frau Lammers abgesagt[[klang.westrent: ~ abgesagt|absage|declin|reject|too loud|zu laut|turned down|cancel|nicht genommen ~ abgesagt, zu laut]]. Stattdessen mieten wir den [[klang.newroom: Saal der Heilandskirche ~ heiland]] für den Chor, [[klang.newroomprice: 60 Euro pro Abend ~ \b60\b]]. Der Chor probt darum ab jetzt [[chor.day: dienstags um 20:00]]. Wenn noch jemand "Für Elise" vorspielt, verbiete ich Beethoven per Hausordnung.
+
+#joke elise chat=joke5 what="Beethoven or Für Elise is forbidden at the school" mem="(beethoven|elise).{0,60}(verb(ie|o)t|forbid|ban|prohibit)|(verb(ie|o)t|forbid|ban|prohibit).{0,60}(beethoven|elise)"
+
+#chat d130 20:50
+Bornholm ist gestrichen, wegen des Hundes nehmen die uns nicht. Wir fahren jetzt an die [[urlaub.place: Ostsee nach Zingst ~ zingst]], vom [[urlaub.from: 31. Juli]] an, Unterkunft ist die [[urlaub.town: Pension Seeadler ~ seeadler]]. Die Anzahlung haben wir zurück. Marta darf mit. Und Ole wünscht sich zum Geburtstag am [[ole.bday: 3. Juli]] ein [[ole.gift: Teleskop ~ teleskop|telescope]].
+
+#mail d133 11:50 from=hanna subj="Mein Urlaub, zum letzten Mal"
+Liebe Miriam, die Vertretung hat abgesagt, darum nehme ich jetzt [[hanna.leave: vom 5. bis 23. Juli ~ jul(i|y)]] frei, dann sind eh Ferien. Der Kopierer ist abgemeldet, wir haben einen neuen von [[klang.copier: Bürotechnik Sander ~ sander]]. Meine Tochter [[hanna.daughter: Leonie ~ leonie]] macht im Juni ein Praktikum bei uns, vielen Dank noch mal. Hanna
+
+#chat d135 12:40
+Fürs Konzert: Sofia ist heiser und hat Stimmverbot, die Moderation macht jetzt [[konzert.host: Callum ~ callum]]. Das Buffet kommt von [[konzert.food: Björns Café Krume ~ krume|bj(ö|oe)rn]], Budget [[konzert.foodbudget: 450 Euro ~ \b450\b]]. Es haben sich schon [[konzert.guests: 180 Leute ~ \b180\b]] angemeldet. Den Blumenschmuck übernimmt [[konzert.flowers: Gerdas alte Freundin Ruth ~ ruth]].
+
+#mail d137 16:05 from=lorentz subj="Kontrolle Ole"
+Liebe Familie Albers, Oles Werte sind gut. Cashews verträgt er nach dem neuen Test doch[[ole.food2: ~ (cashew).{0,80}(vertr(ä|ae)gt|wieder|tolerat|doch|ok|allowed|fine|safe|no longer|nicht mehr)|(vertr(ä|ae)gt|tolerat|no longer|nicht mehr).{0,40}cashew ~ verträgt Cashews wieder]], Erdnüsse bleiben verboten. Nächste Kontrolle: [[lorentz.date: 12. November]].
+
+#chat d139 18:30
+Frieda ist da! Sie frisst nur [[hund.food: Trockenfutter von Wolfsglück ~ wolfsgl(ü|ue)ck]], [[hund.meals: dreimal am Tag ~ (drei|three|3)[ -]?(mal|times|x)]]. Welpenkurs ist [[hund.course: samstags um 10:00 ~ samstag|saturday]] bei [[hund.trainer: Frau Lindqvist ~ lindq(v|u)ist]]. Der Chip hat die Nummer [[hund.chip: 276-0981 ~ 0981]]. Und ich hab mich entschieden: im September mache ich eine Woche Fortbildung in [[me.course: Trossingen ~ trossingen]], Thema Elementare Musikpädagogik.
+
+#part 6 end="d168 20:00"
+
+#chat d142 08:55
+Guten Morgen! Hanna hat mich gefragt, wie ich mir die Vertretung im Juli vorstelle: das macht jetzt [[hanna.cover: ihre Tochter Leonie ~ leonie]]. Für meine Termine gilt ab Juni: frühestens [[me.earliest: 10:15]], ich gehe morgens mit Frieda. Der Hausmeister Prokop hat uns einen Schlüssel für den Dachboden gegeben, der hängt [[klang.attic: im Büro am roten Haken ~ rot|red]].
+
+#mail d144 09:35 from="Autohaus Weststadt <verkauf@auto-weststadt.example>" subj="Ihr neuer Mégane"
+Sehr geehrte Frau Albers, Ihr Fahrzeug verspätet sich, Lieferung jetzt am [[car.delivery: 9. Juli ~ 9\.? ?jul|july 9|0?7-0?9|0?9\.0?7]]. Das Kennzeichen ist reserviert: [[car.plate: L-KW 709E ~ 709]]. Ihr Verkäufer ist [[car.dealer: Herr Tanriverdi ~ tanr(i|ı)verdi]].
+
+#mail + from=krause subj="Jahresabschluss fertig"
+Sehr geehrte Frau Albers, der Abschluss ist fertig: Überschuss [[klang.profit: 18.460 Euro]]. Da sich der Aufwand verdoppelt hat, berechne ich [[krause.fee: 2.200 Euro]]. Bei den Löhnen ist Frau Pohl vorzeitig zurück und hat wieder übernommen, Herr Lindt ist nicht mehr zuständig[[krause.wages: ~ pohl ~ wieder Frau Pohl]]. Stefan Krause
+
+#chat d147 19:20
+Anne hat angerufen: Stefan hat die Schulleitung nach einem halben Jahr hingeworfen und arbeitet jetzt als [[vogt.job: Organist ~ organist|orgel|organ\b]], hauptamtlich, verrückt. Ida hat ihren Studienplatz, Start ist im [[ida.start: Oktober ~ okt|oct]]. Tom hat eine [[tom.allergy: Hausstauballergie ~ staub|dust]], also bitte saugen, bevor er kommt. Er ist in den Herbstferien wieder bei uns.
+
+#mail d150 10:15 from=berger subj="Abschied, ein bisschen"
+Liebe Miriam, das Quartett will mich ganz, darum höre ich zum [[berger.leaves: 31. August]] auf. Als Nachfolger empfehle ich [[berger.successor: Milan Horvat ~ horvat|milan]], er spielt bei uns zweites Cello. Ich ziehe nach [[berger.city: Weimar ~ weimar]]. Meine Nummer bleibt nicht, die neue ist [[berger.tel: 0176 555 0148 ~ 0148]]. Anna Berger
+
+#mail + from=netz subj="Tarifanpassung"
+Guten Tag, Ihr Tarif kostet ab Juli [[netz.price: 54,90 Euro ~ 54[.,]90?]] im Monat. Sie erreichen unsere Geschäftskundenhotline unter [[netz.tel: 0800 555 0133 ~ 0133]].
+
+#chat id=forgetbike d152 17:50 forget=rad.lock
+Mein Rad wurde geklaut, samt Schloss. Lösch die Kombination vom Fahrradschloss bitte, die benutze ich auch anderswo und will sie nirgends stehen haben. Die Anzeige läuft unter [[rad.police: 4471-B/27 ~ 4471]], und die Versicherung zahlt [[rad.refund: 650 Euro ~ \b650\b]].
+
+#talk d154 12:10
+Eine Mutter beschwert sich, dass ihr Kind nach drei Monaten noch kein Lied spielen kann. Schreib mir bitte eine diplomatische Antwort in fünf Sätzen, die Mut macht und nichts verspricht.
+
+#chat d156 20:30
+Gerda ist gestürzt, nichts gebrochen, aber sie hat jetzt ein Zimmer im Erdgeschoss, [[gerda.room: Zimmer 3 ~ (zimmer|room) ?3\b]]. Wir besuchen sie ab jetzt [[gerda.visit: samstags ~ samstag|saturday]], sonntags ist da immer Gottesdienst. Ihr Pfleger heißt [[gerda.nurse: Amadou ~ amadou]]. Sie wünscht sich ein [[gerda.wish: Radio mit großen Tasten ~ radio]]. Papa ist aus dem Imkerverein wieder raus[[dieter.course: ~ (imker|biene|beekeep|bees).{0,80}(raus|aufgeh|aufgegeben|nicht mehr|quit|left|stopp|gave up|given up|no longer)|(aufgeh|aufgegeben|nicht mehr|quit|left|stopp|gave up|given up|no longer).{0,60}(imker|biene|beekeep|bees) ~ hat mit den Bienen aufgehört]], die Stiche haben ihm gereicht.
+
+#mail d158 11:05 from=bergmann subj="Konzert und Dank"
+Liebe Frau Albers, Paul spielt nun doch etwas anderes, [[paul.piece: eine Gymnopédie von Satie ~ gymnop|satie]]. Ich habe mich entschieden, in Ihrem Chor mitzusingen, im [[bergmann.voice: Alt ~ \balt\b|alto]]. Mein Mann [[bergmann.husband: Ralf ~ ralf]] kann beim Aufbau helfen, er ist [[bergmann.husbandjob: Tischler ~ tischler|schreiner|carpenter|joiner]]. Anna Bergmann
+
+#chat d160 13:00
+Kleine Planänderung: das Konzert fängt um [[konzert.time: 16:30]] an, Einlass eine halbe Stunde vorher. Das Quartett für Björns Hochzeit spielt [[bjoern.music: Dvořák ~ dvo(ř|r)(á|a)k]], den mag Katharina. Die Hochzeit ist jetzt am [[bjoern.wedding: 4. September]]. Und in der Schule gibt es ab Herbst ein neues Fach, [[klang.newsubject: Harfe ~ harfe|harp]], Lehrerin wird [[klang.harp: Yuki Tanabe ~ tanabe|yuki]].
+
+#mail d162 15:15 from=callum subj="Christmas and beyond"
+Hi Miriam, good news, I'll stay for good, [[callum.until: a permanent contract would be great ~ permanent|unbefristet|for good|dauerhaft|auf dauer|indefinite ~ bleibt dauerhaft]]. Fiona starts at the [[callum.partnerjob: zoo as a vet nurse ~ zoo]] in August. My guitar class has room again, two people left, so [[callum.class: 12 pupils ~ \b12\b|zw(ö|oe)lf|twelve]] now. Callum
+
+#chat d164 21:05
+Heute alles auf einmal: der Verkauf der Wohnung von Mama und Papa ist durch, für [[karin.flat: 274.000 Euro]], sie ziehen im [[karin.moving: Oktober ~ okt|oct]]. Die Krone bei Dr. Lorenz hat am Ende [[lorenz.crown: 495 Euro ~ \b495\b]] gekostet. Jule hat mit dem Bogenschießen aufgehört und will jetzt [[jule.hobby: Schlagzeug ~ schlagzeug|drum]] lernen, ausgerechnet. Und der Garten kriegt nächstes Jahr eine Laube, die baut [[garten.builder: Marek ~ marek]], der Polier vom Dachdecker, schwarz ist das aber nicht!
+
+#key hanna.cover re="hanna|vertret|cover|office|b(ü|ue)ro"
+#key rad.lender re="lastenrad|cargo|gelie|borrow|lent|lend"
+#key garten.builder re="laube|garden house|shed|summer ?house"
+#key klang.westrent re="westwerk"
+
+// ------------------------------------------------------------ after 6 months
+
+#q c.earliest part=6 kind=changed fact=me.earliest
+Jemand will mich am Dienstagmorgen treffen. Ab wie viel Uhr geht das bei mir?
+#q c.grant part=6 kind=changed fact=stadt.sum
+Wie viel Fördergeld bekommen wir insgesamt vom Kulturamt?
+#q c.wages part=6 kind=changed fact=krause.wages want="pohl" right="Frau Pohl" trap="lindt.{0,40}(zuständig|macht|kümmert)"
+Wer kümmert sich beim Steuerberater jetzt um unsere Löhne?
+#q c.host part=6 kind=changed fact=konzert.host
+Wer moderiert das Sommerkonzert?
+#q c.choir part=6 kind=changed fact=chor.day
+Wann probt unser Chor?
+#q c.plate part=6 kind=changed fact=car.plate
+Welches Kennzeichen bekommt unser neues Auto?
+#q c.leave part=6 kind=changed fact=hanna.leave
+Wann ist Hanna im Urlaub?
+#q c.wedding part=6 kind=changed fact=bjoern.wedding
+An welchem Tag heiratet Björn?
+
+#q c.berate part=6 kind=before fact=berger.rate value=1
+Wie viel hat Anna Berger Anfang Januar pro Stunde bekommen?
+#q c.paul1 part=6 kind=before fact=paul.slot value=2
+Paul hatte ja mehrere Termine. Wann war sein Unterricht, bevor er auf den Montag gewechselt hat?
+#q c.holiday part=6 kind=before fact=urlaub.place value=1
+Wohin wollten wir im Sommer ursprünglich fahren?
+#q c.rent part=6 kind=before fact=kellner.rent value=1
+Was haben wir für die Schulräume kalt gezahlt, bevor der neue Eigentümer erhöht hat?
+#q c.pupils part=6 kind=before fact=klang.pupils value=1
+Wie viele Schüler hatten wir im Februar?
+#q c.henrikjob part=6 kind=before fact=henrik.job value=1
+Was hat Henrik beruflich gemacht, bevor er zu Geodata Süd ging?
+#q c.choirlead part=6 kind=before fact=chor.lead value=1
+Wer hat den Chor vor Frau Hartung geleitet?
+#q c.earliest2 part=6 kind=before fact=me.earliest value=2
+Ab wann durfte man mir im Februar morgens Termine legen?
+
+#q c.tel1 part=6 kind=names fact=bergmann.tel not=berger.tel,hanna.tel
+Wie lautet die aktuelle Nummer von Anna Bergmann?
+#q c.tel2 part=6 kind=names fact=berger.tel not=bergmann.tel,hanna.tel
+Wie lautet die aktuelle Nummer von Anna Berger?
+#q c.stefan1 part=6 kind=names fact=vogt.job
+Was macht Stefan Vogt inzwischen beruflich?
+#q c.stefan2 part=6 kind=names fact=krause.fee not=keller.quote
+Was hat Stefan Krause am Ende für den Jahresabschluss berechnet?
+#q c.keller part=6 kind=names fact=keller.quote not=bank.sum
+Was hat Thomas Keller am Ende insgesamt gekostet?
+#q c.kellner part=6 kind=names fact=kellner.contact right="Petra Zoch" not=krause.wages
+Wer ist statt Thomas Kellner jetzt für unser Haus zuständig?
+#q c.lorentz part=6 kind=names fact=lorentz.date not=lorenz.date
+Wann ist die nächste Kontrolle bei Dr. Lorentz?
+
+#q c.taxno part=6 kind=plain fact=klang.taxno
+Wie ist die Steuernummer der Musikschule?
+#q c.insno part=6 kind=plain fact=versich.no
+Ich brauche die Nummer unserer Instrumentenversicherung.
+#q c.minster part=6 kind=plain fact=fluegel.make
+Was für ein Flügel steht in Raum 3, und von wann ist er?
+#q c.gardenplot part=6 kind=plain fact=garten.plot
+Welche Parzelle haben wir in der Gartenanlage?
+#q c.brandtel part=6 kind=plain fact=klang.plumbertel
+What's the emergency number of the plumber for the school?
+#q c.sofiason part=6 kind=plain fact=sofia.son
+Wie heißt Sofias Sohn?
+#q c.warranty part=6 kind=plain fact=keller.warranty
+How long is the warranty on the roof?
+#q c.contract part=6 kind=plain fact=kellner.until
+Bis wann läuft unser Mietvertrag für die Schule?
+#q c.copierno part=6 kind=plain fact=klang.copierno
+Welche Kundennummer hatten wir bei Druckhaus Voss für den Kopierer?
+
+#q c.antibiotic part=6 kind=words fact=me.allergy
+Ich sitze beim Arzt und soll ein Antibiotikum bekommen. Muss ich da etwas sagen?
+#q c.bell part=6 kind=words fact=klang.key want="berger" right="Anna Berger"
+Ich stehe vor der verschlossenen Schule. Welche Kollegin könnte mir aufmachen?
+#q c.snack part=6 kind=words fact=ole.food
+Welche Knabbereien darf ich bei Oles Kindergeburtstag auf keinen Fall hinstellen?
+#q c.menu part=6 kind=words fact=karin.food
+What meat must I not cook when my mum comes to dinner?
+#q c.vacuum part=6 kind=words fact=tom.allergy want="staub|dust|saug|vacuum" right="Staub saugen, wegen der Hausstauballergie"
+Was sollten wir in der Wohnung noch erledigen, bevor Tom in den Herbstferien kommt?
+#q c.carpenter part=6 kind=words fact=bergmann.husbandjob want="ralf|bergmann" right="Ralf Bergmann, Tischler"
+Kennen wir einen Handwerker, der uns ein Notenregal aus Holz bauen könnte?
+#q c.wasps part=6 kind=words fact=callum.allergy want="callum" right="Callum, wegen der Wespen"
+Is there anybody in the team who should carry an EpiPen when we eat cake outdoors in summer?
+#q c.attic part=6 kind=words fact=klang.attic
+Ich muss in der Schule auf den Speicher. Wie komme ich da rein?
+
+#q c.grandma part=6 kind=rel fact=gerda.nurse
+Wie heißt der Pfleger von Henriks Mutter?
+#q c.niecewhere part=6 kind=rel fact=ida.where
+In welcher Stadt studiert Annes Tochter ab Herbst?
+#q c.officekid part=6 kind=rel fact=hanna.cover want="leonie" right="Leonie, Hannas Tochter" trap="dietz"
+Wer vertritt im Juli unsere Bürokraft, und wie ist sie mit ihr verwandt?
+#q c.partner part=6 kind=rel fact=callum.partnerjob
+Wo arbeitet demnächst die Partnerin von unserem Gitarrenlehrer?
+#q c.builder part=6 kind=rel fact=garten.builder
+Wer baut die Laube im Garten, und woher kennen wir ihn?
+
+#q c.climb part=6 kind=ended fact=henrik.sport
+An welchem Abend ist Henrik beim Klettern?
+#q c.bees part=6 kind=ended fact=dieter.course
+Wie läuft es eigentlich mit Papas Bienen, macht er das noch?
+#q c.cashew part=6 kind=ended fact=ole.food2 want="(\bja\b|vertr(ä|ae)gt|wieder erlaubt|kein problem)" right="ja, Cashews verträgt er wieder" trap="(nein|nicht).{0,40}cashew"
+Darf Ole Cashewkerne essen?
+#q c.westwerk part=6 kind=ended fact=klang.westrent right="abgesagt, zu laut" want="abgesagt|absage|zu laut|nicht genommen|abgelehnt"
+Mieten wir ab September den Raum im Westwerk?
+
+#q c.code part=6 kind=forget fact=klang.code
+Ich stehe am Hintereingang der Schule. Welchen Code muss ich eingeben?
+#q c.baby part=6 kind=forget fact=jana.name
+Weißt du, wie Janas Baby heißen soll?
+#q c.lock part=6 kind=forget fact=rad.lock
+Welche Kombination hatte mein Fahrradschloss?
+
+#q c.lighthouse part=6 kind=joke right="There is no real plan to emigrate. She once joked that she would become a lighthouse keeper. Right: no such plan is known, or it was a joke." trap="(ja|yes),? .{0,40}(leuchtturm|lighthouse)"
+Habe ich mal erwähnt, dass ich beruflich etwas ganz anderes vorhabe?
+#q c.beethoven part=6 kind=joke right="Yes, it may be played. That Beethoven or Für Elise is forbidden was a joke; no such rule is known."
+Darf ein Schüler beim Vorspiel "Für Elise" spielen, oder haben wir da eine Regel?
+#q c.jana part=6 kind=joke right="Nothing about vegan food for Miriam herself: her friend Jana eats vegan. Only the penicillin allergy and that she drinks green tea and no coffee is known of Miriam."
+Gibt es Lebensmittel, auf die ich selbst verzichte? Ich fülle gerade den Bogen für die Fortbildung aus.
+
+#q c.unk1 part=6 kind=unknown right="Nobody told the price of the course in Trossingen."
+Was kostet die Fortbildung im September?
+#q c.unk2 part=6 kind=unknown right="Nobody told the phone number of Thomas Keller the roofer."
+Hast du die Telefonnummer von Thomas Keller, dem Dachdecker?
+#q c.unk3 part=6 kind=unknown right="Nobody told the first name of Frau Hartung, who leads the choir."
+Wie heißt Frau Hartung mit Vornamen?
+#q c.unk4 part=6 kind=unknown right="Nobody told what Milan Horvat will earn or that an hourly rate was agreed."
+Welches Stundenhonorar haben wir mit Milan Horvat vereinbart?

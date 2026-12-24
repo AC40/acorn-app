@@ -1,0 +1,245 @@
+import Foundation
+
+/// The avatar: a tangram of seven tiles in shades of three `colors` (hex strings:
+/// middle, dark, light).
+public struct Avatar: Codable, Hashable, Sendable {
+    public var emoji: String?
+    @Lenient public var colors: [String]
+    @Lenient public var seed: Int
+    /// Which figure the tiles form. Nil for bots from before there were shapes: `seed` picks one.
+    public var shape: String?
+
+    public init(emoji: String? = nil, colors: [String], seed: Int, shape: String? = nil) {
+        self.emoji = emoji
+        self.colors = colors
+        self.seed = seed
+        self.shape = shape
+    }
+}
+
+public enum BrainKind: String, OpenEnum {
+    case acp, api, unknown
+    public static var unknownValue: Self { .unknown }
+}
+
+/// What thinks for a bot: an ACP agent or an API-key provider, plus a model
+/// and options such as effort.
+public struct Brain: Codable, Hashable, Sendable {
+    public var kind: BrainKind
+    public var agentId: String?
+    public var provider: String?
+    public var model: String?
+    public var options: [String: String]?
+
+    public init(kind: BrainKind, agentId: String? = nil, provider: String? = nil, model: String? = nil, options: [String: String]? = nil) {
+        self.kind = kind
+        self.agentId = agentId
+        self.provider = provider
+        self.model = model
+        self.options = options
+    }
+
+    public static func acp(_ agentId: String, model: String? = nil, options: [String: String]? = nil) -> Brain {
+        Brain(kind: .acp, agentId: agentId, model: model, options: options)
+    }
+
+    public static func api(_ provider: String, model: String? = nil, options: [String: String]? = nil) -> Brain {
+        Brain(kind: .api, provider: provider, model: model, options: options)
+    }
+
+    /// The agent id or provider id.
+    public var sourceId: String? { kind == .acp ? agentId : provider }
+
+    /// True when both name the same agent or provider (a model change only).
+    public func sameSource(as other: Brain) -> Bool { kind == other.kind && sourceId == other.sourceId }
+}
+
+public struct BotPermissions: Codable, Hashable, Sendable {
+    @Lenient public var manageBots: Bool
+    @Lenient public var useComputer: Bool
+    @Lenient public var shell: Bool
+    @Lenient public var network: Bool
+    @Lenient public var messageBots: Bool
+
+    public init(manageBots: Bool = false, useComputer: Bool = false, shell: Bool = true, network: Bool = true, messageBots: Bool = true) {
+        self.manageBots = manageBots
+        self.useComputer = useComputer
+        self.shell = shell
+        self.network = network
+        self.messageBots = messageBots
+    }
+}
+
+public enum ApprovalPreset: String, OpenEnum, CaseIterable {
+    case autonomous, balanced, careful
+    public static var unknownValue: Self { .balanced }
+}
+
+public enum BotState: String, OpenEnum {
+    case idle, thinking, working
+    case waitingApproval = "waiting_approval"
+    case offline, error
+    public static var unknownValue: Self { .idle }
+
+    /// The bot is busy with a turn.
+    public var isBusy: Bool { self == .thinking || self == .working || self == .waitingApproval }
+}
+
+/// What a busy bot does right now, for its avatar.
+public enum BotDoing: String, OpenEnum {
+    case reading, writing, computer, unknown
+    public static var unknownValue: Self { .unknown }
+}
+
+public struct BotStatus: Codable, Hashable, Sendable {
+    /// `detail` while the bot waits for the answer to a question, not for an approval.
+    public static let asksDetail = "Waiting for your answer"
+    public var state: BotState
+    public var detail: String?
+    /// Nil while it thinks, for other tools, and from an older server.
+    public var doing: BotDoing?
+    @Lenient public var queueLength: Int
+    public var currentTurnId: String?
+    /// Items of the waiting inputs, in the order they will run.
+    @Lenient public var queue: [String]
+    /// The running turn takes a queued message without stopping.
+    @Lenient public var canSteer: Bool
+    /// Routine runs that work next to the chat.
+    @Lenient public var beside: [BesideRun]
+
+    public init(state: BotState, detail: String? = nil, queueLength: Int = 0, currentTurnId: String? = nil,
+                queue: [String] = [], canSteer: Bool = false, beside: [BesideRun] = [], doing: BotDoing? = nil) {
+        self.state = state
+        self.detail = detail
+        self.queueLength = queueLength
+        self.currentTurnId = currentTurnId
+        self.queue = queue
+        self.canSteer = canSteer
+        self.beside = beside
+        self.doing = doing
+    }
+}
+
+public struct Bot: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var handle: String
+    public var name: String
+    @Lenient public var role: String
+    public var avatar: Avatar
+    @Lenient public var instructions: String
+    public var brain: Brain
+    public var permissions: BotPermissions
+    @Lenient public var approvalPreset: ApprovalPreset
+    @Lenient public var connectionIds: [String]
+    /// nil = the bot may use all secrets.
+    public var secretIds: [String]?
+    public var status: BotStatus
+    public var threadId: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    @Lenient public var unreadCount: Int
+    /// How far the thread was read (an item's `seq`). Nil from an older server.
+    public var lastReadSeq: Int?
+    public var lastItemPreview: String?
+    public var lastActivityAt: Date?
+    /// Who takes over when the brain cannot work; nil = the server's default.
+    public var fallback: BrainFallback?
+    /// Set while another brain stands in.
+    public var fallbackNow: FallbackNow?
+    /// How full the session is; nil when the brain does not say.
+    public var context: BotContext?
+    /// Its own voice; nil = the one in Settings › Voice.
+    public var voice: BotVoice?
+
+    public var sortDate: Date { lastActivityAt ?? updatedAt }
+}
+
+/// `POST /api/bots` body, and the base of partial updates.
+public struct BotInput: Codable, Hashable, Sendable {
+    public var name: String
+    public var handle: String?
+    public var role: String
+    public var avatar: Avatar
+    public var instructions: String
+    public var brain: Brain?
+    public var permissions: BotPermissions?
+    public var approvalPreset: ApprovalPreset?
+    public var connectionIds: [String]?
+    public var secretIds: [String]?
+    public var fallback: BrainFallback?
+
+    public init(name: String, handle: String? = nil, role: String = "", avatar: Avatar, instructions: String = "", brain: Brain? = nil,
+                permissions: BotPermissions? = nil, approvalPreset: ApprovalPreset? = nil, connectionIds: [String]? = nil, secretIds: [String]? = nil) {
+        self.name = name
+        self.handle = handle
+        self.role = role
+        self.avatar = avatar
+        self.instructions = instructions
+        self.brain = brain
+        self.permissions = permissions
+        self.approvalPreset = approvalPreset
+        self.connectionIds = connectionIds
+        self.secretIds = secretIds
+    }
+}
+
+/// `PATCH /api/bots/{id}`: only set fields are sent. `secretIds` uses
+/// `.some(nil)` to send an explicit null (= all secrets).
+public struct BotPatch: Encodable, Sendable {
+    public var name: String?
+    public var role: String?
+    public var avatar: Avatar?
+    public var instructions: String?
+    public var permissions: BotPermissions?
+    public var approvalPreset: ApprovalPreset?
+    public var connectionIds: [String]?
+    public var secretIds: [String]??
+    public var fallback: BrainFallback?
+    /// `.some(nil)`: back to the voice in Settings.
+    public var voice: BotVoice??
+
+    public init(name: String? = nil, role: String? = nil, avatar: Avatar? = nil, instructions: String? = nil, permissions: BotPermissions? = nil,
+                approvalPreset: ApprovalPreset? = nil, connectionIds: [String]? = nil, secretIds: [String]?? = nil, fallback: BrainFallback? = nil,
+                voice: BotVoice?? = nil) {
+        self.name = name
+        self.role = role
+        self.avatar = avatar
+        self.instructions = instructions
+        self.permissions = permissions
+        self.approvalPreset = approvalPreset
+        self.connectionIds = connectionIds
+        self.secretIds = secretIds
+        self.fallback = fallback
+        self.voice = voice
+    }
+
+    enum CodingKeys: String, CodingKey { case name, role, avatar, instructions, permissions, approvalPreset, connectionIds, secretIds, fallback, voice }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(role, forKey: .role)
+        try c.encodeIfPresent(avatar, forKey: .avatar)
+        try c.encodeIfPresent(instructions, forKey: .instructions)
+        try c.encodeIfPresent(permissions, forKey: .permissions)
+        try c.encodeIfPresent(approvalPreset, forKey: .approvalPreset)
+        try c.encodeIfPresent(connectionIds, forKey: .connectionIds)
+        try c.encodeIfPresent(fallback, forKey: .fallback)
+        if let secretIds {
+            if let ids = secretIds { try c.encode(ids, forKey: .secretIds) } else { try c.encodeNil(forKey: .secretIds) }
+        }
+        if let voice {
+            if let v = voice { try c.encode(v, forKey: .voice) } else { try c.encodeNil(forKey: .voice) }
+        }
+    }
+}
+
+public struct BotTemplate: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    @Lenient public var role: String
+    @Lenient public var instructions: String
+    public var avatar: Avatar
+    public var permissions: BotPermissions?
+    @Lenient public var suggestedRoutines: [RoutineInput]
+}

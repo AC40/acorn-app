@@ -1,0 +1,142 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"acorn/internal/domain"
+	"acorn/internal/engine"
+	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/threads"
+)
+
+func lastOfKind(items []domain.Item, kind string) domain.Item {
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].Kind == kind {
+			return items[i]
+		}
+	}
+	return domain.Item{}
+}
+
+func TestReplyAndReactionContext(t *testing.T) {
+	e := newEnv(t, nil)
+	b := e.bot("ada", domain.BotPermissions{})
+	other := e.bot("bob", domain.BotPermissions{})
+	w := threads.New(e.store, e.bus)
+
+	e.send(b, engine.MessageInput{Text: "What is the plan\nfor today?"})
+	answer := lastOfKind(e.items(b), domain.KindAssistantMessage)
+	if answer.ID == "" {
+		t.Fatal("no answer")
+	}
+	// The user reacts to the answer; a bot's own reaction is not reported.
+	if _, err := w.React(e.ctx, answer.ID, threads.UserAuthor(), "👍", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.React(e.ctx, answer.ID, threads.BotAuthor(b), "👀", true, true); err != nil {
+		t.Fatal(err)
+	}
+
+	it, req := e.send(b, engine.MessageInput{Text: "Do the first point.", ReplyTo: answer.ID})
+	var d domain.UserMessageData
+	_ = json.Unmarshal(it.Data, &d)
+	if d.ReplyTo == nil || d.ReplyTo.ItemID != answer.ID || d.ReplyTo.Seq != answer.Seq ||
+		d.ReplyTo.Author.Type != domain.AuthorBot || strings.Contains(d.ReplyTo.Excerpt, "\n") ||
+		!strings.HasPrefix(d.ReplyTo.Excerpt, "echo: [") {
+		t.Fatalf("replyTo %+v", d.ReplyTo)
+	}
+	if domain.Deref(it.Text) != "Do the first point." {
+		t.Fatalf("text changed: %q", domain.Deref(it.Text))
+	}
+	text := fakeruntime.PromptText(req)
+	if !strings.Contains(text, "[The user reacted to your messages: 👍 to \"echo: [") || strings.Contains(text, "👀") {
+		t.Fatalf("reaction line:\n%s", text)
+	}
+	replyLine := `[The user replies to your message (#` + itoa(answer.Seq) + `): "echo: [`
+	if !strings.Contains(text, replyLine) || !strings.HasSuffix(text, "\"]\n\nDo the first point.") {
+		t.Fatalf("reply line:\n%s", text)
+	}
+	if strings.Index(text, "reacted") > strings.Index(text, "replies") {
+		t.Fatalf("order:\n%s", text)
+	}
+
+	// The reaction is reported once.
+	_, req = e.send(b, engine.MessageInput{Text: "Thanks."})
+	if text := fakeruntime.PromptText(req); strings.Contains(text, "reacted") || strings.Contains(text, "replies to") {
+		t.Fatalf("second turn:\n%s", text)
+	}
+	// A reaction to the user's own message is not reported to the bot.
+	if _, err := w.React(e.ctx, it.ID, threads.UserAuthor(), "😂", true, false); err != nil {
+		t.Fatal(err)
+	}
+	_, req = e.send(b, engine.MessageInput{Text: "Next."})
+	if text := fakeruntime.PromptText(req); strings.Contains(text, "reacted") {
+		t.Fatalf("reaction on a user message reported:\n%s", text)
+	}
+
+	// Replying to the user's own message says so.
+	_, req = e.send(b, engine.MessageInput{Text: "Again.", ReplyTo: it.ID})
+	if text := fakeruntime.PromptText(req); !strings.Contains(text, `[The user replies to the user's own earlier message (#`+itoa(it.Seq)+`): "Do the first point."]`) {
+		t.Fatalf("own reply:\n%s", text)
+	}
+
+	// A reply to a part: the brain gets the whole part, with its lines.
+	part := "first line\n" + strings.Repeat("x", 300)
+	it, req = e.send(b, engine.MessageInput{Text: "This.", ReplyTo: answer.ID, ReplyQuote: "  " + part + "\n"})
+	d = domain.UserMessageData{}
+	_ = json.Unmarshal(it.Data, &d)
+	if d.ReplyTo == nil || d.ReplyTo.Quote != part || !strings.HasPrefix(d.ReplyTo.Excerpt, "first line xxx") {
+		t.Fatalf("part %+v", d.ReplyTo)
+	}
+	if text := fakeruntime.PromptText(req); !strings.Contains(text, "[The user replies to this part of your message (#"+itoa(answer.Seq)+"): "+strconv.Quote(part)+"]") {
+		t.Fatalf("part line:\n%s", text)
+	}
+
+	// Bad references are refused before anything is stored.
+	n := len(e.items(b))
+	e.send(other, engine.MessageInput{Text: "hi"})
+	otherMsg := lastOfKind(e.items(other), domain.KindUserMessage)
+	for _, id := range []string{"nope", otherMsg.ID, lastOfKind(e.items(b), domain.KindTurnSummary).ID} {
+		if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "x", ReplyTo: id}); !errors.Is(err, engine.ErrBadReply) {
+			t.Fatalf("reply to %s: %v", id, err)
+		}
+	}
+	if len(e.items(b)) != n {
+		t.Fatal("a refused reply was stored")
+	}
+}
+
+func itoa(n int64) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+// An answer to an inbox note points at the notify_user call and quotes the note.
+func TestReplyToToolCallNeedsQuote(t *testing.T) {
+	e := newEnv(t, nil)
+	b := e.bot("ada", domain.BotPermissions{})
+	call := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindToolCall, Author: threads.BotAuthor(b), Status: domain.ItemDone,
+		Text: domain.Ptr("Notify user"), Data: domain.MustJSON(domain.ToolCallData{Title: "Notify user"})}
+	if err := threads.New(e.store, e.bus).Create(e.ctx, &call); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "x", ReplyTo: call.ID}); !errors.Is(err, engine.ErrBadReply) {
+		t.Fatalf("a bare tool call was quoted: %v", err)
+	}
+	_, req := e.send(b, engine.MessageInput{Text: "Order more", ReplyTo: call.ID, ReplyQuote: "The disk is full"})
+	if text := fakeruntime.PromptText(req); !strings.Contains(text, "The disk is full") {
+		t.Fatalf("prompt:\n%s", text)
+	}
+	card := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindTasks, Author: threads.BotAuthor(b), Status: domain.ItemDone}
+	if err := threads.New(e.store, e.bus).Create(e.ctx, &card); err != nil {
+		t.Fatal(err)
+	}
+	_, req = e.send(b, engine.MessageInput{Text: "Order more", ReplyTo: card.ID, ReplyQuote: "The scan is ready"})
+	if text := fakeruntime.PromptText(req); !strings.Contains(text, "The scan is ready") {
+		t.Fatalf("prompt:\n%s", text)
+	}
+}

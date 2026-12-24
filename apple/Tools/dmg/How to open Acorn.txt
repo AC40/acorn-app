@@ -1,0 +1,12 @@
+1. Drag Acorn onto the Applications folder.
+2. Open it there. macOS says that it could not check Acorn, because Acorn is
+   not registered with Apple. Press Done.
+3. Open System Settings > Privacy & Security, scroll to the end, and press
+   Open Anyway next to Acorn. Confirm with your password or Touch ID.
+
+You need to do this once. Later versions install themselves from
+Acorn > Settings > About.
+
+Or, without these steps, paste this into Terminal:
+
+  curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install-mac-app.sh | bash

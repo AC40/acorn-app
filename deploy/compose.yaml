@@ -1,0 +1,19 @@
+# Acorn with Docker. Build the image first: docs/SELF-HOSTING.md, "Docker".
+services:
+  acorn:
+    image: acorn-server:latest
+    pull_policy: never # it is built on this machine
+    hostname: acorn
+    restart: unless-stopped
+    ports: ["7777:7777"]
+    volumes: ["acorn-data:/data"]
+    environment:
+      # The address your phone and Mac use for this machine.
+      ACORN_PUBLIC_URL: ${ACORN_PUBLIC_URL:?Set ACORN_PUBLIC_URL, for example http://my-server.my-tailnet.ts.net:7777}
+      # Calls need more open ports; the installer is the easier way to get them.
+      ACORN_VOICE: "off"
+    # Each bot runs in a sandbox inside this container. Docker's standard
+    # filters forbid to make one, so they are off here.
+    security_opt: ["seccomp=unconfined", "apparmor=unconfined", "systempaths=unconfined"]
+volumes:
+  acorn-data:

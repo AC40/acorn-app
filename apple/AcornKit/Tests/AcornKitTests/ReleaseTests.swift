@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+@testable import AcornKit
+
+@Suite("Releases")
+struct ReleaseTests {
+    @Test func versionsCompareByNumber() {
+        #expect(AcornRelease.isNewer("0.10.0", than: "0.9.9"))
+        #expect(AcornRelease.isNewer("1.0.0", than: "0.99.0"))
+        #expect(!AcornRelease.isNewer("0.2.0", than: "0.2.0"))
+        #expect(!AcornRelease.isNewer("0.1.9", than: "0.2.0"))
+        #expect(!AcornRelease.isNewer("<html>", than: "0.2.0"))
+        #expect(!AcornRelease.isNewer("0.3.0", than: "unknown"))
+    }
+
+    @Test func checksumsAreFoundByTheWholeName() {
+        let a = String(repeating: "a", count: 64), b = String(repeating: "B", count: 64)
+        let sums = "\(a)  Acorn-mac.zip.old\n\(b)  Acorn-mac.zip\nshort  VERSION\n"
+        #expect(AcornRelease.checksum(of: "Acorn-mac.zip", in: sums) == b.lowercased())
+        #expect(AcornRelease.checksum(of: "VERSION", in: sums) == nil)
+        #expect(AcornRelease.checksum(of: "Acorn-iOS.ipa", in: sums) == nil)
+    }
+}
+
+@Suite("Pairing links")
+struct PairingLinkTests {
+    let code = "tj2quutiqqy7b5jezwgzg5odt3cs7gjo"
+
+    @Test func aLinkOfDaysHasALongCode() throws {
+        let url = try #require(URL(string: "acorn://pair?url=https%3A%2F%2Fa.example&code=\(code)"))
+        #expect(DeepLink(url: url) == .pair(server: URL(string: "https://a.example")!, code: code))
+        #expect(DeepLink(url: DeepLink.pair(server: URL(string: "https://a.example")!, code: code).url) == .pair(server: URL(string: "https://a.example")!, code: code))
+    }
+
+    @Test func theServersOwnPageIsTaken() throws {
+        #expect(DeepLink(url: URL(string: "https://a.example/connect#\(code)")!) == .pair(server: URL(string: "https://a.example")!, code: code))
+        #expect(DeepLink(url: URL(string: "http://box:7899/connect#\(code)")!) == .pair(server: URL(string: "http://box:7899")!, code: code))
+        #expect(DeepLink(url: URL(string: "https://a.example/connect")!) == nil)
+        #expect(DeepLink(url: URL(string: "https://a.example/other#\(code)")!) == nil)
+    }
+
+    @Test func codes() {
+        #expect(DeepLink.pairingCode("123 456") == "123456")
+        #expect(DeepLink.pairingCode("123456") == "123456")
+        #expect(DeepLink.pairingCode("12345") == nil)
+        #expect(DeepLink.pairingCode("a1b2c3d4e5f6") == nil)
+        #expect(DeepLink.pairingCode(" \(code)\n") == code)
+        #expect(DeepLink.pairingCode(code + "/../x") == nil)
+    }
+}
+
+#if os(macOS)
+@Suite("iPhone installer")
+struct PhoneInstallerTests {
+    let phone = ApplePhone(id: "1", udid: "2", name: "Sam’s iPhone", model: "iPhone 17", system: "26.2", developerMode: true, paired: true, reachable: true)
+
+    @Test func devicesFromDevicectl() throws {
+        let json = #"""
+        {"result":{"devices":[
+         {"identifier":"W","hardwareProperties":{"udid":"w","platform":"watchOS"},"deviceProperties":{},"connectionProperties":{}},
+         {"identifier":"FAR","hardwareProperties":{"udid":"f","platform":"iOS","marketingName":"iPhone 15"},"deviceProperties":{"name":"A","osVersionNumber":"26.1","developerModeStatus":"disabled"},"connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}},
+         {"identifier":"NEAR","hardwareProperties":{"udid":"n","platform":"iOS","marketingName":"iPhone 17","reality":"physical"},"deviceProperties":{"name":"B","osVersionNumber":"26.2","developerModeStatus":"enabled"},"connectionProperties":{"pairingState":"paired","tunnelState":"disconnected"}},
+         {"identifier":"SIM","hardwareProperties":{"udid":"s","platform":"iOS","reality":"simulated"},"deviceProperties":{},"connectionProperties":{}}]}}
+        """#
+        let found = try PhoneInstaller.phones(from: Data(json.utf8))
+        #expect(found.map(\.id) == ["NEAR", "FAR"])
+        #expect(found[0].reachable && found[0].developerMode)
+        #expect(!found[1].reachable && !found[1].developerMode)
+    }
+
+    @Test func paidTeamsComeFirst() {
+        let value: [String: Any] = ["a": [["teamID": "FREE1", "teamName": "Sam (Personal Team)", "isFreeProvisioningTeam": 1]],
+                                    "b": [["teamID": "PAID1", "teamName": "Firm", "isFreeProvisioningTeam": 0], ["teamID": "FREE1", "teamName": "again", "isFreeProvisioningTeam": 1]]]
+        let teams = PhoneInstaller.teams(from: value)
+        #expect(teams.map(\.id) == ["PAID1", "FREE1"])
+        #expect(teams[1].isFree)
+        #expect(PhoneInstaller.teams(from: nil).isEmpty)
+    }
+
+    @Test(arguments: [
+        ("error: No Accounts: Add a new account in Accounts settings.", "phone_account"),
+        ("error: iOS 26.5 is not installed. Please download and install the platform from Xcode > Settings > Components.", "phone_platform"),
+        ("ERROR: … has not been explicitly trusted by the user", "phone_not_trusted"),
+        ("The maximum number of installed apps using a free developer profile has been reached", "phone_app_limit"),
+        ("error: Your maximum App ID limit has been reached. You may create up to 10 App IDs every 7 days.", "phone_id_limit"),
+        ("Unable to launch because the device was not, or could not be, unlocked", "phone_locked"),
+        ("ERROR: The operation timed out", "phone_unreachable"),
+        ("error: something new", "phone_install"),
+    ])
+    func whatAppleSaysBecomesWhatToDo(output: String, code: String) {
+        let e = PhoneInstaller.explain("noise\n" + output + "\nnoise", phone: phone)
+        #expect(e.code == code)
+        #expect(e.hint?.isEmpty == false)
+    }
+
+    @Test func renewsInTime() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), day = 86_400.0
+        var i = PhoneInstall(phone: phone, team: AppleTeam(id: "T", name: "T", isFree: true), bundleId: "x", version: "0.2.0", installedAt: start, expires: start + 7 * day)
+        #expect(!i.isDue(version: "0.2.0", now: start + 4 * day))
+        #expect(i.isDue(version: "0.2.0", now: start + 5.5 * day))
+        #expect(i.isDue(version: "0.3.0", now: start + day))
+        i.keepsFresh = false
+        #expect(!i.isDue(version: "0.3.0", now: start + 6.9 * day))
+    }
+
+    @Test func aBundleGetsTheIdsOfTheUser() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-patch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func write(_ v: [String: Any], _ name: String) throws { try PropertyListSerialization.data(fromPropertyList: v, format: .xml, options: 0).write(to: folder.appendingPathComponent(name)) }
+        try write(["CFBundleIdentifier": "app.acorn.ios.share", "Other": "stays"], "Info.plist")
+        try write(["keychain-access-groups": ["ABC123.app.acorn.shared"]], "rights.plist")
+        let ids = PhoneInstaller.Ids(team: "ABC123")
+        try PhoneInstaller.patch(folder, id: ids.app + ".share", ids: ids, rights: folder.appendingPathComponent("rights.plist"))
+        let info = try #require(PhoneInstaller.profile(folder.appendingPathComponent("Info.plist")))
+        #expect(info["CFBundleIdentifier"] as? String == "app.acorn.abc123.share")
+        #expect(info["AcornAppGroup"] as? String == "group.app.acorn.abc123")
+        #expect(info["AcornKeychainGroup"] as? String == "ABC123.app.acorn.shared")
+        #expect(info["Other"] as? String == "stays")
+    }
+
+    /// Xcode reads the project; a typo in it shows here and not at a user's.
+    @Test func theStubProjectIsAPropertyList() throws {
+        let plist = try PropertyListSerialization.propertyList(from: Data(PhoneInstaller.stubProject(id: "app.acorn.abc", team: "ABC").utf8), format: nil) as? [String: Any]
+        #expect((plist?["objects"] as? [String: Any])?.count == 12)
+    }
+}
+#endif

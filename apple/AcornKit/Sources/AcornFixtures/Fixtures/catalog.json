@@ -1,0 +1,145 @@
+[
+  {
+    "id": "github",
+    "name": "GitHub",
+    "description": "Issues, pull requests and code on GitHub.",
+    "icon": null,
+    "auth": "header",
+    "secrets": [
+      "GITHUB_TOKEN"
+    ],
+    "input": {
+      "name": "GitHub",
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": [
+        {
+          "name": "Authorization",
+          "secretRef": "GITHUB_TOKEN"
+        }
+      ],
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "gmail",
+    "name": "Gmail",
+    "description": "Read, search and send mail.",
+    "icon": null,
+    "auth": "oauth",
+    "secrets": [],
+    "input": {
+      "name": "Gmail",
+      "transport": "http",
+      "url": "https://mcp.example.com/gmail",
+      "headers": null,
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "kernel",
+    "name": "Kernel Browser",
+    "description": "Cloud browsers for web tasks.",
+    "icon": null,
+    "auth": "oauth",
+    "secrets": [],
+    "input": {
+      "name": "Kernel Browser",
+      "transport": "http",
+      "url": "https://mcp.onkernel.com/mcp",
+      "headers": null,
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "playwright",
+    "name": "Playwright",
+    "description": "Browse the web with a real browser on the server.",
+    "icon": null,
+    "auth": "none",
+    "secrets": [],
+    "input": {
+      "name": "Playwright",
+      "transport": "stdio",
+      "url": null,
+      "headers": null,
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest"
+      ],
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "notion",
+    "name": "Notion",
+    "description": "Search, read and update pages and databases.",
+    "icon": null,
+    "auth": "oauth",
+    "secrets": [],
+    "input": {
+      "name": "Notion",
+      "transport": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "headers": null,
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "linear",
+    "name": "Linear",
+    "description": "Find, create and update issues and projects.",
+    "icon": null,
+    "auth": "oauth",
+    "secrets": [],
+    "input": {
+      "name": "Linear",
+      "transport": "http",
+      "url": "https://mcp.linear.app/mcp",
+      "headers": null,
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  },
+  {
+    "id": "resend",
+    "name": "Email (Resend)",
+    "description": "Send email from your own domain.",
+    "icon": null,
+    "auth": "header",
+    "secrets": [
+      "RESEND_API_KEY"
+    ],
+    "input": {
+      "name": "Email (Resend)",
+      "transport": "http",
+      "url": "https://mcp.resend.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "secretRef": "RESEND_API_KEY"
+        }
+      ],
+      "command": null,
+      "args": null,
+      "env": null,
+      "botIds": null
+    }
+  }
+]

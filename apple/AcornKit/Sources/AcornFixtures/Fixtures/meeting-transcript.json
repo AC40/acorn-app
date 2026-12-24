@@ -1,0 +1,375 @@
+{
+ "segments": [
+  {
+   "id": "g1",
+   "speakerId": "s1",
+   "startMs": 1200,
+   "endMs": 4522,
+   "text": "Morning, both. Can you hear me?",
+   "final": true
+  },
+  {
+   "id": "g2",
+   "speakerId": "s2",
+   "startMs": 5222,
+   "endMs": 10094,
+   "text": "Loud and clear. Jonas is on his way, he had a flat tyre.",
+   "final": true
+  },
+  {
+   "id": "g3",
+   "speakerId": "s3",
+   "startMs": 10794,
+   "endMs": 14488,
+   "text": "I'm here, I'm here. Sorry about that.",
+   "final": true
+  },
+  {
+   "id": "g4",
+   "speakerId": "s1",
+   "startMs": 66488,
+   "endMs": 73964,
+   "text": "No problem. So, the kitchen. I looked at your drawings last night and I like the second one a lot.",
+   "final": true
+  },
+  {
+   "id": "g5",
+   "speakerId": "s2",
+   "startMs": 74664,
+   "endMs": 83194,
+   "text": "The one with the oak fronts? I hoped you would say that. It is warmer, and it goes with the floor you already have.",
+   "final": true
+  },
+  {
+   "id": "g6",
+   "speakerId": "s1",
+   "startMs": 83894,
+   "endMs": 92424,
+   "text": "Exactly. What I don't know is the worktop. Dark stone looks great in the picture, but the room only has one window.",
+   "final": true
+  },
+  {
+   "id": "g7",
+   "speakerId": "s2",
+   "startMs": 144424,
+   "endMs": 152768,
+   "text": "Then take the light one. Twenty millimetres is enough, and you save about four hundred euros compared to thirty.",
+   "final": true
+  },
+  {
+   "id": "g8",
+   "speakerId": "s3",
+   "startMs": 153468,
+   "endMs": 158092,
+   "text": "And it is easier to carry up the stairs, believe me.",
+   "final": true
+  },
+  {
+   "id": "g9",
+   "speakerId": "s4",
+   "startMs": 158792,
+   "endMs": 163044,
+   "text": "Is that the one from the shop in the old town?",
+   "final": true,
+   "edited": true
+  },
+  {
+   "id": "g10",
+   "speakerId": "s2",
+   "startMs": 215044,
+   "endMs": 221590,
+   "text": "No, from the quarry directly. I can ask them for a sample, that takes about a week.",
+   "final": true
+  },
+  {
+   "id": "g11",
+   "speakerId": "s1",
+   "startMs": 222290,
+   "endMs": 225178,
+   "text": "Please do. And the sink?",
+   "final": true
+  },
+  {
+   "id": "g12",
+   "speakerId": "s3",
+   "startMs": 225878,
+   "endMs": 235524,
+   "text": "If we move it under the window we have to move the water too. I think the pipe runs along that wall anyway, but I want to look first.",
+   "final": true
+  },
+  {
+   "id": "g13",
+   "speakerId": "s3",
+   "startMs": 287524,
+   "endMs": 292210,
+   "text": "If the pipe is where I think it is, we save two days.",
+   "final": true
+  },
+  {
+   "id": "g14",
+   "speakerId": "s1",
+   "startMs": 292910,
+   "endMs": 295426,
+   "text": "When can you look?",
+   "final": true
+  },
+  {
+   "id": "g15",
+   "speakerId": "s3",
+   "startMs": 296126,
+   "endMs": 301246,
+   "text": "In the first week of January. Say, the eighth at the latest.",
+   "final": true
+  },
+  {
+   "id": "g16",
+   "speakerId": "s2",
+   "startMs": 353246,
+   "endMs": 359916,
+   "text": "Good. I will finish the drawing on the same day, then you can order on the fifteenth.",
+   "final": true
+  },
+  {
+   "id": "g17",
+   "speakerId": "s1",
+   "startMs": 360616,
+   "endMs": 366914,
+   "text": "And what does the whole thing cost now? The last number I have is from October.",
+   "final": true
+  },
+  {
+   "id": "g18",
+   "speakerId": "s2",
+   "startMs": 367614,
+   "endMs": 376764,
+   "text": "Thirteen and a half thousand with the light stone. I would plan one thousand more, because old houses always have a surprise.",
+   "final": true
+  },
+  {
+   "id": "g19",
+   "speakerId": "s1",
+   "startMs": 428764,
+   "endMs": 433760,
+   "text": "So fourteen and a half with everything. That works for me.",
+   "final": true
+  },
+  {
+   "id": "g20",
+   "speakerId": "s4",
+   "startMs": 434460,
+   "endMs": 437534,
+   "text": "Does that include the oven?",
+   "final": true
+  },
+  {
+   "id": "g21",
+   "speakerId": "s2",
+   "startMs": 438234,
+   "endMs": 445834,
+   "text": "It does. Only the extractor is not in there. The old one may still fit, I measure it when I come by.",
+   "final": true
+  },
+  {
+   "id": "g22",
+   "speakerId": "s1",
+   "startMs": 497834,
+   "endMs": 501776,
+   "text": "Induction or gas? I would like induction.",
+   "final": true
+  },
+  {
+   "id": "g23",
+   "speakerId": "s3",
+   "startMs": 502476,
+   "endMs": 508650,
+   "text": "Me too, but your fuse box is from the eighties. An electrician should see it.",
+   "final": true
+  },
+  {
+   "id": "g24",
+   "speakerId": "s1",
+   "startMs": 509350,
+   "endMs": 512672,
+   "text": "Morning, both. Can you hear me?",
+   "final": true
+  },
+  {
+   "id": "g25",
+   "speakerId": "s2",
+   "startMs": 564672,
+   "endMs": 569544,
+   "text": "Loud and clear. Jonas is on his way, he had a flat tyre.",
+   "final": true
+  },
+  {
+   "id": "g26",
+   "speakerId": "s3",
+   "startMs": 570244,
+   "endMs": 573938,
+   "text": "I'm here, I'm here. Sorry about that.",
+   "final": true
+  },
+  {
+   "id": "g27",
+   "speakerId": "s1",
+   "startMs": 574638,
+   "endMs": 582114,
+   "text": "No problem. So, the kitchen. I looked at your drawings last night and I like the second one a lot.",
+   "final": true
+  },
+  {
+   "id": "g28",
+   "speakerId": "s2",
+   "startMs": 634114,
+   "endMs": 642644,
+   "text": "The one with the oak fronts? I hoped you would say that. It is warmer, and it goes with the floor you already have.",
+   "final": true
+  },
+  {
+   "id": "g29",
+   "speakerId": "s1",
+   "startMs": 643344,
+   "endMs": 651874,
+   "text": "Exactly. What I don't know is the worktop. Dark stone looks great in the picture, but the room only has one window.",
+   "final": true
+  },
+  {
+   "id": "g30",
+   "speakerId": "s2",
+   "startMs": 652574,
+   "endMs": 660918,
+   "text": "Then take the light one. Twenty millimetres is enough, and you save about four hundred euros compared to thirty.",
+   "final": true
+  },
+  {
+   "id": "g31",
+   "speakerId": "s3",
+   "startMs": 712918,
+   "endMs": 717542,
+   "text": "And it is easier to carry up the stairs, believe me.",
+   "final": true
+  },
+  {
+   "id": "g32",
+   "speakerId": "s4",
+   "startMs": 718242,
+   "endMs": 722494,
+   "text": "Is that the one from the shop in the old town?",
+   "final": true
+  },
+  {
+   "id": "g33",
+   "speakerId": "s2",
+   "startMs": 723194,
+   "endMs": 729740,
+   "text": "No, from the quarry directly. I can ask them for a sample, that takes about a week.",
+   "final": true
+  },
+  {
+   "id": "g34",
+   "speakerId": "s1",
+   "startMs": 781740,
+   "endMs": 784628,
+   "text": "Please do. And the sink?",
+   "final": true
+  },
+  {
+   "id": "g35",
+   "speakerId": "s3",
+   "startMs": 785328,
+   "endMs": 794974,
+   "text": "If we move it under the window we have to move the water too. I think the pipe runs along that wall anyway, but I want to look first.",
+   "final": true
+  },
+  {
+   "id": "g36",
+   "speakerId": "s3",
+   "startMs": 795674,
+   "endMs": 800360,
+   "text": "If the pipe is where I think it is, we save two days.",
+   "final": true
+  },
+  {
+   "id": "g37",
+   "speakerId": "s1",
+   "startMs": 852360,
+   "endMs": 854876,
+   "text": "When can you look?",
+   "final": true
+  },
+  {
+   "id": "g38",
+   "speakerId": "s3",
+   "startMs": 855576,
+   "endMs": 860696,
+   "text": "In the first week of January. Say, the eighth at the latest.",
+   "final": true
+  },
+  {
+   "id": "g39",
+   "speakerId": "s2",
+   "startMs": 861396,
+   "endMs": 868066,
+   "text": "Good. I will finish the drawing on the same day, then you can order on the fifteenth.",
+   "final": true
+  },
+  {
+   "id": "g40",
+   "speakerId": "s1",
+   "startMs": 920066,
+   "endMs": 926364,
+   "text": "And what does the whole thing cost now? The last number I have is from October.",
+   "final": true
+  },
+  {
+   "id": "g41",
+   "speakerId": "s2",
+   "startMs": 927064,
+   "endMs": 936214,
+   "text": "Thirteen and a half thousand with the light stone. I would plan one thousand more, because old houses always have a surprise.",
+   "final": true
+  },
+  {
+   "id": "g42",
+   "speakerId": "s1",
+   "startMs": 936914,
+   "endMs": 941910,
+   "text": "So fourteen and a half with everything. That works for me.",
+   "final": true
+  },
+  {
+   "id": "g43",
+   "speakerId": "s4",
+   "startMs": 993910,
+   "endMs": 996984,
+   "text": "Does that include the oven?",
+   "final": true
+  },
+  {
+   "id": "g44",
+   "speakerId": "s2",
+   "startMs": 997684,
+   "endMs": 1005284,
+   "text": "It does. Only the extractor is not in there. The old one may still fit, I measure it when I come by.",
+   "final": true
+  },
+  {
+   "id": "g45",
+   "speakerId": "s1",
+   "startMs": 1005984,
+   "endMs": 1009926,
+   "text": "Induction or gas? I would like induction.",
+   "final": true
+  },
+  {
+   "id": "g46",
+   "speakerId": "s3",
+   "startMs": 1061926,
+   "endMs": 1068100,
+   "text": "Me too, but your fuse box is from the eighties. An electrician should see it.",
+   "final": true
+  }
+ ],
+ "rev": 46,
+ "removed": []
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "id": "mem_1",
+    "botId": "bot_pip",
+    "kind": "core",
+    "content": "Sam prefers short answers and hates phone calls.",
+    "pinned": true,
+    "source": "user",
+    "createdAt": "2026-11-17T09:41:00.000000Z",
+    "updatedAt": "2026-11-17T09:41:00.000000Z"
+  },
+  {
+    "id": "mem_2",
+    "botId": "bot_pip",
+    "kind": "fact",
+    "content": "Lena Hoffmann is a close friend; dinner usually Thursdays.",
+    "pinned": false,
+    "source": "bot",
+    "createdAt": "2026-12-12T09:41:00.000000Z",
+    "updatedAt": "2026-12-12T09:41:00.000000Z"
+  },
+  {
+    "id": "mem_3",
+    "botId": "bot_pip",
+    "kind": "fact",
+    "content": "The NAS is `nas` (192.168.1.20), photos in /volume1/photos.",
+    "pinned": false,
+    "source": "bot",
+    "createdAt": "2026-12-16T09:41:00.000000Z",
+    "updatedAt": "2026-12-16T09:41:00.000000Z"
+  },
+  {
+    "id": "mem_4",
+    "botId": "bot_pip",
+    "kind": "episode",
+    "content": "Set up nightly photo backup on Dec 16.",
+    "pinned": false,
+    "source": "auto",
+    "createdAt": "2026-12-16T09:41:00.000000Z",
+    "updatedAt": "2026-12-16T09:41:00.000000Z"
+  }
+]
