@@ -48,6 +48,8 @@ struct VoiceModeSnapshotTests {
                                               replyText: "You have two things this afternoon. A design review at 2 PM with Mia, and your dentist at 4:30.",
                                               turns: turns, outputLevel: 0.7), phone, colors, 7),
             ("voice-ptt-phone", .preview(state: .listening, inputLevel: 0.2, inputMode: .pushToTalk), phone, teal, 42),
+            ("voice-name-phone", .preview(state: .listening, inputMode: .nameOnly), phone, colors, 7),
+            ("voice-name-overhears-mac", .preview(state: .listening, partialTranscript: "And then the printer was gone, so we took the old one", inputLevel: 0.4, inputMode: .nameOnly), mac, teal, 42),
             ("voice-muted-phone", .preview(state: .listening, isMuted: true), phone, teal, 42),
             ("voice-error-phone", .preview(state: .idle, error: .microphoneDenied), phone, colors, 7),
             ("voice-server-error-mac", .preview(state: .idle, error: .server(message: "Voice mode needs an ElevenLabs key.", hint: "Add it in Settings › Voice.")), mac, teal, 42),

@@ -110,3 +110,24 @@ func (s *Service) talker(ctx context.Context, setting string) *Talker {
 	}
 	return nil
 }
+
+// Decider is a small model that answers a yes-or-no question about what was
+// said, in about 0.2 s.
+type Decider struct {
+	URL    string `json:"url"`
+	APIKey string `json:"apiKey"`
+	Model  string `json:"model"`
+}
+
+// deciderModel: measured with server/voicelab/called_bench.py on 2026-12-24,
+// 105 of 105 lines right, median 0.16 s. GPT-6 Luna: 82 of 91, 0.53 s.
+const deciderModel = "typesafe/jev-1.14"
+
+// decider returns the decision model there is a key for (nil: none).
+func (s *Service) decider(ctx context.Context) *Decider {
+	base, key := s.talkerKey(ctx, domain.ProviderOpenRouter)
+	if key == "" {
+		return nil
+	}
+	return &Decider{URL: strings.TrimSuffix(base, "/v1") + "/alpha/decisions", APIKey: key, Model: deciderModel}
+}

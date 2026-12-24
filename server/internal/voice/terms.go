@@ -161,10 +161,10 @@ func clean(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// keyterms are what live recognition listens for: the bot, Acorn, the terms
-// and the other bots, as many as it takes.
-func (s *Glossary) keyterms(ctx context.Context, bot domain.Bot, terms []Term) []string {
-	list := []string{"Acorn", bot.Name}
+// keyterms are what live recognition listens for: the bot, Acorn, the call
+// words, the terms and the other bots, as many as it takes.
+func (s *Glossary) keyterms(ctx context.Context, bot domain.Bot, call []string, terms []Term) []string {
+	list := append([]string{"Acorn", bot.Name}, call...)
 	for _, t := range terms {
 		list = append(list, t.Term)
 	}

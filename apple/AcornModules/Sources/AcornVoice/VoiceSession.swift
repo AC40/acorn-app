@@ -76,11 +76,14 @@ public final class VoiceSession {
         case speaking
     }
 
-    public enum InputMode: Sendable, Equatable {
+    /// The raw values are the worker's names for them (`acorn.mode`).
+    public enum InputMode: String, Sendable, CaseIterable {
         /// Turns end by themselves after a pause.
-        case handsFree
+        case handsFree = "hands_free"
+        /// Hears everything, answers only when it is called by name.
+        case nameOnly = "name_only"
         /// The user holds a button (or Space) while talking.
-        case pushToTalk
+        case pushToTalk = "push_to_talk"
     }
 
     // MARK: Observable state
@@ -131,6 +134,9 @@ public final class VoiceSession {
     @ObservationIgnored private var activity = ""
     @ObservationIgnored private var agentState: AgentState?
     @ObservationIgnored private var replySegment: String?
+    /// The mode of this call, chosen here or by asking the bot. A new
+    /// connection starts in the one of the settings and gets this one again.
+    @ObservationIgnored private var chosenMode: InputMode?
 
     /// The microphones and speakers, also for the menu of the call.
     public let devices: AudioDevices
@@ -141,6 +147,7 @@ public final class VoiceSession {
         self.devices = devices ?? .shared
         callDevices = CallDevices(self.devices)
         self.inputMode = inputMode
+        if inputMode != .handsFree { chosenMode = inputMode }
     }
 
     // MARK: Lifecycle
@@ -228,9 +235,14 @@ public final class VoiceSession {
     public func setInputMode(_ mode: InputMode) {
         guard mode != inputMode else { return }
         inputMode = mode
+        chosenMode = mode
         isTalking = false
         partialTranscript = ""
-        call("acorn.mode", payload: mode == .pushToTalk ? #"{"mode":"push_to_talk"}"# : #"{"mode":"hands_free"}"#)
+        sendMode()
+    }
+
+    private func sendMode() {
+        call("acorn.mode", payload: #"{"mode":"\#(inputMode.rawValue)"}"#)
     }
 
     /// Stops the bot (speech and turn) and listens again.
@@ -239,10 +251,10 @@ public final class VoiceSession {
         call("acorn.interrupt")
     }
 
-    /// Push-to-talk pressed. In hands-free mode it interrupts the bot.
+    /// Push-to-talk pressed. In the other modes it interrupts the bot.
     public func beginTalking() {
         guard room != nil, state != .idle, state != .preparing else { return }
-        if inputMode == .handsFree {
+        if inputMode != .pushToTalk {
             interrupt()
             return
         }
@@ -288,9 +300,14 @@ public final class VoiceSession {
         guard p.isAgent, let id = p.identity else { return }
         agent = id
         waitTask?.cancel()
+        let chosen = chosenMode
         update(attributes: p.attributes, of: p)
-        // The worker starts in hands-free mode; keep the user's choice.
-        if inputMode == .pushToTalk { call("acorn.mode", payload: #"{"mode":"push_to_talk"}"#) }
+        // The worker starts in the mode of the settings; keep the choice of this call.
+        if let chosen {
+            inputMode = chosen
+            chosenMode = chosen
+            sendMode()
+        }
     }
 
     fileprivate func participantLeft(_ p: Participant) {
@@ -311,9 +328,9 @@ public final class VoiceSession {
         activity = all["acorn.activity"] ?? ""
         let err = all["acorn.error"] ?? ""
         notice = err.isEmpty ? nil : err
-        if let m = all["acorn.mode"] {
-            let mode: InputMode = m == "push_to_talk" ? .pushToTalk : .handsFree
-            if mode != inputMode, !isTalking { inputMode = mode }
+        if let mode = all["acorn.mode"].flatMap(InputMode.init), mode != inputMode, !isTalking {
+            inputMode = mode
+            chosenMode = mode
         }
         refreshDetail()
     }

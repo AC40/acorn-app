@@ -46,6 +46,13 @@ public struct VoiceSettings: Codable, Hashable, Sendable {
     /// Who talks: a `VoiceTalker` id, "" (the best one with a key) or
     /// `VoiceTalker.off` (the bot's own brain; slower).
     public var talker: String?
+    /// When the bot answers: `answerAll` or `answerName`. Missing on older servers.
+    public var answer: String?
+    /// What the bot answers to besides its name.
+    public var callWords: [String]?
+
+    public static let answerAll = "all"
+    public static let answerName = "name"
 }
 
 /// `PATCH /api/voice/settings` body: only the fields set change.
@@ -57,8 +64,11 @@ public struct VoiceSettingsPatch: Encodable, Sendable {
     public var speed: Double?
     public var interruptions: Bool?
     public var talker: String?
+    public var answer: String?
+    public var callWords: [String]?
     public init(voiceId: String? = nil, voiceName: String? = nil, model: String? = nil, language: String? = nil,
-                speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil) {
+                speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil,
+                answer: String? = nil, callWords: [String]? = nil) {
         self.voiceId = voiceId
         self.voiceName = voiceName
         self.model = model
@@ -66,6 +76,8 @@ public struct VoiceSettingsPatch: Encodable, Sendable {
         self.speed = speed
         self.interruptions = interruptions
         self.talker = talker
+        self.answer = answer
+        self.callWords = callWords
     }
 }
 

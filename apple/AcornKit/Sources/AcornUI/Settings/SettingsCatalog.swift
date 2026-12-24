@@ -151,6 +151,8 @@ public enum SettingsCatalog {
         row(.voice, "Reading aloud", "Read with", "text to speech elevenlabs device voice listen")
         row(.voice, "Reading aloud", "Voice of this device", "text to speech siri system listen")
         row(.voice, "Reading aloud", "Speed", "faster slower rate listen", shown: "Reading speed")
+        row(.voice, "Calls", "When a bot answers", "wake word name quiet listen hands free call always")
+        row(.voice, "Calls", "Call words", "wake word name nickname listen call")
         group(.voice, "Names and terms", "dictionary pronunciation vocabulary spelling words mishears")
         group(.voice, "Calls", "elevenlabs key phone voice mode talk conversation")
         row(.voice, "Calls", "Voice", "elevenlabs speaker sound of the bot", shown: "Voice in calls")

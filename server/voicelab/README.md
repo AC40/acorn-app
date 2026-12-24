@@ -22,7 +22,9 @@ export LAB_OPENROUTER_KEY_FILE=… LAB_ELEVENLABS_KEY_FILE=…
 | `--talker openrouter/gpt-6-luna` | The model that talks. `off`: the bot's own brain. |
 | `--budget 8` | Stop when the OpenRouter key has used this many dollars in total. |
 | `--tune '{"min_delay": 0.5}'` | Change turn timing (`TUNE` in `acorn_voice.py`). |
+| `--bot Pac` | The name of every bot, to hear how well a name is recognized (with `--real`). |
 | `--real` | Use ElevenLabs itself. This costs credits. |
+| `--free` | The caller speaks with Piper, a voice program on this machine. No credits, no Mac. |
 | `--out DIR` | Where the recordings, transcripts and logs go. |
 
 ## What you get
@@ -33,7 +35,37 @@ export LAB_OPENROUTER_KEY_FILE=… LAB_ELEVENLABS_KEY_FILE=…
 - Marks from a judge model for "natural" and "correct", and each claim of the
   bot that something is done when it is not.
 
-The scenarios are in `scenarios.py`.
+The scenarios are in `scenarios.py`. The name `quiet` runs the nine calls in
+which the bot listens quietly and answers only when it is called.
+
+`--free` and `approvals.py` need the package `piper-tts` and three voices from
+huggingface.co/rhasspy/piper-voices in `~/.cache/acorn-voicelab/piper`:
+`en_US-lessac-medium`, `en_GB-alan-medium` and `de_DE-thorsten-medium` (each
+`.onnx` and `.onnx.json`).
+
+## Quick benches, without calls
+
+```sh
+python server/voicelab/lines.py --model openai/gpt-6-luna --repeat 2 --budget 5    # how the bot words things
+python server/voicelab/called_bench.py --model typesafe/jev-1.14                   # is the bot meant?
+```
+
+`lines.py` gives the talking model one moment of a call at a time ("check the
+T3 threads") and marks what it would say: does it announce its steps, does it
+start the work, is it short and natural. `called_bench.py` measures the
+decision model on 128 lines (`called_cases.py`): called, only talked about,
+answers to the bot's own question, and sentences that go on after a pause. `--model none` measures the rule that is
+used without a model. Keep the held-out cases (`H`) out of the wording of the
+question, or they measure nothing.
+
+```sh
+LAB_ELEVENLABS_KEY_FILE=… python server/voicelab/names_bench.py --names Pac,Acorn --out heard.json
+python server/voicelab/names_bench.py --again heard.json    # free: checks the same words again
+```
+
+`names_bench.py` shows how the real recognition writes a name ("Park" for "Pac"
+in German) and whether the bot still knows it. The stand-in hears each word
+correctly, so only this and `--real` find such faults.
 
 ## Approvals, without keys and costs
 
@@ -45,12 +77,14 @@ The scenarios are in `scenarios.py`.
 `approvals.py` needs no key: the talking model and the brain are scripts. The
 talking model claims in each answer that the user said yes. The lab fails when
 such a claim, an unclear answer or a yes to a request that needs the screen
-decides anything. The caller's voice comes from the Mac's `say` (as files).
+decides anything. The caller speaks with Piper (see above).
 
 ## Limits
 
 - Without `--real`, `standin.py` plays ElevenLabs. It copies the measured
   delays, but the bot's voice is a hum and each word is heard correctly. So it
   does not test speech recognition or how the voice sounds.
+- `pause` and `q_pause` report a problem with `--free`: Piper ends a sentence where a person who thinks
+  would not, so the bot takes the pause for the end.
 - Run it on a quiet machine. The lab prints a warning when the machine is busy,
   because the times are then too long.

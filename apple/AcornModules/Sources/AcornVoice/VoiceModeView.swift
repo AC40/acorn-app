@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// Shows the bot's avatar reacting to the user's voice and the bot's speech, the live
 /// transcript, the state (listening, thinking, speaking) and the controls (mute,
-/// end, push-to-talk). On the Mac: hold Space to talk, M to mute, Esc to end.
+/// end, when the bot answers). On the Mac: hold Space to talk, M to mute, Esc to end.
 public struct VoiceModeView: View {
     let session: VoiceSession
     let botName: String
@@ -140,7 +140,8 @@ public struct VoiceModeView: View {
             Text(botName)
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
-            StatusPill(text: statusText, color: statusColor, pulsing: session.state == .listening && !session.isMuted && frozenTime == nil)
+            StatusPill(text: statusText, color: statusColor,
+                       pulsing: session.state == .listening && !session.isMuted && session.inputMode != .nameOnly && frozenTime == nil)
         }
         .accessibilityElement(children: .combine)
     }
@@ -191,13 +192,15 @@ public struct VoiceModeView: View {
                 }
             case .listening:
                 if !session.partialTranscript.isEmpty {
-                    userLine(session.partialTranscript, dim: false, large: true)
+                    // What it only overhears stays small.
+                    userLine(session.partialTranscript, dim: false, large: session.inputMode != .nameOnly)
                 } else if let activity = session.statusDetail {
                     activityLine(activity)
                 } else {
                     Text(listeningHint)
                         .font(.system(size: 17, weight: .regular, design: .rounded))
                         .foregroundStyle(.white.opacity(0.45))
+                        .multilineTextAlignment(.center)
                 }
             case .preparing:
                 Text(session.statusDetail ?? "Getting ready…")
@@ -261,11 +264,7 @@ public struct VoiceModeView: View {
                              label: session.isMuted ? "Unmute" : "Mute",
                              active: session.isMuted) { session.toggleMute() }
                 RoundControl(systemImage: "xmark", label: "End", size: 72, destructive: true) { end() }
-                RoundControl(systemImage: session.inputMode == .pushToTalk ? "hand.tap.fill" : "waveform",
-                             label: session.inputMode == .pushToTalk ? "Hands-free" : "Push to talk",
-                             active: session.inputMode == .pushToTalk) {
-                    session.setInputMode(session.inputMode == .pushToTalk ? .handsFree : .pushToTalk)
-                }
+                modeMenu
             }
             #if os(macOS)
             Text("Hold Space to talk · M to mute · Esc to end")
@@ -273,6 +272,28 @@ public struct VoiceModeView: View {
                 .foregroundStyle(.white.opacity(0.32))
             #endif
         }
+    }
+
+    /// When the bot answers.
+    private var modeMenu: some View {
+        Menu {
+            Picker("When \(botName) answers", selection: Binding(get: { session.inputMode }, set: { session.setInputMode($0) })) {
+                ForEach(VoiceSession.InputMode.allCases, id: \.self) { m in
+                    Label(m.title(botName), systemImage: m.icon).tag(m)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            RoundControlFace(systemImage: session.inputMode.icon, active: session.inputMode != .handsFree)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("When \(botName) answers")
+        .accessibilityValue(session.inputMode.title(botName))
+        .accessibilityIdentifier("voice.mode")
+        .help(session.inputMode.title(botName))
     }
 
     /// Gives the avatar all the height the other parts don't need.
@@ -315,7 +336,13 @@ public struct VoiceModeView: View {
         switch session.state {
         case .idle: return session.error == nil ? "Ended" : "Stopped"
         case .preparing: return "Getting ready"
-        case .listening: return session.isTalking ? "Listening" : (session.inputMode == .pushToTalk ? "Ready" : "Listening")
+        case .listening:
+            if session.isTalking { return "Listening" }
+            switch session.inputMode {
+            case .handsFree: return "Listening"
+            case .nameOnly: return "Only by name"
+            case .pushToTalk: return "Ready"
+            }
         case .thinking: return "Thinking"
         case .speaking: return "Speaking"
         }
@@ -340,6 +367,7 @@ public struct VoiceModeView: View {
             return "Hold the button while you talk."
             #endif
         }
+        if session.inputMode == .nameOnly { return "Say “\(botName)” when you want an answer." }
         return "Go ahead, I'm listening."
     }
 
@@ -426,6 +454,48 @@ struct StatusPill: View {
     }
 }
 
+extension VoiceSession.InputMode {
+    func title(_ bot: String) -> String {
+        switch self {
+        case .handsFree: "Always"
+        case .nameOnly: "Only when I say “\(bot)”"
+        case .pushToTalk: "Push to talk"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .handsFree: "waveform"
+        case .nameOnly: "ear.fill"
+        case .pushToTalk: "hand.tap.fill"
+        }
+    }
+}
+
+/// The look of a round control, for a button or a menu.
+struct RoundControlFace: View {
+    let systemImage: String
+    var size: CGFloat = 60
+    var active = false
+    var destructive = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(destructive ? AnyShapeStyle(Color(red: 1, green: 0.27, blue: 0.3))
+                                  : AnyShapeStyle(Color.white.opacity(active ? 0.92 : 0.1)))
+            Circle()
+                .strokeBorder(.white.opacity(destructive ? 0.25 : 0.14), lineWidth: 1)
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.36, weight: .semibold))
+                .foregroundStyle(active && !destructive ? Color.black.opacity(0.85) : .white)
+        }
+        .frame(width: size, height: size)
+        .shadow(color: destructive ? Color.red.opacity(0.35) : .clear, radius: 14, y: 4)
+        .contentShape(Circle())
+    }
+}
+
 struct RoundControl: View {
     let systemImage: String
     let label: String
@@ -436,19 +506,7 @@ struct RoundControl: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                Circle()
-                    .fill(destructive ? AnyShapeStyle(Color(red: 1, green: 0.27, blue: 0.3))
-                                      : AnyShapeStyle(Color.white.opacity(active ? 0.92 : 0.1)))
-                Circle()
-                    .strokeBorder(.white.opacity(destructive ? 0.25 : 0.14), lineWidth: 1)
-                Image(systemName: systemImage)
-                    .font(.system(size: size * 0.36, weight: .semibold))
-                    .foregroundStyle(active && !destructive ? Color.black.opacity(0.85) : .white)
-            }
-            .frame(width: size, height: size)
-            .shadow(color: destructive ? Color.red.opacity(0.35) : .clear, radius: 14, y: 4)
-            .contentShape(Circle())
+            RoundControlFace(systemImage: systemImage, size: size, active: active, destructive: destructive)
         }
         .buttonStyle(PressScaleStyle())
         .accessibilityLabel(label)

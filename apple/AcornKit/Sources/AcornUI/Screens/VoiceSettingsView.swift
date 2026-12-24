@@ -14,6 +14,7 @@ struct VoiceSettingsRows: View {
     @State private var voices: [VoiceOption] = []
     @State private var speed: Double = 1
     @State private var error: AcornError?
+    @State private var editingWords = false
     private let center = SpeechCenter.shared
 
     struct Language: Hashable {
@@ -100,6 +101,7 @@ struct VoiceSettingsRows: View {
             .accessibilityIdentifier("settings.voice.model")
         }
         talkerRow(info)
+        answerRows(info.settings)
         RowDivider()
         SettingsRow(title: "Language", subtitle: "What you speak. Detect works for most people.") {
             ChoicePicker("Language", value: languageName(info.settings.language ?? ""), selection: Binding(get: { info.settings.language ?? "" },
@@ -147,6 +149,45 @@ struct VoiceSettingsRows: View {
                 }
             }
         }
+    }
+
+    /// When a bot answers, and what it answers to. Older servers do not send these.
+    @ViewBuilder
+    private func answerRows(_ s: VoiceSettings) -> some View {
+        if let answer = s.answer {
+            let byName = answer == VoiceSettings.answerName
+            RowDivider()
+            SettingsRow(title: "When a bot answers",
+                        subtitle: byName ? "It hears what you say to others and answers when you call it. You can change this during a call."
+                                         : "To listen quietly, tell the bot, or use the button on the right during a call.") {
+                ChoicePicker("When a bot answers", value: byName ? "Only by name" : "Always", selection: Binding(get: { byName ? VoiceSettings.answerName : VoiceSettings.answerAll },
+                                                     set: { save(VoiceSettingsPatch(answer: $0)) })) {
+                    Text("Always").tag(VoiceSettings.answerAll)
+                    Text("Only by name").tag(VoiceSettings.answerName)
+                }
+                .accessibilityIdentifier("settings.voice.answer")
+            }
+            RowDivider()
+            Button { editingWords = true } label: {
+                SettingsRow(title: "Call words", subtitle: Self.words(s.callWords ?? [])) { RowChevron() }
+            }
+            .buttonStyle(.acornRow)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("settings.voice.callWords")
+            .sheet(isPresented: $editingWords) {
+                CallWordsSheet(words: s.callWords ?? []) { words in
+                    let saved = try await store.api.saveVoiceSettings(VoiceSettingsPatch(callWords: words))
+                    info?.settings = saved
+                    if let info { center.set(info) }
+                }
+            }
+        }
+    }
+
+    static func words(_ words: [String]) -> String {
+        words.isEmpty ? "Every bot answers to its own name"
+            : "Every bot answers to its own name and to " + words.map { "“\($0)”" }.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))
     }
 
     /// The saved choice, or Automatic when it cannot be used (any more).
@@ -216,6 +257,52 @@ struct VoiceSettingsRows: View {
                 self.error = AcornError.from(error)
                 if let info { speed = info.settings.speed }
             }
+        }
+    }
+}
+
+/// The words that call a bot besides its name.
+struct CallWordsSheet: View {
+    var save: ([String]) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var saving = false
+    @State private var error: AcornError?
+
+    init(words: [String], save: @escaping ([String]) async throws -> Void) {
+        self.save = save
+        _text = State(initialValue: words.joined(separator: ", "))
+    }
+
+    var body: some View {
+        SheetScaffold("Call Words", size: CGSize(width: 480, height: 300),
+                      confirm: SheetConfirm("Save", disabled: saving, action: submit)) {
+            Form {
+                Section {
+                    TextField("Call words", text: $text, prompt: Text("Acorn, computer"))
+                        .onSubmit(submit)
+                        .accessibilityIdentifier("voice.callWords")
+                } footer: {
+                    Text("Up to five, with commas between. Choose words of 3 to 20 letters that you do not use for something else. A bot always answers to its own name.")
+                }
+                if let error { Section { ErrorMessageView(error) } }
+            }
+            .formStyle(.grouped)
+            .autocorrectionDisabled()
+        }
+    }
+
+    private func submit() {
+        guard !saving else { return }
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await save(VoiceTermInput.list(text))
+                Haptics.success()
+                dismiss()
+            } catch { self.error = AcornError.from(error) }
         }
     }
 }

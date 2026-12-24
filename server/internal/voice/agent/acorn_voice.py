@@ -15,10 +15,11 @@ Talks to the apps through the room:
 - participant attributes on the agent: lk.agent.state (by LiveKit),
   acorn.activity (what the bot is doing, e.g. a tool title; "" when
   nothing), acorn.error (a problem to show; "" when none), acorn.mode
-  ("hands_free" or "push_to_talk").
+  ("hands_free", "name_only": hears everything, answers when called by name,
+  or "push_to_talk").
 - transcripts on the text stream topic lk.transcription (by LiveKit).
 - RPC methods the app calls on the agent: acorn.interrupt, acorn.mode
-  ({"mode": "hands_free"|"push_to_talk"}), acorn.ptt.start, acorn.ptt.end,
+  ({"mode": "hands_free"|"name_only"|"push_to_talk"}), acorn.ptt.start, acorn.ptt.end,
   acorn.ptt.cancel.
 - text the app sends on the topic lk.chat is a user turn (voice memos).
 """
@@ -54,7 +55,8 @@ from livekit.plugins import elevenlabs, openai, silero
 
 import words
 from asks import Asks
-from listen import Listener
+from called import Called, jev
+from listen import ASIDE, Listener
 from talk import GREETING, Talker
 
 logger = logging.getLogger("acorn-voice")
@@ -421,7 +423,8 @@ async def entrypoint(ctx: JobContext) -> None:
 
     await ctx.connect()
     status = Status(ctx.room)
-    status.set(activity="", error="", mode="hands_free")
+    mode = {"value": "name_only" if settings.get("answer") == "name" else "hands_free"}
+    status.set(activity="", error="", mode=mode["value"])
 
     bot_name = cfg.get("botName") or "the bot"
     # The lab puts a stand-in for ElevenLabs here.
@@ -463,6 +466,7 @@ async def entrypoint(ctx: JobContext) -> None:
     talker = Talker(acorn, status, cfg.get("prompt") or "", models) if models else None
     agent = talker or VoiceAgent(bot_name)
     agent.write_like = write_like
+    agent.called = Called(bot_name, settings.get("callWords") or [], jev(http, cfg["decider"]) if cfg.get("decider") else None)
     # The talker asks its models itself (Talker.llm_node). The session gets one
     # that is never asked: it counts the errors of its own model and ends the
     # call after a few, even when another model answered.
@@ -515,6 +519,8 @@ async def entrypoint(ctx: JobContext) -> None:
             await talker.note(text)
 
     def log(role: str, text: str) -> None:
+        if not talker:
+            agent.line(role, text)
         if talker:
             talker.heard(role, text, False)
         else:
@@ -523,7 +529,22 @@ async def entrypoint(ctx: JobContext) -> None:
     asks = Asks(acorn, lambda: session, talker._floor if talker else asyncio.Lock(), note=note, log=log, talks=talker is not None)
     agent.asks = asks
 
-    mode = {"value": "hands_free"}
+    def set_mode(want: str) -> str:
+        if want == "push_to_talk":
+            session.update_options(turn_detection="manual")
+            session.input.set_audio_enabled(False)
+        elif mode["value"] == "push_to_talk":
+            session.update_options(turn_detection=turn_model)
+            session.input.set_audio_enabled(True)
+        mode["value"] = want
+        agent.set_quiet(want == "name_only")
+        asks.call_name = bot_name if want == "name_only" else ""
+        status.set(mode=want)
+        logger.info("mode: %s", want)
+        return want
+
+    if talker:
+        talker.set_mode = set_mode
 
     @session.on("error")
     def _on_error(ev: Any) -> None:
@@ -549,6 +570,10 @@ async def entrypoint(ctx: JobContext) -> None:
     @session.on("agent_state_changed")
     def _on_agent_state(ev: Any) -> None:
         logger.debug("agent %s -> %s", ev.old_state, ev.new_state)
+        if ev.new_state == "speaking":
+            agent.bot_began()
+        if ev.old_state == "speaking":
+            agent.bot_ended()
         if talker:
             talker.sound()
 
@@ -559,6 +584,7 @@ async def entrypoint(ctx: JobContext) -> None:
             talker.sound()
         if ev.new_state == "speaking":
             asks.user_started()
+            agent.user_began()
 
     @session.on("metrics_collected")
     def _on_metrics(ev: Any) -> None:
@@ -580,8 +606,12 @@ async def entrypoint(ctx: JobContext) -> None:
         item = ev.item
         logger.debug("item %s interrupted=%s %r", getattr(item, "role", "?"), getattr(item, "interrupted", None),
                      (getattr(item, "text_content", "") or "")[:120])
+        if (getattr(item, "text_content", "") or "").startswith(ASIDE):
+            return  # said to somebody else: not a line of the call
         if talker and getattr(item, "role", "") in ("user", "assistant"):
             talker.heard(item.role, item.text_content or "", bool(getattr(item, "interrupted", False)))
+        elif not talker and getattr(item, "role", "") in ("user", "assistant"):
+            agent.line(item.role, item.text_content or "")
 
     async def on_close() -> None:
         asks.close()
@@ -598,10 +628,12 @@ async def entrypoint(ctx: JobContext) -> None:
         room_options=room_io.RoomOptions(close_on_disconnect=True, delete_room_on_close=True),
     )
 
+    set_mode(mode["value"])
     asks.start()
     if talker:
         talker.start_log()
-        session.generate_reply(instructions=GREETING, tool_choice="none")
+        if mode["value"] == "hands_free":  # among others, do not speak up first
+            session.generate_reply(instructions=GREETING, tool_choice="none")
 
     lp = ctx.room.local_participant
 
@@ -618,16 +650,7 @@ async def entrypoint(ctx: JobContext) -> None:
     @lp.register_rpc_method("acorn.mode")
     async def _mode(data: rtc.RpcInvocationData) -> str:
         want = json.loads(data.payload or "{}").get("mode", "hands_free")
-        if want == "push_to_talk":
-            session.update_options(turn_detection="manual")
-            session.input.set_audio_enabled(False)
-        else:
-            want = "hands_free"
-            session.update_options(turn_detection=turn_model)
-            session.input.set_audio_enabled(True)
-        mode["value"] = want
-        status.set(mode=want)
-        return want
+        return set_mode(want if want in ("push_to_talk", "name_only") else "hands_free")
 
     @lp.register_rpc_method("acorn.ptt.start")
     async def _ptt_start(_: rtc.RpcInvocationData) -> str:

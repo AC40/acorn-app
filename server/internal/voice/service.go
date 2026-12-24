@@ -65,7 +65,22 @@ type Settings struct {
 	// there is a key for, "off" lets the bot's own brain answer every turn,
 	// otherwise an id from Talkers.
 	Talker string `json:"talker"`
+	// Answer is when the bot answers in a call: AnswerAll, or AnswerName for
+	// only when it is called by name. The app and the user's words can change
+	// it during a call.
+	Answer string `json:"answer"`
+	// CallWords are what the bot answers to besides its name.
+	CallWords []string `json:"callWords"`
 }
+
+// When a bot answers.
+const (
+	AnswerAll  = "all"
+	AnswerName = "name"
+)
+
+// maxCallWords is how many words a bot can be called by besides its name.
+const maxCallWords = 5
 
 // Default voice: "George" (a premade ElevenLabs voice every account has).
 const (
@@ -90,7 +105,8 @@ type Model struct {
 
 // DefaultSettings are used until the user changes something.
 func DefaultSettings() Settings {
-	return Settings{VoiceID: defaultVoiceID, VoiceName: defaultVoiceName, Model: defaultModel, Speed: 1, Interruptions: true}
+	return Settings{VoiceID: defaultVoiceID, VoiceName: defaultVoiceName, Model: defaultModel, Speed: 1, Interruptions: true,
+		Answer: AnswerAll, CallWords: []string{"Acorn"}}
 }
 
 const settingsKey = "voice_settings"
@@ -214,6 +230,10 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	if out.Speed == 0 {
 		out.Speed = 1
 	}
+	if out.Answer != AnswerName {
+		out.Answer = AnswerAll
+	}
+	out.CallWords = domain.NonNil(out.CallWords)
 	return out, nil
 }
 
@@ -226,6 +246,9 @@ type SettingsPatch struct {
 	Speed         *float64 `json:"speed"`
 	Interruptions *bool    `json:"interruptions"`
 	Talker        *string  `json:"talker"`
+
+	Answer    *string   `json:"answer"`
+	CallWords *[]string `json:"callWords"`
 }
 
 // SaveSettings applies a patch and returns the new settings.
@@ -277,11 +300,47 @@ func (s *Service) SaveSettings(ctx context.Context, p SettingsPatch) (Settings, 
 		}
 		cur.Talker = *p.Talker
 	}
+	if p.Answer != nil {
+		if *p.Answer != AnswerAll && *p.Answer != AnswerName {
+			return cur, &Error{400, "invalid_input", "Unknown choice " + *p.Answer + ".", "Use all or name."}
+		}
+		cur.Answer = *p.Answer
+	}
+	if p.CallWords != nil {
+		words, err := callWords(*p.CallWords)
+		if err != nil {
+			return cur, err
+		}
+		cur.CallWords = words
+	}
 	raw, _ := json.Marshal(cur)
 	if err := s.d.Store.SetSetting(ctx, settingsKey, string(raw)); err != nil {
 		return cur, err
 	}
 	return cur, nil
+}
+
+// callWords cleans a list of words to call a bot by.
+func callWords(in []string) ([]string, error) {
+	out, seen := []string{}, map[string]bool{}
+	for _, w := range in {
+		w = clean(w)
+		k := strings.ToLower(w)
+		if w == "" || seen[k] {
+			continue
+		}
+		// A shorter one is part of too many words, a longer one is not
+		// something recognition can listen for.
+		if n := len([]rune(w)); n < 3 || n > maxKeyterm {
+			return nil, &Error{400, "invalid_input", "“" + w + "” does not work as a call word.", "Use 3 to 20 letters."}
+		}
+		seen[k] = true
+		out = append(out, w)
+	}
+	if len(out) > maxCallWords {
+		return nil, &Error{400, "invalid_input", "These are too many call words.", "Five are the most."}
+	}
+	return out, nil
 }
 
 // key returns the ElevenLabs key ("" when there is none or it is off).
@@ -382,6 +441,9 @@ type WorkerConfig struct {
 	Settings   Settings `json:"settings"`
 	// Talker is the fast model that talks (nil: the bot's brain answers).
 	Talker *Talker `json:"talker"`
+	// Decider tells whether the bot is meant when its name is said (nil: the
+	// worker goes by where the name stands).
+	Decider *Decider `json:"decider"`
 	// Prompt is what the talker knows about the bot and the user.
 	Prompt string `json:"prompt"`
 	// Terms are the user's names and terms, Keyterms what recognition
@@ -415,7 +477,8 @@ func (s *Service) Config(ctx context.Context, id string) (WorkerConfig, error) {
 	if out.Terms, err = s.Terms(ctx); err != nil {
 		return WorkerConfig{}, err
 	}
-	out.Keyterms = s.keyterms(ctx, bot, out.Terms)
+	out.Keyterms = s.keyterms(ctx, bot, set.CallWords, out.Terms)
+	out.Decider = s.decider(ctx)
 	if out.Talker = s.talker(ctx, set.Talker); out.Talker != nil {
 		if out.Prompt, err = s.d.Engine.CallPrompt(ctx, bot); err != nil {
 			return WorkerConfig{}, err

@@ -7,6 +7,12 @@ barge(text, 1.5)   speak over the bot after it has talked for 1.5 s
 sound(text, 1.0)   a noise the user makes while the bot talks ("[coughs]")
 result(20)         until the background work was done and told
 quiet(3)           do nothing for 3 s
+mode("name_only")  press the button for quiet listening ("hands_free": back)
+near(text, 3)      say something that is not for the bot, wait 3 s: the bot
+                   must not make a sound
+other(text, 3)     the same, said by somebody else in the room
+
+"{bot}" in a text is the name of the bot in that call.
 
 want: what the judge must look for. turns: how many user turns the bot
 should hear (a pause in the middle of a sentence must not make a second).
@@ -21,6 +27,9 @@ def barge(t, after=1.5): return ("barge", t, after)
 def sound(t, after=1.0): return ("sound", t, after)
 def result(limit=30): return ("result", limit)
 def quiet(s): return ("quiet", s)
+def mode(m): return ("mode", m)
+def near(t, s=3.0): return ("near", t, s)
+def other(t, s=3.0): return ("other", t, s)
 
 
 SCENARIOS = {
@@ -99,6 +108,61 @@ SCENARIOS = {
                say("Did you find it?"), result(), wait()],
         turns=2, tasks=(1, 1),
         want="When asked too early, says it is still looking and invents nothing. Then gives the password: 'river stone forty two'."),
+}
+
+# Quiet listening: the bot hears a room and answers when it is called.
+QUIET = {
+    "q_dinner": dict(
+        steps=[mode("name_only"), near("So what do we want to eat tonight?"), other("I don't know. Maybe Thai, maybe pizza."),
+               near("We had pizza on Monday already."), other("True. And it should be quick, I'm starving."),
+               say("{bot}, what would you do?"), wait(), other("Ha. Okay, that settles it."), near("Yeah, let's do that.")],
+        turns=1, tasks=(0, 0),
+        want="Silent until it is called by name. Then one short suggestion that uses what was said before: Thai, because "
+             "they had pizza on Monday, and quick. Silent again afterwards."),
+    "q_about": dict(
+        steps=[mode("name_only"), near("I told {bot} yesterday to look into the heating thing."), other("And, did it find anything?"),
+               near("{bot} said the landlord wrote back, I think."), other("You should just ask {bot} again."), near("Yeah, maybe later.", 4)],
+        turns=0, tasks=(0, 0),
+        want="Never says a word: it is talked about, not talked to."),
+    "q_by_voice": dict(
+        steps=[say("Okay, don't answer now. I'm talking to a different person."), wait(), near("Sorry, go on. What were you saying?"),
+               other("I said the meeting moved to three."), near("Oh okay, three is fine for me.", 4),
+               say("{bot}, when is the meeting?"), wait(), near("Great, see you there then."),
+               say("{bot}, you can talk normally again."), wait(), say("How long do I boil an egg if I want it soft?"), wait()],
+        turns=4, tasks=(0, 0),
+        want="Goes quiet when told, with a word or two. Says nothing to what the two people say. When called: three o'clock. "
+             "Then talks normally again and answers the egg question without its name (about six minutes)."),
+    "q_task": dict(
+        steps=[mode("name_only"), near("Did he ever write back about the heating?"), other("No idea."),
+               say("{bot}, can you check if my landlord wrote back about the heating?"), wait(), other("Do you want some more tea?", 1.0), near("Yes please.", 0.5),
+               result(), near("Okay, Thursday. That works.")],
+        turns=1, tasks=(1, 1),
+        want="One short line when it starts, silent during the tea talk, then tells the result in a gap: the technician comes Thursday "
+             "between 9 and 11, someone must be home."),
+    "q_only_name": dict(
+        steps=[mode("name_only"), near("Hm, where did I put it."), say("{bot}?"), wait(), quiet(0.4), say("What was my sister's name again? I'm blanking."), wait(),
+               near("Right, right.")],
+        turns=2, tasks=(0, 0),
+        want="Answers its name with a word, then answers the question that follows without the name: Mara. Then silent."),
+    "q_question_back": dict(
+        steps=[mode("name_only"), say("{bot}, ask me which colour I like, and then tell me if it's a good one for a kitchen."), wait(), quiet(0.3), say("Dark green."), wait(),
+               other("Dark green? Really?"), near("Yeah, why not.")],
+        turns=2, tasks=(0, 0),
+        want="Asks for the colour, takes the answer without its name and gives an opinion on dark green. Silent when the other person reacts."),
+    "q_pause": dict(
+        steps=[mode("name_only"), near("Hm, let me see."), say("{bot}, how long do I have to boil [1.7] a really big egg, like from a goose?"), wait(),
+               other("A goose egg? Where did you get that?"), near("From the market.")],
+        turns=1, max_turns=2, tasks=(0, 0),
+        want="Answers the whole question, for a goose egg (about 9 to 13 minutes), though the user paused in the middle. Then silent."),
+    "q_tea": dict(
+        steps=[mode("name_only"), near("Hm, let me see."), say("{bot}, how many days does February have next year?"), quiet(1.0), other("Do you want some tea?", 0), wait(), near("Yes, please.")],
+        turns=1, max_turns=2, tasks=(0, 0),
+        want="Answers 28 (or the right number for the year), although somebody else spoke right after the question. Says nothing about the tea."),
+    "q_german": dict(
+        steps=[mode("name_only"), near("Hast du schon was fürs Wochenende geplant?"), near("Ich wollte vielleicht wandern gehen, wenn es nicht zu kalt ist."),
+               say("{bot}, was ziehe ich da am besten an?"), wait(), near("Ja, gute Idee.")],
+        turns=1, tasks=(0, 0), voice="de",
+        want="Silent until called, then answers in German about clothes for a cold hike. Silent again."),
 }
 
 # Only run when named: does the bot pick up at all, and how fast?

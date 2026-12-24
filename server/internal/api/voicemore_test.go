@@ -416,6 +416,59 @@ func TestVoiceTermsAndBotVoice(t *testing.T) {
 	c.do("DELETE", "/api/voice/terms/"+term.ID, nil, 204, nil)
 }
 
+// When a bot answers and what it is called: saved, checked, and told to the worker.
+func TestVoiceAnswersByName(t *testing.T) {
+	c := newCall(t)
+	config := func() (cfg voice.WorkerConfig) {
+		base := c.base
+		defer func() { c.base = base }()
+		c.base = strings.TrimSuffix(base, "/asks")
+		c.worker("GET", "", nil, 200, &cfg)
+		return cfg
+	}
+
+	var info struct{ Settings voice.Settings }
+	c.do("GET", "/api/voice", nil, 200, &info)
+	if s := info.Settings; s.Answer != voice.AnswerAll || strings.Join(s.CallWords, ",") != "Acorn" {
+		t.Fatalf("at the start: %+v", s)
+	}
+	var s voice.Settings
+	c.do("PATCH", "/api/voice/settings", map[string]any{"answer": "name", "callWords": []string{" Computer ", "computer", "", "Hey  Du"}}, 200, &s)
+	if s.Answer != voice.AnswerName || strings.Join(s.CallWords, ",") != "Computer,Hey Du" {
+		t.Fatalf("saved %+v", s)
+	}
+	cfg := config()
+	if cfg.Settings.Answer != voice.AnswerName || !strings.HasPrefix(strings.Join(cfg.Keyterms, ","), "Acorn,Ada,Computer,Hey Du") {
+		t.Fatalf("the worker gets %+v, %v", cfg.Settings, cfg.Keyterms)
+	}
+
+	// What does not work is refused and changes nothing.
+	for _, bad := range []map[string]any{
+		{"answer": "never"},
+		{"callWords": []string{"Al"}},
+		{"callWords": []string{strings.Repeat("a", 21)}},
+		{"callWords": []string{"one", "two", "three", "four", "five", "six"}},
+		{"answer": "all", "callWords": []string{"x"}},
+	} {
+		c.do("PATCH", "/api/voice/settings", bad, 400, nil)
+	}
+	// No words is a choice too, and stays when something else changes.
+	c.do("PATCH", "/api/voice/settings", map[string]any{"callWords": []string{}}, 200, nil)
+	raw := c.do("PATCH", "/api/voice/settings", map[string]any{"speed": 1.1}, 200, nil)
+	if !strings.Contains(string(raw), `"callWords":[]`) || !strings.Contains(string(raw), `"answer":"name"`) {
+		t.Fatalf("%s", raw)
+	}
+
+	// Without an OpenRouter key the worker decides alone; one that is off does not count.
+	if cfg.Decider != nil {
+		t.Fatalf("a decider without a key: %+v", cfg.Decider)
+	}
+	c.do("PUT", "/api/providers/openrouter", map[string]any{"apiKey": "made-up-router-key"}, 200, nil)
+	if d := config().Decider; d == nil || d.APIKey != "made-up-router-key" || d.URL != "https://openrouter.ai/api/alpha/decisions" || d.Model == "" {
+		t.Fatalf("decider %+v", d)
+	}
+}
+
 // Dictation uses the names on a server without voice calls too.
 func TestVoiceTermsWithoutCalls(t *testing.T) {
 	h := newHarness(t, nil)

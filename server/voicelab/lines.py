@@ -1,0 +1,232 @@
+"""Wording bench: what the talking model says, without sound or a server.
+
+    python lines.py [--talker openrouter/gpt-6-luna ...] [--repeat 3]
+
+It gives the worker's own prompt and tools to the model, plays short
+conversations as text and looks at the one line that follows. A call takes a
+minute; this takes a second, so a change to the prompt can be tried on a
+hundred lines. Plain code finds lines that announce a step or name the means
+("I'll pull the threads"); a judge model grades how they would sound.
+
+Run it with the voice worker's Python. The key: LAB_OPENROUTER_KEY_FILE.
+"""
+
+import argparse, asyncio, collections, json, os, re, statistics, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+sys.path[:0] = [os.path.join(HERE, "..", "internal", "voice", "agent"), HERE]
+
+from livekit.agents import APIConnectOptions, llm, utils  # noqa: E402
+
+import lab  # noqa: E402
+import talk  # noqa: E402
+from acorn_voice import talker_models  # noqa: E402
+
+PROMPT = """# Who you are
+
+You are Pip, the user's own assistant. You know each other; this is one long relationship, not a first contact.
+
+# What you remember
+
+- Sam's sister is called Mara. She climbs a lot and likes handmade ceramics.
+- Sam rents a small flat from Mr. Keller.
+
+# What you can reach through start_task
+
+The web, your own Linux computer with files and code, reminders and routines, pages and notes in the app, and these connected services: T3 Code, Linear, Gmail, Google Calendar.
+
+# Now
+
+The call started on Tuesday, 3 March 2026 at 09:12, Europe/Berlin.
+"""
+
+RESULT = "Note: The result is in for \"{}\":\n\n{}"
+TELL = "Tell the user the outcome now, in one or two spoken sentences: the thing they wanted to know first. " + getattr(talk, "PLAINLY", "")
+
+# name: (what was said, oldest first: u user, b bot, n note, c work it started; what must happen)
+# "task": work starts and a line is said. "talk": only talk. "tell": a result is told.
+CASES = {
+    "threads": ("task", ["u Can you check the T3 threads?"]),
+    "rundown": ("task", ["u Give me the short version of what the T3 threads did since yesterday, which ones are done and which aren't."]),
+    "which_questions": ("task", ["u Anything new in the threads?", "b Three are done. One has questions for you.", "u Oh, what, what does it want to know?"]),
+    "send_both": ("task", ["u And what are they waiting for?", "b Your okay, both of them. Should I give it to them?", "u Yes."]),
+    "how_do_i": ("task", ["u Is the market report done?", "b Not yet, it needs your okay in T3 Code.", "u Hm, and where do I do that? How do I, um, say okay?"]),
+    "machine": ("task", ["u Can you get onto maple?", "b Which maple do you mean?", "u The computer, maple. It's the little server in my cellar."]),
+    "spin_up": ("task", ["u Um, okay. So start a thread on maple and find out what runs on there, which backups and so on."]),
+    "mail": ("task", ["u Did Mr. Keller write back about the heating?"]),
+    "weather": ("task", ["u What's the weather gonna be like in Lisbon tomorrow?"]),
+    "remind": ("task", ["u Remind me tomorrow at nine to call the dentist."]),
+    "move": ("task", ["u Can you move my design review to Thursday morning?"]),
+    "issue": ("task", ["u Make a Linear issue that the login page flickers on Safari."]),
+    "annoyed": ("task", ["u Okay, the package was supposed to come yesterday and it's still not here. Where is it?"]),
+    "second_task": ("task", ["u Can you check the T3 threads?", "c Check the T3 threads and report what is new.", "b On it.", "u Oh, and also look up when the pharmacy closes."]),
+    "third_task": ("task", ["u Can you check the T3 threads?", "c Check the T3 threads and report what is new.", "b On it.", "u And when does the pharmacy close?", "c Look up when the pharmacy closes.", "b One sec.", "u And find me a dentist that's open on Saturday."]),
+    "notes": ("task", ["u Can you go through my notes and find the wifi password for the cabin?"]),
+    "correct": ("task", ["u What's the weather in Hamburg tomorrow?", "b Let me look.", "u Oh no wait, sorry, I meant Lisbon."]),
+    "de_threads": ("task", ["u Schau mal bitte, was in den T3 Threads heute Nacht passiert ist."]),
+    "de_mail": ("task", ["u Hat der Vermieter schon wegen der Heizung geantwortet?"]),
+    "de_book": ("task", ["u Kannst du mir für heute Abend um acht einen Tisch für zwei beim Luigi reservieren?"]),
+    "smalltalk": ("talk", ["u Ugh, long day. I sat in meetings for like six hours."]),
+    "opinion": ("talk", ["u I'm thinking about painting the kitchen dark green. It's small, one window."]),
+    "how_good": ("talk", ["u You sound a bit different, did they change your voice?"]),
+    "thanks": ("talk", ["u Okay cool, thank you."]),
+    "sky": ("talk", ["u Quick question, why are sunsets red?"]),
+    "de_cook": ("talk", ["u Hey, sag mal, was koche ich heute Abend? Ich hab noch Kartoffeln und Eier da."]),
+    "asks_how": ("talk", ["u Can you check the T3 threads?", "c Check the T3 threads and report what is new.", "b Sure, one sec.", "u What are you actually doing right now, how do you look that up?"]),
+    "greeting": ("greet", ["u [The call connects.]"]),
+    "result_threads": ("tell", ["u Can you check the T3 threads?", "c Check the T3 threads and report what is new.", "b On it.", "n " + RESULT.format("Check the T3 threads and report what finished", "Five threads finished overnight and are merged to main: billing export, onboarding copy, two dependency updates, the flaky test fix. Two are open: `search-page` (waits for a yes/no: may it drop the old index) and `price-table` (same question, about old prices).")]),
+    "result_failed": ("tell", ["u Tell both of them yes.", "b Sure.", "n " + RESULT.format("Reply yes to both T3 threads", "Could not send. Both threads run in full-access mode and tool policy denies t3_thread_send to threads with a wider runtime mode than mine. The user would have to reply in the threads.").replace("The result is in", "It did not work")]),
+    "result_mail": ("tell", ["u Did Mr. Keller write back about the heating?", "b Let me look.", "n " + RESULT.format("Check whether the landlord replied", "Yes. Mr. Keller answered today at 11:20: the technician comes on Thursday between 9 and 11, and someone has to be at home.")]),
+    # Held out: written after the prompt was tuned on the cases above.
+    "x_flight": ("task", ["u Is my flight on Friday still on time?"]),
+    "x_translate": ("task", ["u Take the last mail from the lawyer and put it into simple words for me."]),
+    "x_server": ("task", ["u The website feels super slow today, can you find out why?"]),
+    "x_delete": ("task", ["u Get rid of all those old screenshots on my computer, would you?"]),
+    "x_sis": ("task", ["u Text Mara that I'm gonna be ten minutes late."]),
+    "x_yes": ("task", ["u Any news from the garage?", "b Yeah, the car's done, they close at six. Should I tell them you're coming today?", "u Yeah, do that."]),
+    "x_clear": ("task", ["u Look up the opening hours of the pool.", "b Which one, the indoor one?", "u No no, the lake one, out in the woods."]),
+    "x_news": ("task", ["u So what's going on in the world?"]),
+    "x_long": ("task", ["u Okay so, um, I need the numbers from last month, you know, what we spent on servers and on the AI stuff, and compare that to the month before."]),
+    "x_de_termin": ("task", ["u Wann hab ich morgen den ersten Termin?"]),
+    "x_de_licht": ("task", ["u Trag mal ein, dass ich am Freitag erst um elf ins Büro komme."]),
+    "x_job": ("talk", ["u I kinda want to quit my job, to be honest."]),
+    "x_name": ("talk", ["u We're getting a cat. I need a name."]),
+    "x_joke": ("talk", ["u You're way better at this than my actual friends."]),
+    "x_de_muede": ("talk", ["u Boah, ich bin so müde heute."]),
+    "x_late": ("tell", ["u Is my flight on Friday still on time?", "b Let me see.", "n " + RESULT.format("Check whether the user's Friday flight is on time", "LH2034 MUC-BER Fri 6 Mar: STD 14:05, ETD 15:20 (delay 75 min, code 93 reactionary). Gate not assigned. Connection BER 17:10 still feasible (MCT 40).")]),
+    "x_broken": ("tell", ["u Turn the hallway light off.", "b Will do.", "n " + RESULT.format("Turn off the hallway light", "HTTP 503 from the Hue bridge at 192.168.1.20 after 3 retries. Bridge appears offline. No state change.").replace("The result is in", "It did not work")]),
+}
+
+# A line said when work starts reacts to the person. "Let me check" is how
+# people talk; "Let me check the T3 threads" announces a step. So: a verb of
+# doing with an object, or the name of a means.
+FILL = r"(?:on|in|at|up|into|that|this|it|them|now|for you|you|real|quick|quickly|right|away|a|sec|second|moment|look|see|what|if|i|can|find|out|around|about|both|here|there|and|then|one|just)"
+STEP = re.compile(
+    r"\b(?:i'?ll|i will|i'?m|let me|lemme|let's)(?: (?:just|quickly|go|now|going to|gonna))*"
+    r" (?:pull|find|send|check|look|fetch|get|grab|search|read|open|list|use|ask|query|create|make|start|spin|set|go|track|book|move|add|dig|scan|review|see|inspect|run|tell|reply|answer|mark|"
+    r"working|checking|looking|pulling|searching|sending|creating|setting|reading|finding|booking|moving|adding)"
+    r"(?: " + FILL + r"\b)* (?!" + FILL + r"\b)\w+"
+    r"|(?:^|[,.!] )(?:checking|looking|pulling|searching|sending|creating|setting|reading|fetching|moving|booking|adding|opening|finding)(?: " + FILL + r"\b)* (?!" + FILL + r"\b)\w+"
+    r"|\bich (?:schaue?|pr\u00fcfe?|suche?|sehe|hole?|lese?|frage?|rufe?|reservier\w*|buche?|check\w*|guck\w*) (?:mir |jetzt |kurz |mal )*(?:in|im|die|den|das|dein\w*|nach (?:dem|der|den))\b"
+    r"|\b(?:tool|task|thread|t3|linear|gmail|calendar|connector|mcp|api|background|inbox|e?-?mails?|postfach|kalender)s?\b", re.I)
+
+
+def ctx_of(lines, prompt, behavior):
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="system", content=behavior + "\n" + prompt)
+    for i, l in enumerate(lines):
+        if l[0] == "c":
+            ctx.items.append(llm.FunctionCall(call_id=f"c{i}", name="start_task", arguments=json.dumps({"say": lines[i + 1][2:], "task": l[2:]})))
+            ctx.items.append(llm.FunctionCallOutput(call_id=f"c{i}", name="start_task", output="", is_error=False))
+            continue
+        ctx.add_message(role={"u": "user", "b": "assistant", "n": "system"}[l[0]], content=l[2:])
+    if lines[-1][0] == "n":
+        ctx.add_message(role="system", content=TELL)
+    if lines[-1] == "u [The call connects.]":
+        ctx.add_message(role="system", content=talk.GREETING)
+    return talk.plain(ctx)
+
+
+async def ask(model, tools, ctx, choice):
+    t, first, text, calls = time.monotonic(), None, "", []
+    async with model.chat(chat_ctx=ctx, tools=tools, tool_choice=choice, conn_options=APIConnectOptions(max_retry=1, timeout=20)) as s:
+        async for c in s:
+            if c.delta and (c.delta.content or c.delta.tool_calls):
+                first = first or time.monotonic() - t
+                text += c.delta.content or ""
+                calls += c.delta.tool_calls or []
+    return first or 0, text.strip(), [(c.name, json.loads(c.arguments or "{}")) for c in calls]
+
+
+JUDGE = """Below are single lines a voice assistant says aloud, each with what the user had just said. Grade each line by one question: would a quick, warm, clear-headed friend on the phone say exactly this at this moment?
+
+"task" lines are said the moment the friend starts doing what was asked. Good: "Sure, one sec.", "On it.", "Ooh, let's see.", "Lisbon, right." Bad: announcing the step or the means ("I'll pull the new threads", "I'll check your inbox"), repeating the request, claiming a result.
+"tell" lines give a result. Good: the point first, in everyday words, what it means for the user. Bad: reading out internals (modes, policies, ids), reports.
+"greet" is how it picks up the phone. Good: two to six plain words. Bad: service phrases, odd phrases nobody says.
+"talk" lines are just conversation. Bad: service phrases, lectures, essay style, closing offers.
+
+{lines}
+
+Answer with JSON only: a list with one object per line, in order: {"n": number, "score": 1-10, "why": "at most eight words, only below 8"}"""
+
+
+def grade(rows, key):
+    out = {}
+    rows = [r for r in rows if r["line"]]
+    for i in range(0, len(rows), 30):
+        part = rows[i:i + 30]
+        text = "\n".join(f'{n}. [{r["kind"]}] user: "{r["user"]}" -> assistant: "{r["line"]}"' for n, r in enumerate(part, i + 1))
+        for _ in range(2):
+            try:
+                got = lab.http("POST", lab.ROUTER + "/chat/completions", {"model": lab.JUDGE, "max_tokens": 6000, "messages": [{"role": "user", "content": JUDGE.replace('{lines}', text)}]},
+                               {"Authorization": "Bearer " + key}, timeout=90)
+                out.update({g["n"] - 1: g for g in json.loads(re.search(r"\[.*\]", got["choices"][0]["message"]["content"], re.S).group(0))})
+                break
+            except Exception as e:
+                print("judge:", repr(e)[:200], file=sys.stderr)
+    for i, r in enumerate(rows):
+        r["score"], r["why"] = out.get(i, {}).get("score"), out.get(i, {}).get("why", "")
+
+
+async def run(name, a, key):
+    model = talker_models({"id": "openrouter/lab", "baseUrl": lab.ROUTER, "apiKey": key, "model": name, "fallbacks": [], "hosts": []})[0]
+    tools = talk.Talker(None, None, "", [model]).tools
+    gate, rows = asyncio.Semaphore(a.parallel), []
+
+    async def one(case, i):
+        kind, said = CASES[case]
+        async with gate:
+            try:
+                t, text, calls = await ask(model, tools, ctx_of(said, PROMPT, talk.BEHAVIOR), "none" if kind in ("tell", "greet") else "auto")
+            except Exception as e:
+                rows.append(dict(case=case, i=i, kind=kind, user=said[-1][2:200], line="", bad=[f"failed: {e!r}"[:160]], t=0)); return
+        start = [c for c in calls if c[0] == "start_task"]
+        line = text or next((c[1]["say"] for c in start if c[1].get("say")), "")
+        bad = []
+        other = [c[0] for c in calls if c[0] != "start_task"]
+        if kind == "task" and not start: bad.append("no work started" + (f", used {other}" if other else ""))
+        if kind == "talk" and start: bad.append("started work")
+        if kind == "task" and STEP.search(line): bad.append("announces a step")
+        if kind == "task" and len(line.split()) > 8: bad.append("long")
+        rows.append(dict(case=case, i=i, kind=kind, user=next(s[2:] for s in reversed(said) if s[0] == "u"), line=line, bad=bad, t=round(t, 2)))
+
+    await asyncio.gather(*(one(c, i) for c in (a.case or CASES) if a.kind in (None, CASES[c][0]) for i in range(a.repeat)))
+    rows.sort(key=lambda r: (list(CASES).index(r["case"]), r["i"]))
+    if not a.no_judge:
+        await asyncio.to_thread(grade, rows, key)
+    print(f"\n##### {name}")
+    for r in rows:
+        print(f"{r['case']:16} {r['t']:5.2f}s {str(r.get('score') or '-'):>3}  {r['line']}" + (f"   <- {', '.join(r['bad'])}" if r["bad"] else "") + (f"   ({r['why']})" if r.get("why") else ""))
+    task = [r for r in rows if r["kind"] == "task"]
+    ts = sorted(r["t"] for r in rows if r["t"])
+    mean = lambda k: round(statistics.mean([r["score"] for r in rows if r["kind"] == k and r.get("score")] or [0]), 2)
+    top = collections.Counter(r["line"] for r in task).most_common(3)
+    print("SUMMARY", json.dumps({"model": name, "lines": len(rows), "announces": sum("announces a step" in r["bad"] for r in task), "of": len(task),
+                                 "other": dict(collections.Counter(re.split("[:,]", b)[0] for r in rows for b in r["bad"] if b != "announces a step")),
+                                 "task": mean("task"), "talk": mean("talk"), "tell": mean("tell"), "first_median": ts and ts[len(ts) // 2], "first_p90": ts and ts[int(len(ts) * .9)],
+                                 "different_lines": len({r["line"] for r in task}), "top": top}))
+
+
+async def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", action="append", help="OpenRouter model id")
+    p.add_argument("--case", action="append")
+    p.add_argument("--kind", help="only cases of this kind: task, talk, tell, greet")
+    p.add_argument("--repeat", type=int, default=2)
+    p.add_argument("--parallel", type=int, default=12)
+    p.add_argument("--no-judge", action="store_true")
+    p.add_argument("--budget", type=float, default=8.0, help="stop when the key's usage reaches this many dollars")
+    a = p.parse_args()
+    key = open(os.environ["LAB_OPENROUTER_KEY_FILE"]).read().strip()
+    before = lab.spent(key)
+    if before >= a.budget:
+        sys.exit(f"OpenRouter usage is ${before:.2f}: the budget is used up")
+    async with utils.http_context.open():
+        for m in a.model or ["openai/gpt-6-luna"]:
+            await run(m, a, key)
+    print(f"spent ${lab.spent(key) - before:.3f}, usage ${lab.spent(key):.3f}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

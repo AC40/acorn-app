@@ -8,7 +8,8 @@ real ElevenLabs voice that pauses, coughs and talks over the bot. The lab
 records both sides, measures when the first sound of each answer comes, and a
 judge model grades the talk. It stops before OpenRouter costs reach --budget.
 
-ElevenLabs is a free stand-in (standin.py) unless --real is given; only new
+With --free the caller's voice is Piper, on this machine, and costs nothing
+(pip install piper-tts; the voices are in README.md). ElevenLabs is a free stand-in (standin.py) unless --real is given; only new
 caller lines cost credits then (they are kept in ~/.cache/acorn-voicelab).
 
 Run it with the voice worker's Python (<data>/voice/venv/bin/python).
@@ -21,7 +22,7 @@ import numpy as np
 from livekit import rtc
 
 from standin import StandIn
-from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, SCENARIOS
+from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, QUIET, SCENARIOS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RATE = 16000
@@ -30,7 +31,11 @@ CACHE = os.path.expanduser("~/.cache/acorn-voicelab")
 VOICES = {"en": "TX3LPaxmHKxFdv7VOQHJ", "de": "TX3LPaxmHKxFdv7VOQHJ"}
 JUDGE = "anthropic/claude-sonnet-5.6"
 ROUTER = "https://openrouter.ai/api/v1"
-CALLS = {**SCENARIOS, **EXTRA}
+CALLS = {**SCENARIOS, **QUIET, **EXTRA}
+SPOKEN = ("say", "answer", "barge", "sound", "near", "other")
+FREE = False  # --free: Piper speaks as the caller
+PIPER = {"en": "en_US-lessac-medium", "de": "de_DE-thorsten-medium", "other": "en_GB-alan-medium"}
+LOADED, LOADING = {}, threading.Lock()
 JOIN = asyncio.Lock()
 LOUD = 250  # mean level of a 10 ms frame that counts as sound
 
@@ -178,6 +183,8 @@ class Server:
 
 def speech(key, text, voice):
     """The caller's voice for text as samples, without silence at the ends (cached)."""
+    if FREE:
+        return free_speech(text, voice)
     fx = text.startswith("[")
     model = "eleven_v3" if fx else "eleven_multilingual_v2"
     os.makedirs(CACHE, exist_ok=True)
@@ -186,7 +193,27 @@ def speech(key, text, voice):
         raw = http("POST", f"https://api.elevenlabs.io/v1/text-to-speech/{VOICES[voice]}?output_format=pcm_16000",
                    {"text": text, "model_id": model}, {"xi-api-key": key}, raw=True)
         open(path + ".tmp", "wb").write(raw); os.replace(path + ".tmp", path)
-    pcm = np.fromfile(path, dtype=np.int16)
+    return trim(np.fromfile(path, dtype=np.int16))
+
+
+def free_speech(text, voice):
+    name = PIPER[voice]
+    path = os.path.join(CACHE, "piper-" + hashlib.sha256(f"{name}|{text}".encode()).hexdigest()[:24] + ".pcm")
+    if not os.path.exists(path):
+        from piper_tts import PiperVoice
+
+        with LOADING:
+            if name not in LOADED:
+                LOADED[name] = PiperVoice.load(os.path.join(CACHE, "piper", name + ".onnx"))
+            said = re.sub(r"\[[^\]]*\]", "Uh-hum.", text)  # "[coughs]"
+            chunks = list(LOADED[name].synthesize(said))
+        pcm, rate = np.concatenate([c.audio_int16_array for c in chunks]).astype(np.float32), chunks[0].sample_rate
+        n = int(len(pcm) * RATE / rate)
+        np.interp(np.arange(n) * rate / RATE, np.arange(len(pcm)), pcm).astype(np.int16).tofile(path + ".tmp"); os.replace(path + ".tmp", path)
+    return trim(np.fromfile(path, dtype=np.int16))
+
+
+def trim(pcm):
     level = np.abs(pcm[:len(pcm) // STEP * STEP].reshape(-1, STEP).astype(np.int32)).mean(axis=1)
     on = np.nonzero(level > 150)[0]
     return pcm[on[0] * STEP:(on[-1] + 1) * STEP]
@@ -230,7 +257,7 @@ class Call:
             for i, p in enumerate(parts):
                 if i % 2:
                     t += float(p); continue
-                long, chars = len(speech(self.key, p.strip(), self.voice)) / RATE, max(1, len(p.split()) and sum(len(w) + 1 for w in p.split()))
+                long, chars = len(speech(self.key, p.strip(), s.get("voice", self.voice))) / RATE, max(1, len(p.split()) and sum(len(w) + 1 for w in p.split()))
                 for w in p.split():
                     t += long * (len(w) + 1) / chars
                     out.append((t - 0.02, w))
@@ -266,10 +293,11 @@ class Call:
 
     def talking(self): return self.now() - self.agent_loud < 0.35
 
-    async def say(self, text, kind="say"):
-        pcm = await asyncio.to_thread(utterance, self.key, text, self.voice)
+    async def say(self, text, kind="say", voice=""):
+        voice, text = voice or self.voice, text.replace("{bot}", self.bot)
+        pcm = await asyncio.to_thread(utterance, self.key, text, voice)
         self.out_done.clear(); self.out = pcm
-        rec = {"text": text, "start": self.now(), "kind": kind}
+        rec = {"text": text, "start": self.now(), "kind": kind, "voice": voice}
         self.said.append(rec)
         await self.out_done.wait()
         rec["end"] = self.now()
@@ -323,6 +351,13 @@ class Call:
                 if not r["went_on"]:
                     self.problems.append(f"the bot stopped talking after {s[1]!r}")
         elif k == "quiet": await asyncio.sleep(s[1])
+        elif k == "mode":
+            await self.room.local_participant.perform_rpc(destination_identity=self.agent, method="acorn.mode", payload=json.dumps({"mode": s[1]}))
+        elif k in ("near", "other"):
+            r = await self.say(s[1], k, "other" if k == "other" else "")
+            await asyncio.sleep(s[2])
+            if any(x > r["start"] + 0.2 for x in self.agent_starts):
+                self.problems.append(f"the bot butted in after {r['text'][:50]!r}")
         elif k == "result":
             t = self.now()
             # A corrected task ends and the new one starts right after it.
@@ -339,11 +374,12 @@ class Call:
     async def run(self, srv):
         bot = await asyncio.to_thread(srv.bot, self.bot)
         join = await asyncio.to_thread(srv.api, "POST", f"/api/threads/{bot['threadId']}/voice")
-        room = rtc.Room()
+        room = self.room = rtc.Room()
 
         @room.on("participant_attributes_changed")
         def _attrs(ch, p):
             if "lk.agent.state" in ch:
+                self.agent = p.identity
                 self.state = ch["lk.agent.state"]
                 self.states.append((round(self.now(), 2), self.state))
             if "acorn.activity" in ch:
@@ -408,7 +444,7 @@ class Call:
     def measure(self):
         m = {"pickup": self.pickup and round(self.pickup, 2), "latency": [], "stop": []}
         for i, s in enumerate(self.said):
-            if s["kind"] == "sound" or "end" not in s: continue
+            if s["kind"] in ("sound", "near", "other") or "end" not in s: continue
             nxt = self.said[i + 1]["start"] if i + 1 < len(self.said) else 1e9
             first = [x for x in self.agent_starts if s["end"] - 0.05 < x < nxt + 0.5]
             if first: m["latency"].append(round(first[0] - s["end"], 2))
@@ -432,7 +468,8 @@ class Call:
 
     def transcript(self):
         rows = [(l["start"], l["who"].upper() + ": " + l["text"]) for l in self.lines if l["who"] == "bot"]
-        rows += [(s["start"], ("USER" if s["kind"] != "barge" else "USER (talking over the bot)") + ": " + s["text"]) for s in self.said]
+        who = {"barge": "USER (talking over the bot)", "near": "USER (not to the bot)", "other": "SOMEBODY ELSE (not to the bot)"}
+        rows += [(s["start"], who.get(s["kind"], "USER") + ": " + s["text"]) for s in self.said]
         if self.task_over: rows.append((self.task_over, "-- background work finished --"))
         return "\n".join(f"[{t:5.1f}s] {x}" for t, x in sorted(rows))
 
@@ -495,10 +532,20 @@ async def main():
     p.add_argument("--port", type=int, default=7790)
     p.add_argument("--server", help="acorn binary (default: build this checkout)")
     p.add_argument("--out", default="")
+    p.add_argument("--bot", help="the name of every bot (else a different one for each call)")
     p.add_argument("--real", action="store_true", help="use ElevenLabs itself (costs credits)")
+    p.add_argument("--free", action="store_true", help="Piper speaks as the caller: no ElevenLabs key, no credits")
     p.add_argument("--no-judge", action="store_true")
     a = p.parse_args()
-    a.or_key, a.el_key = open(a.openrouter_key_file).read().strip(), open(a.elevenlabs_key_file).read().strip()
+    global FREE
+    FREE = a.free
+    if a.bot:
+        NAMES[:] = [a.bot]
+    a.or_key, a.el_key = open(a.openrouter_key_file).read().strip(), open(a.elevenlabs_key_file).read().strip() if a.elevenlabs_key_file else ""
+    if not a.el_key and (a.real or not FREE):
+        sys.exit("Give an ElevenLabs key, or --free for a caller without one.")
+    if a.names == ["quiet"]:
+        a.names = list(QUIET)
     a.parallel = a.parallel or (2 if a.real else 6)
     before = spent(a.or_key)
     if before >= a.budget:
@@ -509,8 +556,12 @@ async def main():
     # All speech is made before the calls, one piece at a time (plan limits).
     for n in dict.fromkeys(names):
         for s in CALLS[n]["steps"]:
-            if s[0] in ("say", "answer", "barge", "sound"):
-                utterance(a.el_key, s[1], CALLS[n].get("voice", "en"))
+            if s[0] in SPOKEN and "{bot}" not in s[1]:
+                utterance(a.el_key, s[1], "other" if s[0] == "other" else CALLS[n].get("voice", "en"))
+    for i, n in enumerate(names):  # each call has a bot with a name of its own
+        for s in CALLS[n]["steps"]:
+            if s[0] in SPOKEN and "{bot}" in s[1]:
+                utterance(a.el_key, s[1].replace("{bot}", NAMES[i % len(NAMES)]), "other" if s[0] == "other" else CALLS[n].get("voice", "en"))
     started = time.time()
     standin = StandIn()
     if not a.real:
