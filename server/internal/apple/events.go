@@ -17,7 +17,7 @@ import (
 // user has set the trigger up.
 func (s *Service) Appointments(ctx context.Context, botID string, until time.Time) (deviceID string, out []appevents.Appointment, err error) {
 	if !slices.Contains(s.Grants(ctx, botID), Calendar) {
-		return "", nil, errorf("This bot may not use the calendar. Allow it in the settings of the bot, under Apple Data.")
+		return "", nil, errorf("This bot may not use the calendar. Allow it in the settings of the bot, under Access.")
 	}
 	return s.dates(ctx, botID, until)
 }

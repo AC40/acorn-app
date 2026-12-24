@@ -37,7 +37,7 @@
       "text": "Gemini CLI isn't signed in on the server.",
       "data": {
         "code": "agent_auth_required",
-        "hint": "Open Settings › Agents & API keys and sign in to Gemini CLI, or switch Fern to another brain."
+        "hint": "Open Settings › Brains and sign in to Gemini CLI, or switch Fern to another brain."
       }
     },
     {

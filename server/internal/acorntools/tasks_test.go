@@ -1,7 +1,9 @@
 package acorntools_test
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,31 @@ import (
 	"acorn/internal/store"
 	"acorn/internal/tools"
 )
+
+// Only a front session has tools for the work that runs in the chat.
+func TestWorkTools(t *testing.T) {
+	a, ctx := setup(t)
+	ada := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
+	has := func(ctx context.Context) bool {
+		ts, err := a.Tools.ToolsFor(ctx, ada.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(ts, func(x tools.Tool) bool { return x.Name == "work_read" })
+	}
+	front := tools.WithSide(ctx, tools.FrontID(1))
+	if has(ctx) || has(tools.WithSide(ctx, "some-side-chat")) || !has(front) {
+		t.Fatal("work tools in the wrong session")
+	}
+	ts, _ := a.Tools.ToolsFor(front, ada.ID)
+	c := tools.Call{BotID: ada.ID, SideID: tools.FrontID(1), Args: json.RawMessage("{}")}
+	if res, err := find(ts, "work_read").Handler(front, c); err != nil || !strings.Contains(text(res), "Nothing else runs") {
+		t.Fatalf("work_read: %v %v", res, err)
+	}
+	if res, err := find(ts, "work_stop").Handler(front, c); err != nil || !strings.Contains(text(res), "has ended") {
+		t.Fatalf("work_stop: %v %v", res, err)
+	}
+}
 
 func TestTaskTools(t *testing.T) {
 	a, ctx := setup(t)
@@ -84,6 +111,19 @@ func TestTaskTools(t *testing.T) {
 	}
 	if out := callErr(ts, "task_message", me, map[string]any{"taskId": id, "message": "and buses"}); !strings.Contains(out, "has your message") {
 		t.Fatalf("message by taskId: %s", out)
+	}
+
+	// One task without the list around it, as agents guess it.
+	if out := callErr(ts, "task_start", me, map[string]any{"title": "Alone", "prompt": "x"}); !strings.Contains(out, "Alone") {
+		t.Fatalf("one task: %s", out)
+	}
+	// Its own tasks out of the chat bring the chat along; not those for another bot, or when it says so.
+	start(map[string]any{"title": "Bare", "prompt": "x", "context": "none"}, map[string]any{"title": "Given", "prompt": "x", "bot": "@bob"})
+	all, _ = a.Store.Tasks(ctx, store.TaskFilter{OwnerID: ada.ID})
+	for _, x := range all {
+		if want := x.Title == "Compare trains" || x.Title == "Alone"; x.WithChat != want {
+			t.Errorf("%s: withChat %v", x.Title, x.WithChat)
+		}
 	}
 
 	// Another bot sees nothing of it.

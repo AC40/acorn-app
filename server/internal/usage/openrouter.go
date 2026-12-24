@@ -47,7 +47,7 @@ func (o *OpenRouterReader) Read(ctx context.Context) (Limits, error) {
 		return Limits{}, &ReadError{Msg: "Could not reach OpenRouter to read the balance.", HintText: "Check the server's internet connection.", Cause: err}
 	}
 	if status == 401 || status == 403 {
-		return Limits{}, &ReadError{Msg: "OpenRouter did not accept the API key.", HintText: "Check the key in Settings › Agents and keys.", Cause: fmt.Errorf("status %d", status)}
+		return Limits{}, &ReadError{Msg: "OpenRouter did not accept the API key.", HintText: "Check the key in Settings › Brains.", Cause: fmt.Errorf("status %d", status)}
 	}
 	if status != 200 {
 		return Limits{}, &ReadError{Msg: "OpenRouter could not report the balance right now.", HintText: "Try again in a few minutes.", Cause: fmt.Errorf("status %d", status)}

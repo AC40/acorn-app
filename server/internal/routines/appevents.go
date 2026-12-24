@@ -182,7 +182,7 @@ func (s *Service) checkEvents(ctx context.Context, r domain.Routine, t domain.Tr
 	if err != nil || cur.Event == nil || !appsources.SameSource(cur.Event, &c) {
 		return // changed or gone meanwhile
 	}
-	if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled || cur.Paused {
+	if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled || cur.Paused || s.featureOff(ctx, r) {
 		return
 	}
 	now := s.now()
@@ -335,7 +335,7 @@ func (s *Service) EventWebhook(ctx context.Context, triggerID string, req Webhoo
 	if err != nil {
 		return err
 	}
-	if !r.Enabled || t.Paused {
+	if !r.Enabled || t.Paused || s.featureOff(ctx, r) {
 		return nil // the app needs no error for it: it would switch the webhook off
 	}
 	now := s.now()

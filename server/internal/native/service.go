@@ -312,7 +312,7 @@ func (s *ProviderService) ProviderFor(ctx context.Context, id string) (Provider,
 		return nil, rec, err
 	}
 	if !ok || (rec.APIKey == "" && rec.Kind != KindOpenAICompatible) {
-		return nil, rec, &Error{Code: "provider_not_configured", Message: "The provider " + id + " has no API key.", Hint: "Add the key under Settings → Agents and keys.", Status: 409}
+		return nil, rec, &Error{Code: "provider_not_configured", Message: "The provider " + id + " has no API key.", Hint: "Add the key under Settings › Brains.", Status: 409}
 	}
 	if !rec.Enabled {
 		return nil, rec, &Error{Code: "provider_disabled", Message: "The provider " + rec.Name + " is turned off.", Status: 409}

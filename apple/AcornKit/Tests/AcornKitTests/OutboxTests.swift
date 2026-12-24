@@ -340,30 +340,4 @@ struct OutboxTests {
         #expect(d.quotes.count == 2 && d.quotes[0].comment == "c" && d.quotes[1].file?.lines == "line 2")
         #expect(try AcornJSON.decoder.decode(UserMessageData.self, from: Data("{}".utf8)).quotes.isEmpty)
     }
-
-    /// A background task whose files are still uploading survives an app quit
-    /// and starts once the server is reachable again.
-    @Test func backgroundTaskSurvivesRestartWhileUploading() async throws {
-        server.mode = .away
-        var (store, thread) = try await open()
-        store.outbox.backoff.base = 60
-        let file = try store.outbox.add(name: "spec.txt", mimeType: "text/plain", data: Data("abc".utf8))
-        let started = try await store.outbox.startTask(botId: "scout", threadId: thread.threadId, prompt: "check spec", title: nil, mentions: [], files: [file])
-        #expect(started == nil)
-        #expect(store.outbox.tasks.count == 1)
-        #expect(server.tasks.isEmpty)
-        store.stop()
-
-        (store, thread) = try await open()
-        #expect(store.outbox.tasks.count == 1)
-        store.outbox.removeLeftovers(keep: [])
-        #expect(store.outbox.data(of: file) != nil)
-        server.mode = .up
-        store.outbox.wake()
-        try await until("task sent") { store.outbox.tasks.isEmpty }
-        #expect(server.tasks.count == 1)
-        #expect(server.tasks.first?["prompt"] as? String == "check spec")
-        #expect(server.uploads == 1)
-        #expect(store.outbox.data(of: file) == nil)
-    }
 }

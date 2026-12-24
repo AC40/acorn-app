@@ -317,7 +317,7 @@ func (w *worker) tell(a domain.MailAccount, help, code string) {
 	if code == CodeAdminApproval {
 		title = "Mail: an administrator must approve Acorn"
 	}
-	_, _ = w.s.Notify.Notify(w.ctx, "", title, a.Address+": "+help+" You find it in Settings › Mail.", nil)
+	_, _ = w.s.Notify.Notify(w.ctx, "", title, a.Address+": "+help+" You find it in Settings › Connections.", nil)
 }
 
 // stay keeps the connection: it copies what is new, waits for news and runs

@@ -17,7 +17,7 @@ struct NoteMenuItems: View {
                 Button("Mark as Unread", systemImage: "envelope.badge") { app.run { try await $0.markNotificationsUnread([newest.id]) } }
             }
             Divider()
-            SnoozeMenu(target: .notes(notes.map(\.id)), until: notes.compactMap(\.snoozedUntil).filter { $0 > Date() }.max())
+            SnoozeMenu(target: SnoozeTarget(notes: notes.map(\.id)), until: notes.compactMap(\.snoozedUntil).filter { $0 > Date() }.max())
             Button("Delete", systemImage: "trash", role: .destructive) { app.requestDelete(.notes(notes)) }
         }
     }

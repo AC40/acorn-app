@@ -18,6 +18,7 @@ import (
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/store"
 	"acorn/internal/threads"
 	"acorn/internal/tools"
@@ -123,6 +124,14 @@ func (s *Service) Run(ctx context.Context) {
 	s.resumeNotes(ctx)
 	s.runCalendar(ctx) // returns when ctx ends
 	s.wg.Wait()
+}
+
+// on reports whether the user has meetings turned on.
+func (s *Service) on(ctx context.Context) bool { return features.On(ctx, s.Store, features.Meetings) }
+
+func errOff() error {
+	e := &features.OffError{Feature: features.Meetings}
+	return fault(409, "feature_off", e.Error(), e.Hint())
 }
 
 func (s *Service) runCtx() context.Context {

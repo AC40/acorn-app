@@ -43,7 +43,7 @@ public struct BotRow: View {
                     MutedMark(chatId: bot.id)
                     Spacer(minLength: 4)
                     TaskCountBadge(chatId: bot.id, style: style(AcornColor.accent, selected: .secondary))
-                    ChatRowTime(chatId: bot.id, at: bot.lastActivityAt, number: number).font(.acornMicro)
+                    ChatRowTime(at: bot.lastActivityAt, number: number).font(.acornMicro)
                         .foregroundStyle(style(number != nil || (unread > 0 && !quiet) ? AcornColor.accent : AcornColor.inkTertiary, selected: .secondary))
                 }
                 HStack(alignment: .top, spacing: 6) {
@@ -84,7 +84,7 @@ public struct BotRow: View {
                     MutedMark(chatId: bot.id)
                     Spacer(minLength: 4)
                     TaskCountBadge(chatId: bot.id)
-                    ChatRowTime(chatId: bot.id, at: bot.lastActivityAt).font(.acornCaption)
+                    ChatRowTime(at: bot.lastActivityAt).font(.acornCaption)
                         .foregroundStyle(unread > 0 && !quiet ? AcornColor.accent : AcornColor.inkTertiary)
                 }
                 HStack(alignment: .top, spacing: 8) {
@@ -119,8 +119,8 @@ public struct BotRow: View {
         .accessibilityIdentifier("bot.\(bot.handle)")
     }
 
-    /// Muted or snoozed: its count is grey.
-    private var quiet: Bool { store.isMuted(bot.id) || store.isSnoozed(bot.id) }
+    /// Muted: its count is grey.
+    private var quiet: Bool { store.isMuted(bot.id) }
 
     private func accessibilitySummary(pending: Int, unread: Int) -> String {
         var parts = [bot.name]
@@ -132,7 +132,6 @@ public struct BotRow: View {
         if pending > 0 { parts.append(pending == 1 ? "1 approval waiting" : "\(pending) approvals waiting") }
         else if unread > 0 { parts.append(unread == 1 ? "1 unread" : "\(unread) unread") }
         if store.isMuted(bot.id) { parts.append("muted") }
-        if store.isSnoozed(bot.id), let until = store.chatList.place(bot.id).snoozedUntil { parts.append("snoozed until \(SnoozeText.end(until))") }
         return parts.joined(separator: ", ")
     }
 

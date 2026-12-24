@@ -49,11 +49,13 @@ struct NotificationSettings: View {
             }
             .disabled(!prefs.enabled)
 
-            SettingsGroup(footer: "To turn off notifications for one bot, open the bot's settings.") {
+            SettingsGroup(footer: "One bot can be quiet too: in its own settings, under Profile.") {
                 SettingsRow(title: Self.badgeTitle, subtitle: "The number of open approvals and unread notes.") {
                     toggle(Self.badgeTitle, $prefs.badge, id: "badge")
                 }
             }
+
+            BotsWithOwn(what: .notifications)
 
             #if os(iOS)
             LiveActivitySetting()
@@ -79,7 +81,7 @@ struct NotificationSettings: View {
         HStack(spacing: Space.m) {
             SymbolTile("bell.slash.fill", tint: AcornColor.amber)
             Text(access.status == .denied
-                 ? "\(Self.system) blocks notifications from Acorn. Allow them in System Settings."
+                 ? "\(Self.system) blocks notifications from Acorn. Allow them in \(Self.settings)."
                  : "Acorn needs your permission to show notifications.")
                 .font(.acornCallout).foregroundStyle(AcornColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -101,11 +103,13 @@ struct NotificationSettings: View {
     static let system = "macOS"
     static let badgeTitle = "Badge on the Dock icon"
     static let openTitle = "Open System Settings"
+    static let settings = "System Settings"
     static let becameActive = NSApplication.didBecomeActiveNotification
     #else
     static let system = "iOS"
     static let badgeTitle = "Badge on the app icon"
     static let openTitle = "Open Settings"
+    static let settings = "the Settings app"
     static let becameActive = UIApplication.didBecomeActiveNotification
     #endif
 }
@@ -125,6 +129,7 @@ struct BotNotificationsGroup: View {
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("bot.notifications")
             }
+            BotOwnNote(what: .notifications, bot: bot)
         }
     }
 }

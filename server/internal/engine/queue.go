@@ -68,6 +68,9 @@ func (a *actor) canSteerLocked() bool {
 
 // saveOrder stores the order of the queue, so a restart keeps it.
 func (a *actor) saveOrder(ctx context.Context) {
+	if a.side != "" {
+		return // the order that is kept is that of the chat
+	}
 	if a.taskID != "" {
 		return // a task takes what waits in its thread, in order
 	}
@@ -118,7 +121,7 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 	if err != nil {
 		return domain.Item{}, err
 	}
-	a := e.existingActor(botID)
+	a := e.queueActor(botID, itemID)
 	if a == nil {
 		return domain.Item{}, ErrNotQueued
 	}
@@ -153,7 +156,7 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 // SendQueuedNow puts a waiting message first and stops the running turn
 // (as Stop does), so it runs next. stopped says whether a turn was stopped.
 func (e *Engine) SendQueuedNow(ctx context.Context, botID, itemID string) (bool, error) {
-	a := e.existingActor(botID)
+	a := e.queueActor(botID, itemID)
 	if a == nil {
 		return false, ErrNotQueued
 	}
@@ -226,7 +229,7 @@ func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.
 	if err != nil {
 		return domain.Item{}, "", err
 	}
-	a := e.existingActor(botID)
+	a := e.queueActor(botID, itemID)
 	if a == nil {
 		return domain.Item{}, "", ErrNotQueued
 	}

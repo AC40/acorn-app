@@ -30,7 +30,7 @@ func (p *Provider) skillTools() []tools.Tool {
 					return tools.Result{}, err
 				}
 				if len(list) == 0 {
-					return tools.Text("No skills are installed. The user adds them in Settings › Skills, or you can save one with skill_create."), nil
+					return tools.Text("No skills are installed. The user adds them in Library › Skills, or you can save one with skill_create."), nil
 				}
 				out := make([]map[string]string, 0, len(list))
 				for _, s := range list {

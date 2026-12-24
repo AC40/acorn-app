@@ -1,54 +1,49 @@
 import SwiftUI
 
 public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case profile, brain, instructions, memory, chief, routines, connections, permissions, secrets, apple, computer
+    case profile, brain, instructions, memory, access, permissions, routines, chief
     public var id: String { rawValue }
+
+    /// The groups of the list: who it is, what it may do, what it does by itself.
+    static let groups: [(title: String, sections: [BotSettingsSection])] = [
+        ("Who it is", [.profile, .brain, .instructions, .memory]),
+        ("What it may do", [.access, .permissions]),
+        ("What it does by itself", [.routines, .chief]),
+    ]
 
     var title: String {
         switch self {
-        case .profile: return "Profile"
-        case .brain: return "Brain"
-        case .instructions: return "Instructions"
-        case .memory: return "Memory"
-        case .chief: return "Chief of Staff"
-        case .routines: return "Routines"
-        case .connections: return "Connections"
-        case .permissions: return "Permissions & Approvals"
-        case .secrets: return "Secrets"
-        case .apple: return "Apple Data"
-        case .computer: return "Computer"
+        case .profile: "Profile"
+        case .brain: "Brain"
+        case .instructions: "Instructions"
+        case .memory: "Memory"
+        case .access: "Access"
+        case .permissions: "Approvals"
+        case .routines: "Routines"
+        case .chief: "Chief of Staff"
         }
     }
 
     var symbol: String {
         switch self {
-        case .profile: return "person.crop.circle"
-        case .brain: return "brain"
-        case .instructions: return "text.quote"
-        case .memory: return "books.vertical"
-        case .chief: return "briefcase"
-        case .routines: return "clock.arrow.circlepath"
-        case .connections: return "puzzlepiece.extension"
-        case .permissions: return "checkmark.shield"
-        case .secrets: return "key"
-        case .apple: return "calendar.badge.checkmark"
-        case .computer: return "desktopcomputer"
+        case .profile: "person.crop.circle"
+        case .brain: "brain"
+        case .instructions: "text.quote"
+        case .memory: "books.vertical"
+        case .access: "person.badge.key"
+        case .permissions: "checkmark.shield"
+        case .routines: "clock.arrow.circlepath"
+        case .chief: "briefcase"
         }
     }
 
     var tint: Color {
         switch self {
-        case .profile: return AcornColor.accent
-        case .brain: return AcornColor.plum
-        case .instructions: return AcornColor.sky
-        case .memory: return AcornColor.moss
-        case .chief: return AcornColor.moss
-        case .routines: return AcornColor.sky
-        case .connections: return AcornColor.plum
-        case .permissions: return AcornColor.amber
-        case .secrets: return AcornColor.amber
-        case .apple: return AcornColor.sky
-        case .computer: return AcornColor.inkSecondary
+        case .profile: AcornColor.accent
+        case .brain: AcornColor.plum
+        case .instructions, .routines: AcornColor.sky
+        case .memory, .access, .chief: AcornColor.moss
+        case .permissions: AcornColor.amber
         }
     }
 }
@@ -76,6 +71,10 @@ public struct BotSettingsView: View {
 
     public var body: some View {
         page
+            #if os(macOS)
+            .onChange(of: app.botSettings?.section) { _, asked in if let asked { section = asked } }
+            .onChange(of: section) { app.botSettings?.section = section }
+            #endif
             .confirmsDelete($confirmDelete, onDelete: { dismiss() })
             .undoToasts()
     }
@@ -98,8 +97,17 @@ public struct BotSettingsView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 10)
-                    List(BotSettingsSection.allCases, selection: Binding(get: { section }, set: { if let s = $0 { section = s } })) { s in
-                        SidebarLabel(title: s.title, symbol: s.symbol, tint: s.tint, isSelected: s == section).sidebarText().tag(s)
+                    List(selection: Binding(get: { section }, set: { if let s = $0 { section = s } })) {
+                        ForEach(BotSettingsSection.groups, id: \.title) { group in
+                            Section {
+                                ForEach(group.sections.filter(store.shows)) { s in
+                                    SidebarLabel(title: s.title, symbol: s.symbol, tint: s.tint, isSelected: s == section).sidebarText().tag(s)
+                                        .accessibilityIdentifier("bot.page.\(s.rawValue)")
+                                }
+                            } header: {
+                                Text(group.title).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                            }
+                        }
                     }
                     .listStyle(.sidebar)
                     .scrollContentBackground(.hidden)
@@ -151,18 +159,20 @@ public struct BotSettingsView: View {
                         }
                     }
                     .listRowBackground(AcornColor.surface)
-                    Section {
-                        ForEach(BotSettingsSection.allCases) { s in
-                            NavigationLink(value: s) {
-                                HStack(spacing: 12) {
-                                    IconTile(symbol: s.symbol, tint: s.tint)
-                                    Text(s.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                    ForEach(BotSettingsSection.groups, id: \.title) { group in
+                        Section(group.title) {
+                            ForEach(group.sections.filter(store.shows)) { s in
+                                NavigationLink(value: s) {
+                                    HStack(spacing: 12) {
+                                        IconTile(symbol: s.symbol, tint: s.tint)
+                                        Text(s.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                                    }
+                                    .padding(.vertical, 2)
                                 }
-                                .padding(.vertical, 2)
                             }
                         }
+                        .listRowBackground(AcornColor.surface)
                     }
-                    .listRowBackground(AcornColor.surface)
                     Section {
                         Button("Delete Bot", role: .destructive) { delete(bot) }
                             .font(.acornBody).foregroundStyle(AcornColor.rust)
@@ -200,12 +210,9 @@ struct BotSettingsSectionView: View {
         case .instructions: BotInstructionsSection(bot: bot)
         case .memory: MemoryListView(botId: bot.id)
         case .chief: BotChiefSection(bot: bot)
-        case .routines: RoutinesView(botId: bot.id)
-        case .connections: BotConnectionsSection(bot: bot)
+        case .routines: FeatureGate(item: .routines) { RoutinesView(botId: bot.id) }
+        case .access: BotAccessSection(bot: bot)
         case .permissions: BotPermissionsSection(bot: bot)
-        case .secrets: BotSecretsSection(bot: bot)
-        case .apple: BotAppleSection(bot: bot)
-        case .computer: BotComputerSection(bot: bot)
         }
     }
 }
@@ -266,7 +273,7 @@ struct BotProfileSection: View {
                 }
             }
             if let error = saver.error { ErrorMessageView(error) { save(closing: false) } }
-            BotVoiceGroup(bot: bot)
+            if store.has(.voice) { BotVoiceGroup(bot: bot) }
             BotNotificationsGroup(bot: bot)
         }
         .autosaves(draft, save: save)
@@ -329,78 +336,6 @@ struct BotBrainSection: View {
     }
 }
 
-struct BotConnectionsSection: View {
-    var bot: Bot
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Which connections this bot may use.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-            SettingsGroup {
-                if store.connections.isEmpty {
-                    Text("No connections yet. Add them in Connections.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12)
-                }
-                ForEach(Array(store.connections.enumerated()), id: \.element.id) { idx, c in
-                    if idx > 0 { RowDivider(inset: 52) }
-                    HStack(spacing: 12) {
-                        ConnectionIcon(c, size: 28)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(c.name).font(.acornBody)
-                            Text("\(c.tools.count) tools · \(c.status.label)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                        }
-                        Spacer()
-                        Toggle(c.name, isOn: Binding(get: { bot.connectionIds.contains(c.id) }, set: { on in
-                            let ids = on ? bot.connectionIds + [c.id] : bot.connectionIds.filter { $0 != c.id }
-                            Task { do { try await store.updateBot(bot.id, BotPatch(connectionIds: ids)) } catch { store.report(error) } }
-                        }))
-                        .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                        .accessibilityLabel(c.name)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                }
-            }
-            BotMailGroup(bot: bot)
-        }
-        .task { await store.refreshConnections() }
-    }
-}
-
-struct BotSecretsSection: View {
-    var bot: Bot
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Secrets this bot may use by name. It never sees the values.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-            SettingsGroup {
-                Toggle(isOn: Binding(get: { bot.secretIds == nil }, set: { all in
-                    Task { do { try await store.updateBot(bot.id, BotPatch(secretIds: .some(all ? nil : []))) } catch { store.report(error) } }
-                })) { Text("All secrets").font(.acornBody).frame(maxWidth: .infinity, alignment: .leading) }
-                    .toggleStyle(.switch).tint(AcornColor.moss)
-                    .padding(12)
-                if let ids = bot.secretIds {
-                    ForEach(store.secrets) { s in
-                        RowDivider()
-                        Toggle(isOn: Binding(get: { ids.contains(s.id) }, set: { on in
-                            let next = on ? ids + [s.id] : ids.filter { $0 != s.id }
-                            Task { do { try await store.updateBot(bot.id, BotPatch(secretIds: .some(next))) } catch { store.report(error) } }
-                        })) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(s.name).font(.acornMono)
-                                if !s.label.isEmpty { Text(s.label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .toggleStyle(.switch).tint(AcornColor.moss)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                    }
-                }
-            }
-        }
-        .task { await store.refreshSecrets() }
-    }
-}
-
 struct BotPermissionsSection: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
@@ -419,31 +354,8 @@ struct BotPermissionsSection: View {
                 // All three as high as the highest.
                 .fixedSize(horizontal: false, vertical: true)
             }
-            SettingsGroup("Abilities") {
-                permissionToggle("Run commands", "terminal", \.shell, "Use a shell on its computer on the server.")
-                RowDivider(inset: 52)
-                permissionToggle("Use the internet", "globe", \.network, "Use web fetch tools. With Run commands on, the shell can still reach the network.")
-                RowDivider(inset: 52)
-                permissionToggle("Talk to other bots", "bubble.left.and.bubble.right", \.messageBots, "Send and answer messages between bots.")
-                RowDivider(inset: 52)
-                permissionToggle("Manage bots", "person.2.badge.gearshape", \.manageBots, "Create, change and delete other bots.")
-                RowDivider(inset: 52)
-                permissionToggle("Use your computer", "desktopcomputer", \.useComputer, "Control a Mac that allows it (always asks first).")
-            }
             RulesEditor(botId: bot.id)
             DecisionsRow(botId: bot.id)
-        }
-    }
-
-    func permissionToggle(_ title: String, _ icon: String, _ key: WritableKeyPath<BotPermissions, Bool>, _ detail: String) -> some View {
-        SettingsRow(icon: icon, title: title, subtitle: detail) {
-            Toggle(title, isOn: Binding(get: { bot.permissions[keyPath: key] }, set: { v in
-                var p = bot.permissions
-                p[keyPath: key] = v
-                Task { do { try await store.updateBot(bot.id, BotPatch(permissions: p)) } catch { store.report(error) } }
-            }))
-            .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-            .accessibilityLabel(title)
         }
     }
 }
@@ -456,7 +368,7 @@ struct PresetCard: View {
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(selected ? AcornColor.accent : AcornColor.inkSecondary)
+                Image(systemName: icon).font(.system(size: 18)).frame(height: 22).foregroundStyle(selected ? AcornColor.accent : AcornColor.inkSecondary)
                 // Three cards side by side: a word is made smaller, never broken.
                 Text(title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                     .lineLimit(1).minimumScaleFactor(0.6)
@@ -508,21 +420,34 @@ public struct RulesEditor: View {
     }
 
     public var body: some View {
-        let rules = store.rules.filter { botId == nil || $0.botId == nil || $0.botId == botId }
-        SettingsGroup("Rules", footer: "Rules are checked before the preset. \"Always allow\" on an approval adds a rule here.") {
+        let shared = store.rules.filter { $0.botId == nil }
+        VStack(alignment: .leading, spacing: 22) {
+            if let botId {
+                group("Rules only for \(store.bot(botId)?.name ?? "this bot")", store.rules.filter { $0.botId == botId }, footer: "Rules come before the setting above. “Always allow” on an approval adds one here.", adds: true)
+                if !shared.isEmpty { group("Rules for all bots", shared, footer: "They count here too. A change here changes them for every bot.", adds: false) }
+            } else {
+                group("Rules", store.rules, footer: "Rules come before the level of a bot. “Always allow” on an approval adds one here.", adds: true)
+            }
+        }
+        .task { await store.loadRules() }
+        .sheet(item: $editing) { req in RuleSheet(rule: req.rule, botId: req.rule.map(\.botId) ?? botId) }
+    }
+
+    private func group(_ title: String, _ rules: [ApprovalRule], footer: String, adds: Bool) -> some View {
+        SettingsGroup(title, footer: footer) {
             if rules.isEmpty {
                 Text("No rules yet.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12)
             }
             ForEach(Array(rules.enumerated()), id: \.element.id) { idx, rule in
                 if idx > 0 { RowDivider(inset: 48) }
-                Button { editing = RuleEditRequest(rule: rule) } label: { RuleRow(rule: rule, showsScope: botId == nil || rule.botId == nil) }
+                Button { editing = RuleEditRequest(rule: rule) } label: { RuleRow(rule: rule, showsScope: botId == nil) }
                     .buttonStyle(.acornRow)
             }
-            RowDivider(inset: 0)
-            AddRow("Add Rule") { editing = RuleEditRequest(rule: nil) }
+            if adds {
+                RowDivider(inset: 0)
+                AddRow("Add Rule") { editing = RuleEditRequest(rule: nil) }
+            }
         }
-        .task { await store.loadRules() }
-        .sheet(item: $editing) { req in RuleSheet(rule: req.rule, botId: req.rule?.botId ?? botId) }
     }
 }
 
@@ -541,8 +466,10 @@ struct RuleRow: View {
                 .background(color.opacity(0.12), in: Capsule())
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.description.isEmpty ? humanMatch : rule.description).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
-                Text(details.joined(separator: " · "))
-                    .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
+                if !details.isEmpty {
+                    Text(details.joined(separator: " · "))
+                        .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
+                }
             }
             Spacer()
         }
@@ -655,41 +582,6 @@ struct RuleSheet: View {
         Task {
             do { try await store.saveRule(id: rule?.id, input); dismiss() } catch { self.error = AcornError.from(error) }
         }
-    }
-}
-
-struct BotComputerSection: View {
-    var bot: Bot
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "server.rack").font(.system(size: 20)).foregroundStyle(AcornColor.accent)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Its own computer").font(.acornHeadline)
-                    Text("\(bot.name) has a home folder on the server with a shell, files and the tools it installs. That's where it works, day and night.")
-                        .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .acornCard()
-            SettingsGroup("Your devices", footer: "A bot can only use a Mac that has \"Let bots use this Mac\" on, and only with the \"Use your computer\" permission. Every action goes through approvals.") {
-                SettingsRow(icon: "desktopcomputer", title: "Use your computer", subtitle: bot.permissions.useComputer ? "Allowed" : "Not allowed") {
-                    Toggle("Use your computer", isOn: Binding(get: { bot.permissions.useComputer }, set: { v in
-                        var p = bot.permissions
-                        p.useComputer = v
-                        Task { do { try await store.updateBot(bot.id, BotPatch(permissions: p)) } catch { store.report(error) } }
-                    }))
-                    .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                }
-                ForEach(store.devices.filter { $0.computer?.enabled == true }) { d in
-                    RowDivider(inset: 52)
-                    SettingsRow(icon: "laptopcomputer", iconTint: AcornColor.moss, title: d.name, subtitle: d.online ? "Online · offers its screen" : "Offline")
-                }
-            }
-        }
-        .task { await store.refreshDevices() }
     }
 }
 

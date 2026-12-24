@@ -18,12 +18,12 @@ public enum AppMenu: String, CaseIterable, Sendable {
         case .file: [[.newBot, .newGroup, .quickMessage], [.joinCall, .recordCall], [.openWindow]]
         case .find: [[.find, .findNext, .findPrevious], [.searchMessages]]
         case .view: [[.sidebar, .details, .unreadOnly], [.toolCalls, .theme], [.textLarger, .textSmaller, .textNormal], [.reconnect]]
-        case .go: [[.back, .forward], [.palette], [.inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage, .connections, .secrets],
+        case .go: [[.back, .forward], [.palette], [.inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage], [.connections, .secrets],
                    [.nextBot, .previousBot, .nextUnread]]
-        case .message: [[.focusMessage, .reply], [.attach, .captureWindow, .captureArea], [.dictate, .voice, .background],
+        case .message: [[.focusMessage, .reply], [.attach, .captureWindow, .captureArea], [.dictate, .voice],
                         [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued, .sendQueuedNow]]
         case .bot: [[.botSettings, .memory, .openWork], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
-                    [.markUnread, .pinChat, .muteChat, .snoozeChat, .hideChat], [.renameChat, .duplicateBot]]
+                    [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot]]
         // The buttons on an approval card. They are keys, not menu items.
         case .approvals: [[.approve, .allowAlways, .deny, .denyWithNote]]
         }
@@ -107,6 +107,8 @@ public struct MenuState: Equatable, Sendable {
     public var chat: ChatFacts?
     /// What can run now: the same answer the keys and the palette get.
     public var enabled: Set<AppAction> = []
+    /// Parts of Acorn that are turned off.
+    public var off: Set<Feature> = []
     public var showsDetails = true
     public var showsSidebar = true
     public var unreadOnly = false
@@ -119,6 +121,7 @@ public struct MenuState: Equatable, Sendable {
         bots = list.visibleChats.prefix(9).map { .init(id: $0.id, name: $0.name) }
         chat = app.store.flatMap { store in app.currentChat.map { ChatFacts($0, in: store) } }
         enabled = Set(AppAction.allCases.filter(app.canPerform))
+        off = Set(Feature.allCases.filter { app.store?.has($0) == false })
         showsDetails = app.detailsShow
         self.showsSidebar = showsSidebar
         unreadOnly = list.chatPrefs.unreadOnly
@@ -221,14 +224,25 @@ public struct AcornCommands: Commands {
 
 /// The groups of a menu, with a line between them.
 private struct MenuGroups: View {
+    @FocusedValue(\.acornMenu) private var focused
     var app: AppModel
     var menu: AppMenu
 
     var body: some View {
-        ForEach(Array(menu.groups.enumerated()), id: \.offset) { i, actions in
+        let state = MenuState.current(focused, app: app)
+        ForEach(Array(menu.groups.filter { $0.contains { $0.isInMenus(state) } }.enumerated()), id: \.offset) { i, actions in
             if i > 0 { Divider() }
             MenuItems(app: app, actions: actions)
         }
+    }
+}
+
+private extension AppAction {
+    /// An action of a feature that is off is no gray item: it is not there.
+    func isInMenus(_ menu: MenuState?) -> Bool {
+        guard worksHere else { return false }
+        guard let feature, let menu, menu.off.contains(feature) else { return true }
+        return menu.enabled.contains(self)
     }
 }
 
@@ -242,7 +256,7 @@ private struct MenuItems: View {
 
     var body: some View {
         let menu = MenuState.current(focused, app: app)
-        ForEach(actions.filter(\.worksHere)) { action in
+        ForEach(actions.filter { $0.isInMenus(menu) }) { action in
             Button(menu?.title(action) ?? action.title(for: nil)) { app.performFromMenu(action) }
                 .keyboardShortcut(custom.combo(for: action)?.keyboardShortcut)
                 .disabled(!enabled(action, menu))
@@ -365,8 +379,6 @@ struct ChatMenuItems: View {
         }
         item(.muteChat)
         if store.supportsChatList {
-            let place = store.chatList.place(chat.id)
-            SnoozeMenu(target: .chat(chat.id), until: place.isSnoozed() ? place.snoozedUntil : nil)
             Divider()
             MoveChatMenu(chat: chat)
             item(.hideChat)
@@ -425,7 +437,6 @@ extension AppModel {
         case .markUnread: if facts.isUnread { markRead(chat) } else { markUnread(chat) }
         case .muteChat: setMuted(chat.id, !facts.isMuted)
         case .hideChat: setHidden(chat.id, !facts.isHidden)
-        case .snoozeChat: snoozing = .chat(chat.id)
         case .renameChat: renamingChat = chat.id
         case .openWindow: openChatWindow?(chat.id)
         case .botSettings:

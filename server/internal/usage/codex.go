@@ -52,7 +52,7 @@ type codexSnapshot struct {
 func (c *CodexReader) Read(ctx context.Context) (Limits, error) {
 	auth, err := os.ReadFile(filepath.Join(c.Home, ".codex", "auth.json"))
 	if err != nil {
-		return Limits{}, &ReadError{Msg: "Codex is not signed in on the server.", HintText: "Sign in to Codex in Settings › Agents and keys."}
+		return Limits{}, &ReadError{Msg: "Codex is not signed in on the server.", HintText: "Sign in to Codex in Settings › Brains."}
 	}
 	var a struct {
 		APIKey *string `json:"OPENAI_API_KEY"`
@@ -66,7 +66,7 @@ func (c *CodexReader) Read(ctx context.Context) (Limits, error) {
 		if a.APIKey != nil && *a.APIKey != "" {
 			return Limits{Status: "not_reported", Hint: ptr("Codex runs with an API key here, which has no plan limits.")}, nil
 		}
-		return Limits{}, &ReadError{Msg: "Codex is not signed in on the server.", HintText: "Sign in to Codex in Settings › Agents and keys."}
+		return Limits{}, &ReadError{Msg: "Codex is not signed in on the server.", HintText: "Sign in to Codex in Settings › Brains."}
 	}
 	var snap codexSnapshot
 	if c.Bin != "" {
@@ -150,7 +150,7 @@ func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 	}
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
-		return codexSnapshot{}, &ReadError{Msg: "Could not start Codex to read the limits.", HintText: "Reinstall Codex in Settings › Agents and keys.", Cause: err}
+		return codexSnapshot{}, &ReadError{Msg: "Could not start Codex to read the limits.", HintText: "Reinstall Codex in Settings › Brains.", Cause: err}
 	}
 	defer func() {
 		_ = in.Close()
@@ -187,7 +187,7 @@ func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 		if m.Error != nil {
 			msg := strings.ToLower(m.Error.Message)
 			if strings.Contains(msg, "auth") || strings.Contains(msg, "login") || strings.Contains(msg, "sign") {
-				return codexSnapshot{}, &ReadError{Msg: "Codex did not accept the stored sign-in.", HintText: "Sign in to Codex again in Settings › Agents and keys.", Cause: errors.New(m.Error.Message)}
+				return codexSnapshot{}, &ReadError{Msg: "Codex did not accept the stored sign-in.", HintText: "Sign in to Codex again in Settings › Brains.", Cause: errors.New(m.Error.Message)}
 			}
 			return codexSnapshot{}, &ReadError{Msg: "Codex could not report the limits right now.", HintText: "Try again in a few minutes.", Cause: errors.New(m.Error.Message)}
 		}

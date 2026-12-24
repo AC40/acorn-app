@@ -123,14 +123,16 @@ struct Composer: View {
     private var inTask: Bool { task != nil }
     /// A thread that is not a bot's own chat.
     private var limited: Bool { inGroup || inTask || side != nil }
-    /// The message can run beside the chat instead of in it.
-    private var canBackground: Bool { !limited && editing == nil && store.tasksSupported && canSend }
+    private var canCall: Bool { voiceModeView != nil && !limited && store.has(.voice) }
     /// Whose files `@` lists: the bot's, in a group the lead's.
     private var fileBotId: String { task?.workerId ?? side?.botId ?? group?.memberIds.first ?? bot.id }
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// Files may still be on their way to the server: the message waits for
     /// them, the user does not.
     private var canSend: Bool { current.canSend && attached.reading == 0 }
+
+    /// Nothing to send: the main button starts a call, where the bot takes one.
+    private var offersVoice: Bool { canCall && editing == nil && !canSend && attached.reading == 0 }
 
     /// The answer a suggestion would follow, nil when none is wanted.
     private var answer: Item? {
@@ -151,7 +153,7 @@ struct Composer: View {
         if side != nil { return busy ? "Ask more. It is read next…" : "Ask \(bot.name) on the side…" }
         guard busy else { return "Message \(bot.name)…" }
         switch primary {
-        case .queue: return "Queue a message for \(bot.name)…"
+        case .queue: return inGroup ? "Queue a message for \(bot.name)…" : "Message \(bot.name)…"
         case .steer: return "Tell \(bot.name) while it works…"
         case .now: return "Message \(bot.name) now…"
         }
@@ -335,7 +337,6 @@ struct Composer: View {
         }
         .onChange(of: focus?.composerFocus) { focusField() }
         .hostsDictation(dictation, chat: bot.id, token: app.composerDictateToken) { if takesCommands { toggleDictation() } }
-        .onChange(of: app.composerBackgroundToken) { if takesCommands { runInBackground() } }
         .onChange(of: app.editQueuedToken) {
             if takesCommands, let last = thread.queued.last { beginEdit(last) }
         }
@@ -350,7 +351,7 @@ struct Composer: View {
             }
         }
         .onChange(of: app.composerAttachToken) { if takesCommands { showsFileImporter = true } }
-        .onChange(of: app.composerVoiceToken) { if takesCommands, voiceModeView != nil { showsVoice = true } }
+        .onChange(of: app.composerVoiceToken) { if takesCommands, canCall { showsVoice = true } }
         .onChange(of: text) { old, new in
             #if os(iOS)
             // The field says only what it holds now, so a long paste is
@@ -628,28 +629,14 @@ struct Composer: View {
         HStack(spacing: 6) {
             attachMenu
             if !limited {
-                brainButton { BrainChipLabel(brain: shownBrain) }
+                brainButton { BrainChipLabel(brain: shownBrain, height: textScaled(28)) }
                 ContextRing(bot: bot)
             }
             Spacer(minLength: 4)
             if escapeArmed != nil, !text.isEmpty {
                 Text("Esc again to stop").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.rust).lineLimit(1).fixedSize()
             }
-            if canBackground {
-                Button(action: runInBackground) { Image(systemName: "square.stack.3d.up") }
-                    .buttonStyle(.acornIcon(size: 30))
-                    .help(AppAction.background.hint("Run in background. The chat stays free"))
-                    .accessibilityLabel("Run in background")
-                    .accessibilityIdentifier("composer.background")
-                    .transition(.pop)
-            }
-            DictateButton(isOn: dictation.isOn, action: toggleDictation)
-            if voiceModeView != nil && !limited {
-                Button { showsVoice = true } label: { Image(systemName: "waveform") }
-                    .buttonStyle(.acornIcon(size: 30))
-                    .help(AppAction.voice.hint("Voice mode"))
-                    .accessibilityLabel("Voice mode")
-            }
+            if store.has(.voice) || dictation.isOn { DictateButton(isOn: dictation.isOn, action: toggleDictation) }
             if busy && !canSend {
                 Button(action: stop) {
                     Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold))
@@ -661,6 +648,18 @@ struct Composer: View {
                 .keyboardShortcut(AppAction.stop.combo?.keyboardShortcut)
                 .help(AppAction.stop.hint("Stop"))
                 .accessibilityLabel("Stop")
+                .transition(.pop)
+            } else if offersVoice {
+                Button { showsVoice = true } label: {
+                    Image(systemName: "waveform").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(AcornColor.onAccent)
+                        .frame(width: textScaled(30), height: textScaled(30))
+                        .background(AcornColor.accent, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(AppAction.voice.hint("Voice mode"))
+                .accessibilityLabel("Voice mode")
+                .accessibilityIdentifier("composer.voice")
                 .transition(.pop)
             } else {
                 if busy && editing == nil && !inTask && side == nil && escapeArmed == nil {
@@ -691,7 +690,7 @@ struct Composer: View {
             }
         }
         .animation(Motion.quick, value: busy)
-        .animation(Motion.quick, value: canBackground)
+        .animation(Motion.quick, value: offersVoice)
     }
 
     private var sendHelp: String {
@@ -899,7 +898,7 @@ struct Composer: View {
                                 .accessibilityIdentifier("composer.suggestion")
                         }
                         if !limited { ContextRing(bot: bot) }
-                        DictateButton(isOn: dictation.isOn, action: toggleDictation)
+                        if store.has(.voice) || dictation.isOn { DictateButton(isOn: dictation.isOn, action: toggleDictation) }
                         if !limited { brainButton {
                             HStack(spacing: 3) {
                                 BrainSourceIcon(brain: shownBrain, size: 18)
@@ -954,10 +953,7 @@ struct Composer: View {
             .accessibilityIdentifier("composer.send")
             // While the bot works, a long press offers the other actions.
             .contextMenu {
-                if canBackground {
-                    Button(action: runInBackground) { Label("Run in Background", systemImage: "square.stack.3d.up") }
-                }
-                if busy && editing == nil && !inTask && side == nil {
+                if busy && editing == nil && !limited {
                     ForEach(BusyDelivery.allCases.filter { $0 != .steer || bot.status.canSteer }) { how in
                         Button { send(how) } label: { Label(how.title, systemImage: Self.symbol(for: how)) }
                     }
@@ -975,7 +971,7 @@ struct Composer: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Stop")
             .transition(.pop)
-        } else if voiceModeView != nil && !limited {
+        } else if offersVoice {
             Button { showsVoice = true } label: {
                 // The microphone in the field is dictation; this is a call.
                 Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))
@@ -1007,20 +1003,23 @@ struct Composer: View {
 
     static func symbol(for how: BusyDelivery) -> String {
         switch how {
-        case .queue: "text.append"
+        case .queue: "text.bubble"
         case .steer: "arrow.turn.down.right"
         case .now: "forward.end.fill"
         }
     }
 
+    /// The bot answers while it works: sending is nothing special then.
+    private var talks: Bool { primary == .queue && !limited }
+
     private var sendSymbol: String {
         if editing != nil { return "checkmark" }
-        return busy ? Self.symbol(for: primary) : "arrow.up"
+        return busy && !talks ? Self.symbol(for: primary) : "arrow.up"
     }
 
     private var sendLabel: String {
         if editing != nil { return "Save the change" }
-        guard busy else { return "Send" }
+        guard busy, !talks else { return "Send" }
         switch primary {
         case .queue: return "Queue message"
         case .steer: return "Steer: send while it works"
@@ -1233,12 +1232,11 @@ struct Composer: View {
             if !args.isEmpty, let brain = bestModel(args) { propose(brain) } else { showsPicker = true }
         case .effort:
             setEffort(args)
-        case .background: break // see `send`
         case .side: app.askSide(bot, args)
         case .compact: app.compactSession(bot)
         case .fresh: app.freshSession(bot)
         case .voice:
-            if voiceModeView != nil { showsVoice = true } else { fail("Voice mode isn't available in this app.") }
+            if canCall { showsVoice = true } else { fail("Voice mode isn't available in this app.") }
         case .dictate:
             toggleDictation()
         case .routine:
@@ -1328,10 +1326,6 @@ struct Composer: View {
         }
         // Acorn's own commands run here; anything else starting with "/" goes to the agent.
         if let (name, args) = ComposerTokens.slashCommand(in: text), let command = AcornCommand.named(name) {
-            if command == .background, !limited {
-                guard !args.isEmpty else { return fail("Write what to do after /background.") }
-                return startTask(args)
-            }
             clear()
             if !limited || builder.isAvailable(command) || command == .stop { run(command, args: args) }
             else { fail("/\(command.rawValue) works in a bot's own chat, not \(inTask ? "in a task" : side != nil ? "on the side" : "in a group").") }
@@ -1430,42 +1424,6 @@ struct Composer: View {
         #if os(macOS)
         focusField() // esc stops, Return sends
         #endif
-    }
-
-    // MARK: Run in background
-
-    /// Starts what the field holds as a task. The chat stays free.
-    private func runInBackground() {
-        guard canBackground else { return }
-        var words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let (name, args) = ComposerTokens.slashCommand(in: words), AcornCommand.named(name) == .background { words = args }
-        startTask(words)
-    }
-
-    private func startTask(_ prompt: String) {
-        guard store.tasksSupported else { return fail("Your server is older than this app. Update it to run tasks in the background.") }
-        guard !prompt.isEmpty else { return fail("Write what the task should do.") }
-        guard attached.reading == 0 else { return }
-        let whole = current, tagged = ComposerTokens.activeMentions(mentions, in: prompt)
-        reset()
-        error = nil
-        Haptics.tap()
-        if whole.files.contains(where: { store.outbox.ref(of: $0) == nil }) {
-            app.notice = .init(text: "The task starts when the files are uploaded", symbol: "square.stack.3d.up")
-        }
-        Task {
-            do {
-                let quoted = whole.quotedText
-                // The server names a task after its prompt; the quotes are not part of the name.
-                let title = quoted.isEmpty ? nil : String(prompt.split(whereSeparator: \.isNewline).joined(separator: " ").prefix(80))
-                _ = try await store.outbox.startTask(botId: bot.id, threadId: thread.threadId, prompt: prompt + quoted, title: title, mentions: tagged, files: whole.files)
-            } catch {
-                self.error = AcornError.from(error)
-                // Nothing is lost: back into the field, above what was typed since.
-                put(whole.adding(current))
-                Haptics.error()
-            }
-        }
     }
 
     // MARK: Editing a queued message
@@ -1791,8 +1749,8 @@ extension BusyDelivery {
     /// What the choice does, for Settings.
     static func note(_ how: BusyDelivery) -> String {
         switch how {
-        case .queue: "The message waits until the bot is done."
-        case .steer: "The bot reads the message at its next step, without stopping. Bots that cannot do this queue it."
+        case .queue: "The bot answers you and goes on with its work."
+        case .steer: "The bot reads the message at its next step, without stopping. Bots that cannot do this answer you beside it."
         case .now: "The bot stops and answers the message at once."
         }
     }

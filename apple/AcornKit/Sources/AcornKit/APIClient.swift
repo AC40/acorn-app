@@ -279,7 +279,6 @@ extension APIClient {
         return try await request(.get, "/api/tasks", query: q)
     }
     public func task(_ id: String) async throws -> BotTask { try await request(.get, "/api/tasks/\(Self.esc(id))") }
-    public func startTask(_ input: TaskInput) async throws -> BotTask { try await request(.post, "/api/tasks", body: input) }
     public func stopTask(_ id: String) async throws -> BotTask { try await request(.post, "/api/tasks/\(Self.esc(id))/stop", body: Empty()) }
     public func retryTask(_ id: String) async throws -> BotTask { try await request(.post, "/api/tasks/\(Self.esc(id))/retry", body: Empty()) }
     public func stopTasks(bot: String? = nil, batch: String? = nil) async throws {

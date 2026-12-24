@@ -18,8 +18,6 @@ extension AcornStore {
         }
     }
 
-    public func isSnoozed(_ id: String?, at now: Date = Date()) -> Bool { id.map { chatList.place($0).isSnoozed(at: now) } ?? false }
-
     /// No system notifications from this chat. An older server has no field
     /// for it; this device's own setting counts then.
     public func isMuted(_ id: String) -> Bool { supportsChatList ? chatList.place(id).muted : NotificationPrefs.load().isMuted(id) }
@@ -30,12 +28,12 @@ extension AcornStore {
         return Set(bots.filter { threads.contains($0.threadId) }.map(\.id) + groups.filter { threads.contains($0.threadId) }.map(\.id))
     }
 
-    /// The notes in the inbox: not snoozed, and not from a snoozed bot.
+    /// The notes in the inbox, without the snoozed ones.
     public var inboxNotes: [AcornNotification] { notifications.filter { !isSnoozed($0) } }
     public var snoozedNotes: [AcornNotification] { notifications.filter { isSnoozed($0) } }
 
     public func isSnoozed(_ note: AcornNotification) -> Bool {
-        note.snoozedUntil.map { $0 > Date() } ?? false || isSnoozed(note.botId)
+        note.snoozedUntil.map { $0 > Date() } ?? false
     }
 
     // MARK: The list

@@ -339,7 +339,7 @@ public struct ConnectionBanner: View {
             banner(icon: "wifi.slash", title: error?.message ?? "Offline", detail: retryText(retryAt), showButton: true)
                 .transition(.reveal)
         case .unauthorized:
-            banner(icon: "key.slash", title: "This device was signed out.", detail: "Pair it again from Settings › Server.", showButton: false)
+            banner(icon: "key.slash", title: "This device was signed out.", detail: "Pair it again from Settings › Server & Devices.", showButton: false)
                 .transition(.reveal)
         default:
             EmptyView()

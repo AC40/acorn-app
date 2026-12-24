@@ -29,7 +29,6 @@ public struct AnnouncementPolicy: Sendable {
         all.focusedBotId = nil
         all.prefs = NotificationPrefs()
         all.isMuted = { _ in false }
-        all.isSnoozed = { _ in false }
         return news.handle(event, all).compactMap { action in
             guard case .post(let alert) = action else { return nil }
             if alert.botId != ctx.focusedBotId {

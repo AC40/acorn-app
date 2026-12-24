@@ -109,7 +109,7 @@ func Catalog() []ConnectionTemplate {
 		},
 		{
 			ID: "imap", Name: "Email (any IMAP mailbox)",
-			Description: "For most people Settings › Mail is better: the address is entered once and several bots can use it. This connection runs a program of its own to search, read, move, archive and draft email in one IMAP mailbox (Gmail, iCloud, Outlook, Fastmail, your own server) with an app password. It moves mail only into folders that already exist; create folders such as Later in your mail app.",
+			Description: "For most people Settings › Connections is better: the address is entered once and several bots can use it. This connection runs a program of its own to search, read, move, archive and draft email in one IMAP mailbox (Gmail, iCloud, Outlook, Fastmail, your own server) with an app password. It moves mail only into folders that already exist; create folders such as Later in your mail app.",
 			Transport:   "stdio", Command: "npx", Args: []string{"-y", "imap-mcp@5"}, Auth: "env",
 			Env: []NameValue{
 				{Name: "IMAP_HOST", Value: "{{input:host}}"},

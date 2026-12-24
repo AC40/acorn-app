@@ -99,6 +99,8 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 // canJoin says why a bot cannot join calls of a platform now.
 func (s *Service) canJoin(ctx context.Context, platform string) error {
 	switch {
+	case !s.on(ctx):
+		return errOff()
 	case platform == domain.PlatformCal:
 		return fault(409, "cal_link", "A bot cannot join Cal.com Video.", "Record the call with Acorn on your Mac, or connect Cal.com in Settings › Meetings to get its recordings.")
 	case !joinable(platform):

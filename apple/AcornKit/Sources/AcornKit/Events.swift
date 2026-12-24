@@ -147,6 +147,7 @@ public enum ServerEvent: Hashable, Sendable {
     case mailUpdated(MailOverview)
     case chiefUpdated(botId: String)
     /// A backup was made, deleted, or its progress changed: read again.
+    case features(FeatureStates)
     case backupsChanged
     case serverDisk(ServerDisk)
     case resync(ResyncEvent)
@@ -228,6 +229,7 @@ public struct EventEnvelope: Decodable, Sendable {
         case "chief.updated":
             struct Body: Decodable { var botId: String }
             event = .chiefUpdated(botId: try d(Body.self).botId)
+        case "features.updated": event = .features(try d(FeatureStates.self))
         case "backups.changed": event = .backupsChanged
         case "server.disk": event = .serverDisk(try d(ServerDisk.self))
         case "resync": event = .resync((try? d(ResyncEvent.self)) ?? ResyncEvent())

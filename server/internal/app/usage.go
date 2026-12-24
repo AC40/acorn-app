@@ -94,7 +94,7 @@ func (a *App) limitSources(ctx context.Context, client *http.Client) []usage.Sou
 			src.Read = func(ctx context.Context) (usage.Limits, error) {
 				key, err := a.Store.ProviderKey(ctx, id)
 				if err != nil || key == "" {
-					return usage.Limits{}, &usage.ReadError{Msg: "The OpenRouter key could not be read.", HintText: "Enter the key again in Settings › Agents and keys."}
+					return usage.Limits{}, &usage.ReadError{Msg: "The OpenRouter key could not be read.", HintText: "Enter the key again in Settings › Brains."}
 				}
 				r := &usage.OpenRouterReader{BaseURL: base, Key: key, Client: client}
 				return r.Read(ctx)

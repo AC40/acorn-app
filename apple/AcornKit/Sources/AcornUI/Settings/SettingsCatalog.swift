@@ -5,30 +5,36 @@ import SwiftUI
 /// `SettingsSection.category`, and entries in `SettingsCatalog`, so that
 /// search finds it (`SettingsCatalogTests` says what is missing).
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
-    case device, bots, server
+    case overview, bots, features, device, server
     public var id: String { rawValue }
 
-    public var title: String {
+    /// The overview stands alone, over the groups.
+    public var title: String? {
         switch self {
+        case .overview: nil
+        case .bots: "Your bots"
+        case .features: "Features"
         #if os(macOS)
-        case .device: "Acorn on this Mac"
+        case .device: "This Mac"
         #else
-        case .device: "Acorn on this \(AuthKind.device)"
+        case .device: "This \(AuthKind.device)"
         #endif
-        case .bots: "Bots"
         case .server: "Server"
         }
     }
 
-    public var sections: [SettingsSection] { SettingsSection.visible.filter { $0.category == self } }
+    /// The pages of the list. One that is part of another has its row there.
+    public var sections: [SettingsSection] { SettingsSection.visible.filter { $0.category == self && $0.parent == nil } }
 }
 
 extension SettingsSection {
     public var category: SettingsCategory {
         switch self {
-        case .appearance, .notifications, .appLock, .shortcuts, .voice, .thisMac, .phone, .appleData: .device
-        case .agents, .rules, .mail, .connections, .secrets, .skills, .channels, .meetings: .bots
-        case .server, .backup, .deleted, .about: .server
+        case .overview: .overview
+        case .access, .connections, .secrets, .agents, .rules: .bots
+        case .meetings, .voice, .channels, .thisMac: .features
+        case .appearance, .notifications, .shortcuts, .appLock: .device
+        case .server, .phone, .backup, .deleted, .about: .server
         }
     }
 }
@@ -100,6 +106,11 @@ public enum SettingsCatalog {
             list.append(SettingsEntry(title: title, place: .settings(.init(s, group: title)), words: words))
         }
 
+        page(.overview, "features status summary what is on off all bots problems start")
+        for f in Feature.allCases {
+            list.append(SettingsEntry(title: "Turn \(f.shown.title) On or Off", place: .settings(.init(.overview, group: "Features")), words: "disable enable hide remove feature switch deactivate"))
+        }
+        page(.access, "permissions who may use allow bots rights table matrix")
         page(.appearance, "look design style display interface colour color")
         group(.appearance, "Theme", "acorn quiet glass colour color skin transparent look")
         row(.appearance, mac ? "Theme" : nil, "Light or dark", "dark mode night day system appearance bright black white")
@@ -154,7 +165,8 @@ public enum SettingsCatalog {
             page(.shortcuts, "keyboard keys hotkeys commands key combination")
             row(.shortcuts, "Quick message", "Quick message from any app", "global hotkey shortcut spotlight launcher panel anywhere system wide keyboard")
             row(.shortcuts, "Quick message", "Key", "global hotkey shortcut change record conflict", shown: "Key of the quick message")
-            page(.thisMac, "computer control local desktop")
+            page(.thisMac, "computer control local desktop this mac")
+            group(.thisMac, "Bots that may use a Mac", "computer control permission access")
             group(.thisMac, "Let bots use this Mac", "computer control screen mouse keyboard click remote")
             group(.thisMac, "Permissions", "screen recording accessibility macos system privacy")
             row(.thisMac, "Allowed actions", "Shell commands", "terminal run script bash zsh")
@@ -164,12 +176,7 @@ public enum SettingsCatalog {
             row(.phone, nil, "Install Acorn on iPhone", "sideload put app phone ios sign again renew expired")
             row(.phone, "Without Xcode", "The iPhone app as a file", "ipa altstore sideloadly download")
         }
-        let apple: SettingsSection = mac ? .thisMac : .appleData
-        if !mac { page(.appleData, "calendar reminders contacts notes mail photos health icloud") }
-        list.append(SettingsEntry(title: "Calendar, reminders, contacts and mail", place: .settings(.init(apple, group: mac ? "Apple data on this Mac" : "Apple data on this \(AuthKind.device)")), words: "apple data icloud notes photos health events appointments address book tasks"))
-        group(apple, "Bots that may use it", "apple data calendar permission access")
-
-        page(.agents, "brain model provider llm claude codex gemini")
+        page(.agents, "agents api keys model provider llm claude codex gemini")
         group(.agents, "Agents", "claude code codex gemini acp subscription sign in log in install brain model")
         group(.agents, "API keys", "anthropic openai openrouter google key token provider pay local ollama endpoint")
         group(.agents, "When a brain can’t work", "fallback backup limit rate limit error retry other model")
@@ -182,16 +189,14 @@ public enum SettingsCatalog {
         group(.rules, "Rules", "always allow never deny ask commands policy")
         row(.rules, "Waiting", "A card waits", "approval timeout expire how long minutes hours")
 
-        page(.mail, "email e-mail accounts mailbox inbox address imap smtp")
-        group(.mail, "Your mail accounts", "email add address icloud gmail outlook gmx imap smtp app password bots sending inbox")
-        row(.mail, "Search", "Mail kept on the server", "email copy days older history keep local offline")
-        row(.mail, "Outlook and Microsoft 365", "Sign-in at Microsoft", "email exchange hotmail office oauth app id client entra azure")
-
-        page(.connections, "mcp servers tools integrations plugins apps github linear notion")
-        group(.connections, "Connected", "mcp servers tools integrations")
-        group(.connections, "Accounts that start routines", "mailbox github linear events trigger webhook")
+        page(.connections, "mcp servers tools integrations plugins apps github linear notion mail apple")
+        group(.connections, "Mail accounts", "email e-mail mail mailbox inbox add address icloud gmail outlook gmx imap smtp app password sending")
+        group(.connections, "Apple apps", "apple data calendar reminders contacts notes mail messages health location icloud events appointments")
+        group(.connections, "Services", "mcp servers tools integrations")
+        row(.connections, "Mail options", "Mail kept on the server", "email search copy days older history keep local offline")
+        row(.connections, "Mail options", "Sign-in at Microsoft", "email outlook exchange hotmail office 365 oauth app id client entra azure")
+        group(.connections, "Accounts that start routines", "github linear events trigger webhook")
         page(.secrets, "passwords tokens api keys vault credentials env")
-        page(.skills, "instructions prompts skill.md abilities commands")
         page(.channels, "telegram email mail zoho messenger bot father chat phone")
         list.append(SettingsEntry(title: "Telegram", place: .settings(.init(.channels)), words: "messenger bot father token chat phone channel"))
         list.append(SettingsEntry(title: "Email to bots", place: .settings(.init(.channels)), words: "zoho mail mailbox inbox channel"))
@@ -222,7 +227,7 @@ public enum SettingsCatalog {
         group(.server, "Pair another device", "qr code iphone add phone connect new login code")
         group(.server, "Devices", "remove sign out phone mac paired sessions security")
         row(.server, nil, "Add Another Server…", "second connect account switch")
-        row(.server, nil, "Sign Out of This Server…", "log out disconnect leave forget")
+        row(.server, nil, "Sign Out…", "log out disconnect leave forget")
 
         page(.backup, "backup restore export save copy disk space storage recovery")
         group(.backup, "Back up now", "save copy export download snapshot manual")
@@ -251,14 +256,14 @@ public enum SettingsCatalog {
         bot(.brain, "Model of a bot", "brain llm effort provider claude codex gpt sonnet opus thinking")
         bot(.instructions, "Instructions of a bot", "prompt personality rules history versions restore compare system prompt")
         bot(.memory, "Memory of a bot", "remember forget facts knowledge notes reach pinned")
-        bot(.chief, "Chief of staff", "open work promises brief morning interruptions quiet hours budget assistant to do")
+        bot(.chief, "Chief of Staff", "open work promises brief morning interruptions quiet hours budget assistant to do")
         bot(.routines, "Routines of a bot", "schedule cron daily automatic trigger")
-        bot(.connections, "Connections of a bot", "mcp tools integrations")
-        bot(.connections, "Mail accounts of a bot", "email mailbox inbox read send access")
-        bot(.permissions, "What a bot may do", "permissions commands internet approvals abilities allow manage bots")
-        bot(.secrets, "Secrets of a bot", "passwords tokens keys")
-        bot(.apple, "Apple data of a bot", "calendar reminders contacts mail notes")
-        bot(.computer, "Computer use of a bot", "screen mouse control desktop")
+        bot(.access, "What a bot may use", "access connections mcp tools integrations permissions abilities allow")
+        bot(.access, "Mail accounts of a bot", "email mailbox inbox read send access")
+        bot(.access, "Apple data of a bot", "calendar reminders contacts mail notes")
+        bot(.access, "Secrets of a bot", "passwords tokens keys")
+        bot(.access, "Commands and internet of a bot", "shell terminal network web manage bots abilities computer screen mouse")
+        bot(.permissions, "How often a bot asks", "approvals autonomous balanced careful permissions rules")
         return list
     }
 

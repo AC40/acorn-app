@@ -41,7 +41,7 @@ public struct InboxView: View {
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AcornColor.canvas)
@@ -170,6 +170,11 @@ struct NoteCard: View {
     private var bot: Bot? { store.bot(note.botId) }
     /// A note of the server itself (its disk, its backups), not of a bot.
     private var isFromServer: Bool { (note.botId ?? "").isEmpty }
+
+    /// The page that a note of the server names ("Settings › Connections").
+    private var settingsPage: SettingsSection {
+        SettingsSection.allCases.first { note.body.contains("Settings › \($0.title)") } ?? .backup
+    }
 
     /// The server titles the note of a failed run "<routine> failed".
     private var isFailure: Bool {
@@ -325,7 +330,8 @@ struct NoteCard: View {
                     .buttonStyle(Self.quiet)
             }
             if isFromServer {
-                Button("Backup & Storage") { app.openSettings(SettingsTarget(.backup)) }
+                let page = settingsPage
+                Button(page.title) { app.openSettings(SettingsTarget(page)) }
                     .buttonStyle(.acornSecondary(small: Self.isPointer))
             }
             Spacer(minLength: 0)

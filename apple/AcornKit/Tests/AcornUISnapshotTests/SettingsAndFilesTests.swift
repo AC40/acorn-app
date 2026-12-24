@@ -29,8 +29,10 @@ struct SettingsCatalogTests {
         let zoom = SettingsCatalog.search("zoom", in: SettingsCatalog.entries(mac: true)).map(\.title)
         #expect(zoom.contains("Text size") && zoom.contains("Zoom"))
         #expect(first("telegram") == "Telegram")
-        #expect(first("gmail") == "Your mail accounts")
-        #expect(first("mail") == "Mail")
+        #expect(first("gmail") == "Mail accounts")
+        #expect(first("mail") == "Mail accounts")
+        #expect(first("this mac") == "Let bots use this Mac")
+        #expect(SettingsCatalog.search("apple data", in: SettingsCatalog.entries(mac: true)).prefix(3).map(\.title).contains("Apple apps"))
         #expect(first("restore") != nil)
         #expect(first("global hotkey") == "Quick message from any app")
         #expect(first("mcp") != nil)
@@ -51,7 +53,10 @@ struct SettingsCatalogTests {
         }
         let pages = Set(SettingsCatalog.all.compactMap { e -> SettingsSection? in if case .settings(let t) = e.place { return t.section } else { return nil } })
         #expect(Set(SettingsSection.visible).subtracting(pages).isEmpty)
-        #expect(Set(SettingsCategory.allCases.flatMap(\.sections)) == Set(SettingsSection.visible))
+        // Each page is in the list, or has a row on the page it is part of.
+        #expect(Set(SettingsCategory.allCases.flatMap(\.sections)) == Set(SettingsSection.visible.filter { $0.parent == nil }))
+        #expect(SettingsSection.visible.allSatisfy { $0.parent.map { $0.parent == nil && SettingsSection.visible.contains($0) } ?? true })
+        #expect(Set(BotSettingsSection.groups.flatMap(\.sections)) == Set(BotSettingsSection.allCases))
     }
 
     /// A renamed row would leave a hit that glows nowhere.

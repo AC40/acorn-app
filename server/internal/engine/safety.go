@@ -69,7 +69,7 @@ func (e *Engine) TurnInfo(ctx context.Context, botID, turnID, threadID string) a
 				info.Job, info.JobFrom = "Answer an email that came in. Subject: "+in.source.Subject, "somebody who sent the bot an email"
 			}
 		}
-		if a.side != "" {
+		if a.side != "" && !a.isFront() {
 			// It starts from the chat, and has a thread of its own.
 			info.UserSaid = append(info.UserSaid, e.userSaid(ctx, thread)...)
 			if r, err := e.Store.Side(ctx, a.side); err == nil {
@@ -232,6 +232,9 @@ func (a *actor) markInput(ctx context.Context, bot domain.Bot, in *input, turnID
 	if in.again != nil {
 		a.markAgain(ctx, bot, in.again.Turns, mark)
 	}
+	if a.isFront() && a.rt == nil {
+		s.ClearMarks(ctx, a.key) // it starts anew; the chat has kept its marks
+	}
 	if a.side != "" {
 		a.markSideQuestion(ctx, bot)
 	}
@@ -308,6 +311,7 @@ func (a *actor) markTranscript(ctx context.Context, bot domain.Bot) {
 		for _, b := range a.e.besideActors(bot.ID) {
 			s.PassMarks(ctx, b.key, a.key, bot.ID)
 		}
+		a.markFronts(ctx, bot)
 	}
 }
 

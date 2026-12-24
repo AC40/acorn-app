@@ -39,18 +39,6 @@ public struct OutgoingMessage: Codable, Hashable, Identifiable, Sendable {
     var delivery: BusyDelivery { BusyDelivery(rawValue: deliver) ?? .queue }
 }
 
-/// A background task waiting for its files to finish uploading and reach the server.
-public struct OutgoingTask: Codable, Hashable, Identifiable, Sendable {
-    public var id: String
-    public var botId: String
-    public var threadId: String
-    public var prompt: String
-    public var title: String?
-    public var mentions: [Mention]
-    public var files: [DraftFile]
-    public var createdAt: Date
-}
-
 /// Messages this device has not handed to the server yet, with their files.
 ///
 /// Every message goes through here: it is written to disk before the first
@@ -65,13 +53,10 @@ public final class Outbox {
     public nonisolated static let folderName = "Outbox"
 
     public private(set) var messages: [OutgoingMessage] = []
-    public private(set) var tasks: [OutgoingTask] = []
 
     @ObservationIgnored private weak var store: AcornStore?
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private var runners: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var taskRunner: Task<Void, Never>?
-    @ObservationIgnored private var activeTasks: Set<String> = []
     @ObservationIgnored private var uploads: [String: Task<AttachmentRef, any Error>] = [:]
     @ObservationIgnored private var refs: [String: AttachmentRef] = [:]
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -223,33 +208,6 @@ public final class Outbox {
     public func flush() async {
         wake()
         for r in Array(runners.values) { await r.value }
-        if let t = taskRunner { await t.value }
-    }
-
-    /// Starts a background task, persisting it on disk first so quitting while
-    /// attachments upload does not lose it. Returns nil when queued for retry.
-    @discardableResult
-    public func startTask(botId: String, threadId: String, prompt: String, title: String?, mentions: [Mention], files: [DraftFile]) async throws -> BotTask? {
-        let pending = OutgoingTask(id: UUID().uuidString, botId: botId, threadId: threadId, prompt: prompt, title: title, mentions: mentions, files: files, createdAt: nextDate())
-        tasks.append(pending)
-        saveTask(pending)
-        activeTasks.insert(pending.id)
-        defer { activeTasks.remove(pending.id) }
-        do {
-            let started = try await deliverTask(pending)
-            dropTask(pending, discardFiles: true)
-            return started
-        } catch is CancellationError {
-            return nil
-        } catch {
-            let e = AcornError.from(error)
-            if e.canWait {
-                scheduleRetry()
-                return nil
-            }
-            dropTask(pending, discardFiles: false)
-            throw error
-        }
     }
 
     /// Tries a refused message again.
@@ -293,7 +251,6 @@ public final class Outbox {
         retry = nil
         attempt = 0
         for id in Set(messages.filter { $0.send.stage != .failed }.map(\.threadId)) { run(id) }
-        runTasks()
     }
 
     func stop() {
@@ -301,8 +258,6 @@ public final class Outbox {
         retry?.cancel()
         for t in runners.values { t.cancel() }
         runners = [:]
-        taskRunner?.cancel()
-        taskRunner = nil
     }
 
     // MARK: Sending
@@ -431,63 +386,10 @@ public final class Outbox {
             guard let self, !Task.isCancelled else { return }
             self.retry = nil
             for id in Set(self.messages.filter { $0.send.stage != .failed }.map(\.threadId)) { self.run(id) }
-            self.runTasks()
         }
-    }
-
-    private func runTasks() {
-        guard !stopped, taskRunner == nil, tasks.contains(where: { !activeTasks.contains($0.id) }) else { return }
-        taskRunner = Task { [weak self] in
-            await self?.drainTasks()
-            self?.taskRunner = nil
-        }
-    }
-
-    private func drainTasks() async {
-        while !Task.isCancelled, let t = tasks.first(where: { !activeTasks.contains($0.id) }) {
-            activeTasks.insert(t.id)
-            defer { activeTasks.remove(t.id) }
-            do {
-                _ = try await deliverTask(t)
-                attempt = 0
-                dropTask(t, discardFiles: true)
-            } catch is CancellationError {
-                return
-            } catch {
-                let e = AcornError.from(error)
-                if e.canWait {
-                    scheduleRetry()
-                    return
-                }
-                dropTask(t, discardFiles: false)
-                store?.returnDraft(MessageDraft(text: t.prompt, mentions: t.mentions, files: t.files), thread: t.threadId)
-                store?.lastError = e
-            }
-        }
-    }
-
-    private func deliverTask(_ t: OutgoingTask) async throws -> BotTask {
-        guard let store else { throw CancellationError() }
-        let refs = try await uploadAll(t.files)
-        return try await store.startTask(TaskInput(botId: t.botId, prompt: t.prompt, title: t.title, attachments: refs, mentions: t.mentions))
-    }
-
-    private func dropTask(_ t: OutgoingTask, discardFiles: Bool) {
-        tasks.removeAll { $0.id == t.id }
-        try? FileManager.default.removeItem(at: taskURL(t))
-        if discardFiles { discard(t.files) }
     }
 
     // MARK: Disk
-
-    private var tasksDirectory: URL { directory.appendingPathComponent("tasks") }
-    private func taskURL(_ t: OutgoingTask) -> URL { tasksDirectory.appendingPathComponent(t.id + ".json") }
-
-    private func saveTask(_ t: OutgoingTask) {
-        guard let data = try? AcornJSON.encoder.encode(t) else { return }
-        try? FileManager.default.createDirectory(at: tasksDirectory, withIntermediateDirectories: true)
-        try? data.write(to: taskURL(t), options: .atomic)
-    }
 
     private func messageURL(_ m: OutgoingMessage) -> URL { directory.appendingPathComponent(m.id + ".json") }
 
@@ -504,16 +406,12 @@ public final class Outbox {
             .sorted { $0.createdAt < $1.createdAt }
         // What was on its way when the app quit goes out again.
         for i in messages.indices where messages[i].send.stage != .failed { messages[i].send = LocalSend(.waiting) }
-        let taskFiles = (try? FileManager.default.contentsOfDirectory(at: tasksDirectory, includingPropertiesForKeys: nil)) ?? []
-        tasks = taskFiles.filter { $0.pathExtension == "json" }
-            .compactMap { try? AcornJSON.decoder.decode(OutgoingTask.self, from: Data(contentsOf: $0)) }
-            .sorted { $0.createdAt < $1.createdAt }
     }
 
     /// Deletes the bytes of files no message and no draft holds
     /// (attached and never sent before the app quit).
     func removeLeftovers(keep drafts: [MessageDraft]) {
-        let used = Set((messages.map(\.draft) + drafts).flatMap(\.files).map(\.id) + tasks.flatMap(\.files).map(\.id))
+        let used = Set((messages.map(\.draft) + drafts).flatMap(\.files).map(\.id))
         for name in (try? FileManager.default.contentsOfDirectory(atPath: filesDirectory.path)) ?? [] where !used.contains(name) {
             try? FileManager.default.removeItem(at: filesDirectory.appendingPathComponent(name))
         }

@@ -55,7 +55,7 @@ public struct PhoneMainView: View {
         // Over the tab bar, and over the message field in a thread.
         .undoToasts(isRoot: true, bottom: 72)
         .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: app.notice) }
-        .sheet(item: $app.botSettings) { req in BotSettingsView(botId: req.botId, section: req.section).environment(store).environment(app) }
+        .sheet(item: $app.botSettings) { req in BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app) }
         .sheet(isPresented: $app.showsNewBot) { NewBotSheet().environment(store).environment(app) }
         .sheet(isPresented: $app.showsNewGroup) { GroupEditor().environment(store).environment(app) }
         .sheet(item: $app.editGroup) { req in GroupEditor(groupId: req.groupId).environment(store).environment(app) }
@@ -135,7 +135,7 @@ struct PhoneBotList: View {
                         }
                     }
                 } else {
-                    // The search finds every bot, also hidden and snoozed ones.
+                    // The search finds every bot, also hidden ones.
                     ForEach(filtered) { row($0) }.listSectionSeparator(.hidden)
                 }
                 if app.isWide, query.isEmpty { PadLibraryRows() }
@@ -236,7 +236,6 @@ struct PhoneBotList: View {
     }
 
     private func row(_ entry: ChatEntry) -> some View {
-        let place = store.chatList.place(entry.id)
         let pinned = store.chatList.isPinned(entry.id)
         let muted = store.isMuted(entry.id)
         // A button, not a navigation link: a chat list has no chevrons.
@@ -259,13 +258,6 @@ struct PhoneBotList: View {
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if store.supportsChatList {
-                    if place.isSnoozed() {
-                        Button { app.snooze(.chat(entry.id), until: nil) } label: { Label("Wake", systemImage: "sun.max.fill") }.tint(AcornColor.plum)
-                    } else {
-                        Button { app.snoozing = .chat(entry.id) } label: { Label("Snooze", systemImage: "moon.zzz.fill") }.tint(AcornColor.plum)
-                    }
-                }
                 Button { app.setMuted(entry.id, !muted) } label: { Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell.fill" : "bell.slash.fill") }
                     .tint(AcornColor.inkTertiary)
             }
@@ -568,25 +560,26 @@ struct PhoneLibrary: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
 
-    enum Page: Hashable, CaseIterable { case routines, meetings, tasks, files, pages, skills, usage, connections, secrets }
+    enum Page: Hashable, CaseIterable { case routines, meetings, tasks, files, pages, skills, usage }
 
     var body: some View {
         List {
-            Section {
-                row(.routines, "Routines", "clock.arrow.circlepath", AcornColor.sky,
-                    count(store.routines.filter(\.enabled).count, "active"))
-                row(.meetings, "Meetings", "person.wave.2.fill", AcornColor.plum, count(store.meetings.now.count, "live"))
-                row(.tasks, "Tasks", "square.stack.3d.up.fill", AcornColor.accent, count(store.openTasks.count, "running"))
-                row(.files, "Files", "folder.fill", AcornColor.accent, nil)
-                row(.pages, "Pages", "doc.richtext.fill", AcornColor.sky, count(store.pages.count, store.pages.count == 1 ? "page" : "pages"))
-                row(.skills, "Skills", "sparkles", AcornColor.moss, count(store.skills.count, "installed"))
-                row(.usage, "Usage", "chart.bar.fill", AcornColor.accent, nil)
+            if [Feature.routines, .meetings, .tasks].contains(where: store.has) {
+                Section("What your bots do") {
+                    row(.routines, nextRoutine)
+                    row(.meetings, meetings)
+                    row(.tasks, tasks)
+                }
+                .listRowBackground(AcornColor.surface)
+            }
+            Section("What they make and know") {
+                row(.files, "Your folders and theirs")
+                row(.pages, store.pages.first.map { "Newest: \($0.title)" } ?? "Small apps and documents that bots build")
+                row(.skills, store.skills.isEmpty ? "Instructions any bot can follow" : store.skills.prefix(3).map(\.name).joined(separator: ", "))
             }
             .listRowBackground(AcornColor.surface)
             Section {
-                row(.connections, "Connections", "puzzlepiece.extension.fill", AcornColor.plum,
-                    count(store.connections.count, "connected"))
-                row(.secrets, "Secrets", "key.fill", AcornColor.amber, count(store.secrets.count, "stored"))
+                row(.usage, "Tokens, cost and limits")
             }
             .listRowBackground(AcornColor.surface)
         }
@@ -606,27 +599,46 @@ struct PhoneLibrary: View {
         .refreshable { await store.refreshAll() }
         .task {
             await store.refreshRoutines()
-            await store.refreshConnections()
-            await store.refreshSecrets()
             await store.refreshSkills()
+            await store.refreshPages()
+            await store.meetings.load()
         }
     }
 
-    private func count(_ n: Int, _ word: String) -> String? { n > 0 ? "\(n) \(word)" : nil }
-
-    private func row(_ page: Page, _ title: String, _ symbol: String, _ tint: Color, _ detail: String?) -> some View {
-        NavigationLink(value: page) {
-            HStack(spacing: 12) {
-                IconTile(symbol: symbol, tint: tint)
-                Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
-                Spacer(minLength: 8)
-                if let detail {
-                    Text(detail).font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
-                }
-            }
-            .padding(.vertical, 2)
+    private var nextRoutine: String {
+        let on = store.routines.filter(\.enabled)
+        if let now = on.first(where: \.running) { return "\(now.name) is running" }
+        if let next = on.filter({ $0.nextRunAt != nil }).min(by: { $0.nextRunAt! < $1.nextRunAt! }), let at = next.nextRunAt {
+            return "Next: \(next.name), \(at.formatted(.relative(presentation: .named)))"
         }
-        .accessibilityIdentifier("library.\(title.lowercased())")
+        return on.isEmpty ? "Work that starts by itself" : "\(on.count) active"
+    }
+
+    private var meetings: String {
+        if let now = store.meetings.now.first { return "Now: \(now.title)" }
+        if let last = store.meetings.past.first { return "Last: \(last.title)" }
+        return "Recordings, transcripts and notes"
+    }
+
+    private var tasks: String {
+        let n = store.openTasks.count
+        return n == 0 ? "Nothing is running" : n == 1 ? "1 is running" : "\(n) are running"
+    }
+
+    @ViewBuilder private func row(_ page: Page, _ detail: String) -> some View {
+        if store.shows(page.sidebarItem) {
+            NavigationLink(value: page) {
+                HStack(spacing: 12) {
+                    IconTile(symbol: page.symbol, tint: page.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(page.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                        Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .accessibilityIdentifier("library.\(page.title.lowercased())")
+        }
     }
 }
 

@@ -28,6 +28,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/store"
 )
 
@@ -175,10 +176,10 @@ func New(d Deps, lk LiveKit, sup *Supervisor, workerSecret string) *Service {
 // WorkerSecret is the bearer token the worker uses.
 func (s *Service) WorkerSecret() string { return s.workerSecret }
 
-// Wanted reports whether there is a key for calls.
+// Wanted reports whether calls can be wanted: there is a key, and voice is on.
 func (s *Service) Wanted(ctx context.Context) bool {
 	key, _ := s.key(ctx)
-	return key != ""
+	return key != "" && features.On(ctx, s.d.Store, features.Voice)
 }
 
 // Status reports whether voice mode works right now.
@@ -186,7 +187,7 @@ func (s *Service) Status(ctx context.Context) Status {
 	key, _ := s.key(ctx)
 	if key == "" {
 		return Status{State: "needs_key", Message: ptr("Voice mode needs an ElevenLabs key."),
-			Hint: ptr("Add it in Settings › Agents and keys › ElevenLabs.")}
+			Hint: ptr("Add it in Settings › Voice.")}
 	}
 	if s.sup != nil {
 		return s.sup.Status()
@@ -400,7 +401,7 @@ func (s *Service) Config(ctx context.Context, id string) (WorkerConfig, error) {
 		return WorkerConfig{}, err
 	}
 	if key == "" {
-		return WorkerConfig{}, &Error{409, "voice_needs_key", "Voice mode needs an ElevenLabs key.", "Add it in Settings › Agents and keys › ElevenLabs."}
+		return WorkerConfig{}, &Error{409, "voice_needs_key", "Voice mode needs an ElevenLabs key.", "Add it in Settings › Voice."}
 	}
 	set, err := s.Settings(ctx)
 	if err != nil {
@@ -480,22 +481,15 @@ func (s *Service) Cancel(ctx context.Context, id string) bool {
 	if err != nil {
 		return false
 	}
-	if s.d.Engine.CurrentTurn(sess.BotID) == "" {
-		return false
-	}
-	input := s.d.Engine.CurrentInputItem(sess.BotID)
-	if input == "" {
-		return false
-	}
-	it, err := s.d.Store.Item(ctx, input)
-	if err != nil || it.Kind != domain.KindUserMessage {
-		return false
-	}
-	var d domain.UserMessageData
-	if json.Unmarshal(it.Data, &d) != nil || !d.Voice {
-		return false // a typed message or a routine: not ours to stop
-	}
-	return s.d.Engine.Cancel(ctx, sess.BotID)
+	return s.d.Engine.CancelInput(sess.BotID, func(input string) bool {
+		it, err := s.d.Store.Item(ctx, input)
+		if err != nil || it.Kind != domain.KindUserMessage {
+			return false
+		}
+		var d domain.UserMessageData
+		// A typed message or a routine is not ours to stop.
+		return json.Unmarshal(it.Data, &d) == nil && d.Voice
+	})
 }
 
 func newID(prefix string) string {

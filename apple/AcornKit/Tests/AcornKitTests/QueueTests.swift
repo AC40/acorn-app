@@ -104,6 +104,32 @@ struct QueueTests {
         #expect(thread.items.filter { $0.clientId == "c-steer" }.count == 1)
     }
 
+    /// Once the bot has worked for a while a message is answered beside the
+    /// work: it goes into the thread, not into the queue for a moment.
+    @Test func messageToAFreeChatDoesNotQueue() async throws {
+        let store = AcornStore(account: Fixtures.account, transport: DeliverEchoTransport(status: "queued"))
+        await store.refreshAll()
+        let bot = try #require(store.bots.first)
+        setStatus(store, bot) {
+            $0.state = .working
+            $0.free = true
+        }
+        let thread = store.thread(for: bot)
+        await thread.loadInitial()
+        _ = try await thread.send(text: "how far?", clientId: "c-free")
+        #expect(thread.queued.isEmpty)
+        #expect(thread.items.contains { $0.clientId == "c-free" })
+    }
+
+    @Test func statusListsAnswersBesideTheWork() throws {
+        let json = #"{"state":"working","detail":null,"queueLength":0,"currentTurnId":"t1","free":true,"answers":[{"turnId":"t2","state":"thinking","detail":"Reads","doing":"reading"}]}"#
+        let status = try AcornJSON.decoder.decode(BotStatus.self, from: Data(json.utf8))
+        #expect(status.free && status.answers.count == 1)
+        #expect(status.answers[0].status == BotStatus(state: .thinking, detail: "Reads", currentTurnId: "t2", doing: .reading))
+        let old = try AcornJSON.decoder.decode(BotStatus.self, from: Data(#"{"state":"idle"}"#.utf8))
+        #expect(!old.free && old.answers.isEmpty)
+    }
+
     /// Queue is the default and sends no `deliver`.
     @Test func queueSendsNoDeliver() async throws {
         let store = AcornStore(account: Fixtures.account, transport: DeliverEchoTransport(status: "queued"))

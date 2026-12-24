@@ -229,7 +229,7 @@ func (h *Handler) newServer(key Key) *mcp.Server {
 			case "tools/list":
 				if x := req.GetExtra(); x != nil && x.Header != nil {
 					// The list can depend on the session, too.
-					ctx = tools.WithRoutine(ctx, x.Header.Get(tools.RoutineHeader))
+					ctx = tools.WithSide(tools.WithRoutine(ctx, x.Header.Get(tools.RoutineHeader)), x.Header.Get(tools.SideHeader))
 				}
 				list, err := h.backend.ListTools(ctx, key)
 				if err != nil {
@@ -323,7 +323,7 @@ func (p *ProviderBackend) ListTools(ctx context.Context, key Key) ([]*mcp.Tool, 
 
 func (p *ProviderBackend) CallTool(ctx context.Context, key Key, call ToolCall) (*mcp.CallToolResult, error) {
 	routineID := call.Header.Get(tools.RoutineHeader)
-	ts, err := p.Provider.ToolsFor(tools.WithRoutine(ctx, routineID), key.BotID)
+	ts, err := p.Provider.ToolsFor(tools.WithSide(tools.WithRoutine(ctx, routineID), call.Header.Get(tools.SideHeader)), key.BotID)
 	if err != nil {
 		return nil, err
 	}

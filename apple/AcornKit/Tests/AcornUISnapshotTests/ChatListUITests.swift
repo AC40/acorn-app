@@ -34,16 +34,18 @@ struct ChatListUITests {
 struct LibraryPrefsTests {
     @Test func pinsFoldsAndOrder() throws {
         var p = LibraryPrefs()
-        #expect(p.pinned == [.routines, .meetings, .tasks, .files, .pages])
-        #expect(p.more == [.connections, .secrets, .skills, .usage])
+        #expect(p.pinned == [.routines, .meetings, .tasks, .files, .pages, .skills, .usage])
+        #expect(p.more.isEmpty)
         #expect(p.visible == p.pinned)
         // A pin keeps the Library's order, not the order of pinning.
+        p.setPinned(.usage, false)
+        p.setPinned(.skills, false)
         p.setPinned(.usage, true)
         p.setPinned(.routines, false)
         p.setPinned(.inbox, true)
         #expect(p.pinned == [.meetings, .tasks, .files, .pages, .usage])
         p.showsMore = true
-        #expect(p.visible == [.meetings, .tasks, .files, .pages, .usage, .routines, .connections, .secrets, .skills])
+        #expect(p.visible == [.meetings, .tasks, .files, .pages, .usage, .routines, .skills])
         p.folded = true
         #expect(p.visible.isEmpty)
 

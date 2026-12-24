@@ -323,7 +323,7 @@ func (s *Service) freshness(ctx context.Context, a domain.MailAccount) string {
 	}
 	switch {
 	case st.State == StateSignIn:
-		return a.Address + ": the user has to sign in again in Settings › Mail, new mail does not come in." + last
+		return a.Address + ": the user has to sign in again in Settings › Connections, new mail does not come in." + last
 	case st.State == StateOffline:
 		return a.Address + ": the mail server cannot be reached right now." + last
 	case !cs.Complete && st.Total > 0:

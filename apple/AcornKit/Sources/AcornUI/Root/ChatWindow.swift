@@ -84,7 +84,7 @@ private struct ChatWindowBody: View {
         .chatSheets()
         .modifier(SideSheet())
         .sheet(item: $model.botSettings) { req in
-            BotSettingsView(botId: req.botId, section: req.section).environment(store).environment(model).environment(\.macWindowSize, size)
+            BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(model).environment(\.macWindowSize, size)
         }
         .sheet(item: $model.editGroup) { req in GroupEditor(groupId: req.groupId).environment(store).environment(model).environment(\.macWindowSize, size) }
         // On a name change the row in the sidebar turns into a field; here a name is typed in a dialog.

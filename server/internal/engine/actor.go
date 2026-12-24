@@ -41,7 +41,12 @@ type input struct {
 	steering bool
 	// steered: the prompt content is for a running turn (another header).
 	steered bool
-	source  *domain.MessageSource // a Telegram chat or an email
+	// hold: the message is for the running turn or right after it (steer,
+	// send now); no other session of the chat answers it (front.go).
+	hold bool
+	// front: the prompt content is for a front session.
+	front  bool
+	source *domain.MessageSource // a Telegram chat or an email
 	// prepared: Acorn wrote the text when the user pressed a button; others
 	// names whose words it can hold (domain.UserMessageData).
 	prepared bool
@@ -90,6 +95,9 @@ type input struct {
 	// again: the input takes up earlier work (work.go). gap: the session of
 	// the bot's own brain missed what came after this item (fallback.go).
 	again *continuation
+	// apart: what other sessions of the chat were asked when the server
+	// stopped; not part of this input (front.go).
+	apart []string
 	gap   int64
 	// done receives the outcome when the turn ends (or never runs).
 	done chan turnOutcome
@@ -146,6 +154,7 @@ type switchReq struct {
 type turnState struct {
 	id        string
 	in        *input
+	started   time.Time
 	rt        runtime.Runtime
 	host      *turnHost
 	permStop  context.CancelFunc // ends permission waits right away
@@ -186,13 +195,18 @@ type actor struct {
 	doing     string          // what the avatar shows (domain.Doing…)
 	approvals map[string]bool // open requests; true: a question
 	lastPub   domain.BotStatus
+	freeTimer *time.Timer
+
+	freeMu sync.Mutex // keepFree
 
 	// Owned by the actor goroutine.
-	rt      runtime.Runtime
-	rtBrain runtime.Brain
-	rtHolds bool     // the live session already holds the thread
-	rtKey   string   // sessionKey the live session was opened with
-	standIn *standIn // the fallback of a session that is not kept (fallback.go)
+	rt       runtime.Runtime
+	rtBrain  runtime.Brain
+	rtHolds  bool     // the live session already holds the thread
+	rtKey    string   // sessionKey the live session was opened with
+	seenSeq  int64    // front sessions: how far this one knows the chat,
+	ownTurns []string // and the turns it did itself
+	standIn  *standIn // the fallback of a session that is not kept (fallback.go)
 }
 
 func newActor(e *Engine, key string, parent context.Context) *actor {
@@ -217,6 +231,9 @@ func (a *actor) enqueue(in *input) {
 	a.mu.Unlock()
 	a.publishStatus()
 	a.poke()
+	if a.isChat() || a.isFront() {
+		go a.keepFree()
+	}
 }
 
 func (a *actor) removeQueued(itemID string) bool {
@@ -334,6 +351,7 @@ func (a *actor) statusLocked() domain.BotStatus {
 	st := domain.BotStatus{State: a.state, Detail: a.detail, Doing: a.doing, QueueLength: len(a.queue), Queue: a.queueIDsLocked(), CanSteer: a.canSteerLocked()}
 	if a.turn != nil {
 		st.CurrentTurnID = domain.Ptr(a.turn.id)
+		st.Free = a.e != nil && a.isChat() && a.e.cfg.FreeAfter >= 0 && time.Since(a.turn.started) >= a.e.cfg.FreeAfter
 		if len(a.approvals) > 0 {
 			st.State = domain.StateWaitingApproval
 			st.Detail = domain.Ptr("Waiting for your answer")
@@ -380,19 +398,26 @@ func (a *actor) publishStatus() {
 		a.e.taskChanged(a.taskID)
 		return
 	}
+	if a.isFront() {
+		a.publishBeside()
+		return
+	}
 	if a.side != "" {
 		a.sideChanged()
 		return
 	}
 	beside := a.e.besideRuns(a.botID)
+	st := a.e.withFronts(a.botID, a.status())
 	a.mu.Lock()
-	st := a.statusLocked()
 	st.Beside = beside
 	same := st.State == a.lastPub.State && st.Doing == a.lastPub.Doing && st.QueueLength == a.lastPub.QueueLength &&
 		domain.Deref(st.Detail) == domain.Deref(a.lastPub.Detail) &&
 		domain.Deref(st.CurrentTurnID) == domain.Deref(a.lastPub.CurrentTurnID) &&
-		slices.Equal(st.Queue, a.lastPub.Queue) && st.CanSteer == a.lastPub.CanSteer &&
-		slices.Equal(st.Beside, a.lastPub.Beside)
+		slices.Equal(st.Queue, a.lastPub.Queue) && st.CanSteer == a.lastPub.CanSteer && st.Free == a.lastPub.Free &&
+		slices.Equal(st.Beside, a.lastPub.Beside) &&
+		slices.EqualFunc(st.Answers, a.lastPub.Answers, func(x, y domain.AnswerNow) bool {
+			return x.TurnID == y.TurnID && x.State == y.State && x.Doing == y.Doing && domain.Deref(x.Detail) == domain.Deref(y.Detail)
+		})
 	if !same {
 		a.lastPub = st
 	}
@@ -449,7 +474,11 @@ func (a *actor) run() {
 			a.e.taskTurnEnded(a, *ended)
 		}
 		if a.rt != nil {
-			idle.Reset(a.e.cfg.IdleTimeout)
+			after := a.e.cfg.IdleTimeout
+			if a.isFront() {
+				after = min(after, frontIdle)
+			}
+			idle.Reset(after)
 		}
 		select {
 		case <-a.ctx.Done():
@@ -591,6 +620,7 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	a.e.besideConfig(&cfg, a.beside)
 	a.e.keptConfig(ctx, &cfg, bot, a.beside)
 	a.e.sideConfig(&cfg, a.side)
+	a.e.chatConfig(&cfg, a)
 	if a.taskID != "" {
 		a.e.taskSession(ctx, &cfg, bot, a.taskID)
 	}
@@ -608,6 +638,7 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 		_ = rt.Close()
 		return err
 	}
+	a.seenSeq, a.ownTurns = 0, nil
 	a.rt, a.rtBrain, a.rtHolds, a.rtKey = rt, bot.Brain, resumed, key
 	a.setLive(true)
 	if !resumed {

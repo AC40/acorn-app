@@ -18,32 +18,23 @@ struct ChatListTests {
     @Test func partsAndOrder() throws {
         let chats = try ["a", "b", "c", "d", "e", "f"].map { try bot($0) }
         let list = ChatList(pins: ["c", "a", "gone"], sections: [ChatSection(id: "s1", name: "Work", folded: true), ChatSection(id: "s2", name: "Home")],
-                            chats: ["b": ChatPlace(sectionId: "s1"), "d": ChatPlace(hidden: true), "e": ChatPlace(snoozedUntil: Self.now + 60),
+                            chats: ["b": ChatPlace(sectionId: "s1"), "d": ChatPlace(hidden: true), "e": ChatPlace(muted: true),
                                     "f": ChatPlace(sectionId: "removed")])
-        let l = ChatLayout(chats: chats, list: list, now: Self.now)
-        #expect(l.parts.map(\.kind) == [.pinned, .section("s1"), .section("s2"), .rest, .snoozed, .hidden])
+        let l = ChatLayout(chats: chats, list: list)
+        #expect(l.parts.map(\.kind) == [.pinned, .section("s1"), .section("s2"), .rest, .hidden])
         #expect(ids(l, .pinned) == ["c", "a"])
         #expect(ids(l, .section("s1")) == ["b"])
-        #expect(ids(l, .rest) == ["f"])
+        #expect(ids(l, .rest) == ["e", "f"])
         // Folded parts have no numbers.
-        #expect(l.visible.map(\.id) == ["c", "a", "f"])
-        #expect(ChatLayout(chats: chats, list: list, now: Self.now, showsSnoozed: true).visible.map(\.id) == ["c", "a", "f", "e"])
-        // The snooze is over.
-        #expect(ids(ChatLayout(chats: chats, list: list, now: Self.now + 61), .rest) == ["e", "f"])
-    }
-
-    @Test func approvalsShowInASnooze() throws {
-        let list = ChatList(pins: ["a"], chats: ["a": ChatPlace(snoozedUntil: Self.now + 60)])
-        let l = ChatLayout(chats: [try bot("a"), try bot("b")], list: list, now: Self.now, needsUser: ["a"])
-        #expect(ids(l, .pinned) == ["a"])
-        #expect(ids(l, .snoozed).isEmpty)
+        #expect(l.visible.map(\.id) == ["c", "a", "e", "f"])
+        #expect(ChatLayout(chats: chats, list: list, showsHidden: true).visible.map(\.id) == ["c", "a", "e", "f", "d"])
     }
 
     @Test func unreadOnly() throws {
         let chats = [try bot("a"), try bot("b", unread: 2), try bot("c"), try bot("d"), try bot("e", unread: 1)]
         let list = ChatList(sections: [ChatSection(id: "s", name: "Work", folded: true), ChatSection(id: "empty", name: "Empty")],
                             chats: ["b": ChatPlace(sectionId: "s"), "e": ChatPlace(hidden: true)])
-        let l = ChatLayout(chats: chats, list: list, now: Self.now, needsUser: ["d"], unreadOnly: true, keep: ["c"])
+        let l = ChatLayout(chats: chats, list: list, needsUser: ["d"], unreadOnly: true, keep: ["c"])
         // A folded section opens, so that what is unread is seen; the open chat and approvals stay.
         #expect(l.visible.map(\.id) == ["b", "c", "d"])
         #expect(!l.parts.contains { $0.kind == .section("empty") })
@@ -51,15 +42,14 @@ struct ChatListTests {
 
     @Test func orderStandsStill() throws {
         let a = try bot("a"), b = try bot("b"), c = try bot("c")
-        let held = ChatLayout(chats: [a, b], list: ChatList(), now: Self.now)
-        let now = ChatLayout(chats: [c, b, a], list: ChatList(), now: Self.now).ordered(like: held)
+        let held = ChatLayout(chats: [a, b], list: ChatList())
+        let now = ChatLayout(chats: [c, b, a], list: ChatList()).ordered(like: held)
         #expect(now.visible.map(\.id) == ["a", "b", "c"])
     }
 
     @Test func patchSaysNullOnlyWhenAsked() throws {
         func json(_ p: ChatPlacePatch) throws -> String { String(decoding: try AcornJSON.encoder.encode(p), as: UTF8.self) }
         #expect(try json(ChatPlacePatch(pinned: true)) == #"{"pinned":true}"#)
-        #expect(try json(ChatPlacePatch(snoozedUntil: .some(nil))) == #"{"snoozedUntil":null}"#)
         #expect(try json(ChatPlacePatch(sectionId: .some(nil))) == #"{"sectionId":null}"#)
     }
 
@@ -108,12 +98,9 @@ struct ChatListTests {
 struct QuietPolicyTests {
     static let now = ChatListTests.now
 
-    func ctx(muted: Bool = false, snoozed: Bool = false, unread: Int = 0) -> NotificationPolicy.Context {
+    func ctx(muted: Bool = false) -> NotificationPolicy.Context {
         var c = NotificationPolicy.Context(now: Self.now, botName: { _ in "Pip" }, botIdForThread: { _ in "b" })
         c.isMuted = { _ in muted }
-        c.isSnoozed = { _ in snoozed }
-        c.unread = { _ in unread }
-        c.chatName = { _ in "Pip" }
         return c
     }
 
@@ -129,11 +116,11 @@ struct QuietPolicyTests {
 
     func posts(_ a: [NotificationPolicy.Action]) -> [LocalAlert] { a.compactMap { if case .post(let x) = $0 { x } else { nil } } }
 
-    @Test func snoozedLetsApprovalsThrough() throws {
+    @Test func aMutedChatIsQuiet() throws {
         var p = NotificationPolicy()
-        #expect(posts(p.handle(.notification(note()), ctx(snoozed: true))).isEmpty)
-        #expect(posts(p.handle(.approvalRequested(try approval()), ctx(snoozed: true))).count == 1)
+        #expect(posts(p.handle(.notification(note()), ctx(muted: true))).isEmpty)
         #expect(posts(p.handle(.approvalRequested(try approval()), ctx(muted: true))).isEmpty)
+        #expect(posts(p.handle(.approvalRequested(try approval()), ctx())).count == 1)
     }
 
     @Test func snoozedNoteComesBackOnce() {
@@ -143,15 +130,5 @@ struct QuietPolicyTests {
         let back = note(returned: Self.now, created: Self.now - 9000)
         #expect(posts(p.handle(.notificationUpdated(back), ctx())).map(\.id) == ["note.n"])
         #expect(p.handle(.notificationUpdated(back), ctx()).isEmpty)
-    }
-
-    @Test func endOfASnoozeIsToldWhenMessagesWait() {
-        let list = ChatList(chats: ["b": ChatPlace(returnedAt: Self.now)])
-        var p = NotificationPolicy()
-        #expect(p.handle(.chatListUpdated(list), ctx(unread: 0)).isEmpty)
-        #expect(posts(p.handle(.chatListUpdated(list), ctx(unread: 2))).first?.body == "Back from snooze with 2 unread messages")
-        #expect(p.handle(.chatListUpdated(list), ctx(unread: 2)).isEmpty)
-        // An old one, in a list that changed for another reason.
-        #expect(p.handle(.chatListUpdated(ChatList(chats: ["c": ChatPlace(returnedAt: Self.now - 600)])), ctx(unread: 2)).isEmpty)
     }
 }

@@ -119,11 +119,11 @@ func (s *Service) AuthRequiredError(ctx context.Context, id string) *Error {
 		// The agent said why (for example that it no longer takes this kind of account).
 		return &Error{Code: "agent_auth_required", Status: 409,
 			Message: name + " won't start: " + said,
-			Hint:    "Switch this bot to another brain, or sign in to " + name + " with another account in Settings › Agents & keys."}
+			Hint:    "Switch this bot to another brain, or sign in to " + name + " with another account in Settings › Brains."}
 	}
 	return &Error{Code: "agent_auth_required", Status: 409,
 		Message: name + " isn't signed in on the server.",
-		Hint:    "Open Settings › Agents & keys and sign in, or switch this bot to another brain."}
+		Hint:    "Open Settings › Brains and sign in, or switch this bot to another brain."}
 }
 
 func notFound(id string) error {
@@ -131,7 +131,7 @@ func notFound(id string) error {
 }
 
 func notInstalled(id string) error {
-	return &Error{Code: "agent_not_installed", Message: "The agent " + id + " is not installed.", Hint: "Install it under Settings → Agents.", Status: 409}
+	return &Error{Code: "agent_not_installed", Message: "The agent " + id + " is not installed.", Hint: "Install it under Settings › Brains.", Status: 409}
 }
 
 type agentState struct {
@@ -671,7 +671,7 @@ func (s *Service) StartLogin(ctx context.Context, agentID, methodID string) (Log
 		// Anthropic lets nobody offer the Claude subscription sign-in in a
 		// product for others (code.claude.com/docs/en/legal-and-compliance).
 		return LoginFlow{}, &Error{Code: "login_not_offered", Message: "A hosted Acorn cannot sign in to a Claude subscription.",
-			Hint: "Add an Anthropic API key under Settings › Agents & API Keys, and choose it as the brain of your bots.", Status: 403}
+			Hint: "Add an Anthropic API key under Settings › Brains, and choose it as the brain of your bots.", Status: 403}
 	}
 	in, ok := s.readInstall(agentID)
 	if !ok {

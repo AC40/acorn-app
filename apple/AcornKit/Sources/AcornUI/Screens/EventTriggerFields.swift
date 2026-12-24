@@ -249,7 +249,7 @@ struct EventTriggerFields: View {
                 }
             }
         }
-        Text("Uses the calendar of your devices. The bot needs the calendar under Apple Data in its settings.")
+        Text("Uses the calendar of your devices. The bot needs the calendar under Access in its settings.")
             .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
     }
 

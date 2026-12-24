@@ -15,8 +15,6 @@ public struct PhoneSettings: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Acorn is not in the App Store. This Mac can put it on your iPhone, signed with your own Apple account. A free account is enough.")
-                .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if let installed = setup.installed { onPhone(installed) }
             needs
             install

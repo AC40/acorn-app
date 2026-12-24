@@ -96,19 +96,6 @@ struct ScreenSnapshots {
         }
     }
 
-    @Test func connections() async {
-        let app = await Stage.app()
-        app.selection = .connections
-        app.phoneTab = .settings
-        #if os(macOS)
-        await Snapshot.record("\(p)-connections", size: Stage.main, settle: 1.0) { root(app) }
-        #else
-        await Snapshot.record("\(p)-connections", size: Stage.main, settle: 1.0) {
-            NavigationStack { ConnectionsView(botId: nil, embedded: false) }.environment(app).environment(app.store!)
-        }
-        #endif
-    }
-
     @Test func routineDetailAndEditor() async {
         let app = await Stage.app()
         let store = app.store!
@@ -211,8 +198,8 @@ struct ScreenSnapshots {
             let app = await Stage.app()
             app.open(bot: "bot_pip")
             await Snapshot.record("\(p)-theme-\(theme.rawValue)-thread", size: Stage.main, settle: 1.2) { root(app) }
-            app.selection = .connections
-            await Snapshot.record("\(p)-theme-\(theme.rawValue)-connections", size: Stage.main, settle: 1.0) { root(app) }
+            app.selection = .skills
+            await Snapshot.record("\(p)-theme-\(theme.rawValue)-skills", size: Stage.main, settle: 1.0) { root(app) }
             #if os(macOS)
             app.open(bot: "bot_scout")
             app.showsCommandPalette = true
@@ -253,7 +240,7 @@ struct ScreenSnapshots {
 
     @Test func settingsSections() async {
         let app = await Stage.app()
-        for section in [SettingsSection.server, .agents, .connections, .secrets, .rules, .appearance] {
+        for section in [SettingsSection.overview, .access, .server, .agents, .connections, .secrets, .rules, .appearance] {
             await Snapshot.record("\(p)-settings-\(section.rawValue)", size: Stage.sheet, schemes: section == .agents ? .both : .light, settle: 1.0) {
                 NavigationStack { SettingsSectionView(section) }
                     .environment(app).environment(app.store!)
@@ -306,7 +293,7 @@ struct ScreenSnapshots {
 
     @Test func botSettings() async {
         let app = await Stage.app()
-        for section in [BotSettingsSection.profile, .brain, .permissions, .routines, .memory] {
+        for section in [BotSettingsSection.profile, .brain, .access, .permissions, .routines, .memory] {
             await Snapshot.record("\(p)-botsettings-\(section.rawValue)", size: Stage.sheet, schemes: section == .permissions ? .both : .light, settle: 1.0) {
                 BotSettingsView(botId: "bot_pip", section: section)
                     .environment(app).environment(app.store!)

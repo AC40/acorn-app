@@ -47,7 +47,7 @@ struct MeetingsView: View {
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
             .animation(Motion.gentle(Motion.standard), value: Shape(meetings, app.recordings))
         }
         .scrollDismissesKeyboard(.interactively)

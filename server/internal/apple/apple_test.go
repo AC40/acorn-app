@@ -152,7 +152,7 @@ func TestToolsFollowTheGrants(t *testing.T) {
 		t.Fatalf("a bot without grants has %v", got)
 	}
 	key := w.s.SessionKey(w.ctx, w.bot.ID)
-	w.want("apple_data_status", m{}, false, `"data":"calendar","state":"not allowed for you"`, "Pip's settings in Acorn, Apple Data")
+	w.want("apple_data_status", m{}, false, `"data":"calendar","state":"not allowed for you"`, "Pip's settings in Acorn, Access")
 	if err := w.s.SetGrants(w.ctx, w.bot.ID, []string{"mail", "calendar", "mail", "nonsense"}); err != nil {
 		t.Fatal(err)
 	}
@@ -196,10 +196,10 @@ func TestErrorsSayWhatToDo(t *testing.T) {
 	}
 	set("phone", `{"kinds":{"health":{"on":true,"permission":"denied"},"location":{"on":false,"permission":"granted"}}}`)
 	w.want("health_read", m{}, true, "the system does not let Acorn read it", "Settings › Privacy & Security › Health › Acorn")
-	w.want("location_current", m{}, true, "turned off in Acorn on iPhone", "Settings › Apple Data")
+	w.want("location_current", m{}, true, "turned off in Acorn on iPhone", "Settings › Connections")
 	set("mac", `{"kinds":{"messages":{"on":true,"permission":"denied"}}}`)
 	w.want("message_chats", m{}, true, "System Settings › Privacy & Security › Full Disk Access")
-	w.want("note_search", m{}, true, "No device offers Notes yet. Only a Mac can", "Settings › This Mac › Apple data")
+	w.want("note_search", m{}, true, "No device offers Notes yet. Only a Mac can", "Settings › Computer Use › Apple data")
 	set("mac", allOn)
 	w.b.online["mac"] = false
 	w.want("mail_search", m{}, true, "MacBook cannot be reached", "wake MacBook")

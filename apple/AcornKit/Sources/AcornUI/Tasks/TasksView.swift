@@ -31,7 +31,7 @@ struct TasksView: View {
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
             .animation(Motion.gentle(Motion.standard), value: store.tasks.map(\.state))
         }
         .background(AcornColor.canvas)
@@ -56,11 +56,10 @@ struct TasksView: View {
 
     private var empty: some View {
         EmptyStateView(symbol: "square.stack.3d.up", title: "No tasks yet",
-                       message: "Ask a bot for something long, such as “compare these five hotels in the background”, or type a message and choose Run in Background. You can go on chatting while it works.") {
+                       message: "Ask a bot for something long, such as comparing five hotels. It decides what to run beside the chat, and you can go on chatting while it works.") {
             if let bot = store.bots.first {
                 Button("Write to \(bot.name)") {
                     app.open(bot: bot.id)
-                    app.composerTypeAhead = "/background "
                     app.composerFocusToken += 1
                 }
                 .buttonStyle(.acornPrimary(small: true))

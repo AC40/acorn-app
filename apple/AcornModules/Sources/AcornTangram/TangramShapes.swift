@@ -88,9 +88,16 @@ struct Figure: Sendable {
 
 /// What a bot looks like at rest. The raw value goes over the wire (`Avatar.shape`).
 public enum TangramShape: String, CaseIterable, Sendable, Hashable {
-    case fox, owl, cat, rabbit, dog, fish, whale, bird, rocket, boat, house, boot, mug, scholar, crown, gem
+    case fox, owl, cat, rabbit, dog, fish, whale, bird, rocket, boat, house, acorn, mug, scholar, crown, gem
 
     public var name: String { rawValue.capitalized }
+
+    /// The shape a bot has saved. Unknown names give nil. The acorn took the
+    /// place of the boot (2026-12-24), so a bot saved as "boot" is an acorn.
+    public init?(named name: String?) {
+        guard let name else { return nil }
+        self.init(rawValue: name == "boot" ? "acorn" : name)
+    }
 
     /// The shape for a bot that has none yet.
     public init(seed: Int) { self = Self.allCases[Int(seed.magnitude % UInt(Self.allCases.count))] }
@@ -163,12 +170,13 @@ public enum TangramShape: String, CaseIterable, Sendable, Hashable {
             order: [.b, .c, .d, .e, .square, .slant, .a],
             eyes: [Eye(.a, -0.42, 1), Eye(.a, 0.42, 1)], eyeSize: 0.95,
             talk: [Move(.a, x: 0, y: 0.16, turn: 0)]),
-        .boot: Figure(
-            pieces: [P(-1.3, -0.7, 0), P(0.7, 1.3, 180), P(1, 0.3, 225), P(0.62, -0.69, 225), P(1.32, -1.4, 45), P(-0.45, 0.85, 20), P(-1.5, -1.4, 0)],
-            order: [.square, .c, .a, .b, .d, .e, .slant],
-            eyes: [Eye(.a, -0.92, 0.02), Eye(.a, -0.36, -0.12)],
-            talk: [Move(.c, x: 0.05, y: 0.12, turn: 4)],
-            life: [Move(.square, x: 0, y: 0, turn: 5, speed: 1.6)]),
+        // Under the cap: the medium triangle. The stem is the parallelogram behind the nut.
+        .acorn: Figure(
+            pieces: [P(-1.493, -0.1431, -59), P(1.251, -0.8272, 121), P(0.2419, 0.9703, 211), P(0.4851, -0.121, -14), P(-0.4851, 0.121, 76), P(-0.4851, 0.121, -14), P(-0.4725, -0.6551, 64)],
+            order: [.c, .slant, .a, .b, .e, .square, .d],
+            eyes: [Eye(.a, -0.7782, -0.4759), Eye(.b, 0.4637, -0.7855)],
+            talk: [Move(.square, x: 0, y: 0.1, turn: 0), Move(.d, x: 0, y: 0.1, turn: 0), Move(.e, x: 0, y: 0.1, turn: 0)],
+            life: [Move(.slant, x: 0, y: 0, turn: 6, speed: 2)]),
         .mug: Figure(
             pieces: [P(-1.2, 0.65, 270), P(0.8, 0.65, 180), P(-0.2, -0.35, 225), P(-1.05, 1, 15), P(0.25, 1.05, 25), P(-0.2, -1.12, 45), P(0.72, -1, 45)],
             order: [.slant, .square, .c, .a, .b, .d, .e],

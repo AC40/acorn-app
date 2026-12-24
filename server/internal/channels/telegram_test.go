@@ -611,3 +611,19 @@ func TestTelegramForwardIsNotTheUsersWord(t *testing.T) {
 		t.Fatalf("%+v", info)
 	}
 }
+
+func TestTelegramRestsWhileChannelsAreOff(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	c := h.linkedTelegram(bot, nil)
+	h.do("PATCH", "/api/features", map[string]bool{"channels": false}, 200, nil)
+	waitFor(t, "off", func() bool { return h.channel(c.ID).Status.State == channels.StateOff })
+	time.Sleep(100 * time.Millisecond) // the last poll ends
+	h.tg.message(chat, "Anybody there?", nil)
+	time.Sleep(300 * time.Millisecond)
+	if n := len(userMessages(h.items(bot.ThreadID))); n != 0 {
+		t.Fatalf("%d messages came in", n)
+	}
+	h.do("PATCH", "/api/features", map[string]bool{"channels": true}, 200, nil)
+	waitFor(t, "the message comes in", func() bool { return len(userMessages(h.items(bot.ThreadID))) == 1 })
+}

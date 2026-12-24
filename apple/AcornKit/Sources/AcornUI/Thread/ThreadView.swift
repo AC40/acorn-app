@@ -110,7 +110,23 @@ public struct ThreadView: View {
     private func workNow(_ thread: ThreadStore) -> ThreadWork.Now {
         let status = bot.status
         guard status.state.isBusy else { return .init() }
-        return .init(turn: status.currentTurnId ?? thread.items.last { $0.turnId != nil }?.turnId, mood: BlobMood(status))
+        return .init(turn: status.currentTurnId ?? thread.items.last { $0.turnId != nil }?.turnId, mood: BlobMood(status),
+                     answers: Dictionary(status.answers.map { ($0.turnId, BlobMood($0.status)) }, uniquingKeysWith: { a, _ in a }),
+                     typing: BlobMood(typingStatus(thread) ?? status))
+    }
+
+    /// The status the typing dots show: of an answer before that of the work
+    /// beside it. Nil while the words themselves come in.
+    private func typingStatus(_ thread: ThreadStore) -> BotStatus? {
+        let status = bot.status
+        // A thinking item that is hidden does not count: the dots then stand for it.
+        let streams = thread.items.filter {
+            $0.status == .streaming && (($0.kind == .assistantMessage && $0.besideRoutineName == nil) || ($0.kind == .thinking && display.showsThinking))
+        }
+        let all = status.answers.map(\.status) + (status.answers.contains { $0.turnId == status.currentTurnId } ? [] : [status])
+        let types = all.filter { $0.state == .thinking || $0.state == .working }
+        if all.count == 1 { return streams.isEmpty ? types.first : nil }
+        return types.first { s in !streams.contains { $0.turnId == s.currentTurnId } }
     }
 
     /// Who the typing dots stand for: in a group the member answering now.
@@ -145,7 +161,7 @@ public struct ThreadView: View {
                             if group != nil {
                                 Text(bot.status.detail.map { "\(typing.name) · \($0)" } ?? typing.name)
                                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                            } else if let detail = bot.status.detail {
+                            } else if let detail = typingStatus(thread)?.detail {
                                 Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                             }
                         }
@@ -753,9 +769,7 @@ public struct ThreadView: View {
     }
 
     private func showsTyping(_ thread: ThreadStore) -> Bool {
-        guard task?.kind != .command, bot.status.state == .thinking || bot.status.state == .working else { return false }
-        // A thinking item that is hidden does not count: the dots then stand for it.
-        return !thread.items.contains { $0.status == .streaming && (($0.kind == .assistantMessage && $0.besideRoutineName == nil) || ($0.kind == .thinking && display.showsThinking)) }
+        task?.kind != .command && typingStatus(thread) != nil
     }
 
     /// Pending approvals of this thread whose items are not loaded.

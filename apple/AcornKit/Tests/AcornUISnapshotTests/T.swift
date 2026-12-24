@@ -274,7 +274,8 @@ struct ShortcutTests {
         #expect(!app.canPerform(.brain))
         #expect(!app.perform(.copyAnswer))
         #expect(app.perform(.connections))
-        #expect(app.selection == .connections)
+        // They are in Settings, not a page of the main window.
+        #expect(app.selection == .inbox && app.settingsTarget == .init(.connections))
         #expect(app.perform(.nextBot))
         let first = app.store!.bots.first!.id
         #expect(app.selection == .bot(first))

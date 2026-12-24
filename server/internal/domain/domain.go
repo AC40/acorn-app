@@ -156,7 +156,7 @@ type Avatar struct {
 
 // AvatarShapes are the shapes the clients can draw.
 var AvatarShapes = []string{"fox", "owl", "cat", "rabbit", "dog", "fish", "whale", "bird",
-	"rocket", "boat", "house", "boot", "mug", "scholar", "crown", "gem"}
+	"rocket", "boat", "house", "acorn", "mug", "scholar", "crown", "gem"}
 
 // BotPermissions gate Acorn tools.
 type BotPermissions struct {
@@ -202,6 +202,21 @@ type BotStatus struct {
 	// Beside lists the routine runs that work next to the chat, each in a
 	// session of its own. They do not make the bot busy.
 	Beside []BesideRun `json:"beside,omitempty"`
+	// Answers lists the turns in which the bot talks with the user while the
+	// turn of CurrentTurnID goes on. When only they run, the fields above
+	// describe the first of them.
+	Answers []AnswerNow `json:"answers,omitempty"`
+	// Free says that a message sent now is answered at once, although the
+	// bot works.
+	Free bool `json:"free,omitempty"`
+}
+
+// AnswerNow is a turn that answers the user beside a long one.
+type AnswerNow struct {
+	TurnID string  `json:"turnId"`
+	State  string  `json:"state"`
+	Detail *string `json:"detail"`
+	Doing  string  `json:"doing,omitempty"`
 }
 
 // BotInput creates or (partially) updates a bot. Pointer fields that are

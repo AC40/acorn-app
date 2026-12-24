@@ -27,7 +27,7 @@ public struct UsageView: View {
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
         .background(AcornColor.canvas)
         .task { await loadLimits(force: false) }

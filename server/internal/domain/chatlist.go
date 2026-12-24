@@ -25,20 +25,14 @@ type ChatPlace struct {
 	SectionID string `json:"sectionId,omitempty"`
 	Hidden    bool   `json:"hidden,omitempty"`
 	Muted     bool   `json:"muted,omitempty"`
-	// SnoozedUntil keeps the chat quiet and out of the way until then
-	// (approvals still show). ReturnedAt is when the last snooze ended: the
-	// chat is listed as if it had news at that time.
-	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
-	ReturnedAt   *time.Time `json:"returnedAt,omitempty"`
 }
 
 // ChatPlaceInput changes the list state of one chat; missing fields stay.
 type ChatPlaceInput struct {
-	Pinned       *bool               `json:"pinned"`
-	SectionID    Optional[string]    `json:"sectionId"`
-	Hidden       *bool               `json:"hidden"`
-	Muted        *bool               `json:"muted"`
-	SnoozedUntil Optional[time.Time] `json:"snoozedUntil"`
+	Pinned    *bool            `json:"pinned"`
+	SectionID Optional[string] `json:"sectionId"`
+	Hidden    *bool            `json:"hidden"`
+	Muted     *bool            `json:"muted"`
 }
 
 // ChatSectionInput makes or changes a section; missing fields stay.

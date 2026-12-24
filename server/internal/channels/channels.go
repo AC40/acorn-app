@@ -16,8 +16,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,6 +29,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/files"
 	"acorn/internal/store"
 )
@@ -350,7 +353,7 @@ func (s *Service) view(r record) Channel {
 	if !ok {
 		st = Status{State: StateConnecting}
 	}
-	if !r.Enabled {
+	if !r.Enabled || !s.featureOn() {
 		st = Status{State: StateOff, CheckedAt: st.CheckedAt}
 	}
 	st.LastMessageAt = r.LastMessageAt
@@ -380,7 +383,7 @@ func (s *Service) restart(id string) {
 		s.mu.Unlock()
 		return
 	}
-	if !r.Enabled {
+	if !r.Enabled || !s.featureOn() {
 		s.mu.Unlock()
 		s.setStatus(id, StateOff, "")
 		return
@@ -400,6 +403,21 @@ func (s *Service) restart(id string) {
 			s.runEmail(ctx, id, run.kick)
 		}
 	}()
+}
+
+// featureOn reports whether the user has channels turned on.
+func (s *Service) featureOn() bool {
+	return features.On(context.Background(), s.Store, features.Channels)
+}
+
+// FeatureChanged starts or stops all channels after the feature was switched.
+func (s *Service) FeatureChanged() {
+	s.mu.Lock()
+	ids := slices.Collect(maps.Keys(s.recs))
+	s.mu.Unlock()
+	for _, id := range ids {
+		s.restart(id)
+	}
 }
 
 // stop ends the runner of a channel and waits a moment for it.

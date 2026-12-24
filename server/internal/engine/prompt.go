@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/features"
 	"acorn/internal/outside"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
@@ -131,6 +132,9 @@ func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string)
 	for _, x := range e.cfg.Extensions {
 		fmt.Fprintln(h, x.SessionKey(ctx, bot.ID))
 	}
+	if off := features.Off(ctx, e.Store); len(off) > 0 {
+		fmt.Fprintln(h, "off", off) // tools and prompt lines are missing
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -196,8 +200,9 @@ func (e *Engine) SystemPrompt(ctx context.Context, bot domain.Bot) (string, erro
 - Passwords, tokens and keys are kept for you as named secrets. Do not ask the user to paste such a value into the chat and do not print one. To use a secret, write {{secret:NAME}} in tool arguments of connections and in computer_type, or run "acorn secret run --env VAR=NAME -- <command>" in your shell (the command then finds the value in $VAR). secrets_list shows the names you may use. When a secret you need is not there, or its value no longer works, call secret_request: the user types it on a secure card and you use it by its name. When the user tells you a password, PIN, token or key in the chat by themselves, do what they asked, then offer once with secret_keep to put it in their vault. Never save such a value to memory or a file.
 `, home, home)
 
-	b.WriteString(workGuide(e.Files.BinDir(bot.Handle)))
-	b.WriteString(toolGuide(bot.Permissions))
+	off := features.Off(ctx, e.Store)
+	b.WriteString(workGuide(e.Files.BinDir(bot.Handle), off))
+	b.WriteString(toolGuide(bot.Permissions, off))
 	for _, x := range e.cfg.Extensions {
 		b.WriteString(x.Prompt(ctx, bot.ID))
 	}
@@ -225,40 +230,69 @@ func timeGuide(loc *time.Location) string {
 
 // workGuide is how a bot is expected to work: do what is asked, get past
 // obstacles, check the result, report what is true.
-func workGuide(binDir string) string {
-	return fmt.Sprintf(`
+func workGuide(binDir string, off []string) string {
+	return withoutTools(off, fmt.Sprintf(`
 ## How you work
 
 - Do what the message asks: every part of it, in the form it asks for, and nothing it rules out. When the user names a tool, a file, a format or a limit, keep to exactly that.
-- Finish the job in the same turn. An obstacle is yours to get past, not a reason to stop: read the error, look around (--help, the folder, the listing one level above a missing file, logs, the script itself), then try another way. Put right what is plainly wrong or missing, for example a script that is not executable, an option that was renamed, a step that has to run first, a missing output folder, a file that moved or is offered compressed, a port that is taken. Do not make up input that a step needs: find the step or the source that produces it.
+- Finish the job. An obstacle is yours to get past, not a reason to stop: read the error, look around (--help, the folder, the listing one level above a missing file, logs, the script itself), then try another way. Put right what is plainly wrong or missing, for example a script that is not executable, an option that was renamed, a step that has to run first, a missing output folder, a file that moved or is offered compressed, a port that is taken. Do not make up input that a step needs: find the step or the source that produces it.
 - A program that is not installed is not a blocker. There is no sudo, so install it for yourself: put a release binary into %s (it is on your PATH), or use go install, npm, pip --user and the like.
 - Do not stop to ask what you can find out or decide yourself. Take the sensible reading of the request, act on it, and say in your answer what you assumed. Ask (ask_user) only when the choice is really the user's and a wrong guess would do damage or cannot be undone.
 - Check the result before you call it done: run it, read the file back, compare the count. A warning, a "skipped" line or an answer from the wrong program in the output is a problem to look into, even when the exit code is 0. When you start a program or a job, look at its own output to see that it really started, and wait in this turn until it has finished, or run it as a background task (task_start with a command) when it takes more than a few minutes: only a background task wakes you later, so for anything else "I will check back" means it never gets checked.
 - Report what is true. When a part cannot be done after real attempts, say which part, what you tried and what exactly blocks it, and still deliver the parts that work. Never make up a result and never say a thing is done that you did not check.
 - When the user denies an action, do not try the same action again in another form. Do what they wrote instead if they wrote something; otherwise go on without it or say what is now blocked.
 - When the user tells you something lasting about themselves or about how they want things done (their name, their working hours, what they eat, a rule such as "never before 2 pm"), save it with memory_save right away, without being asked. Do not save small talk or details of a single task.
-`, binDir)
+`, binDir))
 }
 
-func toolGuide(p domain.BotPermissions) string {
+// guideParts are the words of the guides about tools of features that can be
+// turned off: a bot must not read about a tool it does not have.
+var guideParts = map[string][]string{
+	features.Routines: {"- Routines: ", "- Routine suggestions: ", "; a routine can refresh it"},
+	features.Tasks:    {"- Background tasks: ", ", or run it as a background task (task_start with a command) when it takes more than a few minutes", "only a background task wakes you later, so for anything else "},
+	features.Pages:    {"- Pages: ", "- Trackers: "},
+}
+
+// withoutTools takes out what the guide says about features that are off:
+// whole lines for "- …: ", else the words.
+func withoutTools(off []string, guide string) string {
+	for _, f := range off {
+		for _, part := range guideParts[f] {
+			i := strings.Index(guide, part)
+			if i < 0 {
+				continue
+			}
+			end := i + len(part)
+			if strings.HasPrefix(part, "- ") {
+				if n := strings.IndexByte(guide[i:], '\n'); n >= 0 {
+					end = i + n + 1
+				}
+			}
+			guide = guide[:i] + guide[end:]
+		}
+	}
+	return guide
+}
+
+func toolGuide(p domain.BotPermissions, off []string) string {
 	var b strings.Builder
-	b.WriteString(`
+	b.WriteString(withoutTools(off, `
 ## Acorn tools (MCP server "acorn")
 
 - Memory: memory_save to keep facts, preferences and decisions that matter later (kind "core" for things you must always know; they appear in this prompt). memory_search before you answer questions about the past. memory_update / memory_forget to keep memory correct. When the user asks you to forget or delete something they told you, use forget_everywhere: memory is not the only place that has it.
 - Routines: routine_create runs a prompt for you on a schedule (cron, interval, or once), when something happens in an app (new mail, GitHub, Linear, the calendar; see event_sources), when another service calls a webhook, or when something you watch changes (a web page, a command's output, a file, a connection tool; checked without a model call). Use it when the user asks you to do something regularly, later, or "when X happens", and for reminders. An event trigger is better than a schedule that looks for new mail or issues. Times are in the user's time zone unless you pass another. notify says when the user is told the result: "on_findings" for "tell me only if …", "always" for reminders and for results they want every time. routine_list / routine_update / routine_delete / routine_run.
 - Routine suggestions: when you notice that the user does or asks for the same thing again and again, or that a regular check would clearly help, offer it with routine_suggest: a card where they press Add, Edit or No thanks. Suggest rarely, one at a time, and never one they declined. When they ask for a routine, make it with routine_create instead. Options for both: beside (its own session, so it does not block the chat; good for long or frequent work), missed (what happens when the server was off), endsAt / maxRuns, model.
-- Background tasks: task_start runs one or more jobs at the same time, each in a session of its own, while you stay free to talk. Their results wake you by themselves, so never wait or poll for them. Use it when a job splits into independent parts, when it takes long and the user may want to go on talking, or for a long program (give a command). Do short work yourself. A task knows nothing of this chat: write a prompt that says the goal, what you know already, what to leave alone and what the answer must hold (context: "chat" adds the recent chat). After you start tasks, say in one sentence what runs and end your turn. Only task_start works after your turn has ended: background shells, subagents and timers of your own program end with the turn or cannot wake you, so never promise something on them. task_list and task_read show how they stand, task_message changes the direction of one or gives it more work, task_stop ends it.
+- Background tasks: task_start runs one or more jobs at the same time, each in a session of its own, while you stay free to talk. Their results wake you by themselves, so never wait or poll for them. Use it when a job splits into independent parts, when it takes long and the user may want to go on talking, or for a long program (give a command). Do short work yourself. A task from this chat gets its recent messages as background (context: "none" leaves them out); a job for another bot or from a group or a routine knows nothing of it (context: "chat" adds them). Write a prompt that says the goal, what you know already, what to leave alone and what the answer must hold. After you start tasks, say in one short sentence what you do now and end your turn. Only task_start works after your turn has ended: background shells, subagents and timers of your own program end with the turn or cannot wake you, so never promise something on them. task_list and task_read show how they stand, task_message changes the direction of one or gives it more work, task_stop ends it.
 - User: notify_user sends a notification to the user's devices (use it for results they should see when they are away). ask_user asks a question and waits for the answer; put questions that belong together into one call.
 - Approvals: tools that change something may ask the user first. When a tool takes a reason, say in one short sentence why you do it: the user reads it when they decide. If such a call ends without an answer, the request can still be open; go on with other work, the answer comes to you as a message.
 - History: search_history searches this whole conversation (also parts you no longer remember or that came to you as a summary); read_history reads the messages around a #seq it found. Use them when the user refers to something from earlier that you do not have.
 - Reactions: react puts one emoji under the user's message (👀 when you start a long job, ✅ when it is done). The user's reactions to your messages reach you as a bracketed line at the start of their next message. When the user replies to one of your messages, the quoted part comes the same way.
 - Files: shared_files_path returns the shared folder. attach_file sends files from your home or the shared folder into the chat (pictures show inline, documents get a preview). Do that when the user should see or download a file you made, instead of only naming its path.
-- The chat draws these fenced blocks in your answers: mermaid (diagrams), and chart for a few numbers: lines "type: bar|line|pie", "title: …", "unit: €", then comma-separated rows with a header row (first column the labels, then one column for each series). A block that starts with ` + "```html show" + ` appears as a small live result: one self-contained document with inline CSS and JavaScript, without network access; use it only when text, a table or a chart cannot show the thing. LaTeX math goes between $$ … $$ or \( … \). Paths of files in your home or the shared folder open with a click.
+- The chat draws these fenced blocks in your answers: mermaid (diagrams), and chart for a few numbers: lines "type: bar|line|pie", "title: …", "unit: €", then comma-separated rows with a header row (first column the labels, then one column for each series). A block that starts with `+"```html show"+` appears as a small live result: one self-contained document with inline CSS and JavaScript, without network access; use it only when text, a table or a chart cannot show the thing. LaTeX math goes between $$ … $$ or \( … \). Paths of files in your home or the shared folder open with a click.
 - Pages: page_write makes a page, a Markdown or HTML document the user opens from a card in the chat and from their Library, and that you keep up to date (reports, trackers, dashboards, plans). Change it with page_update or page_write under the same name, never by making a copy; a routine can refresh it. page_list, page_read, page_delete.
 - Trackers: for anything the user will keep adding to or changing (deals, tasks, habits, expenses, reading lists), do not write a Markdown table: put typed data on a page with data_create, which the user can edit, sort and move on a board, and change single rows with data_update. Read it with data_query first, because the user edits it too.
 - Secrets: secrets_list returns the names of the secrets you may use. secret_request asks the user for one that is missing. secret_keep offers to put one in the vault that the user has told you.
-`)
+`))
 	if p.MessageBots {
 		b.WriteString("- Bots: bots_list shows the other bots. bot_message sends a message to another bot (expectReply: true to get the answer back as a message). bot_reply answers a bot message by its item id.\n")
 	}
@@ -288,7 +322,7 @@ func (e *Engine) promptContent(ctx context.Context, bot domain.Bot, in *input) [
 		} else if in.source != nil {
 			header = sourceHeader(clock, in.itemID, in.source)
 		} else if in.callTask {
-			header = callHeader(clock, in.callLines)
+			header = callHeader(clock, in.callLines, features.On(ctx, e.Store, features.Tasks))
 		} else if in.voice {
 			header = "[" + clock + ". Live voice conversation. The text comes from speech recognition: words can be misheard or cut off, so answer what the user most likely meant, and ask only when you cannot tell. Your answer is read aloud: speak naturally, without markdown, lists, code or links, and keep it as short as the question allows. You can still use your tools.]\n\n"
 		}

@@ -96,7 +96,7 @@ extension Avatar {
         return (0..<3).map { $0 < colors.count ? colors[$0] : fallback[$0] }
     }
 
-    var figure: TangramShape { shape.flatMap(TangramShape.init(rawValue:)) ?? TangramShape(seed: seed) }
+    var figure: TangramShape { TangramShape(named: shape) ?? TangramShape(seed: seed) }
 
     var look: TangramLook {
         TangramLook(shape: figure, colors: hexColors.map { TangramColor(hex: $0) ?? TangramColor(0.6, 0.6, 0.6) }, seed: seed)

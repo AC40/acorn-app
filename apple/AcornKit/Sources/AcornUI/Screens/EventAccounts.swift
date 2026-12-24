@@ -30,7 +30,7 @@ extension EventApp {
 }
 
 /// Signs in to an app whose events start routines: a mailbox with the same
-/// sheet as in Settings › Mail, the others with a token.
+/// sheet as in Settings › Connections, the others with a token.
 struct EventAccountSheet: View {
     var app: EventApp
     /// The id of the account.
@@ -124,20 +124,20 @@ private struct EventTokenSheet: View {
     }
 }
 
-/// The connected accounts of the apps that start routines, with a way out.
+/// The tokens for GitHub and Linear, whose events start routines, with a way
+/// out. A mailbox does it too, but it is a mail account and stands there.
 struct EventAccountsGroup: View {
-    @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var connecting: EventApp?
     @State private var removing: EventAccount?
     @State private var error: AcornError?
 
     var body: some View {
-        let accounts = store.eventCatalog?.accounts ?? []
+        let accounts = (store.eventCatalog?.accounts ?? []).filter { $0.source != EventApp.email.rawValue }
         VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup("Accounts that start routines") {
+            SettingsGroup("Accounts that start routines", footer: "New mail can start a routine too: that needs only a mail account.") {
                 if accounts.isEmpty {
-                    Text("Connect a mailbox, GitHub or Linear, and new mail or a new issue can start a routine.")
+                    Text("Connect GitHub or Linear, and a new issue or pull request can start a routine.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(14)
                 }
                 ForEach(Array(accounts.enumerated()), id: \.element.id) { idx, a in
@@ -147,8 +147,8 @@ struct EventAccountsGroup: View {
             }
             if let error { Text(error.message).font(.acornCaption).foregroundStyle(AcornColor.rust) }
             Menu {
-                ForEach([EventApp.email, .github, .linear], id: \.self) { kind in
-                    Button(kind == .email ? "Mailbox" : kind.addTitle, systemImage: kind.symbol) { connecting = kind }
+                ForEach([EventApp.github, .linear], id: \.self) { kind in
+                    Button(kind.addTitle, systemImage: kind.symbol) { connecting = kind }
                 }
             } label: { Label("Connect an Account", systemImage: "plus") }
             .menuStyle(.button)
@@ -184,13 +184,7 @@ struct EventAccountsGroup: View {
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
             Spacer()
-            if a.source == EventApp.email.rawValue {
-                // The mail account has more uses than this one: it has its own page.
-                Button("Manage") { app.openSettings(.init(.mail)) }.buttonStyle(.borderless).font(.acornCaption.weight(.medium))
-                    .accessibilityLabel("Manage \(a.name) in the mail settings")
-            } else {
-                Button("Disconnect") { removing = a }.buttonStyle(.borderless).font(.acornCaption.weight(.medium))
-            }
+            Button("Disconnect") { removing = a }.buttonStyle(.borderless).font(.acornCaption.weight(.medium))
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
     }

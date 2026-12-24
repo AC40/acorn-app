@@ -64,21 +64,23 @@ public struct BotInspector: View {
                 if store.chiefs[bot.id]?.settings.on == true && store.chiefs[bot.id]?.settings.hasWorkList == true {
                     section("Open Work", action: ("All", { app.botSettings = .init(botId: bot.id, section: .chief) })) { InspectorWork(bot: bot) }
                 }
-                section("Routines", action: ("Edit", { app.botSettings = .init(botId: bot.id, section: .routines) })) {
-                    let list = store.routines(for: bot.id)
-                    if list.isEmpty {
-                        Text("No routines.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
-                    }
-                    ForEach(list) { r in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(r.enabled ? AcornColor.sky : AcornColor.inkTertiary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(r.name).font(.acornCallout.weight(.medium)).foregroundStyle(r.enabled ? AcornColor.ink : AcornColor.inkTertiary)
-                                Text(r.scheduleText).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
-                            }
-                            Spacer()
-                            if let next = r.nextRunAt, r.enabled {
-                                Text(RoutineTiming.short(next)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                if store.has(.routines) {
+                    section("Routines", action: ("Edit", { app.botSettings = .init(botId: bot.id, section: .routines) })) {
+                        let list = store.routines(for: bot.id)
+                        if list.isEmpty {
+                            Text("No routines.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
+                        }
+                        ForEach(list) { r in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: "clock").font(.system(size: 11)).foregroundStyle(r.enabled ? AcornColor.sky : AcornColor.inkTertiary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(r.name).font(.acornCallout.weight(.medium)).foregroundStyle(r.enabled ? AcornColor.ink : AcornColor.inkTertiary)
+                                    Text(r.scheduleText).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                                }
+                                Spacer()
+                                if let next = r.nextRunAt, r.enabled {
+                                    Text(RoutineTiming.short(next)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                                }
                             }
                         }
                     }

@@ -12,8 +12,6 @@ public enum SidebarItem: Hashable, Sendable {
     /// Background tasks of all bots.
     case tasks
     case files
-    case connections
-    case secrets
     case skills
     case usage
     /// Library › Pages: the pages of all bots.
@@ -69,13 +67,19 @@ public final class AppModel {
     public var libraryPrefs = LibraryPrefs.load() {
         didSet { if libraryPrefs != oldValue { libraryPrefs.save() } }
     }
+    /// The same without the pages of features that are off: what is on screen.
+    var library: LibraryPrefs {
+        var p = libraryPrefs
+        p.hidden = Set(LibraryPrefs.all.filter { store?.shows($0) == false })
+        return p
+    }
     /// The order of the list while ⌘ is held: rows must not move under a number.
     var heldLayout: ChatLayout?
     /// ⌘ is held: the rows show their numbers.
     public var showsChatNumbers = false
     /// The chat whose name is being changed.
     public var renamingChat: String?
-    /// The snooze sheet, the sheet for a copy of a bot, the name of a section, and a delete that must be confirmed.
+    /// The snooze sheet of a note, the sheet for a copy of a bot, the name of a section, and a delete that must be confirmed.
     public var snoozing: SnoozeTarget?
     public var duplicatingBot: BotRef?
     public var namingSection: SectionNaming?
@@ -146,7 +150,6 @@ public final class AppModel {
     /// Start or stop dictation in the message field (⇧⌘D).
     public var composerDictateToken = 0
     /// Start what the message field holds as a background task (⌥⌘B).
-    public var composerBackgroundToken = 0
     /// The page of keyboard shortcuts (⌘/).
     public var showsShortcuts = false
     /// Find in the open thread: open the bar (⌘F), next and previous match
@@ -174,8 +177,10 @@ public final class AppModel {
     /// The page and row Settings opens on next (a search hit, a link).
     public var settingsTarget: SettingsTarget?
     public var settingsToken = 0
-    /// Settings › Mail opens the sheet for a new account.
+    /// Settings › Connections opens the sheet for a new mail account.
     public var addsMailAccount = false
+    /// Settings › Connections opens the list of all that can be connected.
+    public var addsConnection = false
     /// What a key press just did, shown for a moment.
     public var notice: Notice?
     /// Local notifications (set by the app). Follows the active server.
@@ -302,7 +307,9 @@ public final class AppModel {
     public struct BotSettingsRequest: Identifiable, Hashable, Sendable {
         public var botId: String
         public var section: BotSettingsSection
-        public var id: String { botId + section.rawValue }
+        /// One sheet for all requests: a new one, from the Settings window for
+        /// example, turns the page of the sheet that is open.
+        public var id: String { "bot-settings" }
         public init(botId: String, section: BotSettingsSection = .profile) {
             self.botId = botId
             self.section = section

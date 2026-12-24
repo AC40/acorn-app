@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ type cutTurn struct {
 	bot   domain.Bot
 	group string
 	side  string
+	front bool         // a front session did it (front.go)
 	item  *domain.Item // its input
 	again continuation // the work it took up itself
 	work  workDone
@@ -55,6 +57,7 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 			}
 			c.bot.ThreadID = t.ThreadID
 		}
+		c.front = c.group == "" && c.side == "" && slices.Contains(e.frontTold(ctx, c.bot.ID), t.ID)
 		if v := again[againPrefix+t.ID]; v != "" {
 			_ = json.Unmarshal([]byte(v), &c.again)
 		}
@@ -97,8 +100,12 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 			e.offerContinue(ctx, c)
 		}
 	}
+	fronts := map[string]int{}
 	for _, c := range cut {
 		in, start := e.cutInput(ctx, c)
+		if in != nil {
+			in.apart = e.apartOf(ctx, c, cut)
+		}
 		if c.turn.Trigger == triggerTaskResults && in != nil {
 			// restoreTasks wakes the bot with these results again.
 			con := e.restartOf(ctx, c)
@@ -110,8 +117,28 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 			continue
 		}
 		in.again = e.restartOf(ctx, c)
+		if n := fronts[c.bot.ID] + 1; c.front && n <= maxFronts {
+			// The chat's own session goes on with its work at the same time.
+			fronts[c.bot.ID] = n
+			e.actorFor(frontKey(c.bot.ID, n)).enqueue(in)
+			continue
+		}
 		start(in)
 	}
+}
+
+// apartOf lists what the other sessions of the same chat were asked when the
+// server stopped. Each goes on, or waits for "Continue", by itself.
+func (e *Engine) apartOf(ctx context.Context, c cutTurn, cut []cutTurn) []string {
+	var out []string
+	for _, o := range cut {
+		if o.turn.ID != c.turn.ID && o.bot.ID == c.bot.ID && o.turn.ThreadID == c.turn.ThreadID && o.item != nil {
+			if text := e.askedIn(ctx, c.bot.ID, *o.item); text != "" {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
 }
 
 func (e *Engine) restartOf(ctx context.Context, c cutTurn) *continuation {

@@ -1,6 +1,10 @@
 package tools
 
-import "context"
+import (
+	"context"
+	"strconv"
+	"strings"
+)
 
 // SideHeader carries the id of a side chat on the MCP requests of its
 // session, so that its tools act there and not in the bot's chat.
@@ -36,3 +40,14 @@ func SideOf(ctx context.Context) string {
 	id, _ := ctx.Value(sideCtxKey{}).(string)
 	return id
 }
+
+// FrontPrefix starts the id of a front session: a second session of the
+// chat that answers the user while the first one works. It uses the plumbing
+// of side chats, but writes into the chat itself.
+const FrontPrefix = "front-"
+
+// FrontID names the front session n (1, 2, …).
+func FrontID(n int) string { return FrontPrefix + strconv.Itoa(n) }
+
+// IsFront says whether a side id is that of a front session.
+func IsFront(sideID string) bool { return strings.HasPrefix(sideID, FrontPrefix) }

@@ -323,7 +323,7 @@ public final class ThreadStore {
         // stopped for it.
         if store?.task(botId)?.state == .running { return true }
         guard let status = store?.bot(botId)?.status else { return false }
-        return deliver == .now || (deliver == .steer && status.canSteer)
+        return status.free && deliver != .steer || deliver == .now || (deliver == .steer && status.canSteer)
     }
 
     /// Puts the field's message on its way (see `Outbox`): it shows at once,
@@ -714,9 +714,10 @@ public final class ThreadStore {
 }
 
 /// What sending does while the bot works (Settings: "While a bot works,
-/// Enter…").
+/// Send…").
 public enum BusyDelivery: String, CaseIterable, Identifiable, Sendable {
-    /// Wait until the bot is done (the default).
+    /// Talk: the bot answers and goes on with its work (the default). Work
+    /// that has just begun may end first; in a group the message waits.
     case queue
     /// Give it to the running turn without stopping it.
     case steer
@@ -725,10 +726,10 @@ public enum BusyDelivery: String, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
-    /// "Queue", "Steer", "Send now".
+    /// "Talk", "Steer", "Send now".
     public var title: String {
         switch self {
-        case .queue: "Queue"
+        case .queue: "Talk"
         case .steer: "Steer"
         case .now: "Send now"
         }

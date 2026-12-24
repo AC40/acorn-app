@@ -88,7 +88,7 @@ func (p *Provider) eventSourcesTool() tools.Tool {
 	}
 }
 
-const noCalendar = "You may not use the calendar. The user can allow it in your settings, under Apple Data."
+const noCalendar = "You may not use the calendar. The user can allow it in your settings, under Access."
 
 func connectHelp(app string) string {
 	return "the user must connect " + app + " first: in Acorn, Routines, New Routine, Add trigger, " + app + ". You cannot do it for them, and never ask for a password in the chat."

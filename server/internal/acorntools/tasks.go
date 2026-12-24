@@ -22,6 +22,9 @@ type TaskManager interface {
 	MessageTask(ctx context.Context, botID, id string, m engine.MessageInput) (domain.Item, error)
 	StopTask(ctx context.Context, id, by string) (domain.Task, error)
 	StopTasks(ctx context.Context, f store.TaskFilter, by string) (int, error)
+	ChatWorks(ctx context.Context, botID, session string) []engine.ChatWork
+	MessageWork(ctx context.Context, botID, session, id, text string) (now bool, err error)
+	StopWorkOf(botID, session, id string) error
 }
 
 const inTask = "You are in a background task yourself and cannot start or steer others. Do the work in this session."
@@ -73,6 +76,8 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	type startArgs struct {
 		Tasks  []domain.TaskSpec `json:"tasks"`
 		Report string            `json:"report"`
+		// One task without the list around it, as agents guess it.
+		domain.TaskSpec
 	}
 	type listArgs struct {
 		State string `json:"state"`
@@ -81,6 +86,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	type idArgs struct {
 		ID     string `json:"id"`
 		TaskID string `json:"taskId"`
+		Task   string `json:"task"`
 	}
 	type msgArgs struct {
 		idArgs
@@ -94,8 +100,8 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 	}
 	spec := map[string]any{
 		"title":  str("Short name the user sees, 2 to 6 words, e.g. \"Compare train prices\"."),
-		"prompt": str("The whole job, written for somebody who knows nothing of this chat: the goal, what is known, what to leave alone, and what the final answer must hold."),
-		"context": enum("\"chat\" gives the task the recent messages of this chat as background. Leave out for a fresh start.",
+		"prompt": str("The whole job, written so that it can be understood without this chat: the goal, what is known, what to leave alone, and what the final answer must hold."),
+		"context": enum("\"chat\" gives the task the recent messages of this chat as background; \"none\" does not. Default: chat for your own tasks from the chat with the user, else none.",
 			"chat", "none"),
 		"brain": map[string]any{"type": "object", "description": "Optional other brain: {kind: \"acp\", agentId, model?} or {kind: \"api\", provider, model}. Default: the bot's own brain.",
 			"properties": map[string]any{"kind": enum("acp or api", "acp", "api"), "agentId": str("ACP agent id"),
@@ -125,6 +131,16 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 				if g, ok := p.callGroup(ctx, call); ok {
 					group = g.ID
 				}
+				if len(a.Tasks) == 0 && a.Prompt+a.Command != "" {
+					a.Tasks = []domain.TaskSpec{a.TaskSpec}
+				}
+				for i, t := range a.Tasks {
+					// A job out of the chat with the user is easier to understand
+					// with it. Another bot reads the chat only when that is asked for.
+					if t.Context == "" && t.Command == "" && t.Bot == "" && group == "" && call.RoutineID == "" {
+						a.Tasks[i].Context = "chat"
+					}
+				}
 				ts, err := p.Tasks.StartTasks(ctx, engine.TaskStart{OwnerID: call.BotID, GroupID: group, Specs: a.Tasks, Report: a.Report})
 				if err != nil {
 					return tools.Result{}, taskErr(err)
@@ -140,7 +156,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 				if queued > 0 {
 					fmt.Fprintf(&b, "%d of them wait for a free place and start by themselves.\n", queued)
 				}
-				b.WriteString("Started. The results come to you as a new message. Tell the user in one sentence what runs, then go on with other work or end your turn.")
+				b.WriteString("Started. The results come to you as a new message. Tell the user in one short sentence what you do now, then go on with other work or end your turn.")
 				return tools.Text(b.String()), nil
 			}),
 		},
@@ -179,7 +195,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 				if g, ok := p.callGroup(ctx, call); ok {
 					group = g.ID
 				}
-				t, err := p.Tasks.ReadTask(ctx, call.BotID, group, cmp.Or(a.ID, a.TaskID))
+				t, err := p.Tasks.ReadTask(ctx, call.BotID, group, cmp.Or(a.ID, a.TaskID, a.Task))
 				if err != nil {
 					return tools.Result{}, taskErr(err)
 				}
@@ -202,7 +218,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 				if call.TaskID != "" {
 					return tools.Error(inTask), nil
 				}
-				if _, err := p.Tasks.MessageTask(ctx, call.BotID, cmp.Or(a.ID, a.TaskID), engine.MessageInput{Text: cmp.Or(a.Text, a.Message)}); err != nil {
+				if _, err := p.Tasks.MessageTask(ctx, call.BotID, cmp.Or(a.ID, a.TaskID, a.Task), engine.MessageInput{Text: cmp.Or(a.Text, a.Message)}); err != nil {
 					return tools.Result{}, taskErr(err)
 				}
 				return tools.Text("The task has your message. Its result will wake you."), nil
@@ -225,7 +241,7 @@ func (p *Provider) taskTools(self domain.Bot) []tools.Tool {
 					return tools.Text(fmt.Sprintf("Stopped %d tasks.", n)), nil
 				}
 				ids := a.IDs
-				if id := cmp.Or(a.ID, a.TaskID); id != "" {
+				if id := cmp.Or(a.ID, a.TaskID, a.Task); id != "" {
 					ids = append(ids, id)
 				}
 				if len(ids) == 0 {

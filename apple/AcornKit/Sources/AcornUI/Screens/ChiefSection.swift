@@ -51,8 +51,8 @@ struct BotChiefSection: View {
             ? "\(bot.name) reads your new mail and your calendar, keeps the list of your open work, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes."
             : "\(bot.name) reads your new mail and your calendar, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes."
         return SettingsGroup(footer: footer) {
-            SettingsRow(icon: "briefcase", iconTint: AcornColor.moss, title: "Chief of staff", subtitle: s.on ? "On" : "Off") {
-                Toggle("Chief of staff", isOn: Binding(get: { s.on }, set: { set(ChiefPatch(on: $0)) }))
+            SettingsRow(icon: "briefcase", iconTint: AcornColor.moss, title: "Chief of Staff", subtitle: s.on ? "On" : "Off") {
+                Toggle("Chief of Staff", isOn: Binding(get: { s.on }, set: { set(ChiefPatch(on: $0)) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
             }
             if s.on {
@@ -64,11 +64,11 @@ struct BotChiefSection: View {
             }
             if s.on, s.mail == 0 {
                 RowDivider(inset: 52)
-                missing("envelope", "No mail account", "Without mail it sees only what you tell it.") { app.botSettings = .init(botId: bot.id, section: .connections) }
+                missing("envelope", "No mail account", "Without mail it sees only what you tell it.") { app.botSettings = .init(botId: bot.id, section: .access) }
             }
             if s.on, !s.calendar {
                 RowDivider(inset: 52)
-                missing("calendar", "No calendar", "It does not know your dates.") { app.botSettings = .init(botId: bot.id, section: .apple) }
+                missing("calendar", "No calendar", "It does not know your dates.") { app.botSettings = .init(botId: bot.id, section: .access) }
             }
         }
     }

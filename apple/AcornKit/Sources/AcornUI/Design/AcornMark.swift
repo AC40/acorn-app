@@ -1,3 +1,4 @@
+import AcornTangram
 import SwiftUI
 
 /// The Acorn mark: a plump acorn with a textured cap and a tiny face.
@@ -149,7 +150,26 @@ public struct AcornMarkRenderer {
     }
 }
 
-/// The app icon artwork (used by the icon renderer tool and About).
+/// The acorn bot: the tangram acorn with open eyes, in the colors of the app icon.
+public struct AcornTangramMark: View {
+    static let look = TangramLook(shape: .acorn, colors: ["#E8A061", "#A9592B", "#F6D7AE"].compactMap(TangramColor.init(hex:)), seed: 2)
+    @Environment(\.displayScale) private var scale
+
+    public init() {}
+
+    public var body: some View {
+        Canvas { gc, size in
+            let side = min(size.width, size.height)
+            gc.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
+            gc.withCGContext { cg in TangramFigure(look: Self.look).draw(in: cg, side: side, scale: scale) }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityLabel("Acorn")
+    }
+}
+
+/// The app icon artwork (used by the icon renderer tool and About): the
+/// acorn bot on a cream tile.
 public struct AcornAppIcon: View {
     public enum Style { case iOS, macOS }
     public var style: Style
@@ -172,15 +192,10 @@ public struct AcornAppIcon: View {
                 ZStack {
                     LinearGradient(colors: [Color(hex: "#FFF4E2"), Color(hex: "#F7D9B0")], startPoint: .top, endPoint: .bottom)
                     RadialGradient(colors: [Color.white.opacity(0.75), .clear], center: UnitPoint(x: 0.3, y: 0.18), startRadius: 0, endRadius: tile * 0.7)
-                    // Ground glow.
-                    Ellipse()
-                        .fill(Color(hex: "#D98A47").opacity(0.28))
-                        .frame(width: tile * 0.56, height: tile * 0.09)
-                        .blur(radius: tile * 0.025)
-                        .offset(y: tile * 0.36)
-                    AcornMark()
-                        .frame(width: tile * 0.74, height: tile * 0.74)
-                        .offset(y: tile * 0.01)
+                    // The tangram draws its own shadow on the ground.
+                    AcornTangramMark()
+                        .frame(width: tile * 0.9, height: tile * 0.9)
+                        .offset(y: tile * 0.015)
                 }
                 .frame(width: tile, height: tile)
                 .clipShape(RoundedRectangle(cornerRadius: style == .macOS ? tile * 0.225 : 0, style: .continuous))

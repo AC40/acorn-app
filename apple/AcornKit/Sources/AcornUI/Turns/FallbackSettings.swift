@@ -18,6 +18,7 @@ struct BotFallbackGroup: View {
                         Divider()
                         Button("Choose a Brain…", action: choose)
                     } onPick: { save(.own($0)) }
+                    BotOwnNote(what: .fallback, bot: bot)
                 }
                 if let error { ErrorMessageView(error) }
             }

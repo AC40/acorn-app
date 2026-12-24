@@ -24,7 +24,7 @@ public struct GlanceChat: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var unread: Int
     public var preview: String?
     public var activeAt: Date?
-    /// Hidden or snoozed in the list.
+    /// Hidden in the list.
     @Lenient public var away: Bool
 
     public init(id: String, isGroup: Bool = false, name: String, handle: String = "", role: String = "", avatars: [Avatar], threadId: String = "",
@@ -123,7 +123,7 @@ public struct Glance: Codable, Hashable, Sendable {
         self.routines = routines
     }
 
-    /// Chats with news, without the hidden and snoozed ones.
+    /// Chats with news, without the hidden ones.
     public var unread: [GlanceChat] { chats.filter { $0.unread > 0 && !$0.away } }
     public var unreadCount: Int { unread.reduce(0) { $0 + $1.unread } }
     public func chat(_ id: String) -> GlanceChat? { chats.first { $0.id == id } }
@@ -147,10 +147,7 @@ extension Glance {
         let byId = Dictionary(bots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let waiting = approvals.filter { $0.state == .pending }
         let waitingThreads = Set(waiting.map(\.threadId))
-        func away(_ id: String) -> Bool {
-            let p = chatList.place(id)
-            return p.hidden || p.isSnoozed(at: date)
-        }
+        func away(_ id: String) -> Bool { chatList.place(id).hidden }
         func state(_ s: BotState, _ thread: String) -> GlanceChat.State {
             if waitingThreads.contains(thread) { return .waiting }
             return switch s {

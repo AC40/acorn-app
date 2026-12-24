@@ -160,7 +160,7 @@ func (e *APIError) UserMessage() string {
 func (e *APIError) UserHint() string {
 	switch e.UserCode() {
 	case "provider_auth":
-		return "Open Settings › Agents & keys and check the key, or switch this bot to another brain."
+		return "Open Settings › Brains and check the key, or switch this bot to another brain."
 	case "provider_quota":
 		return "Add credit or raise the limit at the provider, or switch this bot to another brain."
 	case "provider_rate_limited":

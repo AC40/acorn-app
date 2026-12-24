@@ -12,6 +12,7 @@ import (
 	"acorn/internal/bots"
 	"acorn/internal/chatlist"
 	"acorn/internal/engine"
+	"acorn/internal/features"
 	"acorn/internal/files"
 	"acorn/internal/memory"
 	"acorn/internal/routines"
@@ -70,7 +71,13 @@ func toAPIError(err error) *Error {
 		}
 		return errf(status, bp.Code, bp.Message, bp.Hint)
 	}
+	var fo *features.OffError
+	if errors.As(err, &fo) {
+		return errf(409, "feature_off", fo.Error(), fo.Hint())
+	}
 	switch {
+	case errors.Is(err, features.ErrUnknown):
+		return invalidErr(err.Error())
 	case errors.Is(err, backup.ErrBusy):
 		return errf(409, "backup_busy", "A backup or restore is already running.", "Wait until it is done, or cancel it.")
 	case errors.Is(err, backup.ErrNotFound):
@@ -89,7 +96,7 @@ func toAPIError(err error) *Error {
 		return invalidErr("the memory is empty")
 	case errors.Is(err, engine.ErrNoRuntime):
 		return errf(409, "brain_unavailable", "No installed brain can run that choice.",
-			"Install or sign in to the agent in Settings › Agents and keys, or add an API key.")
+			"Install or sign in to the agent in Settings › Brains, or add an API key.")
 	case errors.Is(err, engine.ErrNotQueued):
 		return errf(409, "not_queued", "That message is no longer waiting.", "It may have started already. You can stop the running turn instead.")
 	case errors.Is(err, approvals.ErrNotPending):

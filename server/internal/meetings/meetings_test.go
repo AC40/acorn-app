@@ -23,6 +23,7 @@ import (
 	"acorn/internal/appevents"
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/meetings/stack"
 	"acorn/internal/store"
 	"acorn/internal/threads"
@@ -836,6 +837,30 @@ func TestTheSwitchThatJoinsByItself(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if len(r.at.specs) != 1 || r.at.specs[0]["meeting_url"] != meet {
 		t.Fatal(r.at.specs)
+	}
+}
+
+func TestMeetingsTurnedOff(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	ctx := context.Background()
+	r.call("PATCH", "/api/meetings/settings", map[string]any{"autoJoin": true}, 200)
+	if _, err := features.Set(ctx, r.s.Store, r.s.Bus, map[string]bool{features.Meetings: false}, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.dates = []appevents.Appointment{r.date("g", "Team", 20*time.Second, "Anna", "Ben")}
+	r.mu.Unlock()
+	r.s.Refresh(ctx)
+	r.s.sendDue(ctx)
+	time.Sleep(50 * time.Millisecond)
+	r.at.mu.Lock()
+	defer r.at.mu.Unlock()
+	if len(r.at.specs) != 0 {
+		t.Fatal("a bot went")
+	}
+	if r.s.Prompt(ctx, "") != "" {
+		t.Fatal("the prompt still has it")
 	}
 }
 

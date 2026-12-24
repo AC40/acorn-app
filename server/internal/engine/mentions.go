@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"acorn/internal/domain"
+	"acorn/internal/features"
 	"acorn/internal/files"
 	"acorn/internal/routines"
 	"acorn/internal/skills"
@@ -54,6 +55,7 @@ func cleanMentions(in []domain.Mention) ([]domain.Mention, error) {
 // refer to. "" when there is nothing.
 func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) string {
 	var b strings.Builder
+	hasSkills := e.Skills != nil && features.On(ctx, e.Store, features.Skills)
 	var names []string
 	seen := map[string]bool{}
 	addSkill := func(n string) {
@@ -62,7 +64,7 @@ func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) str
 			names = append(names, n)
 		}
 	}
-	if e.Skills != nil && (in.kind == triggerUser || in.kind == triggerRoutine || in.kind == triggerGroup) {
+	if hasSkills && (in.kind == triggerUser || in.kind == triggerRoutine || in.kind == triggerGroup) {
 		for _, n := range skills.Tokens(in.text) {
 			if _, err := e.Skills.Get(ctx, n); err == nil {
 				addSkill(n)
@@ -72,7 +74,7 @@ func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) str
 	var lines []string
 	for _, m := range in.mentions {
 		if m.Kind == domain.MentionSkill {
-			if e.Skills != nil {
+			if hasSkills {
 				if _, err := e.Skills.Get(ctx, m.ID); err == nil {
 					addSkill(m.ID)
 					continue
@@ -236,7 +238,7 @@ func (e *Engine) canRead(bot domain.Bot, real string) bool {
 
 // skillsSection lists installed skills for the system prompt.
 func (e *Engine) skillsSection(ctx context.Context) string {
-	if e.Skills == nil {
+	if e.Skills == nil || !features.On(ctx, e.Store, features.Skills) {
 		return ""
 	}
 	list, err := e.Skills.List(ctx)

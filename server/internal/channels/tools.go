@@ -62,6 +62,9 @@ func (t emailTools) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, e
 
 // emailChannelOf returns the first enabled email channel of a bot.
 func (s *Service) emailChannelOf(botID string) (record, bool) {
+	if !s.featureOn() {
+		return record{}, false
+	}
 	for _, r := range s.all() {
 		if r.Kind == KindEmail && r.Enabled && r.Email != nil && r.BotID == botID {
 			return r, true
@@ -148,7 +151,7 @@ func (t emailTools) reply(ctx context.Context, call tools.Call) (tools.Result, e
 	if !ok || r.Email == nil {
 		return tools.Error("The email channel this mail came through was removed."), nil
 	}
-	if !r.Enabled {
+	if !r.Enabled || !s.featureOn() {
 		return tools.Error("The email channel is switched off in Acorn."), nil
 	}
 	m := outMail{From: r.Email.FromAddress, Subject: replySubject(src.Subject), Text: a.Text}

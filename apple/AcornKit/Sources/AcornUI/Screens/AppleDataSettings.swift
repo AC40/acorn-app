@@ -86,122 +86,14 @@ struct AppleKindRequest: Identifiable, Hashable {
     var id: String { kind.rawValue + (botId ?? "") }
 }
 
-/// Settings › Apple Data (iPhone), and the top of Settings › This Mac.
-struct AppleDataSettings: View {
-    @Environment(AppModel.self) private var app
+/// What bots asked this device for lately.
+struct AppleRecentGroup: View {
     @Environment(AcornStore.self) private var store
-    @State private var request: AppleKindRequest?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            if let host = store.appleHost {
-                if store.apple == nil, store.hasLoaded {
-                    ErrorMessageView(AcornError(code: "old_server", message: "This server does not know Apple data yet.", hint: "Update the server to use it."))
-                }
-                deviceGroup(host)
-                botsGroup
-                otherDevices
-                recentGroup(host)
-            } else {
-                Text("This version of Acorn does not offer Apple data.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-            }
-        }
-        .sheet(item: $request) { r in AppleTurnOnSheet(kind: r.kind, botId: r.botId) }
-        .task {
-            await store.refreshApple()
-            // The user may change a permission in the system's settings and
-            // come back: look again while this page is open.
-            while !Task.isCancelled {
-                store.appleHost?.refresh()
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-    }
-
-    private func deviceGroup(_ host: any AppleDataHost) -> some View {
-        #if os(macOS)
-        let title = "Apple data on this Mac"
-        let more = "Your data stays on this Mac. A bot gets only the part it asks for, and only while this Mac is awake and Acorn is open."
-        #else
-        let title = "Apple data on this \(AuthKind.device)"
-        let more = "Your data stays on this \(AuthKind.device). A bot gets only the part it asks for, and only while Acorn is open here."
-        #endif
-        return SettingsGroup(title, footer: more) {
-            ForEach(Array(host.kinds.enumerated()), id: \.element) { i, kind in
-                if i > 0 { RowDivider(inset: 52) }
-                kindRow(host, kind)
-            }
-        }
-    }
-
-    private func kindRow(_ host: any AppleDataHost, _ kind: AppleKind) -> some View {
-        let info = AppleKindInfo.of(kind), state = host.report[kind]
-        let noSend = state.works && host.sendPermission(kind) == .denied
-        let broken = state.on && !state.permission.canRead || noSend
-        let noBot = state.works && !store.bots.contains { store.apple?.kinds(of: $0.id).contains(kind) == true }
-        return SettingsRow(icon: info.symbol, iconTint: broken ? AcornColor.rust : info.tint, title: info.title,
-                           subtitle: noSend ? "Reading works. macOS does not let Acorn \(kind == .notes ? "add notes" : "send")" : noBot ? "On, but no bot may use it yet" : state.line) {
-            HStack(spacing: 8) {
-                if broken || noBot {
-                    Button(broken ? "Fix…" : "Choose…") { request = AppleKindRequest(kind: kind) }
-                        .buttonStyle(.acornSecondary(small: true))
-                        .accessibilityLabel(broken ? "Fix \(info.title)" : "Choose bots for \(info.title)")
-                }
-                Toggle(info.title, isOn: Binding(get: { state.on }, set: { on in
-                    if on { request = AppleKindRequest(kind: kind) } else { host.turnOff(kind) }
-                }))
-                .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                .accessibilityIdentifier("apple.\(kind.rawValue)")
-            }
-        }
-    }
-
-    @ViewBuilder private var botsGroup: some View {
-        let bots = store.bots.filter { !(store.apple?.kinds(of: $0.id).isEmpty ?? true) }
-        if !bots.isEmpty {
-            SettingsGroup("Bots that may use it") {
-                ForEach(Array(bots.enumerated()), id: \.element.id) { i, bot in
-                    if i > 0 { RowDivider(inset: 52) }
-                    Button { app.botSettings = .init(botId: bot.id, section: .apple) } label: {
-                        HStack(spacing: Space.m) {
-                            BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
-                                Text(names(store.apple?.kinds(of: bot.id) ?? [])).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
-                            }
-                            .multilineTextAlignment(.leading)
-                            Spacer(minLength: Space.s)
-                            RowChevron()
-                        }
-                        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.acornRow)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var otherDevices: some View {
-        let others = (store.apple?.devices ?? []).filter { d in d.deviceId != store.deviceId && AppleKind.allCases.contains { d[$0].on } }
-        if !others.isEmpty {
-            SettingsGroup("Your other devices", footer: "Turn a kind on or off on the device itself.") {
-                ForEach(Array(others.enumerated()), id: \.element.id) { i, d in
-                    if i > 0 { RowDivider(inset: 52) }
-                    let ready = d.online && d.awake
-                    SettingsRow(icon: d.platform == "ios" ? "iphone" : "laptopcomputer", iconTint: ready ? AcornColor.moss : AcornColor.inkTertiary, title: d.name,
-                                subtitle: names(Set(AppleKind.allCases.filter { d[$0].works }))) {
-                        Text(ready ? "Ready" : d.platform == "ios" ? "Open Acorn on it" : "Not reachable").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func recentGroup(_ host: any AppleDataHost) -> some View {
-        if !host.recent.isEmpty {
+        if let recent = store.appleHost?.recent, !recent.isEmpty {
             SettingsGroup("Last requests here") {
-                ForEach(Array(host.recent.prefix(6).enumerated()), id: \.element.id) { i, use in
+                ForEach(Array(recent.prefix(6).enumerated()), id: \.element.id) { i, use in
                     if i > 0 { RowDivider(inset: 52) }
                     SettingsRow(icon: AppleKindInfo.of(use.kind).symbol, iconTint: use.failed ? AcornColor.rust : AcornColor.inkSecondary, title: "\(use.botName): \(use.action.lowercasedFirst)",
                                 subtitle: use.date.formatted(date: .omitted, time: .shortened) + (use.failed ? " · did not work" : ""))
@@ -209,12 +101,6 @@ struct AppleDataSettings: View {
             }
         }
     }
-}
-
-/// "Calendar, Contacts and Mail" in the usual order.
-private func names(_ kinds: Set<AppleKind>) -> String {
-    let list = AppleKind.allCases.filter(kinds.contains).map { AppleKindInfo.of($0).title }
-    return list.isEmpty ? "Nothing that works yet" : list.formatted(.list(type: .and).locale(Locale(identifier: "en")))
 }
 
 // MARK: - Turn on
@@ -232,7 +118,9 @@ struct AppleTurnOnSheet: View {
 
     private var info: AppleKindInfo { .of(kind) }
     private var host: (any AppleDataHost)? { store.appleHost }
-    private var state: AppleKindState { host?.report[kind] ?? AppleKindState(on: false, permission: .notAsked) }
+    /// This device can share the kind. Else only the bots are chosen here.
+    private var offered: Bool { host?.kinds.contains(kind) == true }
+    private var state: AppleKindState { !offered ? AppleKindState(on: false, permission: .notAsked) : host?.report[kind] ?? AppleKindState(on: false, permission: .notAsked) }
     /// Reading works, but the Mac's second switch (Automation) is off.
     private var noSend: Bool { state.works && host?.sendPermission(kind) == .denied }
     /// Not while the system's own question is on the screen: until the answer
@@ -248,6 +136,11 @@ struct AppleTurnOnSheet: View {
                     if broken { repair } else { explanation }
                     if let error { ErrorMessageView(error) }
                     botsGroup
+                    if state.on {
+                        Button("Stop Sharing from \(ThisDevice.name.capitalizedFirst)") { host?.turnOff(kind); dismiss() }
+                            .buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
+                            .accessibilityIdentifier("apple.stop")
+                    }
                 }
                 .padding(20)
             }
@@ -265,7 +158,7 @@ struct AppleTurnOnSheet: View {
 
     private var confirm: SheetConfirm {
         if broken { return SheetConfirm(Self.settingsButton, disabled: working) { host?.openSystemSettings(kind) } }
-        return SheetConfirm(working ? "Waiting…" : state.works ? "Save" : "Turn On", disabled: working) { Task { await turnOn() } }
+        return SheetConfirm(working ? "Waiting…" : state.works || !offered ? "Save" : "Turn On", disabled: working) { Task { await turnOn() } }
     }
 
     private func turnOn() async {
@@ -283,6 +176,7 @@ struct AppleTurnOnSheet: View {
             self.error = AcornError.from(error)
             return
         }
+        guard offered else { dismiss(); return }
         let answer = await host.turnOn(kind)
         if answer.canRead {
             Haptics.success()
@@ -303,7 +197,11 @@ struct AppleTurnOnSheet: View {
                     Text(info.asks).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if !state.works, let next = nextStep {
+            if !offered {
+                AccessStateLine(state: store.state(of: .apple(kind)))
+                Text("\(info.title) comes from \(AppleKind.onPhone.contains(kind) && !AppleKind.onMac.contains(kind) ? "an iPhone" : "another device"). Turn it on there, in Settings › Connections.")
+                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+            } else if !state.works, let next = nextStep {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "hand.point.right").foregroundStyle(AcornColor.accent)
                     Text(next).fixedSize(horizontal: false, vertical: true)
@@ -382,7 +280,7 @@ struct AppleTurnOnSheet: View {
 
     @ViewBuilder private var botsGroup: some View {
         if store.bots.isEmpty {
-            Text("You have no bots yet. Turn this on now and choose the bot later in its settings.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+            Text("You have no bots yet. Turn this on now and choose the bot later.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
         } else if !broken {
             SettingsGroup("Which bots?") {
                 ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
@@ -403,66 +301,16 @@ struct AppleTurnOnSheet: View {
 
 // MARK: - One bot
 
-/// Bot Settings › Apple Data: what this bot may use, where it comes from,
-/// and what to ask it.
-struct BotAppleSection: View {
+/// Things to ask a bot that may use Apple apps.
+struct AppleExamples: View {
     var bot: Bot
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var request: AppleKindRequest?
-    @State private var error: AcornError?
 
     private var mine: Set<AppleKind> { store.apple?.kinds(of: bot.id) ?? [] }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            Text("Let \(bot.name) use your own calendar, mail and more. Everything is off until you turn it on. \(bot.name) asks before it changes something, and always before it sends or deletes.")
-                .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
-            if let error { ErrorMessageView(error) }
-            SettingsGroup("\(bot.name) may use") {
-                ForEach(Array(AppleKind.allCases.enumerated()), id: \.element) { i, kind in
-                    if i > 0 { RowDivider(inset: 52) }
-                    row(kind)
-                }
-            }
-            examples
-        }
-        .sheet(item: $request) { r in AppleTurnOnSheet(kind: r.kind, botId: r.botId) }
-        .task {
-            store.appleHost?.refresh()
-            await store.refreshApple()
-        }
-    }
-
-    private func row(_ kind: AppleKind) -> some View {
-        let info = AppleKindInfo.of(kind), on = mine.contains(kind)
-        return SettingsRow(icon: info.symbol, iconTint: info.tint, title: info.title, subtitle: source(kind)) {
-            Toggle(info.title, isOn: Binding(get: { on }, set: { set(kind, $0) }))
-                .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                .accessibilityIdentifier("bot.apple.\(kind.rawValue)")
-        }
-    }
-
-    /// Where the data comes from, or what is missing.
-    private func source(_ kind: AppleKind) -> String {
-        let devices = store.apple?.devices(with: kind) ?? []
-        if !devices.isEmpty { return "From " + devices.map(\.name).formatted(.list(type: .and).locale(Locale(identifier: "en"))) }
-        let where_ = AppleKind.onMac.contains(kind) ? (AppleKind.onPhone.contains(kind) ? "a Mac or an iPhone" : "a Mac") : "an iPhone"
-        return "Not turned on yet. Needs \(where_)."
-    }
-
-    private func set(_ kind: AppleKind, _ on: Bool) {
-        // First time: the device needs its switch too, with the explanation.
-        if on, store.apple?.devices(with: kind).isEmpty ?? true, store.appleHost?.kinds.contains(kind) == true {
-            request = AppleKindRequest(kind: kind, botId: bot.id)
-            return
-        }
-        error = nil
-        Task {
-            do { try await store.setAppleKinds(on ? mine.union([kind]) : mine.subtracting([kind]), bot: bot.id) } catch { self.error = AcornError.from(error) }
-        }
-    }
+    var body: some View { examples }
 
     @ViewBuilder private var examples: some View {
         let ready = AppleKind.allCases.filter { mine.contains($0) && !(store.apple?.devices(with: $0).isEmpty ?? true) }

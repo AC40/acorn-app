@@ -151,13 +151,15 @@ func (e *Engine) readCall(ctx context.Context, bot domain.Bot, in *input, holds 
 }
 
 // callHeader frames a task from a voice call for the brain.
-func callHeader(clock, lines string) string {
+func callHeader(clock, lines string, tasks bool) string {
 	var b strings.Builder
 	b.WriteString("[" + clock + ". You are on a live voice call with the user. Your voice half, a fast model that speaks as you, handed you the task below because it needs your tools. ")
 	b.WriteString("The user is waiting on the line: take the direct route and be quick. ")
 	b.WriteString("Your final answer goes to your voice half, which tells the user the main point aloud; it also shows in the chat. ")
 	b.WriteString("So start with the result, in a few plain sentences with the facts that matter (names, times, numbers). No preamble. ")
-	b.WriteString("Work that takes more than a minute or two belongs in a background task (task_start): then say only that it runs. Its result is told in the call, or stands in the chat when the call is over. ")
+	if tasks {
+		b.WriteString("Work that takes more than a minute or two belongs in a background task (task_start): then say only that it runs. Its result is told in the call, or stands in the chat when the call is over. ")
+	}
 	b.WriteString("What the user said comes from speech recognition, so names can be misspelled.]\n\n")
 	if lines != "" {
 		b.WriteString("What was said since your last turn:\n" + lines + "\n")

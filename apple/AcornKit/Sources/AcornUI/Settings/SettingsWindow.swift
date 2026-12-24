@@ -7,7 +7,7 @@ import SwiftUI
 /// was shown last.
 public struct MacSettingsView: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("settings.section") private var stored: SettingsSection = .appearance
+    @AppStorage("settings.section") private var stored: SettingsSection = .overview
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
 
     /// `initial`: open there instead of on the last page.
@@ -27,6 +27,7 @@ public struct MacSettingsView: View {
         }
         .frame(minWidth: Self.minSize.width, idealWidth: 860, maxWidth: .infinity, minHeight: Self.minSize.height, idealHeight: 640, maxHeight: .infinity)
         .background(ResizableWindow(minSize: Self.minSize))
+        .overlay(alignment: .top) { if let store = app.store { SettingsErrorToast(store: store) } }
         .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: app.notice) }
         .undoToasts()
         // The sidebar and the page go up to the window's top edge.
@@ -35,6 +36,12 @@ public struct MacSettingsView: View {
         // The app's light or dark choice holds here too, not only in the main window.
         .preferredColorScheme(appearance.colorScheme)
     }
+}
+
+/// What went wrong with a switch in this window.
+private struct SettingsErrorToast: View {
+    @Bindable var store: AcornStore
+    var body: some View { ErrorToast(error: $store.lastError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
 }
 
 /// The Settings scene makes a window of one size; this one can be resized.
@@ -126,6 +133,8 @@ private struct SettingsWindowContent: View {
     // MARK: Sidebar
 
     private var results: [SettingsEntry] { SettingsCatalog.search(query) }
+    /// The row that is marked: a page under another one marks that.
+    private var current: SettingsSection { section.parent ?? section }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var sidebar: some View {
@@ -155,14 +164,14 @@ private struct SettingsWindowContent: View {
     private func pageRow(_ s: SettingsSection) -> some View {
         HStack(spacing: 7) {
             IconTile(symbol: s.symbol, tint: s.tint, size: 21)
-            SidebarText(s.title, .acornBody, AcornColor.ink, selected: s == section)
+            SidebarText(s.title, .acornBody, AcornColor.ink, selected: s == current)
         }
         .tag(Choice.page(s))
         .accessibilityIdentifier("settings.page.\(s.rawValue)")
     }
 
     private func list(_ hits: [SettingsEntry]) -> some View {
-        let selection = Binding<Choice?>(get: { searching ? chosen.map(Choice.hit) : Choice.page(section) }, set: { select($0, hits) })
+        let selection = Binding<Choice?>(get: { searching ? chosen.map(Choice.hit) : Choice.page(current) }, set: { select($0, hits) })
         return List(selection: selection) {
             if searching {
                 if hits.isEmpty {
@@ -175,7 +184,7 @@ private struct SettingsWindowContent: View {
                     Section {
                         ForEach(category.sections) { s in pageRow(s) }
                     } header: {
-                        Text(category.title).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                        if let title = category.title { Text(title).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
                     }
                 }
             }
@@ -242,17 +251,37 @@ private struct SettingsWindowContent: View {
 
     // MARK: Page
 
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            IconTile(symbol: section.symbol, tint: section.tint, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if let parent = section.parent {
+                        Button(parent.title) { select(.page(parent), []) }.buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
+                            .accessibilityHint("Goes back to it")
+                        RowChevron()
+                    }
+                    Text(section.title).foregroundStyle(AcornColor.ink).accessibilityAddTraits(.isHeader)
+                }
+                .font(.acornTitle)
+                SettingsPurpose(section: section)
+            }
+        }
+    }
+
+    /// The table of all bots takes the room there is; text and switches read better in a column.
+    private var pageWidth: CGFloat { textScaled(section == .access ? 1100 : 680) }
+
     private var page: some View {
         VStack(spacing: 0) {
-            Text(section.title).font(.acornTitle).foregroundStyle(AcornColor.ink)
+            header
                 // In line with the page below it, also in a wide window.
-                .padding(.horizontal, 24).frame(maxWidth: textScaled(680), alignment: .leading).frame(maxWidth: .infinity)
+                .padding(.horizontal, 24).frame(maxWidth: pageWidth, alignment: .leading).frame(maxWidth: .infinity)
                 // Below the title bar, level with the search field.
-                .padding(.top, 44).padding(.bottom, 12)
-                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 36).padding(.bottom, 14)
             Divider()
             SettingsPageScroll(target: target?.section == section ? target : nil, token: token) {
-                SettingsSectionView(section).padding(24).frame(maxWidth: textScaled(680), alignment: .leading).frame(maxWidth: .infinity)
+                SettingsSectionView(section).padding(24).frame(maxWidth: pageWidth, alignment: .leading).frame(maxWidth: .infinity)
             }
             // Each page starts at its top.
             .id(section)

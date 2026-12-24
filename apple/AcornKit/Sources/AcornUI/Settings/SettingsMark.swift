@@ -79,7 +79,7 @@ extension AppModel {
         #if os(macOS)
         openSettingsWindow?()
         #else
-        phoneSettingsPath = [target.section]
+        phoneSettingsPath = [target.section.parent, target.section].compactMap { $0 }
         openSettings()
         #endif
     }
@@ -91,22 +91,41 @@ extension AppModel {
         case .settings(let target): openSettings(target)
         case .bot(let section):
             guard let bot = selectedBot ?? store?.bots.first else { return }
-            #if os(macOS)
-            showMainWindow?()
-            #endif
-            #if os(iOS)
-            if showsPadSettings {
-                // One sheet after the other: iOS shows no second one beside the first.
-                showsPadSettings = false
-                Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    botSettings = .init(botId: bot.id, section: section)
-                }
-                return
-            }
-            #endif
-            botSettings = .init(botId: bot.id, section: section)
+            openBotSettings(bot.id, section)
         }
+    }
+
+    /// Opens a bot's settings, also from the Settings window.
+    func openBotSettings(_ id: String, _ section: BotSettingsSection) {
+        #if os(macOS)
+        showMainWindow?()
+        #endif
+        #if os(iOS)
+        if showsPadSettings {
+            // One sheet after the other: iOS shows no second one beside the first.
+            showsPadSettings = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                botSettings = .init(botId: id, section: section)
+            }
+            return
+        }
+        #endif
+        botSettings = .init(botId: id, section: section)
+    }
+
+    /// Opens a page of the Library, also from Settings.
+    func openLibrary(_ item: SidebarItem) {
+        #if os(macOS)
+        showMainWindow?()
+        #else
+        showsPadSettings = false
+        if let page = PhoneLibrary.Page.allCases.first(where: { $0.sidebarItem == item }) {
+            phoneTab = .library
+            phoneLibraryPath = NavigationPath([page])
+        }
+        #endif
+        selection = item
     }
 
     /// Opens the first setting a search finds; false when there is none.

@@ -1,6 +1,6 @@
 // Package chatlist keeps how the user arranged the list of bots and groups
-// (pins, sections, hidden, muted and snoozed chats), so that every device
-// shows the same list, and ends snoozes when their time is over.
+// (pins, sections, hidden and muted chats), so that every device shows the
+// same list, and ends the snoozes of inbox notes when their time is over.
 package chatlist
 
 import (
@@ -44,7 +44,7 @@ type Service struct {
 	wake  chan struct{}
 }
 
-// New returns a service. Run must be started to end snoozes.
+// New returns a service. Run must be started to end the snoozes of notes.
 func New(s *store.Store, bus events.Publisher, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
@@ -160,7 +160,7 @@ func without(ids []string, id string) []string {
 
 // SetChat changes the place of one chat.
 func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInput) (domain.ChatList, error) {
-	out, err := s.change(ctx, func(l *domain.ChatList, live map[string]bool) error {
+	return s.change(ctx, func(l *domain.ChatList, live map[string]bool) error {
 		if !live[id] {
 			return store.ErrNotFound
 		}
@@ -184,17 +184,6 @@ func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInp
 		if in.Muted != nil {
 			p.Muted = *in.Muted
 		}
-		if in.SnoozedUntil.Set {
-			// ReturnedAt stays, so that an undone snooze leaves the chat in its place.
-			p.SnoozedUntil = nil
-			if !in.SnoozedUntil.Null {
-				if !in.SnoozedUntil.Value.After(s.now()) {
-					return invalid("choose a time in the future")
-				}
-				t := in.SnoozedUntil.Value.UTC()
-				p.SnoozedUntil = &t
-			}
-		}
 		if in.Pinned != nil {
 			l.Pins = without(l.Pins, id)
 			if *in.Pinned {
@@ -205,8 +194,6 @@ func (s *Service) SetChat(ctx context.Context, id string, in domain.ChatPlaceInp
 		l.Chats[id] = p
 		return nil
 	})
-	s.poke()
-	return out, err
 }
 
 // SetPins makes ids the pinned chats, in this order.
@@ -352,7 +339,7 @@ func (s *Service) poke() {
 	}
 }
 
-// Run ends snoozes until ctx ends.
+// Run ends the snoozes of notes until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	for {
 		t := time.NewTimer(s.Tick(ctx))
@@ -367,45 +354,11 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Tick ends the snoozes that are over and returns how long to sleep. It
+// Tick ends the snoozes of notes that are over and returns how long to sleep. It
 // looks again at least once a minute: the computer may have slept.
 func (s *Service) Tick(ctx context.Context) time.Duration {
 	sleep := time.Minute
 	now := s.now()
-	next := func(at *time.Time) {
-		if at != nil {
-			sleep = min(sleep, max(at.Sub(now), 10*time.Millisecond))
-		}
-	}
-	s.mu.Lock()
-	l, err := s.load(ctx)
-	s.mu.Unlock()
-	if err != nil {
-		s.log.Error("chatlist: load", "err", err)
-		return sleep
-	}
-	due := false
-	for _, p := range l.Chats {
-		if p.SnoozedUntil != nil && !p.SnoozedUntil.After(now) {
-			due = true
-		} else {
-			next(p.SnoozedUntil)
-		}
-	}
-	if due {
-		if _, err := s.change(ctx, func(l *domain.ChatList, _ map[string]bool) error {
-			for id, p := range l.Chats {
-				if p.SnoozedUntil != nil && !p.SnoozedUntil.After(now) {
-					at := now
-					p.SnoozedUntil, p.ReturnedAt = nil, &at
-					l.Chats[id] = p
-				}
-			}
-			return nil
-		}); err != nil {
-			s.log.Error("chatlist: end snooze", "err", err)
-		}
-	}
 	back, err := s.store.WakeNotifications(ctx, now)
 	if err != nil {
 		s.log.Error("chatlist: end note snooze", "err", err)
@@ -413,8 +366,8 @@ func (s *Service) Tick(ctx context.Context) time.Duration {
 	for _, n := range back {
 		s.bus.Publish(events.TypeNotificationUpdated, n)
 	}
-	if at, err := s.store.NextNotificationWake(ctx); err == nil {
-		next(at)
+	if at, err := s.store.NextNotificationWake(ctx); err == nil && at != nil {
+		sleep = min(sleep, max(at.Sub(now), 10*time.Millisecond))
 	}
 	return sleep
 }

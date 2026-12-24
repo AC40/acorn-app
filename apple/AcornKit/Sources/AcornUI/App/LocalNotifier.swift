@@ -179,10 +179,6 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
             groupForThread: { [weak store] thread in store?.group(threadId: thread).map { .init(id: $0.id, name: $0.name) } },
             taskForThread: { [weak store] thread in store?.task(threadId: thread)?.title })
         ctx.isMuted = { [weak store] id in store?.isMuted(id) ?? false }
-        ctx.isSnoozed = { [weak store] id in store?.isSnoozed(id) ?? false }
-        ctx.unread = { [weak store] id in store?.chat(id)?.unreadCount ?? 0 }
-        ctx.chatName = { [weak store] id in store?.chat(id)?.name }
-        ctx.isGroup = { [weak store] id in store?.group(id) != nil }
         for a in announcements.handle(event, ctx, appIsActive: isActive) { Speak.now(a) }
         for action in policy.handle(event, ctx) {
             switch action {

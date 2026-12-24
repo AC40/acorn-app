@@ -60,6 +60,9 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 	if req.StartedAt != nil && req.StartedAt.Before(at.Add(time.Minute)) {
 		at = req.StartedAt.UTC()
 	}
+	if !s.on(ctx) {
+		return domain.Meeting{}, errOff()
+	}
 	r := s.newRecord(bot.ID, title, req.Source)
 	r.App, r.StartedAt, r.ClientID = domain.Truncate(strings.TrimSpace(req.App), 80), &at, req.ClientID
 	r.State, r.Detail, r.Transcript.State, r.Transcript.Source = domain.MeetingLive, "Recording", domain.PartLive, domain.TranscriptDevice

@@ -77,7 +77,7 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 	var be *brainError
 	if errors.As(err, &be) {
 		code = "brain_unavailable"
-		hint = "Open Settings › Agents & keys to install or sign in to this brain, or switch this bot to another brain."
+		hint = "Open Settings › Brains to install or sign in to this brain, or switch this bot to another brain."
 	}
 	var ue runtime.UserError
 	if errors.As(err, &ue) {

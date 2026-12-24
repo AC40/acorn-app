@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
+	"acorn/internal/features"
 	"acorn/internal/files"
 	"acorn/internal/memory"
 	"acorn/internal/notify"
@@ -114,28 +116,33 @@ func New(d Deps) *Provider { return &Provider{Deps: d} }
 
 var _ tools.Provider = (*Provider)(nil)
 
-// ToolsFor returns the tools of one bot; the set depends on its permissions.
+// ToolsFor returns the tools of one bot; the set depends on its permissions
+// and on what is turned off.
 func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
 	bot, err := p.Store.Bot(ctx, botID)
 	if err != nil {
 		return nil, err
 	}
+	off := features.Off(ctx, p.Store)
+	has := func(f string) bool { return !slices.Contains(off, f) }
 	var out []tools.Tool
 	out = append(append(out, p.memoryTools()...), p.forgetTool())
-	out = append(out, p.routineTools(bot)...)
+	if has(features.Routines) {
+		out = append(out, p.routineTools(bot)...)
+	}
 	out = append(out, p.userTools()...)
 	if p.Approvals != nil {
 		out = append(out, p.askTools()...)
 	}
 	out = append(out, p.miscTools()...)
 	out = append(out, p.historyTools()...)
-	if p.Skills != nil {
+	if p.Skills != nil && has(features.Skills) {
 		out = append(out, p.skillTools()...)
 	}
 	if p.Threads != nil && p.Files != nil {
-		out = append(out, p.fileTools()...)
+		out = append(out, p.fileTools(p.Pages != nil && has(features.Pages))...)
 	}
-	if p.Pages != nil {
+	if p.Pages != nil && has(features.Pages) {
 		out = append(out, p.pageTools()...)
 		out = append(out, p.pageDataTools()...)
 	}
@@ -146,8 +153,11 @@ func (p *Provider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, er
 		out = append(out, p.botTools(bot)...)
 	}
 	out = append(out, p.groupTools(bot)...)
-	if p.Tasks != nil {
+	if p.Tasks != nil && has(features.Tasks) {
 		out = append(out, p.taskTools(bot)...)
+	}
+	if p.Tasks != nil && tools.IsFront(tools.SideOf(ctx)) {
+		out = append(out, p.workTools()...)
 	}
 	if bot.Permissions.UseComputer && p.Computer != nil {
 		out = append(out, p.computerTools()...)
@@ -187,6 +197,9 @@ func (p *Provider) callBot(ctx context.Context, call tools.Call) (domain.Bot, st
 		bot.ThreadID = s.ThreadID
 		return bot, call.Session(), nil
 	}
+	if tools.IsFront(call.SideID) {
+		return bot, call.Session(), nil
+	}
 	return bot, tools.SessionOf(call.BotID, call.RoutineID), nil
 }
 
@@ -215,7 +228,7 @@ func (p *Provider) sessionKey(ctx context.Context, call tools.Call) string {
 	if t, ok := p.callTask(ctx, call); ok {
 		return call.BotID + "#" + t.ID
 	}
-	if _, ok := p.callSide(ctx, call); ok {
+	if _, ok := p.callSide(ctx, call); ok || tools.IsFront(call.SideID) {
 		return call.Session()
 	}
 	return tools.SessionOf(call.BotID, call.RoutineID)

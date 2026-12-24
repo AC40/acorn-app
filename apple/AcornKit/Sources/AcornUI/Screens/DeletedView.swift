@@ -13,8 +13,6 @@ struct DeletedView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Deleted things stay here for 30 days. A bot comes back with its chat, routines, memory and files.")
-                .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if let note {
                 Label(note, systemImage: "checkmark.circle.fill").font(.acornCallout).foregroundStyle(AcornColor.moss)
                     .fixedSize(horizontal: false, vertical: true)

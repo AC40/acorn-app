@@ -1,24 +1,24 @@
 import SwiftUI
 
-/// Brain label for chips: logo, "Claude Agent", "Opus 5.5", and the effort as bars.
+/// Brain label for chips: logo, "Opus 5.5", and the effort as bars. The logo
+/// says whose model it is; the name of the agent shows only without a model.
 struct BrainChipLabel: View {
     var brain: Brain
+    /// As high as the round buttons beside it (nil = as high as its text).
+    var height: CGFloat?
     @Environment(AcornStore.self) private var store
 
     var body: some View {
         HStack(spacing: 5) {
             BrainSourceIcon(brain: brain, size: 14)
-            Text(store.sourceName(for: brain)).font(.acornCaption.weight(.semibold)).lineLimit(1)
-            if let model = store.modelName(for: brain) {
-                Text(model).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
-            }
+            Text(store.shortModelName(for: brain) ?? store.sourceName(for: brain)).font(.acornCaption.weight(.semibold)).lineLimit(1)
             if let level = BrainLevel(brain: brain, models: store.models(for: brain)), let index = level.index {
                 LevelBars(level: index, count: level.values.count)
                     .accessibilityLabel("\(level.option.name): \(BrainPicker.optionLabel(level.values[index]))")
             }
             PopUpChevron()
         }
-        .brainPill()
+        .brainPill(height: height)
     }
 }
 
@@ -35,9 +35,10 @@ struct AutomaticBrainLabel: View {
 }
 
 private extension View {
-    func brainPill() -> some View {
+    func brainPill(height: CGFloat? = nil) -> some View {
         foregroundStyle(AcornColor.ink)
-            .padding(.horizontal, 8).padding(.vertical, 4.5)
+            .padding(.horizontal, height == nil ? 8 : 10).padding(.vertical, height == nil ? 4.5 : 0)
+            .frame(height: height)
             .acornPill(AcornColor.control)
             .contentShape(Capsule())
     }
@@ -347,7 +348,7 @@ public struct BrainPicker: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             if sources.isEmpty {
-                                Text("No brains are ready yet. Add an agent or an API key in Settings › Agents & API keys.")
+                                Text("No brains are ready yet. Add an agent or an API key in Settings › Brains.")
                                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(16)
                             } else if groups.isEmpty {
                                 Text("No model matches “\(query)”.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(16)

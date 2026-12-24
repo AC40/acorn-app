@@ -495,7 +495,7 @@ type AccountView struct {
 	Mails int `json:"mails"`
 }
 
-// Overview is all the app shows in Settings › Mail.
+// Overview is all the app shows in Settings › Connections.
 type Overview struct {
 	Accounts    []AccountView `json:"accounts"`
 	KeepDays    int           `json:"keepDays"`

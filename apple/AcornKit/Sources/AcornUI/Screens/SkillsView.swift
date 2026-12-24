@@ -2,28 +2,23 @@ import SwiftUI
 
 /// The skills library: instructions every bot can follow, used with `$name`.
 public struct SkillsView: View {
-    var embedded: Bool
     @Environment(AcornStore.self) private var store
     @State private var showing: Skill?
     @State private var adding = false
     @State private var loaded = false
 
-    public init(embedded: Bool = false) { self.embedded = embedded }
+    public init() {}
 
     private static let about = "Instructions any bot can follow. Type $ and a skill's name in a message to use it, or let a bot pick it when it fits."
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
-                if embedded {
-                    Text(Self.about).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                } else {
-                    PageHeader("Skills", Self.about) {
-                        // While there are none, the button stands below, with the explanation.
-                        if !store.skills.isEmpty {
-                            Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
-                                .buttonStyle(.acornPrimary(small: true))
-                        }
+                PageHeader("Skills", Self.about) {
+                    // While there are none, the button stands below, with the explanation.
+                    if !store.skills.isEmpty {
+                        Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
+                            .buttonStyle(.acornPrimary(small: true))
                     }
                 }
                 if store.skills.isEmpty {
@@ -49,19 +44,14 @@ public struct SkillsView: View {
                         }
                     }
                     .acornSurface()
-                    if embedded {
-                        Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
-                            .buttonStyle(.acornSecondary(small: true))
-                    }
                 }
             }
-            .padding(.horizontal, embedded ? 0 : PageMetrics.horizontal)
-            .padding(.vertical, embedded ? 0 : PageMetrics.vertical)
+            .padding(.horizontal, PageMetrics.horizontal)
+            .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
-        .scrollDisabled(embedded)
-        .background(embedded ? .clear : AcornColor.canvas)
+        .background(AcornColor.canvas)
         .task {
             await store.refreshSkills()
             loaded = true
@@ -72,10 +62,8 @@ public struct SkillsView: View {
         .navigationTitle("Skills")
         #if os(iOS)
         .toolbar {
-            if !embedded {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
-                }
+            ToolbarItem(placement: .primaryAction) {
+                Button { adding = true } label: { Label("Add Skill", systemImage: "plus") }
             }
         }
         #endif

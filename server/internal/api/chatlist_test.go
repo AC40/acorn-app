@@ -105,7 +105,7 @@ func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
 	}
 }
 
-func TestSnooze(t *testing.T) {
+func TestSnoozeNote(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	b := h.createBot("Ada", nil)
@@ -113,15 +113,9 @@ func TestSnooze(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var l domain.ChatList
 	past := time.Now().Add(-time.Hour)
-	h.do("PATCH", "/api/chat-list/chats/"+b.ID, map[string]any{"snoozedUntil": past}, 400, nil)
 	h.do("POST", "/api/notifications/"+n.ID+"/snooze", map[string]any{"until": past}, 400, nil)
 	soon := time.Now().Add(300 * time.Millisecond)
-	h.do("PATCH", "/api/chat-list/chats/"+b.ID, map[string]any{"snoozedUntil": soon}, 200, &l)
-	if l.Chats[b.ID].SnoozedUntil == nil {
-		t.Fatal("not snoozed")
-	}
 	var got domain.Notification
 	h.do("POST", "/api/notifications/"+n.ID+"/snooze", map[string]any{"until": soon}, 200, &got)
 	if got.SnoozedUntil == nil {
@@ -131,24 +125,16 @@ func TestSnooze(t *testing.T) {
 	h.do("POST", "/api/notifications/read", map[string]any{"all": true}, 204, nil)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		h.do("GET", "/api/chat-list", nil, 200, &l)
 		var ns []domain.Notification
 		h.do("GET", "/api/notifications", nil, 200, &ns)
-		if p := l.Chats[b.ID]; p.SnoozedUntil == nil && p.ReturnedAt != nil && ns[0].SnoozedUntil == nil {
+		if ns[0].SnoozedUntil == nil {
 			if ns[0].Read || ns[0].ReturnedAt == nil {
 				t.Fatalf("a note comes back unread: %+v", ns[0])
-			}
-			// A new snooze that is undone leaves the chat in its place.
-			later := time.Now().Add(time.Hour)
-			h.do("PATCH", "/api/chat-list/chats/"+b.ID, map[string]any{"snoozedUntil": later}, 200, nil)
-			h.do("PATCH", "/api/chat-list/chats/"+b.ID, map[string]any{"snoozedUntil": nil}, 200, &l)
-			if q := l.Chats[b.ID]; q.SnoozedUntil != nil || q.ReturnedAt == nil || !q.ReturnedAt.Equal(*p.ReturnedAt) {
-				t.Fatalf("undo lost the return: %+v", q)
 			}
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("still snoozed: %+v %+v", l, ns)
+			t.Fatalf("still snoozed: %+v", ns)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

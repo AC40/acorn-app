@@ -1,47 +1,50 @@
-# Acorn on your iPhone
+# iPhone App
 
-Acorn is not in the App Store. An iPhone starts such an app only when it is signed with the Apple account of its owner. The Acorn app on your Mac does this for you. A free Apple account is enough. Your iPhone needs iOS 26.
+Acorn requires **iOS 26**. Because Acorn isn't on the App Store, iOS requires the app to be signed with your own Apple account—a free Apple account is all you need, and the Mac app handles the signing and renewal for you.
 
-## With the Mac app
+## Install Using the Mac App (Recommended)
 
-Open **Settings › iPhone** in Acorn on the Mac. The page shows what is there and what is missing, and follows along while you do the steps.
+Open **Settings › iPhone** in Acorn on your Mac. The checklist detects what's already ready and walks you through each step:
 
-1. **Xcode.** This is Apple's free program that signs apps. Get it from the App Store. It is large (several GB), so this takes the longest. Open it once, accept the license, and choose iOS when it asks what to install.
-2. **Apple account.** In Xcode open **Settings › Accounts**, press **+** and sign in. You sign in at Apple. Acorn never sees your password.
-3. **iPhone.** Connect it with a cable, unlock it and tap **Trust**. Later it also works without the cable, in the same Wi-Fi.
-4. **Developer Mode.** On the iPhone: **Settings › Privacy & Security › Developer Mode**, at the end of the page. The iPhone restarts once. If the switch is not there yet, connect the iPhone to the Mac with Xcode open.
-5. Press **Install Acorn on iPhone** in Acorn. It takes about a minute. If macOS asks whether "codesign" may use a key, press **Always Allow**.
-6. On the iPhone open **Settings › General › VPN & Device Management**, tap your Apple account, and tap **Trust**.
-7. Press **Open on iPhone** in Acorn on the Mac. Acorn starts on the iPhone and is connected to your server.
+1. **Install Xcode** from the Mac App Store (free; it's a large download). Open it once, accept the license, and install the **iOS** platform component when prompted.
+2. **Sign in to Xcode:** Open **Xcode › Settings › Accounts**, click **+**, and sign in with your Apple account. Acorn never sees your Apple credentials.
+3. **Connect your iPhone** via USB, unlock it, and tap **Trust**. After initial setup, renewals and updates work wirelessly over Wi-Fi.
+4. **Enable Developer Mode** on your iPhone: **Settings › Privacy & Security › Developer Mode** (at the bottom). Your iPhone will restart once. *(If the toggle doesn't appear, plug the iPhone into your Mac while Xcode is open.)*
+5. Click **Install Acorn on iPhone** in the Mac app (takes about a minute). If macOS asks whether `codesign` may access your keychain, choose **Always Allow**.
+6. On your iPhone, go to **Settings › General › VPN & Device Management**, tap your Apple account, and tap **Trust**.
+7. Click **Open on iPhone** on your Mac. Acorn launches already paired with your server.
 
-### It ends after some days, and starts again by itself
+### Automatic 7-day renewal
 
-Apple ends the signature of a free account after some days (usually 7). Acorn then does not start on the iPhone until it is signed again. Nothing is lost.
+Apps signed with a free Apple account expire after 7 days (Acorn won't open until re-signed, though no data is lost). Whenever your Mac is running Acorn and your iPhone is on the same Wi-Fi network, Acorn automatically re-signs itself before expiration and pushes app updates. You can see the next expiry date in **Settings › iPhone**.
 
-Your Mac takes care of it: while Acorn runs there and the iPhone is in the same network, it signs the app again before the end, and installs new versions too. You see the date in **Settings › iPhone**. With a paid Apple developer account the signature lasts a year.
+- A **free Apple account** supports up to 3 sideloaded apps per iPhone and renews every 7 days.
+- A **paid Apple Developer account** signs for a full year.
 
-Apple allows three such apps on one iPhone with a free account.
+---
 
-## Without Xcode
+## Install Without Xcode
 
-Free programs can do the same with the file [Acorn-iOS.ipa](https://github.com/AC40/acorn-app/releases/latest/download/Acorn-iOS.ipa):
+You can sideload [Acorn-iOS.ipa](https://github.com/AC40/acorn-app/releases/latest/download/Acorn-iOS.ipa) using third-party tools:
 
-- [AltStore](https://altstore.io) runs on a Mac or a Windows PC and renews the signature by itself.
-- [Sideloadly](https://sideloadly.io) installs a file over a cable.
+- **[AltStore](https://altstore.io)** — Runs on Mac or Windows and refreshes signatures automatically over Wi-Fi.
+- **[Sideloadly](https://sideloadly.io)** — Installs `.ipa` files over USB.
 
-They are not made by us, and they ask for your Apple account themselves. Many people use a second Apple account for that. The share sheet and the widgets may be missing with this way.
+These tools are third-party and require your Apple account directly (many people use a secondary Apple account). Note that the Share Sheet extension and Home Screen widgets may not be available with this method.
 
-Then connect the app: scan the QR code of `acorn pair` or of **Settings › Server & Devices › Pair another device** on your Mac, or open your link on the iPhone.
+Once installed, open Acorn and scan the QR code from `acorn pair` (or **Settings › Server & Devices › Pair another device** on your Mac), or open your pairing link on the iPhone.
 
-## When something does not work
+---
 
-| What you see | What helps |
+## Troubleshooting
+
+| Symptom | Fix |
 |---|---|
-| "Unable to verify", or Acorn closes at once | Do step 6. The iPhone needs the internet for it. |
-| Acorn was there and does not open any more | The signature ended. Press **Install Again** on the Mac. |
-| "has three apps from free Apple accounts already" | Delete one of the others. |
-| "made too many app ids this week" | A free account may make 10 in 7 days, and Acorn needs 3. Wait some days. |
-| "Xcode does not have its iOS part yet" | In Xcode: **Settings › Components**, get iOS. |
-| The iPhone is not in the list | Unlock it, connect it with a cable, and tap Trust. |
+| *"Unable to verify"* or app closes immediately | Complete Step 6 (*Trust* your developer profile in iPhone Settings) while online. |
+| App stopped opening after a week | The 7-day signature expired. Click **Install Again** in **Settings › iPhone** on your Mac. |
+| *"Has three apps from free Apple accounts already"* | Remove one of your other sideloaded apps on the iPhone. |
+| *"Made too many App IDs this week"* | Free Apple accounts allow 10 new App IDs per 7 days, and Acorn uses 3 (app + share extension + widgets). Wait a few days and retry. |
+| *"Xcode does not have its iOS part yet"* | Open **Xcode › Settings › Components** and download the iOS platform. |
+| iPhone doesn't appear in the list | Unlock the phone, plug it in via USB, and tap **Trust**. |
 
-What Apple's tools said is in `~/Library/Logs/Acorn/iphone-install.log` on the Mac.
+Detailed Xcode/signing logs are saved on your Mac at `~/Library/Logs/Acorn/iphone-install.log`.

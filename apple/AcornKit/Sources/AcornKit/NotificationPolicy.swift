@@ -144,12 +144,6 @@ public struct NotificationPolicy: Sendable {
         public var prefs: NotificationPrefs
         /// No notifications from this chat (kept on the server).
         public var isMuted: (String) -> Bool = { _ in false }
-        /// Snoozed: only approvals and questions come through.
-        public var isSnoozed: (String) -> Bool = { _ in false }
-        /// Unread messages of a chat, and its name, for the end of a snooze.
-        public var unread: (String) -> Int = { _ in 0 }
-        public var chatName: (String) -> String? = { _ in nil }
-        public var isGroup: (String) -> Bool = { _ in false }
         public var botName: (String) -> String?
         /// The bot that owns a thread.
         public var botIdForThread: (String) -> String?
@@ -282,20 +276,6 @@ public struct NotificationPolicy: Sendable {
         case .notificationDeleted(let id):
             return [.remove([LocalAlert.noteId(id)])]
 
-        case .chatListUpdated(let list):
-            // A snooze ended while messages wait: say so once.
-            var actions: [Action] = []
-            for (id, place) in list.chats.sorted(by: { $0.key < $1.key }) {
-                guard let at = place.returnedAt, !place.isSnoozed(at: ctx.now) else { continue }
-                let n = ctx.unread(id)
-                guard n > 0 else { continue }
-                let alert = LocalAlert(id: "snooze.\(id).\(Int(at.timeIntervalSince1970))", kind: .note, botId: id, title: ctx.chatName(id) ?? "Your bot",
-                                       body: n == 1 ? "Back from snooze with 1 unread message" : "Back from snooze with \(n) unread messages",
-                                       link: ctx.isGroup(id) ? .group(id) : .bot(id))
-                actions += post(alert, createdAt: at, ctx)
-            }
-            return actions
-
         case .notificationUpdated(let n) where n.returnedAt == nil || n.snoozedUntil != nil:
             // Snoozed, read or marked unread: nothing new to tell.
             return n.read || n.snoozedUntil != nil ? [.remove([LocalAlert.noteId(n.id)])] : []
@@ -369,11 +349,9 @@ public struct NotificationPolicy: Sendable {
     /// `again`: when a snoozed note came back; it is news once more then.
     private mutating func post(_ alert: LocalAlert, createdAt: Date?, again: Date? = nil, _ ctx: Context) -> [Action] {
         let key = alert.id + (again.map { "@\($0.timeIntervalSince1970)" } ?? "")
-        let isAsk = alert.kind == .approval || alert.kind == .question
         guard !ctx.replayed,
               ctx.prefs.allows(alert.kind),
               !ctx.prefs.isMuted(alert.botId), !ctx.isMuted(alert.botId),
-              isAsk || !ctx.isSnoozed(alert.botId),
               ctx.focusedBotId != alert.botId,
               !posted.contains(key) else { return [] }
         if let createdAt, ctx.now.timeIntervalSince(createdAt) > Self.maxAge { return [] }

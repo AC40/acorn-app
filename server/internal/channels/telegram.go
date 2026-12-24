@@ -527,6 +527,9 @@ func (s *Service) sendTG(ctx context.Context, c *tgClient, chat int64, md string
 // tgChannelsFor returns the enabled Telegram channels of a bot.
 func (s *Service) tgChannelsFor(botID string) []record {
 	var out []record
+	if !s.featureOn() {
+		return nil
+	}
 	for _, r := range s.all() {
 		if r.Kind == KindTelegram && r.Enabled && r.Telegram != nil && (botID == "" || r.BotID == botID) {
 			out = append(out, r)

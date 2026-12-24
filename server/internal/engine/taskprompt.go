@@ -108,6 +108,9 @@ func (e *Engine) taskChat(ctx context.Context, taskID string) string {
 		for _, b := range e.besideActors(t.OwnerID) {
 			e.Approvals.PassMarks(ctx, b.key, key, t.WorkerID)
 		}
+		for _, f := range e.fronts(t.OwnerID) {
+			e.Approvals.PassMarks(ctx, f.key, key, t.WorkerID)
+		}
 	}
 	h := e.buildHandoff(ctx, owner, 0)
 	if h == nil {
@@ -280,6 +283,13 @@ func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) strin
 		return ""
 	}
 	if in.steered || in.taskFollowUp {
+		return ""
+	}
+	if in.front {
+		// What ended is news for the chat's own session.
+		if open := e.openTaskLines(ctx, bot, in.groupID); open != "" {
+			return "[Your background tasks that run now; their results wake you by themselves:\n" + open + "]\n\n"
+		}
 		return ""
 	}
 	ended, err := e.Store.Tasks(ctx, store.TaskFilter{OwnerID: bot.ID, States: endedTaskStates, Undelivered: true, OldestFirst: true})

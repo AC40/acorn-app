@@ -1,88 +1,41 @@
 import SwiftUI
 
-/// The secrets vault: names and hints only; values are write-only.
-public struct SecretsView: View {
-    var botId: String?
-    var embedded: Bool
+/// Settings › Secrets: names and hints only; values are write-only.
+struct SecretsView: View {
     @Environment(AcornStore.self) private var store
     @State private var editing: SecretEditRequest?
+    @State private var query = ""
 
     struct SecretEditRequest: Identifiable {
         var secret: Secret?
         var id: String { secret?.id ?? "new" }
     }
 
-    public init(botId: String? = nil, embedded: Bool = false) {
-        self.botId = botId
-        self.embedded = embedded || botId != nil
-    }
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PageMetrics.spacing) {
-                if !embedded {
-                    if PageMetrics.showsDisplayTitle {
-                        PageHeader("Secrets") {
-                            // While there are none, the button stands below, with the explanation.
-                            if !store.secrets.isEmpty {
-                                Button { editing = SecretEditRequest(secret: nil) } label: { Label("New Secret", systemImage: "plus") }
-                                    .buttonStyle(.acornPrimary(small: true))
-                            }
-                        }
-                    }
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "lock.shield.fill").font(.system(size: 18)).foregroundStyle(AcornColor.moss)
-                        Text("Values are encrypted on the server and never sent to a model. Bots use them by name, like `{{secret:GITHUB_TOKEN}}`, or with `acorn secret run`.")
-                            .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AcornColor.moss.opacity(0.07), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if store.secrets.isEmpty {
+                EmptyStateView(symbol: "key", title: "No secrets yet", message: "Add API keys, passwords and tokens your bots may use.") {
+                    Button("New Secret") { editing = SecretEditRequest(secret: nil) }.buttonStyle(.acornPrimary(small: true))
                 }
-                let list = botId.map { id in store.secrets.filter { $0.botIds == nil || $0.botIds!.contains(id) } } ?? store.secrets
-                if list.isEmpty {
-                    EmptyStateView(symbol: "key", title: "No secrets yet", message: "Add API keys, passwords and tokens your bots may use.") {
-                        Button("New Secret") { editing = SecretEditRequest(secret: nil) }.buttonStyle(.acornPrimary(small: true))
-                    }
-                    .frame(minHeight: 280)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(list.enumerated()), id: \.element.id) { idx, s in
-                            if idx > 0 { RowDivider(inset: 52) }
-                            Button { editing = SecretEditRequest(secret: s) } label: { SecretRow(secret: s) }.buttonStyle(.acornRow)
-                        }
-                    }
-                    .acornSurface()
-                    // Settings (iPhone list, Mac Settings window) embeds this view without the
-                    // page header, so it needs its own way to add a secret.
-                    if embedded && botId == nil {
-                        Button { editing = SecretEditRequest(secret: nil) } label: { Label("New Secret", systemImage: "plus") }
-                            .buttonStyle(.acornSecondary(small: true))
-                        Text("Values are encrypted on the server and never sent to a model. Bots use them by name, like `{{secret:GITHUB_TOKEN}}`.")
-                            .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                }
-            }
-            .padding(.horizontal, embedded ? 0 : PageMetrics.horizontal)
-            .padding(.vertical, embedded ? 0 : PageMetrics.vertical)
-            .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollDisabled(embedded)
-        .background(embedded ? .clear : AcornColor.canvas)
-        .task { await store.refreshSecrets() }
-        .refreshable { await store.refreshSecrets() }
-        .sheet(item: $editing) { req in SecretEditor(secret: req.secret) }
-        .navigationTitle("Secrets")
-        #if os(iOS)
-        .toolbar {
-            if !embedded {
-                ToolbarItem(placement: .primaryAction) {
+                .frame(minHeight: 280)
+            } else {
+                HStack(spacing: Space.s) {
                     Button { editing = SecretEditRequest(secret: nil) } label: { Label("New Secret", systemImage: "plus") }
+                        .buttonStyle(.acornPrimary(small: true)).fixedSize()
+                    if store.secrets.count > 12 { SearchField("Find a secret", text: $query) }
+                }
+                let filter = AccessFilter(query: query), list = store.secrets.filter { filter.matches(.secret($0.id), store) }
+                SettingsGroup(footer: "Values are encrypted on the server. A bot writes the name, like `{{secret:GITHUB_TOKEN}}`, and the server puts the value in.") {
+                    if list.isEmpty { Text("No secret has this name.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12) }
+                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, s in
+                        if idx > 0 { RowDivider(inset: 54) }
+                        Button { editing = SecretEditRequest(secret: s) } label: { SecretRow(secret: s) }.buttonStyle(.acornRow)
+                    }
                 }
             }
         }
-        #endif
+        .task { await store.refreshSecrets() }
+        .sheet(item: $editing) { req in SecretEditor(secret: req.secret) }
     }
 }
 
@@ -92,7 +45,7 @@ struct SecretRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            SymbolTile("key.fill", tint: AcornColor.amber)
+            SymbolTile("key.fill", tint: AcornColor.amber, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(secret.name).font(.acornMono.weight(.semibold)).foregroundStyle(AcornColor.ink)
@@ -100,7 +53,8 @@ struct SecretRow: View {
                 }
                 Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: Space.s)
+            BotFaces(bots: store.bots(with: .secret(secret.id)), isAll: store.isEverybodys(.secret(secret.id)))
             RowChevron()
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -110,9 +64,8 @@ struct SecretRow: View {
     var detail: String {
         var p: [String] = []
         if !secret.label.isEmpty, secret.label != secret.name { p.append(secret.label) }
-        if let ids = secret.botIds { p.append(ids.isEmpty ? "No bots" : ids.compactMap { store.bot($0)?.name }.joined(separator: ", ")) } else { p.append("All bots") }
         if secret.useCount > 0 { p.append("used \(secret.useCount)×") }
-        return p.joined(separator: " · ")
+        return p.isEmpty ? "Not used yet" : p.joined(separator: " · ")
     }
 }
 
@@ -154,7 +107,7 @@ struct SecretEditor: View {
                     if !name.isEmpty && normalizedName != name { Text("Saved as \(normalizedName)").font(.acornMono) }
                     else { Text("The value can't be read back, only replaced.") }
                 }
-                Section("Bots") { BotAccessPicker(botIds: $botIds) }
+                Section("Bots") { if let secret { AccessToggles(item: .secret(secret.id)) } else { BotAccessPicker(botIds: $botIds) } }
                 if let error { Section { ErrorMessageView(error) } }
                 if let secret {
                     Section {
@@ -180,7 +133,9 @@ struct SecretEditor: View {
         Task {
             do {
                 try await store.saveSecret(id: secret?.id, SecretInput(name: normalizedName, label: label, value: value.isEmpty ? nil : value,
-                                                                     description: description.isEmpty ? nil : description, botIds: botIds))
+                                                                     description: description.isEmpty ? nil : description,
+                                                                     // The switches of an existing one are saved by themselves.
+                                                                     botIds: secret.map { s in store.secrets.first { $0.id == s.id }?.botIds } ?? botIds))
                 value = ""
                 Haptics.success()
                 dismiss()

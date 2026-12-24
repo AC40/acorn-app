@@ -125,7 +125,7 @@ private struct MeetingUpkeep: ViewModifier {
                 await store.meetings.loadSetup()
             }
             // The user's switch, also when the recorder comes later.
-            .onChange(of: Offer(wanted: store.meetings.setup?.settings.offerOnMac ?? true, here: app.recordings.recorder != nil), initial: true) { _, o in
+            .onChange(of: Offer(wanted: store.has(.meetings) && (store.meetings.setup?.settings.offerOnMac ?? true), here: app.recordings.recorder != nil), initial: true) { _, o in
                 if o.here { app.recordings.recorder?.offersCalls = o.wanted }
             }
             .onAppear {

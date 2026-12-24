@@ -214,6 +214,7 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	b := *o.bot
+	m.Hold = in.Deliver == "steer" || in.Deliver == "now"
 	it, err := s.Engine.SendUserMessage(r.Context(), b.ID, m)
 	if err != nil {
 		return err
@@ -223,8 +224,12 @@ func (s *Server) postMessage(w http.ResponseWriter, r *http.Request) error {
 	if s.Engine.CurrentTurn(b.ID) != "" {
 		switch in.Deliver {
 		case "steer":
-			if st, _, err := s.Engine.SteerQueued(r.Context(), b.ID, it.ID); err == nil {
+			st, outcome, err := s.Engine.SteerQueued(r.Context(), b.ID, it.ID)
+			if err == nil {
 				it = st
+			}
+			if outcome != engine.SteerSteered {
+				s.Engine.ReleaseMessage(b.ID, it.ID)
 			}
 		case "now":
 			_, _ = s.Engine.SendQueuedNow(r.Context(), b.ID, it.ID)

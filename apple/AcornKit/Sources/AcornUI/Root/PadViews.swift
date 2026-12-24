@@ -68,8 +68,6 @@ struct PadMainView: View {
         case .meetings: LibraryPageView(page: .meetings)
         case .meeting(let id): MainChrome { MeetingView(meetingId: id).id(id) }
         case .files: LibraryPageView(page: .files)
-        case .connections: LibraryPageView(page: .connections)
-        case .secrets: LibraryPageView(page: .secrets)
         case .skills: LibraryPageView(page: .skills)
         case .usage: LibraryPageView(page: .usage)
         case .pages, .page: LibraryPageView(page: .pages)
@@ -184,7 +182,7 @@ struct PadLibraryRows: View {
                 .listRowInsets(EdgeInsets(top: 20, leading: 16, bottom: 4, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            ForEach(PhoneLibrary.Page.allCases, id: \.self) { p in
+            ForEach(PhoneLibrary.Page.allCases.filter { store.shows($0.sidebarItem) }, id: \.self) { p in
                 PadPageRow(item: p.sidebarItem, title: p.title, symbol: p.symbol, tint: p.tint, badge: p == .tasks ? store.openTasks.count : p == .meetings ? store.meetings.now.count : 0)
             }
             PadPageRow(item: nil, title: "Settings", symbol: "gearshape.fill", tint: AcornColor.inkSecondary)
@@ -199,17 +197,19 @@ struct LibraryPageView: View {
 
     var body: some View {
         MainChrome {
-            switch page {
-            case .routines: RoutinesView()
-            case .tasks: TasksView()
-            case .meetings: MeetingsView()
-            case .files: FilesView()
-            case .pages: PagesLibraryView()
-            case .skills: SkillsView()
-            case .usage: UsageView()
-            case .connections: ConnectionsView()
-            case .secrets: SecretsView()
-            }
+            FeatureGate(item: page.sidebarItem) { content }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .routines: RoutinesView()
+        case .tasks: TasksView()
+        case .meetings: MeetingsView()
+        case .files: FilesView()
+        case .pages: PagesLibraryView()
+        case .skills: SkillsView()
+        case .usage: UsageView()
         }
     }
 }

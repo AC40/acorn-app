@@ -166,14 +166,22 @@ final class ThreadWork {
         /// The turn that runs, nil at rest.
         var turn: String?
         var mood = BlobMood.idle
+        /// The answers beside it, by turn.
+        var answers: [String: BlobMood] = [:]
+        /// What the typing dots stand for.
+        var typing = BlobMood.idle
     }
 
+    private(set) var answers: [String: BlobMood] = [:]
+    private(set) var typing = BlobMood.idle
     private(set) var turn: String?
     private(set) var mood = BlobMood.idle
 
     func set(_ now: Now) {
         if turn != now.turn { turn = now.turn }
         if mood != now.mood { mood = now.mood }
+        if answers != now.answers { answers = now.answers }
+        if typing != now.typing { typing = now.typing }
     }
 }
 
@@ -191,8 +199,10 @@ struct RowAvatar: View {
     }
 
     private var mood: BlobMood {
-        guard let work, isTyping || (turn != nil && work.turn == turn) else { return .idle }
-        return work.mood
+        guard let work else { return .idle }
+        if isTyping { return work.typing }
+        guard let turn else { return .idle }
+        return work.turn == turn ? work.mood : work.answers[turn] ?? .idle
     }
 }
 

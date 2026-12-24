@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"acorn/internal/approvals"
@@ -325,6 +326,9 @@ func (s *Server) createSecret(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
+	if err := s.chosenBots(r.Context(), x); err != nil {
+		return err
+	}
 	x, err := s.Store.Secret(r.Context(), x.ID)
 	if err != nil {
 		return err
@@ -342,6 +346,7 @@ func (s *Server) patchSecret(w http.ResponseWriter, r *http.Request) error {
 	if err := decode(r, &in); err != nil {
 		return err
 	}
+	before := x.BotIDs
 	if err := s.applySecret(&x, in, r); err != nil {
 		return err
 	}
@@ -354,6 +359,11 @@ func (s *Server) patchSecret(w http.ResponseWriter, r *http.Request) error {
 			return errf(409, "conflict", "A secret named "+x.Name+" already exists.", "Choose another name.")
 		}
 		return err
+	}
+	if !slices.Equal(before, x.BotIDs) {
+		if err := s.chosenBots(r.Context(), x); err != nil {
+			return err
+		}
 	}
 	x, err = s.Store.Secret(r.Context(), x.ID)
 	if err != nil {

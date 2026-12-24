@@ -106,9 +106,15 @@ public struct BotStatus: Codable, Hashable, Sendable {
     @Lenient public var canSteer: Bool
     /// Routine runs that work next to the chat.
     @Lenient public var beside: [BesideRun]
+    /// Turns in which it talks with the user while the one of
+    /// `currentTurnId` goes on.
+    @Lenient public var answers: [AnswerNow]
+    /// A message sent now is answered at once, although the bot works.
+    @Lenient public var free: Bool
 
     public init(state: BotState, detail: String? = nil, queueLength: Int = 0, currentTurnId: String? = nil,
-                queue: [String] = [], canSteer: Bool = false, beside: [BesideRun] = [], doing: BotDoing? = nil) {
+                queue: [String] = [], canSteer: Bool = false, beside: [BesideRun] = [], doing: BotDoing? = nil,
+                answers: [AnswerNow] = [], free: Bool = false) {
         self.state = state
         self.detail = detail
         self.queueLength = queueLength
@@ -117,7 +123,27 @@ public struct BotStatus: Codable, Hashable, Sendable {
         self.canSteer = canSteer
         self.beside = beside
         self.doing = doing
+        self.answers = answers
+        self.free = free
     }
+}
+
+/// An answer the bot gives beside its work (`BotStatus.answers`).
+public struct AnswerNow: Codable, Hashable, Sendable {
+    public var turnId: String
+    public var state: BotState
+    public var detail: String?
+    public var doing: BotDoing?
+
+    public init(turnId: String, state: BotState, detail: String? = nil, doing: BotDoing? = nil) {
+        self.turnId = turnId
+        self.state = state
+        self.detail = detail
+        self.doing = doing
+    }
+
+    /// The same as the status of a bot that does nothing else.
+    public var status: BotStatus { BotStatus(state: state, detail: detail, currentTurnId: turnId, doing: doing) }
 }
 
 public struct Bot: Codable, Hashable, Identifiable, Sendable {

@@ -25,8 +25,8 @@ public struct GroupRow: View {
     }
 
     private var busy: Bool { group.status.state.isBusy }
-    /// Muted or snoozed: its count is grey.
-    private var quiet: Bool { store.isMuted(group.id) || store.isSnoozed(group.id) }
+    /// Muted: its count is grey.
+    private var quiet: Bool { store.isMuted(group.id) }
 
     public var body: some View {
         let pending = store.pendingApprovals(thread: group.threadId).count
@@ -40,7 +40,7 @@ public struct GroupRow: View {
                         MutedMark(chatId: group.id)
                         Spacer(minLength: 4)
                         TaskCountBadge(chatId: group.id, style: style(AcornColor.accent, selected: .secondary))
-                        ChatRowTime(chatId: group.id, at: group.lastActivityAt, number: number).font(.acornMicro)
+                        ChatRowTime(at: group.lastActivityAt, number: number).font(.acornMicro)
                             .foregroundStyle(style(number != nil || (unread > 0 && !quiet) ? AcornColor.accent : AcornColor.inkTertiary, selected: .secondary))
                     }
                     HStack(alignment: .top, spacing: 6) {
@@ -67,7 +67,7 @@ public struct GroupRow: View {
                         MutedMark(chatId: group.id)
                         Spacer(minLength: 4)
                         TaskCountBadge(chatId: group.id)
-                        ChatRowTime(chatId: group.id, at: group.lastActivityAt).font(.acornCaption)
+                        ChatRowTime(at: group.lastActivityAt).font(.acornCaption)
                             .foregroundStyle(unread > 0 && !quiet ? AcornColor.accent : AcornColor.inkTertiary)
                     }
                     HStack(alignment: .top, spacing: 8) {
@@ -125,7 +125,6 @@ public struct GroupRow: View {
         if pending > 0 { parts.append(pending == 1 ? "1 approval waiting" : "\(pending) approvals waiting") }
         else if unread > 0 { parts.append(unread == 1 ? "1 unread" : "\(unread) unread") }
         if store.isMuted(group.id) { parts.append("muted") }
-        if store.isSnoozed(group.id), let until = store.chatList.place(group.id).snoozedUntil { parts.append("snoozed until \(SnoozeText.end(until))") }
         return parts.joined(separator: ", ")
     }
 }
@@ -449,6 +448,10 @@ public struct GroupEditor: View {
                         Text("\(memberIds.count) of \(BotGroup.maxMembers)").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                     }
                     VStack(spacing: 0) {
+                        if (BotGroup.minMembers...BotGroup.maxMembers).contains(store.bots.count) {
+                            allToggle
+                            RowDivider(inset: 42)
+                        }
                         ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
                             if i > 0 { RowDivider(inset: 78) }
                             memberToggle(bot)
@@ -486,6 +489,27 @@ public struct GroupEditor: View {
         if memberIds.count < BotGroup.minMembers { return "Pick at least \(BotGroup.minMembers) bots. The first one you pick leads." }
         if memberIds.count > BotGroup.maxMembers { return "A group has at most \(BotGroup.maxMembers) bots." }
         return "The lead answers first and asks the others when they can help."
+    }
+
+    /// The ones chosen keep their place, so the lead stays.
+    private var allToggle: some View {
+        let share = store.share(of: memberIds)
+        return Button {
+            withAnimation(Motion.gentle(Motion.quick)) {
+                memberIds = share == .all ? [] : memberIds + store.bots.map(\.id).filter { !memberIds.contains($0) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                ShareMark(share: share, tint: AcornColor.accent, size: 18).frame(width: 20)
+                Text("All bots").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                Spacer(minLength: 4)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(share == .all ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("group.all")
     }
 
     private func memberToggle(_ bot: Bot) -> some View {

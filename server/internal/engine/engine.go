@@ -81,6 +81,9 @@ type Config struct {
 	// TasksRunning and TasksPerBot are how many background tasks work at
 	// the same time, on the server and for one bot.
 	TasksRunning, TasksPerBot int
+	// FreeAfter is how long a turn in a chat may take before another session
+	// of the bot answers the user (front.go). Below 0: never.
+	FreeAfter time.Duration
 	// Now returns the current time (tests).
 	Now func() time.Time
 	// BinDir is a folder put first on every bot's PATH (holds the acorn
@@ -141,6 +144,9 @@ func (c *Config) defaults() {
 	}
 	if c.TasksRunning <= 0 {
 		c.TasksRunning = 8
+	}
+	if c.FreeAfter == 0 {
+		c.FreeAfter = 20 * time.Second
 	}
 	if c.TasksPerBot <= 0 {
 		c.TasksPerBot = 4
@@ -426,6 +432,9 @@ type MessageInput struct {
 	// Prepared and Others: see domain.UserMessageData.
 	Prepared bool
 	Others   string
+	// Hold keeps the message for the chat's own session: it is about to be
+	// steered or sent now (ReleaseMessage ends it).
+	Hold bool
 }
 
 // SendUserMessage adds a user message to a bot's thread and queues it.
@@ -464,22 +473,23 @@ func (e *Engine) SendUserMessage(ctx context.Context, botID string, m MessageInp
 	}
 	e.actorFor(bot.ID).enqueue(&input{kind: triggerUser, itemID: it.ID, seq: it.Seq, text: m.Text,
 		attachments: m.Attachments, voice: m.Voice, mentions: mentions, replyTo: reply, quotes: quotes, source: m.Source,
-		prepared: m.Prepared, others: m.Others})
+		prepared: m.Prepared, others: m.Others, hold: m.Hold})
 	return it, nil
 }
 
-// Cancel stops the running turn of a bot.
+// Cancel stops the running turn of a bot, and what it answers beside it.
 func (e *Engine) Cancel(ctx context.Context, botID string) bool {
-	a := e.existingActor(botID)
-	if a == nil {
-		return false
+	stopped := false
+	_, actors := e.chatSessions(botID)
+	for _, a := range actors {
+		stopped = a.cancelTurn() || stopped
 	}
-	return a.cancelTurn()
+	return stopped
 }
 
 // RemoveQueued removes a waiting message from a bot's queue.
 func (e *Engine) RemoveQueued(ctx context.Context, botID, itemID string) error {
-	a := e.existingActor(botID)
+	a := e.queueActor(botID, itemID)
 	if a == nil || !a.removeQueued(itemID) {
 		return ErrNotQueued
 	}
@@ -544,12 +554,13 @@ func (e *Engine) BotRemoved(ctx context.Context, botID string) {
 	_ = e.Store.DeleteRuntimeSessions(ctx, botID, "")
 	_ = e.Store.DeleteSetting(ctx, commandsKey(botID))
 	_ = e.Store.DeleteSetting(ctx, besideNewsPrefix+botID)
+	_ = e.Store.DeleteSetting(ctx, frontToldPrefix+botID)
 	e.forgetSession(ctx, botID)
 }
 
 // StatusOf returns the live status of a bot.
 func (e *Engine) StatusOf(bot domain.Bot) domain.BotStatus {
-	st := e.chatStatus(bot)
+	st := e.withFronts(bot.ID, e.chatStatus(bot))
 	st.Beside = e.besideRuns(bot.ID)
 	return st
 }
@@ -719,6 +730,8 @@ func (e *Engine) onApproval(r domain.ApprovalRequest) {
 	a := e.existingActor(key)
 	if b := e.besideOfTurn(r.BotID, r.TurnID); b != nil {
 		a = b
+	} else if f := e.frontOfTurn(r.BotID, r.TurnID); f != nil {
+		a = f
 	}
 	if a == nil {
 		return

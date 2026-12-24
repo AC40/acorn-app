@@ -1,10 +1,11 @@
 import AcornBlob
 import SwiftUI
 
-// The pieces around a chat's menu (`ChatMenuItems` in AppMenus.swift): how long
-// to snooze it, the sheets and questions its items open, and the list's titles.
+// The pieces around a chat's menu (`ChatMenuItems` in AppMenus.swift): the
+// sheets and questions its items open, and the list's titles. And the snooze of
+// an inbox note.
 
-/// Snooze for a while, until a time, or end it.
+/// Snooze a note for a while, until a time, or end it.
 struct SnoozeMenu: View {
     var target: SnoozeTarget
     /// The end of a snooze that runs now.
@@ -82,7 +83,7 @@ private struct ConfirmsDelete: ViewModifier {
                 : "The bot stops and its files are archived on the server."
         }
         return (isGroup ? "The group is working now." : "The bot is working now.")
-            + " Deleting it stops the work. You can bring it back for 30 days in Settings › Deleted."
+            + " Deleting it stops the work. You can bring it back for 30 days in Settings › Backup & Storage › Deleted."
     }
 }
 
@@ -134,12 +135,11 @@ private struct ChatSheets: ViewModifier {
 struct SnoozeSheet: View {
     var target: SnoozeTarget
     @Environment(AppModel.self) private var app
-    @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var date = SnoozeChoice.tomorrow.date() ?? Date().addingTimeInterval(86400)
 
     var body: some View {
-        SheetScaffold(title, size: CGSize(width: 400, height: 420),
+        SheetScaffold("Snooze", size: CGSize(width: 400, height: 420),
                       confirm: SheetConfirm("Snooze", disabled: date <= Date()) { pick(date) }) {
             Form {
                 Section {
@@ -159,7 +159,7 @@ struct SnoozeSheet: View {
                 Section {
                     DatePicker("Until", selection: $date, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                 } footer: {
-                    Text(footer).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text("The note leaves the inbox and comes back unread.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
             .formStyle(.grouped)
@@ -167,15 +167,6 @@ struct SnoozeSheet: View {
         #if os(iOS)
         .presentationDetents([.fraction(0.62), .large])
         #endif
-    }
-
-    private var title: String {
-        if case .chat(let id) = target, let name = store.chat(id)?.name { "Snooze \(name)" } else { "Snooze" }
-    }
-
-    private var footer: String {
-        if case .chat = target { "It stays quiet and at the end of the list until then. Approvals and questions still come through." }
-        else { "The note leaves the inbox and comes back unread." }
     }
 
     private func pick(_ date: Date) {
@@ -237,26 +228,15 @@ struct DuplicateBotSheet: View {
 
 // MARK: - Row pieces
 
-/// The right end of a row's first line: the time of the last news, the end
-/// of a snooze, or the row's ⌘ number.
+/// The right end of a row's first line: the time of the last news, or the
+/// row's ⌘ number.
 struct ChatRowTime: View {
-    var chatId: String
     var at: Date?
     var number: Int?
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let place = store.chatList.place(chatId)
         if let number {
             Text("⌘\(number)").monospacedDigit().accessibilityHidden(true)
-        } else if place.isSnoozed(), let until = place.snoozedUntil {
-            HStack(spacing: 3) {
-                Image(systemName: "moon.zzz")
-                Text(SnoozeText.end(until))
-            }
-            .lineLimit(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Snoozed until \(SnoozeText.end(until))")
         } else if let at {
             RelativeTime(at)
         }
@@ -323,7 +303,7 @@ struct ChatPartHeader: View {
 
     private var folds: Bool {
         switch part.kind {
-        case .section, .snoozed, .hidden: true
+        case .section, .hidden: true
         case .pinned, .rest: false
         }
     }
@@ -339,13 +319,13 @@ struct ChatPartHeader: View {
 
     private var title: String {
         switch part.kind {
-        case .snoozed, .hidden: "\(part.title) (\(part.entries.count))"
+        case .hidden: "\(part.title) (\(part.entries.count))"
         default: part.title
         }
     }
 
     private var waits: Bool { !store.chatsWithApprovals.isDisjoint(with: part.entries.map(\.id)) }
-    private var unread: Int { part.kind == .snoozed ? 0 : part.entries.reduce(0) { $0 + $1.unreadCount } }
+    private var unread: Int { part.entries.reduce(0) { $0 + $1.unreadCount } }
     private var accessibilityNews: String {
         guard part.folded else { return "" }
         return waits ? ", an approval waits" : unread > 0 ? ", \(unread) unread" : ""
@@ -365,7 +345,6 @@ struct ChatPartHeader: View {
         withAnimation(Motion.gentle(part.folded ? Motion.expand : Motion.collapse)) {
             switch part.kind {
             case .section(let id): app.run { try await $0.updateSection(id, folded: !part.folded) }
-            case .snoozed: app.chatPrefs.showsSnoozed.toggle()
             case .hidden: app.chatPrefs.showsHidden.toggle()
             case .pinned, .rest: break
             }

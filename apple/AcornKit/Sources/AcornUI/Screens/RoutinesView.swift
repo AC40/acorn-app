@@ -62,7 +62,7 @@ public struct RoutinesView: View {
             .padding(.horizontal, botId == nil ? PageMetrics.horizontal : 0)
             .padding(.vertical, botId == nil ? PageMetrics.vertical : 0)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
         .scrollDisabled(botId != nil)
         .background(botId == nil ? AcornColor.canvas : .clear)
@@ -452,10 +452,14 @@ enum PageMetrics {
     static let horizontal: CGFloat = 16
     static let vertical: CGFloat = 8
     static let showsDisplayTitle = false
+    /// Where a page stands in a wide window: on the iPad under its title,
+    /// which the system puts at the leading edge.
+    static let side: HorizontalAlignment = .leading
     #else
     static let horizontal: CGFloat = 24
     static let vertical: CGFloat = 24
     static let showsDisplayTitle = true
+    static let side: HorizontalAlignment = .center
     #endif
     /// Between the header and the parts of a page.
     static let spacing: CGFloat = 20

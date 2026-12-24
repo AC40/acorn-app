@@ -10,7 +10,7 @@ import (
 
 // voiceSpeech reads a piece of text aloud: {text, botId?, voiceId?} → mp3.
 func (s *Server) voiceSpeech(w http.ResponseWriter, r *http.Request) error {
-	v, err := s.voiceService()
+	v, err := s.voiceInUse(r)
 	if err != nil {
 		return err
 	}

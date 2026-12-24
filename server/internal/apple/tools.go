@@ -272,7 +272,7 @@ func (s *Service) statusTool() tools.Tool {
 				}{Data: k}
 				list := candidates(ov.Devices, k)
 				granted := slices.Contains(ov.Bots[call.BotID], k)
-				grant := fmt.Sprintf("The user opens %s's settings in Acorn, Apple Data, and turns on %s.", name, Name(k))
+				grant := fmt.Sprintf("The user opens %s's settings in Acorn, Access, and turns on %s.", name, Name(k))
 				switch {
 				case granted && len(list) > 0:
 					row.State, row.Device = "ready", list[0].Name

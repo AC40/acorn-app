@@ -37,40 +37,30 @@ public struct ChatPlace: Codable, Hashable, Sendable {
     public var sectionId: String?
     @Lenient public var hidden: Bool
     @Lenient public var muted: Bool
-    /// Quiet and out of the way until then; approvals still show.
-    public var snoozedUntil: Date?
-    /// When the last snooze ended: the chat is listed as if it had news then.
-    public var returnedAt: Date?
 
-    public init(sectionId: String? = nil, hidden: Bool = false, muted: Bool = false, snoozedUntil: Date? = nil, returnedAt: Date? = nil) {
+    public init(sectionId: String? = nil, hidden: Bool = false, muted: Bool = false) {
         self.sectionId = sectionId
         self.hidden = hidden
         self.muted = muted
-        self.snoozedUntil = snoozedUntil
-        self.returnedAt = returnedAt
     }
-
-    public func isSnoozed(at now: Date = Date()) -> Bool { snoozedUntil.map { $0 > now } ?? false }
 }
 
 /// `PATCH /api/chat-list/chats/{id}`: nil fields stay as they are.
-/// `.some(nil)` takes a chat out of its section or ends its snooze.
+/// `.some(nil)` takes a chat out of its section.
 public struct ChatPlacePatch: Encodable, Hashable, Sendable {
     public var pinned: Bool?
     public var sectionId: String??
     public var hidden: Bool?
     public var muted: Bool?
-    public var snoozedUntil: Date??
 
-    public init(pinned: Bool? = nil, sectionId: String?? = nil, hidden: Bool? = nil, muted: Bool? = nil, snoozedUntil: Date?? = nil) {
+    public init(pinned: Bool? = nil, sectionId: String?? = nil, hidden: Bool? = nil, muted: Bool? = nil) {
         self.pinned = pinned
         self.sectionId = sectionId
         self.hidden = hidden
         self.muted = muted
-        self.snoozedUntil = snoozedUntil
     }
 
-    enum CodingKeys: String, CodingKey { case pinned, sectionId, hidden, muted, snoozedUntil }
+    enum CodingKeys: String, CodingKey { case pinned, sectionId, hidden, muted }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -78,7 +68,6 @@ public struct ChatPlacePatch: Encodable, Hashable, Sendable {
         try c.encodeIfPresent(hidden, forKey: .hidden)
         try c.encodeIfPresent(muted, forKey: .muted)
         if let sectionId { try c.encode(sectionId, forKey: .sectionId) }
-        if let snoozedUntil { try c.encode(snoozedUntil, forKey: .snoozedUntil) }
     }
 
     /// The list as it will be, shown at once while the server answers.
@@ -91,9 +80,6 @@ public struct ChatPlacePatch: Encodable, Hashable, Sendable {
         }
         if let hidden { p.hidden = hidden }
         if let muted { p.muted = muted }
-        if let snoozedUntil {
-            p.snoozedUntil = snoozedUntil
-        }
         if let pinned {
             l.pins.removeAll { $0 == id }
             if pinned {
@@ -106,7 +92,7 @@ public struct ChatPlacePatch: Encodable, Hashable, Sendable {
     }
 }
 
-/// `{"until": …}`, with an explicit null to end a snooze.
+/// `{"until": …}`, with an explicit null to end the snooze of a note.
 struct SnoozeBody: Encodable {
     var until: Date?
     enum CodingKeys: String, CodingKey { case until }
@@ -158,7 +144,7 @@ public struct RestoreResult: Codable, Hashable, Sendable {
 
 // MARK: - Snooze times
 
-/// The offered ends of a snooze.
+/// The offered ends of the snooze of a note.
 public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
     case hour, tonight, tomorrow, monday
     public var id: String { rawValue }
@@ -197,11 +183,11 @@ public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
 // MARK: - The list on screen
 
 /// The bot list as it is drawn: pins, the user's sections, the rest, and
-/// at the end the snoozed and the hidden chats. The rows on screen, the
+/// at the end the hidden chats. The rows on screen, the
 /// ⌘ numbers, the arrow keys and "next bot" all read this one order.
 public struct ChatLayout: Equatable, Sendable {
     public enum Kind: Hashable, Sendable {
-        case pinned, section(String), rest, snoozed, hidden
+        case pinned, section(String), rest, hidden
     }
 
     public struct Part: Equatable, Identifiable, Sendable {
@@ -220,10 +206,10 @@ public struct ChatLayout: Equatable, Sendable {
 
     public init() {}
 
-    /// - needsUser: chats with a pending approval. A snoozed one shows in its normal place.
+    /// - needsUser: chats with a pending approval.
     /// - unreadOnly: leaves out chats without news, except those in `keep` (the open one) and `needsUser`.
-    public init(chats: [ChatEntry], list: ChatList, now: Date = Date(), needsUser: Set<String> = [], unreadOnly: Bool = false,
-                keep: Set<String> = [], showsSnoozed: Bool = false, showsHidden: Bool = false) {
+    public init(chats: [ChatEntry], list: ChatList, needsUser: Set<String> = [], unreadOnly: Bool = false,
+                keep: Set<String> = [], showsHidden: Bool = false) {
         var byPart: [Kind: [ChatEntry]] = [:]
         let sectionIds = Set(list.sections.map(\.id))
         for entry in chats {
@@ -231,10 +217,7 @@ public struct ChatLayout: Equatable, Sendable {
             let waits = needsUser.contains(entry.id)
             if unreadOnly, entry.unreadCount == 0, !waits, !keep.contains(entry.id) { continue }
             let kind: Kind
-            if place.isSnoozed(at: now), !waits {
-                if unreadOnly { continue }
-                kind = .snoozed
-            } else if place.hidden, !(unreadOnly && waits) {
+            if place.hidden, !(unreadOnly && waits) {
                 if unreadOnly { continue }
                 kind = .hidden
             } else if list.isPinned(entry.id) {
@@ -257,10 +240,6 @@ public struct ChatLayout: Equatable, Sendable {
             parts.append(Part(kind: .section(s.id), title: s.name, folded: s.folded && !unreadOnly, entries: entries))
         }
         parts.append(Part(kind: .rest, title: "Bots", folded: false, entries: byPart[.rest] ?? []))
-        if let snoozed = byPart[.snoozed] {
-            let byEnd = snoozed.sorted { (list.place($0.id).snoozedUntil ?? now) < (list.place($1.id).snoozedUntil ?? now) }
-            parts.append(Part(kind: .snoozed, title: "Snoozed", folded: !showsSnoozed, entries: byEnd))
-        }
         if let hidden = byPart[.hidden] {
             parts.append(Part(kind: .hidden, title: "Hidden", folded: !showsHidden, entries: hidden))
         }

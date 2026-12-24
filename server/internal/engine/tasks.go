@@ -12,6 +12,7 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/routines"
 	"acorn/internal/store"
 	"acorn/internal/threads"
@@ -204,6 +205,9 @@ type TaskStart struct {
 
 // StartTasks stores a batch, shows its card in the chat and starts what fits.
 func (e *Engine) StartTasks(ctx context.Context, req TaskStart) ([]domain.Task, error) {
+	if err := features.Check(ctx, e.Store, features.Tasks); err != nil {
+		return nil, err
+	}
 	owner, err := e.Store.Bot(ctx, req.OwnerID)
 	if err != nil {
 		return nil, err
@@ -282,7 +286,7 @@ func (e *Engine) StartTasks(ctx context.Context, req TaskStart) ([]domain.Task, 
 			case "chat":
 				t.WithChat = true
 			default:
-				return nil, badTask("task %d: context must be chat or left out", n)
+				return nil, badTask("task %d: context must be chat, none or left out", n)
 			}
 			if sp.Brain != nil {
 				if !e.CanRun(*sp.Brain) {

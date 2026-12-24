@@ -108,7 +108,7 @@ extension TangramLook {
     /// For views that know the bot's colors as SwiftUI colors. A shape that
     /// is missing or unknown comes from the seed.
     public init(shape: String?, colors: [Color], seed: Int) {
-        self.init(shape: shape.flatMap(TangramShape.init(rawValue:)) ?? TangramShape(seed: seed), colors: colors.map {
+        self.init(shape: TangramShape(named: shape) ?? TangramShape(seed: seed), colors: colors.map {
             let c = $0.resolve(in: EnvironmentValues())
             return TangramColor(Double(c.red), Double(c.green), Double(c.blue))
         }, seed: seed)

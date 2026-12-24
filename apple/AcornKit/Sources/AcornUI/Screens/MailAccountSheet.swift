@@ -242,6 +242,9 @@ struct MailAccountSheet: View {
     private var bots: some View {
         Section {
             if store.bots.isEmpty { Text("You have no bots yet.").foregroundStyle(AcornColor.inkSecondary) }
+            if store.bots.count > 1 {
+                AllBotsToggle(chosen: Array(chosen)) { chosen = Set($0 ? store.bots.map(\.id) : []) }
+            }
             ForEach(store.bots) { bot in
                 Toggle(isOn: Binding(get: { chosen.contains(bot.id) }, set: { if $0 { chosen.insert(bot.id) } else { chosen.remove(bot.id) } })) {
                     HStack(spacing: 8) {

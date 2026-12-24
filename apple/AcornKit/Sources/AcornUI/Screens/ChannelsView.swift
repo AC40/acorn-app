@@ -56,9 +56,6 @@ public struct ChannelsView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Text("Talk to a bot from Telegram, or let it read the mail sent to it. Messages land in the bot's thread, and its answers go back the same way.")
-                .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             if store.channelsUnsupported {
                 EmptyStateView(symbol: "bubble.left.and.bubble.right", title: "Not on this server yet",
                                message: "Update the Acorn server to use Telegram and email.")

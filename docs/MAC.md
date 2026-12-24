@@ -1,38 +1,42 @@
-# The Mac app
+# Mac App
 
-Acorn needs macOS 26 and works on Macs with Apple silicon and with Intel.
+Acorn for Mac requires **macOS 26** and runs natively on both Apple silicon and Intel Macs.
 
-## Install it
+## Install
 
-The quick way is one line in the program Terminal:
+### Option 1: One-line installer (recommended)
 
 ```bash
 curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install-mac-app.sh | bash
 ```
 
-It downloads Acorn, compares its checksum, puts it into Applications and opens it.
+This downloads the latest release, verifies its SHA-256 checksum, installs `Acorn.app` into `/Applications`, and opens it.
 
-Without Terminal:
+### Option 2: Download the DMG manually
 
-1. Download [Acorn-mac.dmg](https://github.com/AC40/acorn-app/releases/latest/download/Acorn-mac.dmg), open it, and drag Acorn onto Applications.
-2. Open Acorn. macOS says that Apple could not check it. Press **Done**, not "Move to Trash".
-3. Open **System Settings › Privacy & Security** and scroll to the end. Press **Open Anyway** next to Acorn, and confirm with your password or Touch ID.
+1. Download [Acorn-mac.dmg](https://github.com/AC40/acorn-app/releases/latest/download/Acorn-mac.dmg), open it, and drag **Acorn** into **Applications**.
+2. Launch Acorn. Because builds aren't notarized with Apple yet, macOS will warn that it couldn't verify the app—click **Done** (not *Move to Trash*).
+3. Open **System Settings › Privacy & Security**, scroll to the bottom, click **Open Anyway** next to Acorn, and confirm with Touch ID or your password.
 
-You do this once. macOS asks because Acorn is not registered with Apple, which costs money each year. If you want to check your download yourself, compare it with `SHA256SUMS` on the release page: `shasum -a 256 ~/Downloads/Acorn-mac.dmg`.
+You only need to approve it once. To verify the download manually against `SHA256SUMS` from the release page:
 
-## Connect it
+```bash
+shasum -a 256 ~/Downloads/Acorn-mac.dmg
+```
 
-- You got a link: open it, or paste it as the address in Acorn.
-- You run the server yourself: run `acorn pair` there and type the address and the code. See [Run your own server](SELF-HOSTING.md).
+## Connect to Your Server
 
-## Update it
+- **Have a pairing link?** Open it in Safari or paste it directly into Acorn's address field.
+- **Running your own server?** Run `acorn pair` on the server and enter the address and 6-digit code. See [Self-Hosting](SELF-HOSTING.md).
 
-Acorn looks for a new version once a day and shows it in **Settings › About**. Press **Update Now**. Acorn installs it only when the same developer signed it. You can turn the daily look off there.
+## Updates
 
-## Put Acorn on your iPhone
+Acorn checks GitHub Releases once a day and shows available updates in **Settings › About**. Click **Update Now**—updates are only applied if signed by the same developer identity. You can turn off daily update checks on the same screen.
 
-Open **Settings › iPhone**. [This guide](IPHONE.md) shows each step.
+## Install on iPhone
 
-## Remove it
+Open **Settings › iPhone** inside the Mac app to sign and install Acorn onto your iPhone with a free Apple account. See the [iPhone guide](IPHONE.md) for details.
 
-Quit Acorn and move it from Applications to the Trash. The server and your bots stay as they are. To disconnect the Mac too, remove it in **Settings › Server & Devices** on another device.
+## Uninstall
+
+Quit Acorn and drag `Acorn.app` from `/Applications` to the Trash. Your server and bots keep running unaffected. To revoke this Mac's access token, remove it under **Settings › Server & Devices** from another paired device.

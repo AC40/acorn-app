@@ -246,7 +246,7 @@ func (s *Service) ForBot(ctx context.Context, botID string) ([]domain.MailAccoun
 func copied(a domain.MailAccount) bool { return len(a.BotIDs) > 0 }
 
 // errSignIn is the state of an account whose password is not accepted.
-var errSignIn = errors.New("the sign-in is no longer accepted; the user has to enter the password again in Settings › Mail")
+var errSignIn = errors.New("the sign-in is no longer accepted; the user has to enter the password again in Settings › Connections")
 
 // credentials make the accounts for the two servers.
 func (s *Service) credentials(ctx context.Context, a domain.MailAccount) (in, out mailbox.Account, err error) {

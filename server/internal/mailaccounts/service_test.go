@@ -122,7 +122,7 @@ func TestPasswordChangedLater(t *testing.T) {
 	d.until("the state", func() bool { return d.s.status(a.ID).State == StateSignIn })
 	tries := d.mail.Logins()
 	// What is there can still be searched, and the bot knows that it is old.
-	contains(t, d.ok("mailbox_search", map[string]any{"query": "kept"}), "Kept", "sign in again in Settings › Mail")
+	contains(t, d.ok("mailbox_search", map[string]any{"query": "kept"}), "Kept", "sign in again in Settings › Connections")
 	d.no("mailbox_mark", map[string]any{"ids": []string{d.id("Kept")}, "read": true}, "enter the password again")
 	if d.mail.Logins() != tries {
 		t.Fatal("more sign-ins would lock the account")

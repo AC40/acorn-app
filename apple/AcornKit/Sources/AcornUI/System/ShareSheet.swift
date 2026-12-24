@@ -107,7 +107,7 @@ public final class ShareSheetModel {
     }
 
     private func show(_ list: [GlanceChat]) {
-        // Hidden and snoozed ones come last, but they are there.
+        // Hidden ones come last, but they are there.
         chats = list.filter { !$0.away } + list.filter(\.away)
         if chosen == nil || !chats.contains(where: { $0.id == chosen }) {
             // One tap for the usual case: the bot of the last time.

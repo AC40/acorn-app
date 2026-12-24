@@ -1,36 +1,28 @@
 import SwiftUI
 
 // What the app does with the arranged list of bots: the order on screen,
-// pin, section, hide, mute, snooze, unread, rename, copy, delete with undo.
+// pin, section, hide, mute, unread, rename, copy, delete with undo.
 
-/// The folds of the last two parts are kept on the device. "Unread only"
+/// Whether the hidden chats show is kept on the device. "Unread only"
 /// is not: at the next start the whole list is there.
 public struct ChatListPrefs: Equatable, Sendable {
     public var unreadOnly = false
-    public var showsSnoozed = false
     public var showsHidden = false
 
     static func load(_ d: UserDefaults = .standard) -> ChatListPrefs {
-        ChatListPrefs(showsSnoozed: d.bool(forKey: "chatList.snoozed"), showsHidden: d.bool(forKey: "chatList.hidden"))
+        ChatListPrefs(showsHidden: d.bool(forKey: "chatList.hidden"))
     }
 
     func save(_ d: UserDefaults = .standard) {
-        d.set(showsSnoozed, forKey: "chatList.snoozed")
         d.set(showsHidden, forKey: "chatList.hidden")
     }
 }
 
-/// What a snooze sheet is for.
-public enum SnoozeTarget: Identifiable, Hashable, Sendable {
-    case chat(String)
-    /// One entry of the inbox: a note, or the runs of one routine.
-    case notes([String])
-    public var id: String {
-        switch self {
-        case .chat(let id): "chat." + id
-        case .notes(let ids): "notes." + ids.joined(separator: ".")
-        }
-    }
+/// What a snooze sheet is for: one entry of the inbox, a note or the runs of one routine.
+public struct SnoozeTarget: Identifiable, Hashable, Sendable {
+    public var notes: [String]
+    public init(notes: [String]) { self.notes = notes }
+    public var id: String { notes.joined(separator: ".") }
 }
 
 public struct BotRef: Identifiable, Hashable, Sendable {
@@ -135,7 +127,7 @@ extension AppModel {
         var keep: Set<String> = []
         if let id = isWide ? currentChat?.id : phonePath.last { keep.insert(id) }
         let layout = ChatLayout(chats: store.chats, list: store.chatList, needsUser: store.chatsWithApprovals, unreadOnly: chatPrefs.unreadOnly, keep: keep,
-                                showsSnoozed: chatPrefs.showsSnoozed, showsHidden: chatPrefs.showsHidden)
+                                showsHidden: chatPrefs.showsHidden)
         return heldLayout.map(layout.ordered(like:)) ?? layout
     }
 
@@ -230,7 +222,7 @@ extension AppModel {
     public func movePin(_ id: String, by delta: Int) {
         guard let store, let i = store.chatList.pins.firstIndex(of: id) else { return }
         var pins = store.chatList.pins
-        // Pins of chats that are snoozed or hidden are not on screen: step over them.
+        // Pins of chats that are hidden are not on screen: step over them.
         let shown = chatLayout.parts.first { $0.kind == .pinned }?.entries.map(\.id) ?? []
         guard let at = shown.firstIndex(of: id), shown.indices.contains(at + delta), let j = pins.firstIndex(of: shown[at + delta]) else { return }
         pins.swapAt(i, j)
@@ -273,20 +265,11 @@ extension AppModel {
 
     public func snooze(_ target: SnoozeTarget, until: Date?) {
         run { [weak self] store in
-            switch target {
-            case .chat(let id): try await store.updateChat(id, ChatPlacePatch(snoozedUntil: .some(until)))
-            case .notes(let ids): for id in ids { try await store.snoozeNotification(id, until: until) }
-            }
+            for id in target.notes { try await store.snoozeNotification(id, until: until) }
             guard let self, let until else { return }
-            let name: String = switch target {
-            case .chat(let id): store.chat(id)?.name ?? "Chat"
-            case .notes(let ids): ids.count == 1 ? "Note" : "\(ids.count) notes"
-            }
+            let name = target.notes.count == 1 ? "Note" : "\(target.notes.count) notes"
             self.offerUndo("\(name) snoozed until \(SnoozeText.end(until))", symbol: "moon.zzz") {
-                switch target {
-                case .chat(let id): try await store.updateChat(id, ChatPlacePatch(snoozedUntil: .some(nil)))
-                case .notes(let ids): for id in ids { try await store.snoozeNotification(id, until: nil) }
-                }
+                for id in target.notes { try await store.snoozeNotification(id, until: nil) }
             }
         }
     }

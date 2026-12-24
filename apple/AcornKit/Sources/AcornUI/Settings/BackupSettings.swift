@@ -106,6 +106,7 @@ struct BackupSettingsView: View {
             } else {
                 SkeletonRows(count: 4, avatar: false)
             }
+            SettingsGroup { SettingsPageLink(section: .deleted) }
         }
         .animation(Motion.gentle(Motion.standard), value: store.backups?.job == nil)
         .task { await load() }

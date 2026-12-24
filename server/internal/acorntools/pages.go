@@ -41,7 +41,11 @@ func (p *Provider) callThread(ctx context.Context, call tools.Call) string {
 }
 
 // fileTools send files into the thread.
-func (p *Provider) fileTools() []tools.Tool {
+func (p *Provider) fileTools(pages bool) []tools.Tool {
+	hint := ""
+	if pages {
+		hint = " For a document you keep up to date, use a page (page_write) instead."
+	}
 	type attachArgs struct {
 		Path    string   `json:"path"`
 		Paths   []string `json:"paths"`
@@ -49,7 +53,7 @@ func (p *Provider) fileTools() []tools.Tool {
 	}
 	return []tools.Tool{{
 		Name: "attach_file", Kind: "acorn", Annotations: writes(),
-		Description: fmt.Sprintf("Send files from your home folder or the shared folder into the chat, so the user sees them in the conversation: pictures show inline, PDFs and text files get a preview, other files a download. Give path (or paths, at most %d, each at most 100 MB) and an optional one-line caption. The chat keeps a copy of each file as it is now: later changes to the file do not change what was sent. Read a file you did not make before you send it. For a document you keep up to date, use a page (page_write) instead.", MaxAttachFiles),
+		Description: fmt.Sprintf("Send files from your home folder or the shared folder into the chat, so the user sees them in the conversation: pictures show inline, PDFs and text files get a preview, other files a download. Give path (or paths, at most %d, each at most 100 MB) and an optional one-line caption. The chat keeps a copy of each file as it is now: later changes to the file do not change what was sent. Read a file you did not make before you send it.", MaxAttachFiles) + hint,
 		InputSchema: obj(map[string]any{
 			"path":    str("A file path: absolute, ~/…, or relative to your home folder."),
 			"paths":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Several file paths at once."},

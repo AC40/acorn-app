@@ -126,8 +126,8 @@ struct CommandPalette: View {
         case .compact: return "Compact \(name)'s Session"
         case .freshSession: return "Start a Fresh Session With \(name)"
         case .focusMessage: return "Write a Message to \(name)"
-        // "Pin Ada", "Snooze Ada…"
-        case .pinChat, .muteChat, .hideChat, .snoozeChat, .renameChat, .duplicateBot, .stop:
+        // "Pin Ada", "Rename Ada…"
+        case .pinChat, .muteChat, .hideChat, .renameChat, .duplicateBot, .stop:
             return plain.hasSuffix("…") ? "\(plain.dropLast()) \(name)…" : "\(plain) \(name)"
         default: return plain
         }
@@ -138,7 +138,7 @@ struct CommandPalette: View {
         case .inbox, .files, .usage, .newBot: AcornColor.accent
         case .addMail: AcornColor.sky
         case .routines, .reconnect, .lock, .pages, .sideQuestion: AcornColor.sky
-        case .tasks, .background, .freshSession: AcornColor.accent
+        case .tasks, .freshSession: AcornColor.accent
         case .connections, .brain, .theme, .meetings, .joinCall: AcornColor.plum
         case .recordCall: AcornColor.rust
         case .secrets, .nextUnread: AcornColor.amber

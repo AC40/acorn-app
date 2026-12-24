@@ -39,7 +39,7 @@ func (a *actor) runTurn(in *input) {
 		}
 		bot.ThreadID = g.ThreadID
 	}
-	if a.side != "" {
+	if a.side != "" && !a.isFront() {
 		s, err := e.Store.Side(ctx, a.side)
 		if err != nil {
 			return // closed
@@ -73,6 +73,9 @@ func (a *actor) runTurn(in *input) {
 	in.runTurn = turnID
 	_ = e.Store.CreateTurn(ctx, domain.Turn{ID: turnID, ThreadID: bot.ThreadID, BotID: bot.ID, Trigger: in.kind,
 		Status: "running", Brain: bot.Brain, InputItemID: in.itemID, StartedAt: start})
+	if a.isFront() {
+		e.noteFront(ctx, bot.ID, turnID)
+	}
 	if in.itemID != "" {
 		// In a group several turns answer one message; the first one starts it.
 		if it, err := e.Store.Item(ctx, in.itemID); err == nil && it.Status == domain.ItemQueued {
@@ -108,7 +111,7 @@ func (a *actor) runTurn(in *input) {
 			host.routine = &domain.AnswerRoutine{ID: in.routine.ID, Name: in.routine.Name}
 		}
 	}
-	t := &turnState{id: turnID, in: in, host: host, permStop: permStop, stop: stop}
+	t := &turnState{id: turnID, in: in, started: time.Now(), host: host, permStop: permStop, stop: stop}
 
 	a.mu.Lock()
 	a.turn = t
@@ -118,6 +121,10 @@ func (a *actor) runTurn(in *input) {
 	e.Bus.Publish(events.TypeTurnStarted, map[string]any{"threadId": bot.ThreadID, "botId": bot.ID, "turnId": turnID, "trigger": in.kind,
 		"inputItemId": in.itemID, "forUser": !in.origin.Owes()})
 	a.sayTakeUp(ctx, bot, turnID, in)
+	go a.keepFree() // messages can wait behind it already
+	if a.isChat() && e.cfg.FreeAfter > 0 {
+		defer time.AfterFunc(e.cfg.FreeAfter, a.publishStatus).Stop() // BotStatus.Free
+	}
 
 	a.markInput(ctx, bot, in, turnID)
 	res, runErr := a.promptOrFallback(promptCtx, &bot, in, t)
@@ -140,6 +147,10 @@ func (a *actor) runTurn(in *input) {
 		endCtx = context.WithoutCancel(ctx) // it did end; a stop now changes nothing
 	}
 	host.finish(cancelled)
+	if a.isFront() && e.Approvals != nil {
+		// The chat goes on with what was said here.
+		e.Approvals.PassMarks(endCtx, a.key, bot.ID, bot.ID)
+	}
 	if u := host.turnUsage(); u != nil {
 		// Also for failed turns: the calls before the failure were paid for.
 		a.recordUsage(ctx, bot, turnID, in.routine, *u)
@@ -214,8 +225,10 @@ func (a *actor) runTurn(in *input) {
 	a.publishStatus()
 	e.Bus.Publish(events.TypeTurnCompleted, map[string]any{"threadId": bot.ThreadID, "botId": bot.ID, "turnId": turnID,
 		"trigger": in.kind, "status": status, "inputItemId": in.itemID})
-	if a.isChat() {
-		e.flushContext(ctx, bot.ID)
+	if a.isChat() || a.isFront() {
+		if a.isChat() {
+			e.flushContext(ctx, bot.ID)
+		}
 		if b, err := e.Store.Bot(ctx, bot.ID); err == nil {
 			e.Decorate(&b)
 			e.Bus.Publish(events.TypeBotUpdated, b)
@@ -296,8 +309,15 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 	if a.isChat() && !isSlashCommand(bot, in) {
 		a.e.readCall(ctx, bot, in, a.rtHolds)
 	}
+	in.front = a.isFront()
 	req := runtime.PromptRequest{Content: a.addBesideNews(ctx, bot, in, a.addKeptNews(ctx, bot, in, a.e.promptContent(ctx, bot, in)))}
+	req.Content = a.addFrontTalk(ctx, bot, in, req.Content)
 	req.Content = a.e.addContinuation(ctx, bot, in, req.Content)
+	req.Content = a.addApart(ctx, bot, in, req.Content)
+	if a.isFront() && len(req.Content) > 0 {
+		req.Content = slices.Clone(req.Content)
+		req.Content[0].Text = a.frontNote(ctx, bot, in) + req.Content[0].Text
+	}
 	upTo := in.seq
 	if in.again != nil {
 		upTo = 0 // what happened since the message came belongs to it
@@ -308,6 +328,9 @@ func (a *actor) prompt(ctx context.Context, bot domain.Bot, in *input, t *turnSt
 			req.Content[0].Text = a.e.gapText(ctx, bot, in.gap, in.seq) + req.Content[0].Text
 			in.gap = 0
 		}
+	case a.isFront():
+		a.markTranscript(ctx, bot)
+		req.Handoff = a.e.buildHandoff(ctx, bot, upTo)
 	case a.side != "":
 		req.Handoff = a.e.sideHandoff(ctx, bot, a.side, upTo)
 	case a.beside != "":

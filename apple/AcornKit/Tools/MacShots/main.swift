@@ -53,8 +53,8 @@
 //   {"screenAccess":false}         what macOS says about Screen Recording
 //   {"unsent":true}                print the unsent messages on this device
 //   click, drag, key and keys take "window":"sheet" as well
-//   {"chat":"<name>","do":"pin"|"unpin"|"up"|"down"|"mute"|"unmute"|"hide"|"show"|"unread"|"read"|"snooze"|"wake"|"rename"|"delete"|"window"|"snoozeSheet"|"duplicateSheet"|"newSection"}
-//                                  what the chat's menu does ("minutes": how long a snooze is, default 60)
+//   {"chat":"<name>","do":"pin"|"unpin"|"up"|"down"|"mute"|"unmute"|"hide"|"show"|"unread"|"read"|"rename"|"delete"|"window"|"duplicateSheet"|"newSection"}
+//                                  what the chat's menu does
 //   {"section":"Work","bots":["Ada"]}  make a section with these chats ({"fold":"Work"} folds or opens it)
 //   {"openNote":"<title>"}         click an inbox note; {"deleteNote":…}, {"snoozeNote":…}, {"unreadNote":…}
 //   {"remove":"routine"|"secret"|"rule"|"memory","title":"…"}  delete it as its screen does; {"closeSheets":true}
@@ -358,7 +358,7 @@ final class ShotWindow: NSWindow {
                 guard let bot = app.store?.bots.first(where: { $0.name == name || $0.handle == name }) else { print("no bot", name); return }
                 app.selection = .bot(bot.id)
             } else {
-                app.selection = ["inbox": .inbox, "routines": .routines, "tasks": .tasks, "files": .files, "pages": .pages, "connections": .connections, "secrets": .secrets, "skills": .skills, "usage": .usage, "meetings": .meetings][s] ?? .inbox
+                app.selection = ["inbox": .inbox, "routines": .routines, "tasks": .tasks, "files": .files, "pages": .pages, "skills": .skills, "usage": .usage, "meetings": .meetings][s] ?? .inbox
             }
         }
         // {"library": {"pins": ["routines"], "folded": false, "more": true}}: the sidebar's Library (Mac).
@@ -544,11 +544,8 @@ final class ShotWindow: NSWindow {
             case "show": app.setHidden(chat.id, false)
             case "unread": app.markUnread(chat)
             case "read": app.markRead(chat)
-            case "snooze": app.snooze(.chat(chat.id), until: Date().addingTimeInterval((c["minutes"] as? Double ?? 60) * 60))
-            case "wake": app.snooze(.chat(chat.id), until: nil)
             case "rename": app.renamingChat = chat.id
             case "window": app.openChatWindow?(chat.id)
-            case "snoozeSheet": app.snoozing = .chat(chat.id)
             case "duplicateSheet": app.duplicatingBot = BotRef(id: chat.id)
             case "newSection": app.namingSection = .new(chatId: chat.id)
             case "delete":
@@ -572,7 +569,7 @@ final class ShotWindow: NSWindow {
             switch key {
             case "openNote": app.open(note: note)
             case "deleteNote": app.requestDelete(.notes([note]))
-            case "snoozeNote": app.snooze(.notes([note.id]), until: Date().addingTimeInterval(3600))
+            case "snoozeNote": app.snooze(SnoozeTarget(notes: [note.id]), until: Date().addingTimeInterval(3600))
             default: do { try await store.markNotificationsUnread([note.id]) } catch { print("unread", error) }
             }
         }
@@ -654,7 +651,7 @@ final class ShotWindow: NSWindow {
         if let p = c["click"] as? [Double] { await click(CGPoint(x: p[0], y: p[1]), in: target(c), count: c["count"] as? Int ?? 1) }
         if let name = c["frames"] as? String { await frames(name, count: c["count"] as? Int ?? 30, every: c["every"] as? Int ?? 12, in: main) }
         if let y = c["scroll"] as? Double { scroll(to: y, in: window(c["window"] as? String), every: c["every"] as? Bool ?? false) }
-        if let p = c["hover"] as? [Double] { hover(CGPoint(x: p[0], y: p[1]), in: main) }
+        if let p = c["hover"] as? [Double] { hover(CGPoint(x: p[0], y: p[1]), in: window(c["window"] as? String)) }
         if let p = c["drag"] as? [Double], p.count == 4 { drag(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]), in: target(c)) }
         if let m = c["net"] as? String {
             net.mode = m
@@ -1010,7 +1007,9 @@ Task { @MainActor in
     // ACORN_FLAT=1: without the system's sidebar and toolbar, which a locked
     // screen leaves black.
     let flat = env["ACORN_FLAT"] == "1"
-    let root = AcornRootView().environment(app).acornFlatChrome(flat).frame(minWidth: 640, minHeight: 480)
+    let root = AcornRootView().environment(app)
+        .environment(\.voiceModeView) { _ in AnyView(Text("Voice mode")) } // the call itself is in the app; its button shows here
+        .acornFlatChrome(flat).frame(minWidth: 640, minHeight: 480)
     Shots.main = Shots.makeWindow(root, size: CGSize(width: 1240, height: 820), toolbar: !flat)
     Shots.main.identifier = .init("main")
     try? await Task.sleep(for: .seconds(1.5))

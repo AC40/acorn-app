@@ -24,7 +24,7 @@ import (
 // SMTP, and nothing else. For that Acorn must be known to Microsoft as an
 // app; its id is not secret and is entered once.
 
-const microsoftMissing = "Microsoft wants to know the program that reads the mail. Register Acorn once at Microsoft and enter the app ID in Settings › Mail, then you can add this address."
+const microsoftMissing = "Microsoft wants to know the program that reads the mail. Register Acorn once at Microsoft and enter the app ID in Settings › Connections, then you can add this address."
 
 var microsoftScopes = []string{"https://outlook.office.com/IMAP.AccessAsUser.All", "https://outlook.office.com/SMTP.Send", "offline_access"}
 
@@ -190,7 +190,7 @@ func (s *Service) StartMicrosoft(ctx context.Context, in Input, loopback string)
 	}
 	id := s.ms.clientID(ctx)
 	if id == "" {
-		return SignIn{}, bad("microsoft", "Open Settings › Mail › Microsoft.", "%s", microsoftMissing)
+		return SignIn{}, bad("microsoft", "Open Settings › Connections › Microsoft.", "%s", microsoftMissing)
 	}
 	if in.BotIDs != nil {
 		if _, err := s.checkBots(ctx, *in.BotIDs); err != nil {
@@ -334,7 +334,7 @@ func microsoftRefused(address, name, text string) error {
 	case has("65004"), name == "access_denied" && !strings.Contains(text, "AADSTS"):
 		return bad("microsoft", "", "The sign-in at Microsoft was cancelled.")
 	case has("50194", "50020", "700016", "90072"):
-		return bad("microsoft", "Check the app ID and the tenant ID in Settings › Mail › Sign-in at Microsoft.", "The app ID belongs to another organization than %s.", address)
+		return bad("microsoft", "Check the app ID and the tenant ID in Settings › Connections › Sign-in at Microsoft.", "The app ID belongs to another organization than %s.", address)
 	case has("7000218"):
 		return bad("microsoft", "At Microsoft, enter the redirect address under “Mobile and desktop applications”, not under “Web”.", "Microsoft takes Acorn for a website.")
 	case has("50105", "53003", "530035"):

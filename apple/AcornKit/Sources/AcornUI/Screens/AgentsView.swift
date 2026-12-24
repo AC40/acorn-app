@@ -54,6 +54,7 @@ public struct AgentsAndKeysView: View {
                 }
             }
             TurnSettingsGroup()
+            BotsWithOwn(what: .fallback)
         }
         .task {
             await store.refreshAgents()

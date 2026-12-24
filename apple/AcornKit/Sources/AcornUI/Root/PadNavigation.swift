@@ -136,8 +136,6 @@ extension PhoneLibrary.Page {
         case .pages: .pages
         case .skills: .skills
         case .usage: .usage
-        case .connections: .connections
-        case .secrets: .secrets
         }
     }
 
@@ -150,8 +148,6 @@ extension PhoneLibrary.Page {
         case .pages: "Pages"
         case .skills: "Skills"
         case .usage: "Usage"
-        case .connections: "Connections"
-        case .secrets: "Secrets"
         }
     }
 
@@ -164,8 +160,6 @@ extension PhoneLibrary.Page {
         case .pages: "doc.richtext.fill"
         case .skills: "sparkles"
         case .usage: "chart.bar.fill"
-        case .connections: "puzzlepiece.extension.fill"
-        case .secrets: "key.fill"
         }
     }
 
@@ -174,8 +168,7 @@ extension PhoneLibrary.Page {
         case .routines, .pages: AcornColor.sky
         case .tasks, .files, .usage: AcornColor.accent
         case .skills: AcornColor.moss
-        case .connections, .meetings: AcornColor.plum
-        case .secrets: AcornColor.amber
+        case .meetings: AcornColor.plum
         }
     }
 }

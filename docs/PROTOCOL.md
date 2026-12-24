@@ -83,12 +83,12 @@ The Apple apps register the `acorn` URL scheme. The pairing QR code that
 `fallback` and `fallbackNow`: see "The fallback brain"; `context`: see "The session".
 `lastActivityAt` orders the bot list. It is the time of the newest item that is news: a `user_message`, a `bot_message`, an `approval`, an `error`, a `sign_in`, a `routine_suggestion`, a `routine_notice` that is not marked `data.quiet`, or an `assistant_message` that is not marked `data.quiet` (the answer of a routine run that found nothing). Tool calls, routine markers and turn summaries do not move a bot up. A client that keeps the list in order from live events uses the same rule; an `item.updated` counts when it makes a newer item news.
 
-`Avatar`: `{ emoji: string|null, colors: [hex, hex, hex], seed: int, shape?: string }` — a tangram: seven tiles in seven shades of `colors` (middle, dark, light) form `shape` (`fox`, `owl`, `cat`, `rabbit`, `dog`, `fish`, `whale`, `bird`, `rocket`, `boat`, `house`, `boot`, `mug`, `scholar`, `crown`, `gem`). Without a shape, or with one the app does not know, the app picks one from `seed`.
+`Avatar`: `{ emoji: string|null, colors: [hex, hex, hex], seed: int, shape?: string }` — a tangram: seven tiles in seven shades of `colors` (middle, dark, light) form `shape` (`fox`, `owl`, `cat`, `rabbit`, `dog`, `fish`, `whale`, `bird`, `rocket`, `boat`, `house`, `acorn`, `mug`, `scholar`, `crown`, `gem`). Without a shape, or with one the app does not know, the app picks one from `seed`. `boot` (a shape until 2026-12-24) is drawn as `acorn`.
 `Brain`: `{ kind: "acp"|"api", agentId?: string, provider?: string, model?: string, options?: {string: string} }`.
   - ACP: `{kind:"acp", agentId:"claude-acp", model:"claude-opus-5-5", options:{effort:"high"}}`.
   - API: `{kind:"api", provider:"anthropic"|"openai"|"openrouter"|"google"|"<customProviderId>", model:"..."}`.
 `BotPermissions`: `{ manageBots: bool, useComputer: bool, shell: bool, network: bool, messageBots: bool }`. `network` only blocks the agent's web fetch tools (tool kind `fetch`); it does not cut the network off, so while `shell` is on, shell commands (`curl` and so on) still reach the network.
-`BotStatus`: `{ state: "idle"|"thinking"|"working"|"waiting_approval"|"offline"|"error", detail: string|null, doing?: "reading"|"writing"|"computer", queueLength: int, currentTurnId: string|null, queue: [itemId], canSteer: bool, beside?: [BesideRun] }`. `beside` lists the routine runs that work next to the chat (`{routineId, routineName, runId, turnId, waiting?: bool}`; `waiting` = the run waits for an approval); they do not change `state`, and stopping the bot leaves them alone. `queue` lists the items of the waiting inputs in the order they will run (see "Queued messages"); `canSteer` is true while a turn runs whose brain takes messages without stopping. `offline` = no installed brain can run the bot's brain; `error` = the last turn failed (`detail` says why). `doing` is what a busy bot does right now, for its avatar: the kind of the last tool call (read, search and fetch are reading; edit, delete and move are writing; execute and computer are computer), or writing while it writes its answer. It is absent while the bot thinks and for other tools. While it waits, `detail` is "Waiting for your approval", or "Waiting for your answer" when only questions are open.
+`BotStatus`: `{ state: "idle"|"thinking"|"working"|"waiting_approval"|"offline"|"error", detail: string|null, doing?: "reading"|"writing"|"computer", queueLength: int, currentTurnId: string|null, queue: [itemId], canSteer: bool, beside?: [BesideRun], answers?: [AnswerNow], free?: bool }`. `beside` lists the routine runs that work next to the chat (`{routineId, routineName, runId, turnId, waiting?: bool}`; `waiting` = the run waits for an approval); they do not change `state`, and stopping the bot leaves them alone. `queue` lists the items of the waiting inputs in the order they will run (see "Queued messages"); `canSteer` is true while a turn runs whose brain takes messages without stopping. `answers` lists the turns in which the bot talks with the user while the turn of `currentTurnId` goes on (`{turnId, state, detail, doing?}`, see "The chat stays free"); when only they run, the other fields describe the first of them. `free` = the bot works, but a message sent now is answered at once. `offline` = no installed brain can run the bot's brain; `error` = the last turn failed (`detail` says why). `doing` is what a busy bot does right now, for its avatar: the kind of the last tool call (read, search and fetch are reading; edit, delete and move are writing; execute and computer are computer), or writing while it writes its answer. It is absent while the bot thinks and for other tools. While it waits, `detail` is "Waiting for your approval", or "Waiting for your answer" when only questions are open.
 `BotTemplate`: `{ id, name, role, instructions, avatar, permissions, suggestedRoutines: [RoutineInput] }`.
 
 ## The bot list
@@ -98,15 +98,15 @@ How the user arranged the list of bots and groups. The server keeps it, so every
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/chat-list` | `ChatList` |
-| PATCH | `/api/chat-list/chats/{id}` | `{pinned?, sectionId? (null = none), hidden?, muted?, snoozedUntil? (null = end it now)}`. Pinning adds at the end and shows a hidden chat; setting a section takes the chat out of the pins. |
+| PATCH | `/api/chat-list/chats/{id}` | `{pinned?, sectionId? (null = none), hidden?, muted?}`. Pinning adds at the end and shows a hidden chat; setting a section takes the chat out of the pins. |
 | PUT | `/api/chat-list/pins` | `{ids}` the pinned chats in order (unknown ids are dropped) |
 | POST | `/api/chat-list/sections` | `{name, index?, chatIds?}` |
 | PATCH | `/api/chat-list/sections/{id}` | `{name?, folded?, index?}` |
 | DELETE | `/api/chat-list/sections/{id}` | its chats go back to the main list |
 
-`ChatList`: `{pins: [id], sections: [{id, name, folded}], chats: {id: {sectionId?, hidden?, muted?, snoozedUntil?, returnedAt?}}}`. `chats` has only chats that differ from the default.
-Order: the pins, then each section in order, then the rest; inside a section and in the rest by `max(lastActivityAt, returnedAt)`. Hidden and snoozed chats are kept apart at the end.
-**Snoozed** chats send no notifications and do not count in the badge until `snoozedUntil`; approvals and questions still show and notify. When the time is over the server clears it, sets `returnedAt` and sends the list. `returnedAt` stays when the chat is snoozed again, so an undone snooze changes nothing. **Muted** chats send no notifications at all.
+`ChatList`: `{pins: [id], sections: [{id, name, folded}], chats: {id: {sectionId?, hidden?, muted?}}}`. `chats` has only chats that differ from the default.
+Order: the pins, then each section in order, then the rest; inside a section and in the rest by `lastActivityAt`. Hidden chats are kept apart at the end.
+**Muted** chats send no notifications at all.
 
 ## Deleted things
 
@@ -155,7 +155,7 @@ Members answer **one after the other**; each turn starts when the one before has
 
 ## Background tasks
 
-A bot starts jobs that run beside its chat (`task_start`), and so does the user ("Run in background"). Each task has its own thread and agent session and runs as a bot with that bot's rights, secrets and approvals. All tasks of one `task_start` call are a *batch*; the chat shows it as one card.
+A bot starts jobs that run beside its chat (`task_start`), and `POST /api/tasks` starts one for the user (the apps no longer offer it: the bot decides). Each task has its own thread and agent session and runs as a bot with that bot's rights, secrets and approvals. All tasks of one `task_start` call are a *batch*; the chat shows it as one card.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -174,6 +174,8 @@ The thread endpoints (`items`, `messages`, `cancel`, `read`) take a task's `thre
 
 **Results.** When the last task of a batch has ended, the bot gets one turn (trigger `task_results`) with all results; with `report: "each"` one turn for each. What the starting turn owed is paid by that turn: a routine run ends and reports only then, a bot that asked gets its answer then, and so does a Telegram chat. Tasks the user stopped do not wake the bot; it hears of them in its next turn.
 
+**The chat stays free.** A bot is told to answer only what takes about 20 seconds in its chat and to give the rest to a task, which gets the recent chat (`context: "chat"` is the default for its own tasks out of the chat with the user). When a turn of the chat takes longer than 20 seconds all the same, a waiting message of the user (also from Telegram; not a slash command, a mail, or a message sent with `deliver: "steer"` or `"now"`) is answered by a second session of the bot, at most three at a time. It writes into the same thread: items of both turns can stand between each other, told apart by `turnId`. The results of tasks can come that way too. The second session starts from the chat and what the work does now, and has tools for that work: `work_read`, `work_message {text, id?}` (steers the turn, or is its next input when the brain cannot be steered) and `work_stop {id?}`. The chat's own session hears what was said there with its next turn, and what one of them read marks the other (see "Marks"). `cancel` stops the work and the answers beside it. Groups and side questions have no second session.
+
 **Limits.** 10 tasks in a call, 30 open for each bot, 4 running for each bot and 8 on the server; more wait their turn. Tasks that wait for the user do not take a place. A task cannot start tasks.
 
 **Restart.** Tasks that ran go on after a server restart in the same session (at most 3 times). A command cannot go on and fails.
@@ -183,9 +185,9 @@ The thread endpoints (`items`, `messages`, `cancel`, `read`) take a task's `thre
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/threads/{id}/items?before=<seq>&after=<seq>&limit=50` | `{items: [Item], hasMore}` newest last |
-| POST | `/api/threads/{id}/messages` | `{text, attachments?: [AttachmentRef], voice?: bool, clientId?: string, mentions?: [Mention], replyTo?: {itemId, quote?}, quotes?: [QuoteInput], deliver?: "queue"\|"steer"\|"now"}` → `Item` (the user message, status `queued`; it becomes `done` with a `turnId` when its turn starts). `deliver` says what happens while the bot works: `queue` (default) waits, `steer` and `now` act as the queue endpoints below (a steer the brain cannot take leaves it queued). Attachments need only `id` (from `/api/uploads`). `replyTo` quotes a message of the same thread (see "Replies"); 400 `invalid_input` when it is missing, in another thread or not a message. `quotes` see "Quotes". `clientId` makes a send safe to repeat: when the thread already has a user message with that `clientId`, nothing is added, no second turn starts, and the answer is that message as it is now (an app that never got the answer sends the same message again). |
+| POST | `/api/threads/{id}/messages` | `{text, attachments?: [AttachmentRef], voice?: bool, clientId?: string, mentions?: [Mention], replyTo?: {itemId, quote?}, quotes?: [QuoteInput], deliver?: "queue"\|"steer"\|"now"}` → `Item` (the user message, status `queued`; it becomes `done` with a `turnId` when its turn starts). `deliver` says what happens while the bot works: `queue` (default) is answered beside the work when that takes long (see "The chat stays free") and else waits for its end; in a group it always waits; `steer` and `now` act as the queue endpoints below (a steer the brain cannot take leaves it queued). Attachments need only `id` (from `/api/uploads`). `replyTo` quotes a message of the same thread (see "Replies"); 400 `invalid_input` when it is missing, in another thread or not a message. `quotes` see "Quotes". `clientId` makes a send safe to repeat: when the thread already has a user message with that `clientId`, nothing is added, no second turn starts, and the answer is that message as it is now (an app that never got the answer sends the same message again). |
 | POST | `/api/threads/{id}/suggestion` | a suggested next message of the user after the last answer → `{itemId, text}` (see "Suggested messages") |
-| POST | `/api/threads/{id}/cancel` | stop the running turn → `{cancelled: bool}` |
+| POST | `/api/threads/{id}/cancel` | stop the running turn, and the answers beside it → `{cancelled: bool}` |
 | POST | `/api/threads/{id}/read` | `{seq}` marks read up to and with `seq`. It never moves back. Clients send the last item that was on the screen, not the last one there is |
 | POST | `/api/threads/{id}/unread` | marks the newest message that counts as unread → 204; 409 `nothing_to_mark` when there is none |
 | DELETE | `/api/threads/{id}/queue/{itemId}` | remove a queued message. In a group's thread this is the only change to a waiting message: edit, send now, steer and reorder answer 409 `group_queue`, and `deliver` on a new message is ignored. |
@@ -601,6 +603,23 @@ Rules of the user always come first, in both directions; a rule "ask" makes a ca
 
 `Secret`: `{id, name (UPPER_SNAKE), label, description, botIds|null, valueHint: "••••a1" , createdAt, updatedAt, lastUsedAt, useCount}`.
 
+## Features
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/features` | `{off: [string]}` |
+| PATCH | `/api/features` | `{feature: bool, …}` → `{off}`. An unknown name is 400 |
+
+Parts of Acorn the user can turn off as a whole: `routines`, `meetings`, `tasks`, `pages`, `skills`, `voice`, `channels`. `off` lists the ones that are off; each change sends `features.updated` (`{off}`). Nothing is deleted. While a feature is off, the bots do not have its tools and are not told about it, nothing of it starts by itself (a routine that was due is not made up for later), and a request that would start it gets 409 `feature_off`. Lists and settings stay readable. The routines of the chief of staff belong to the chief of staff and go on. Clients hide the feature. A server without this path answers 404; then everything is on.
+
+## Access
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/api/access` | `{kind: "connection"|"secret", id, botId?, on}` → `{connection?, secret?, bots: [Bot]}` |
+
+Who may use a connection or a secret is stored on the thing (`botIds`) and on the bot (`connectionIds`, `secretIds`), and the two can disagree. This is the one way to change it: afterwards both sides say what was chosen, and nothing else changes for the other bots. Without `botId` it is the switch “All bots”: `on: true` sets `botIds` to null (new bots get it too), `on: false` takes it from every bot (`botIds: []`). Turning one bot off a thing that was open to all writes the other bots into `botIds`. `bots` is every bot after the change. The status of a connection stays as it is.
+
 ## Connections (MCP)
 
 | Method | Path | Notes |
@@ -892,7 +911,7 @@ In a bot's chat a message that is only a link to a call, or asks to join one, is
 
 ## Mail accounts
 
-The user's mail accounts (Settings › Mail). Each is entered once and used by the event triggers (`accountId` of `source: "email"`) and by the mail tools of the bots in `botIds`. The server speaks IMAP and SMTP itself: one connection for each account, IDLE where the server has it. Only device tokens may call these.
+The user's mail accounts (Settings › Connections). Each is entered once and used by the event triggers (`accountId` of `source: "email"`) and by the mail tools of the bots in `botIds`. The server speaks IMAP and SMTP itself: one connection for each account, IDLE where the server has it. Only device tokens may call these.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -993,6 +1012,7 @@ but do not announce it (no local notification, no sound).
 | `hello` | `{deviceId, serverTime, eventSeq, bootId, restoreId?}` (`restoreId`: the last backup that was put back, see "Backups") |
 | `resync` | `{eventSeq}`: missed events cannot be replayed; reload |
 | `bot.updated` | `Bot` |
+| `features.updated` | `{off: [string]}`: features turned on or off |
 | `bot.deleted` | `{id}` |
 | `bot.status` | `{botId, status: BotStatus}` (also when the queue order or `canSteer` changes) |
 | `bot.context` | `{botId, context: BotContext\|null}`: the session grew, shrank or is not known any more |
@@ -1066,7 +1086,7 @@ idle timeout does not give up on it. Names:
 - Memory: `memory_save {content, kind?}`, `memory_search {query}`, `memory_list {}`, `memory_forget {id}`, `memory_update {id, content}`, `forget_everywhere {words: [string], messages?: [seq], sure?: bool}` (see "Forget this").
 - Bots: `bots_list {}`, `bot_message {to, text, expectReply?}`, `bot_reply {toItemId, text}`, `bot_create {name, role, instructions, brain?, avatar?, permissions?, approvalPreset?, connectionIds?, secrets?}`, `bot_update {bot, ...}`, `bot_delete {bot}` (needs `manageBots`). A bot-created bot gets at most its creator's rights: each permission only if the creator has it (default: shell, network, messageBots), a preset no looser than the creator's (careful > balanced > autonomous; default balanced), only connections and secrets the creator may use (default: no connections, the creator's secrets). Arguments can narrow these, never widen them.
 - Routines: `routine_create {name, prompt, schedule?, triggers?, notify?, bot?, beside?, missed?, endsAt?, maxRuns?, remember?, model?}` (needs a schedule or triggers), `routine_suggest {name, prompt, reason, …the same}` (puts a `routine_suggestion` card into the chat and makes nothing; refused in a routine run, for a name that exists, and for a suggestion that is open or was declined), `routine_list {bot?}` (shows each trigger with its id, words, state; webhook URLs but never keys), `routine_update {id, name?, prompt?, schedule?, triggers?, enabled?, notify?, …the options}` (an empty `endsAt` or `model` and `maxRuns: 0` take them away), `routine_delete {id}`, `routine_run {id}`. A trigger argument is `{id?, type: "schedule"|"webhook"|"watch", schedule?, watch?: {kind, url?, selector?, contains?, command?, path?, connection? (name or id), tool?, arguments?, everyMinutes?, postNoChanges?}, paused?}`; `triggers` in routine_update replaces the list (give `id` to keep one). Rules: a routine run cannot call routine_create or change triggers (D15); a `url` watch needs the bot's network or shell ability, a `command` watch its shell ability, an `mcp` watch a connection the bot has. A watch that runs a new command always asks the user (tool `routine_watch_command`, kind `execute`, preview = the command, only "Allow" and "Deny", no rule applies); create/update still go through the usual approvals first.
-- Background tasks: `task_start {tasks: [{title, prompt | command, context?: "chat", bot?, brain?, timeoutMinutes?}], report?: "all"|"each"}` (`command` needs the shell right, `bot` the right to message bots), `task_list {state?}`, `task_read {id}`, `task_message {id, text}`, `task_stop {id | ids | all}`. MCP requests of a task carry the header `X-Acorn-Task: <taskId>`, its shell has `ACORN_TASK_ID`.
+- Background tasks: `task_start {tasks: [{title, prompt | command, context?: "chat"|"none", bot?, brain?, timeoutMinutes?}], report?: "all"|"each"}` (`command` needs the shell right, `bot` the right to message bots), `task_list {state?}`, `task_read {id}`, `task_message {id, text}`, `task_stop {id | ids | all}`. MCP requests of a task carry the header `X-Acorn-Task: <taskId>`, its shell has `ACORN_TASK_ID`.
 - User: `notify_user {title, body}`, `ask_user {question?, options?, multiple?, questions?: [{question, options?, multiple?}]}` (creates a question card; at most 6 questions of 12 options; the answer may carry files, which reach the model like message attachments).
 - Secrets: `secrets_list {}` (names only). `secret_request {name, reason, label?, url?, replace?}` asks the user for a value on a secure card; the bot learns only that it is there. A new secret may be used by this bot only, unless the user chooses all bots.
 - Computer: `computer_devices {}`, `computer_screenshot {device?}`, `computer_click`, `computer_type {text, app?}` (placeholders allowed), `computer_key {keys, app?}`, `computer_scroll`, `computer_open {target, background?}`, `computer_shell`, `computer_applescript`, `computer_read_file`, `computer_write_file`; background mode: `computer_ui_tree`, `computer_ui_press`, `computer_ui_set_value` (placeholders allowed), `computer_window_screenshot`.

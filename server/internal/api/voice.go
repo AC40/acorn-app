@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"acorn/internal/auth"
+	"acorn/internal/features"
 	"acorn/internal/voice"
 )
 
@@ -49,6 +50,15 @@ func (s *Server) voiceService() (*voice.Service, error) {
 		return nil, ErrNotConfigured
 	}
 	return s.Voice, nil
+}
+
+// voiceInUse is voiceService for what the user does with voice; its settings
+// can be read and changed while voice is turned off.
+func (s *Server) voiceInUse(r *http.Request) (*voice.Service, error) {
+	if err := features.Check(r.Context(), s.Store, features.Voice); err != nil {
+		return nil, err
+	}
+	return s.voiceService()
 }
 
 func (s *Server) voiceWorker(pattern string, h handlerFunc) {
@@ -122,7 +132,7 @@ func (s *Server) voiceVoices(w http.ResponseWriter, r *http.Request) error {
 // voiceTranscribe takes a recording (the request body, or a multipart
 // "file") and returns {text}.
 func (s *Server) voiceTranscribe(w http.ResponseWriter, r *http.Request) error {
-	v, err := s.voiceService()
+	v, err := s.voiceInUse(r)
 	if err != nil {
 		return err
 	}
@@ -148,7 +158,7 @@ func (s *Server) voiceTranscribe(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) voiceStart(w http.ResponseWriter, r *http.Request) error {
-	v, err := s.voiceService()
+	v, err := s.voiceInUse(r)
 	if err != nil {
 		return err
 	}

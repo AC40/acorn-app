@@ -105,9 +105,11 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 	}
 	reqText, detail := webhookContext(ctx, t.RoutineID, req)
 	run := domain.RoutineRun{Trigger: domain.TriggerWebhook, Detail: &detail, Context: reqText}
-	if !r.Enabled || t.Paused {
+	if off := s.featureOff(ctx, r); !r.Enabled || t.Paused || off {
 		reason := "A webhook call came while the routine was off."
-		if r.Enabled {
+		if off {
+			reason = "A webhook call came while routines were turned off."
+		} else if r.Enabled {
 			reason = "A webhook call came while this webhook was paused."
 		}
 		return s.skip(ctx, r, &t, run, reason), ErrRoutineOff

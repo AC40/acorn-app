@@ -43,6 +43,7 @@ struct BotVoiceGroup: View {
                 ErrorMessageView(e) { error = nil; Task { await load() } }.padding(Space.s)
             }
             SampleProblem(center: center)
+            BotOwnNote(what: .voice, bot: bot)
         }
         .task { await load() }
         .onDisappear { center.stopSample() }

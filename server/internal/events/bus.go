@@ -63,6 +63,9 @@ const (
 	// Backups (read GET /api/backups again) and the room on the server's disk.
 	TypeBackups    = "backups.changed"
 	TypeServerDisk = "server.disk"
+
+	// Which features are turned off (internal/features).
+	TypeFeatures = "features.updated"
 )
 
 // Event is one message to clients. Data is encoded once at publish time so

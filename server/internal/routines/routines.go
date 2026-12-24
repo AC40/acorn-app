@@ -16,6 +16,7 @@ import (
 	"acorn/internal/appevents"
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/notify"
 	"acorn/internal/store"
 )
@@ -457,6 +458,9 @@ func (s *Service) fire(ctx context.Context, r domain.Routine, t *domain.Trigger,
 	if enq == nil {
 		return domain.RoutineRun{}, errors.New("routines: engine not connected")
 	}
+	if s.featureOff(ctx, r) {
+		return domain.RoutineRun{}, &features.OffError{Feature: features.Routines}
+	}
 	now := s.now()
 	if run.ID == "" { // RetryRun knows it before
 		run.ID = domain.NewID()
@@ -709,7 +713,7 @@ func (s *Service) tick(ctx context.Context) time.Duration {
 		}
 	}
 	for _, r := range rs {
-		if !r.Enabled {
+		if !r.Enabled || s.featureOff(ctx, r) {
 			continue
 		}
 		triggers := all[r.ID]

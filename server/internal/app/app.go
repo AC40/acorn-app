@@ -33,6 +33,7 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/files"
 	"acorn/internal/gateway"
 	"acorn/internal/mailaccounts"
@@ -359,7 +360,8 @@ func New(ctx context.Context, o Options) (*App, error) {
 		Usage: a.Usage, Limits: a.Limits, Pages: a.Pages, ChatList: a.ChatList, Trash: a.Trash, Backups: a.Backups,
 		Links:  a.linkPreviews(filepath.Join(o.DataDir, "link-previews"), o.Log),
 		Agents: o.Agents, Providers: o.Providers, Connections: o.Connections, Voice: o.Voice,
-		DataDir: o.DataDir, PublicURL: o.PublicURL, Log: o.Log})
+		FeatureChanged: a.featureChanged,
+		DataDir:        o.DataDir, PublicURL: o.PublicURL, Log: o.Log})
 	chh := a.Channels.Handler()
 	a.API.MountDevice("/api/channels", chh)
 	a.API.MountDevice("/api/channels/", chh)
@@ -385,6 +387,18 @@ func New(ctx context.Context, o Options) (*App, error) {
 		}
 	}
 	return a, nil
+}
+
+// featureChanged starts or stops what runs by itself.
+func (a *App) featureChanged(feature string, on bool) {
+	switch {
+	case feature == features.Channels:
+		a.Channels.FeatureChanged()
+	case feature == features.Routines && on:
+		if err := a.Routines.FeatureOn(context.Background()); err != nil {
+			a.Opts.Log.Error("app: take the routines up again", "err", err)
+		}
+	}
 }
 
 // quiet passes only warnings and errors (the MCP SDK logs every session

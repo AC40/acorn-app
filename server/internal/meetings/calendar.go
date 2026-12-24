@@ -106,15 +106,20 @@ func (s *Service) runCalendar(ctx context.Context) {
 	calAt := time.Time{}
 	var reading sync.Mutex // one background read at a time
 	for {
-		if time.Since(s.triedAt()) > refreshEvery && reading.TryLock() {
+		on := s.on(ctx)
+		if on && time.Since(s.triedAt()) > refreshEvery && reading.TryLock() {
 			if !s.spawn(func(ctx context.Context) { defer reading.Unlock(); s.Refresh(ctx) }) {
 				reading.Unlock()
 			}
 		}
-		s.sendDue(ctx)
+		if on {
+			s.sendDue(ctx)
+		}
 		if time.Since(calAt) > 10*time.Minute {
 			calAt = time.Now()
-			s.spawn(s.importCal)
+			if on {
+				s.spawn(s.importCal)
+			}
 			s.closeStale(ctx)
 		}
 		select {

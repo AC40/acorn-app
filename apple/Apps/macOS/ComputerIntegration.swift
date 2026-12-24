@@ -127,7 +127,7 @@ extension View {
     }
 }
 
-/// Settings › This Mac: the switch, permissions, allowed actions and the log.
+/// Settings › Computer Use: the switch, permissions, allowed actions and the log.
 struct MacComputerSettingsView: View {
     let store: AcornStore
     @Bindable private var safety = MacComputer.shared.safety
@@ -135,7 +135,7 @@ struct MacComputerSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             SettingsGroup("Let bots use this Mac",
-                          footer: "Bots with the \"Use your computer\" permission can run commands, open apps and files here, and — with the permissions below — see the screen, click and type. Risky actions still ask you first. While a bot acts, a panel with a Stop button shows on screen; holding Esc for a second also stops it.") {
+                          footer: "Bots with the \"Use your Mac\" permission can run commands, open apps and files here, and — with the permissions below — see the screen, click and type. Risky actions still ask you first. While a bot acts, a panel with a Stop button shows on screen; holding Esc for a second also stops it.") {
                 SettingsRow(icon: "desktopcomputer", title: "Let bots use this Mac",
                             subtitle: safety.isStopped ? "Stopped for a moment. New requests are refused." : (safety.isEnabled ? "On" : "Off")) {
                     Toggle("Let bots use this Mac", isOn: Binding(get: { safety.isEnabled }, set: { MacComputer.shared.isEnabled = $0 }))

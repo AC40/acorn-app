@@ -120,7 +120,7 @@ public struct FilesView: View {
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .top))
         } else {
             browser
         }

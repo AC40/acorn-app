@@ -84,7 +84,7 @@ type claudeUsage struct {
 func (c *ClaudeReader) Read(ctx context.Context) (Limits, error) {
 	raw, err := os.ReadFile(filepath.Join(c.Home, ".claude", ".credentials.json"))
 	if err != nil {
-		return Limits{}, &ReadError{Msg: "Claude is not signed in on the server.", HintText: "Sign in to Claude in Settings › Agents and keys."}
+		return Limits{}, &ReadError{Msg: "Claude is not signed in on the server.", HintText: "Sign in to Claude in Settings › Brains."}
 	}
 	var cr claudeCreds
 	if json.Unmarshal(raw, &cr) != nil || cr.ClaudeAiOauth == nil || cr.ClaudeAiOauth.AccessToken == "" {
@@ -116,7 +116,7 @@ func (c *ClaudeReader) Read(ctx context.Context) (Limits, error) {
 	}
 	switch {
 	case status == 401 || status == 403:
-		return Limits{}, &ReadError{Msg: "Claude did not accept the stored sign-in.", HintText: "Sign in to Claude again in Settings › Agents and keys.", Cause: fmt.Errorf("status %d", status)}
+		return Limits{}, &ReadError{Msg: "Claude did not accept the stored sign-in.", HintText: "Sign in to Claude again in Settings › Brains.", Cause: fmt.Errorf("status %d", status)}
 	case status == 429:
 		return Limits{}, &ReadError{Msg: "Claude asked to wait before reading the limits again.", HintText: "Try again in a few minutes.", Cause: errors.New("status 429")}
 	case status != 200:

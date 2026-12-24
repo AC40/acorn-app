@@ -32,7 +32,7 @@ func (s *Server) eventSources(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) mailProvider(w http.ResponseWriter, r *http.Request) error {
 	p, known := mailbox.Guess(r.URL.Query().Get("address"))
 	if p.Auth != "" && p.Unsupported == "" { // apps that ask here only know passwords
-		p.Unsupported = p.Name + " has its own sign-in. Add this address in Settings › Mail."
+		p.Unsupported = p.Name + " has its own sign-in. Add this address in Settings › Connections."
 	}
 	writeJSON(w, 200, map[string]any{"provider": p, "known": known})
 	return nil

@@ -18,7 +18,7 @@ public final class AcornStore {
     public private(set) var groups: [BotGroup] = []
     public private(set) var approvals: [ApprovalRequest] = []
     public private(set) var notifications: [AcornNotification] = []
-    /// How the user arranged the list of bots: pins, sections, hidden, muted, snoozed.
+    /// How the user arranged the list of bots: pins, sections, hidden, muted.
     public internal(set) var chatList = ChatList()
     /// False on a server older than the arranged list, undo and restore.
     public internal(set) var supportsChatList = false
@@ -31,6 +31,8 @@ public final class AcornStore {
     /// The server's disk, from its last word about it.
     public internal(set) var disk: ServerDisk?
     @ObservationIgnored var restoreId: String??
+    /// The last change of who may use what; the next one waits for it.
+    @ObservationIgnored var accessChange: Task<Void, any Error>?
     @ObservationIgnored var backupsReader: Task<Void, Never>?
     public private(set) var routines: [Routine] = []
     /// Run history by routine id, newest first. Missing = not loaded yet.
@@ -49,6 +51,8 @@ public final class AcornStore {
     public internal(set) var sides: [String: SideChat] = [:]
     /// Settings for turns that fail; nil until read, or on an older server.
     public internal(set) var turnSettings: TurnSettings?
+    /// Which features are turned off; nil until read, or on an older server.
+    var featureStates: FeatureStates?
     public private(set) var agents: [AgentInfo] = []
     public private(set) var providers: [ProviderInfo] = []
     public private(set) var brains = BrainCatalog()
@@ -136,6 +140,7 @@ public final class AcornStore {
         self.account = account
         self.deviceId = account.deviceId
         self.api = APIClient(baseURL: account.serverURL, token: account.token, transport: transport)
+        featureStates = Self.keptFeatures(account.id)
     }
 
     // MARK: Lifecycle
@@ -230,7 +235,10 @@ public final class AcornStore {
         async let taskList: Void = refreshTasks()
         async let appleData = try? api.apple()
         async let turns: Void = loadTurnSettings()
+        async let features: Void = loadFeatures()
         if let info = await info { serverInfo = info }
+        // Before the lists: they must not show what is off.
+        await features
         let list = await botList
         needsRefresh = list == nil
         if let list {
@@ -353,8 +361,7 @@ public final class AcornStore {
     /// Bots and groups in one list, most recently active first (D35).
     public var chats: [ChatEntry] {
         (bots.map(ChatEntry.bot) + groups.map(ChatEntry.group))
-            .map { (entry: $0, date: max($0.sortDate, chatList.place($0.id).returnedAt ?? .distantPast)) }
-            .sorted { $0.date > $1.date }.map(\.entry)
+            .sorted { $0.sortDate > $1.sortDate }
     }
 
     /// Whether the bot or group that owns a thread works on something now.
@@ -401,6 +408,15 @@ public final class AcornStore {
     public func modelName(for brain: Brain) -> String? {
         guard let model = brain.model else { return nil }
         return models(for: brain).first { $0.id == model }?.name ?? BrainNames.prettify(model)
+    }
+
+    /// The model as a chip shows it, next to the logo: "Opus 5.5". An entry
+    /// that only stands for another one ("Default (recommended)") shows that
+    /// one, which agents name in the description.
+    public func shortModelName(for brain: Brain) -> String? {
+        modelName(for: brain).map { name in
+            BrainNames.short(name, description: models(for: brain).first { $0.id == brain.model }?.description)
+        }
     }
 
     /// Registers a closure for every live event (voice mode, overlays).
@@ -535,6 +551,8 @@ public final class AcornStore {
             take(o)
         case .chiefUpdated(let bot):
             chiefChanged(bot)
+        case .features(let s):
+            take(s)
         case .backupsChanged:
             backupsChanged()
         case .serverDisk(let d):
@@ -866,13 +884,6 @@ public final class AcornStore {
 
     /// Reads one task with its usage.
     public func loadTask(_ id: String) async throws { upsertTask(try await api.task(id)) }
-
-    @discardableResult
-    public func startTask(_ input: TaskInput) async throws -> BotTask {
-        let t = try await api.startTask(input)
-        upsertTask(t)
-        return task(t.id) ?? t
-    }
 
     public func stopTask(_ id: String) async throws { upsertTask(try await api.stopTask(id)) }
     public func retryTask(_ id: String) async throws { upsertTask(try await api.retryTask(id)) }
@@ -1299,6 +1310,13 @@ public final class AcornStore {
         if let i = connections.firstIndex(where: { $0.id == c.id }) { connections[i] = c }
     }
 
+    /// What the server says after a change of who may use something.
+    func takeAccess(_ now: AccessResult) {
+        if let c = now.connection, let i = connections.firstIndex(where: { $0.id == c.id }) { connections[i] = c }
+        if let s = now.secret, let i = secrets.firstIndex(where: { $0.id == s.id }) { secrets[i] = s }
+        for b in now.bots where bot(b.id) != nil { upsertBot(b) }
+    }
+
     // MARK: Channels
 
     public func refreshChannels() async {
@@ -1506,6 +1524,17 @@ extension AcornStore {
 
 /// Fallback display names for ids like "claude-acp" or "gpt-5.2-codex".
 public enum BrainNames {
+    /// See `AcornStore.shortModelName`. The description of a "default" entry
+    /// starts with the model: "Opus 5.5", "Opus 5.5 with 1M context · Best for…".
+    static func short(_ name: String, description: String?) -> String {
+        if name.lowercased().hasPrefix("default"), let description {
+            var model = description
+            for end in [" · ", " with ", " - ", ", ", ". "] { model = model.components(separatedBy: end)[0] }
+            if model.count <= 24, model.contains(where: \.isNumber) { return model }
+        }
+        return name.replacingOccurrences(of: " (recommended)", with: "")
+    }
+
     public static func prettify(_ id: String) -> String {
         let known: [String: String] = [
             "claude-acp": "Claude Agent", "codex-acp": "Codex", "gemini-cli": "Gemini CLI", "opencode": "OpenCode",

@@ -176,7 +176,7 @@ public struct MacMainView: View {
         }
         .publishesMenuState(app, showsSidebar: columns != .detailOnly)
         .sheet(item: $app.botSettings) { req in
-            BotSettingsView(botId: req.botId, section: req.section).environment(store).environment(app).environment(\.macWindowSize, windowSize)
+            BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app).environment(\.macWindowSize, windowSize)
         }
         .sheet(isPresented: $app.showsNewBot) { NewBotSheet().environment(store).environment(app).environment(\.macWindowSize, windowSize) }
         .sheet(isPresented: $app.showsNewGroup) { GroupEditor().environment(store).environment(app).environment(\.macWindowSize, windowSize) }
@@ -360,16 +360,14 @@ public struct MacMainView: View {
                     EmptyStateView(symbol: "questionmark", title: "Group not found", message: "It may have been deleted.")
                 }
             case .inbox, nil: InboxView()
-            case .routines: RoutinesView()
-            case .tasks: TasksView()
+            case .routines: FeatureGate(item: .routines) { RoutinesView() }
+            case .tasks: FeatureGate(item: .tasks) { TasksView() }
             case .files: FilesView()
-            case .connections: ConnectionsView()
-            case .secrets: SecretsView()
-            case .skills: SkillsView()
+            case .skills: FeatureGate(item: .skills) { SkillsView() }
             case .usage: UsageView()
-            case .pages: PagesLibraryView()
+            case .pages: FeatureGate(item: .pages) { PagesLibraryView() }
             case .page(let id): PageView(pageId: id).id(id)
-            case .meetings: MeetingsView()
+            case .meetings: FeatureGate(item: .meetings) { MeetingsView() }
             case .meeting(let id): MeetingView(meetingId: id).id(id)
             } }
         }
@@ -631,7 +629,7 @@ struct Sidebar: View {
         .listStyle(.sidebar)
         .focused($focus, equals: .top)
         .onKeyPress(.downArrow) {
-            guard app.selection == topItems.last, let first = app.libraryPrefs.visible.first else { return .ignored }
+            guard app.selection == topItems.last, let first = app.library.visible.first else { return .ignored }
             app.selection = first
             focus = .library
             return .handled
@@ -642,7 +640,7 @@ struct Sidebar: View {
     /// Both fold with a click on their title; a page that folds away stays open.
     private var libraryList: some View {
         // Rows from what is shown; titles and height from where it is going.
-        let prefs = app.libraryPrefs
+        let prefs = app.library
         let target = closing ?? prefs
         return List(selection: Binding(get: { app.selection }, set: { if let item = $0 { app.selection = item } })) {
             Section {
@@ -650,8 +648,8 @@ struct Sidebar: View {
                     ForEach(prefs.pinned, id: \.self) { libraryRow($0) }
                 }
             } header: {
-                SidebarFoldHeader(title: "Library", folded: target.folded, news: tasksNews(LibraryPrefs.all), identifier: "section.Library",
-                                  toggle: { change { $0.folded.toggle() } }) { tasksBadge(LibraryPrefs.all) }
+                SidebarFoldHeader(title: "Library", folded: target.folded, news: tasksNews(prefs.shown), identifier: "section.Library",
+                                  toggle: { change { $0.folded.toggle() } }) { tasksBadge(prefs.shown) }
             }
             if !prefs.folded, !prefs.more.isEmpty {
                 Section {
@@ -694,9 +692,9 @@ struct Sidebar: View {
     /// rows are there at once and are uncovered as the list grows. Shrinking:
     /// the rows slide under the footer first and go when the space has closed.
     private func change(_ edit: (inout LibraryPrefs) -> Void) {
-        var next = closing ?? app.libraryPrefs
+        var next = closing ?? app.library
         edit(&next)
-        let now = Self.libraryHeight(closing ?? app.libraryPrefs)
+        let now = Self.libraryHeight(closing ?? app.library)
         if Self.libraryHeight(next) >= now {
             closing = nil
             withAnimation(Motion.gentle(Motion.expand)) { app.libraryPrefs = next }
@@ -730,8 +728,6 @@ struct Sidebar: View {
             case .tasks: sidebarRow(item, "Tasks", "square.stack.3d.up.fill", badge: store.openTasks.count, tint: AcornColor.accent)
             case .files: sidebarRow(item, "Files", "folder.fill", tint: AcornColor.accent)
             case .pages: sidebarRow(item, "Pages", "doc.richtext.fill", tint: AcornColor.sky)
-            case .connections: sidebarRow(item, "Connections", "puzzlepiece.extension.fill", tint: AcornColor.plum)
-            case .secrets: sidebarRow(item, "Secrets", "key.fill", tint: AcornColor.amber)
             case .skills: sidebarRow(item, "Skills", "sparkles", tint: AcornColor.moss)
             case .usage: sidebarRow(item, "Usage", "chart.bar.fill", tint: AcornColor.accent)
             case .meetings: sidebarRow(item, "Meetings", "person.wave.2.fill", badge: store.meetings.now.count, tint: AcornColor.plum)
@@ -761,7 +757,16 @@ struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 10).padding(.top, 4)
-                ServerStatusLabel().padding(.horizontal, 14).padding(.vertical, 10)
+                HStack(spacing: 6) {
+                    ServerStatusLabel()
+                    Spacer(minLength: 0)
+                    Button { _ = app.perform(.settings) } label: { Image(systemName: "gearshape") }
+                        .buttonStyle(.acornIcon(size: 26))
+                        .help("Settings" + (AppAction.settings.combo.map { " (\($0.display))" } ?? ""))
+                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("sidebar.settings")
+                }
+                .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 6)
             }
     }
 

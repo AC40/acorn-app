@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// The bots and groups in the Mac sidebar: pins, sections, the rest, and
-/// the folds for snoozed and hidden ones.
+/// the fold for hidden ones.
 struct SidebarChats: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store

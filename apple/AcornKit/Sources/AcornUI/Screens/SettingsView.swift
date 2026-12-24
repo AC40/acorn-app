@@ -2,93 +2,147 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case appearance, notifications, appLock, shortcuts, voice, thisMac, phone, appleData, agents, rules, mail, connections, secrets, skills, channels, meetings, server, backup, deleted, about
+    case overview, access, connections, secrets, agents, rules
+    case meetings, voice, channels, thisMac
+    case appearance, notifications, shortcuts, appLock
+    case server, phone, backup, deleted, about
     public var id: String { rawValue }
 
     public static var visible: [SettingsSection] {
         #if os(macOS)
-        // Apple data is a part of "This Mac" there.
-        return allCases.filter { $0 != .appleData }
+        return allCases
         #else
-        // Connections, Secrets and Skills have their place in the Library tab.
-        return allCases.filter { ![.thisMac, .phone, .connections, .secrets, .skills, .shortcuts].contains($0) }
+        return allCases.filter { ![.thisMac, .phone, .shortcuts].contains($0) }
         #endif
+    }
+
+    /// The page this one is a part of. It has a row there, not in the list.
+    public var parent: SettingsSection? {
+        switch self {
+        case .phone: .server
+        case .deleted: .backup
+        default: nil
+        }
     }
 
     public var title: String {
         switch self {
-        case .server: return "Server & Devices"
-        case .agents: return "Agents & API Keys"
-        case .voice: return "Voice"
-        case .connections: return "Connections"
-        case .mail: return "Mail"
-        case .channels: return "Channels"
-        case .meetings: return "Meetings"
-        case .secrets: return "Secrets"
-        case .skills: return "Skills"
-        case .rules: return "Approvals"
-        case .appleData: return "Apple Data"
-        case .notifications: return "Notifications"
-        case .appLock: return "App Lock"
-        case .thisMac: return "This Mac"
-        case .phone: return "iPhone"
-        case .appearance: return "Appearance"
-        case .shortcuts: return "Shortcuts"
-        case .backup: return "Backup & Storage"
-        case .deleted: return "Deleted"
-        case .about: return "About"
+        case .overview: "Overview"
+        case .access: "Access"
+        case .connections: "Connections"
+        case .secrets: "Secrets"
+        case .agents: "Brains"
+        case .rules: "Approvals"
+        case .meetings: "Meetings"
+        case .voice: "Voice"
+        case .channels: "Channels"
+        case .thisMac: "Computer Use"
+        case .appearance: "Appearance"
+        case .notifications: "Notifications"
+        case .shortcuts: "Shortcuts"
+        case .appLock: "App Lock"
+        case .server: "Server & Devices"
+        case .phone: "iPhone"
+        case .backup: "Backup & Storage"
+        case .deleted: "Deleted"
+        case .about: "About"
+        }
+    }
+
+    /// One sentence under the title: what this page is for.
+    public var purpose: String {
+        switch self {
+        case .overview: "What is on, for whom, and what needs you."
+        case .access: "What each bot may use."
+        case .connections: "Everything outside Acorn that your bots can work with."
+        case .secrets: "Keys and passwords that bots use by name. No model ever sees the value."
+        case .agents: "The models your bots think with, and how you pay for them."
+        case .rules: "When a bot asks you first. Each bot also has its own level."
+        case .meetings: "A bot joins your calls, writes them down, and makes the notes."
+        case .voice: "Talk to your bots, dictate, and let them read to you."
+        case .channels: "Talk to a bot from Telegram, or let it answer the mail sent to it."
+        case .thisMac: "Let bots see this screen, click and type. You can stop them at any time."
+        case .appearance: "How Acorn looks, and how much a chat shows."
+        case .notifications: "What Acorn tells you, and how."
+        case .shortcuts: "Every key, and the one that works in all apps."
+        case .appLock: "Acorn asks who you are before it shows your chats."
+        case .server: "Where your bots live, and the devices that can reach them."
+        case .phone: "Put Acorn on your iPhone. It is not in the App Store; a free Apple account is enough."
+        case .backup: "Copies of everything, and the room on the server."
+        case .deleted: "Deleted things stay here for 30 days. A bot comes back with its chat, routines, memory and files."
+        case .about: ""
+        }
+    }
+
+    /// The settings of the page count for this device only.
+    public var isLocal: Bool {
+        switch self {
+        case .appearance, .notifications, .shortcuts, .appLock, .thisMac: true
+        default: false
         }
     }
 
     /// The colour of the section's icon tile.
     var tint: Color {
         switch self {
-        case .server: return AcornColor.inkSecondary
-        case .agents: return AcornColor.plum
-        case .voice: return AcornColor.rust
-        case .connections: return AcornColor.plum
-        case .mail: return AcornColor.sky
-        case .channels: return AcornColor.sky
-        case .meetings: return AcornColor.plum
-        case .secrets: return AcornColor.amber
-        case .skills: return AcornColor.moss
-        case .rules: return AcornColor.moss
-        case .appleData: return AcornColor.sky
-        case .notifications: return AcornColor.rust
-        case .appLock: return AcornColor.moss
-        case .thisMac: return AcornColor.inkSecondary
-        case .phone: return AcornColor.moss
-        case .appearance: return AcornColor.sky
-        case .shortcuts: return AcornColor.inkSecondary
-        case .backup: return AcornColor.moss
-        case .deleted: return AcornColor.inkSecondary
-        case .about: return AcornColor.accent
+        case .overview, .about: AcornColor.accent
+        case .agents, .connections, .meetings: AcornColor.plum
+        case .voice, .notifications: AcornColor.rust
+        case .channels, .appearance: AcornColor.sky
+        case .secrets: AcornColor.amber
+        case .access, .rules, .appLock, .phone, .backup: AcornColor.moss
+        case .server, .thisMac, .shortcuts, .deleted: AcornColor.inkSecondary
         }
     }
 
     public var symbol: String {
         switch self {
-        case .server: return "server.rack"
-        case .agents: return "brain"
-        case .voice: return "waveform"
-        case .connections: return "puzzlepiece.extension"
-        case .mail: return "envelope"
-        case .channels: return "bubble.left.and.bubble.right"
-        case .meetings: return "person.wave.2"
-        case .secrets: return "key"
-        case .skills: return "sparkles"
-        case .rules: return "checkmark.shield"
-        case .appleData: return "calendar.badge.checkmark"
-        case .notifications: return "bell.badge"
-        case .appLock: return "lock"
-        case .thisMac: return "laptopcomputer"
-        case .phone: return "iphone"
-        case .appearance: return "paintpalette"
-        case .shortcuts: return "keyboard"
-        case .backup: return "externaldrive.badge.timemachine"
-        case .deleted: return "trash"
-        case .about: return "info.circle"
+        case .overview: "square.grid.2x2"
+        case .access: "person.badge.key"
+        case .server: "server.rack"
+        case .agents: "brain"
+        case .voice: "waveform"
+        case .connections: "puzzlepiece.extension"
+        case .channels: "bubble.left.and.bubble.right"
+        case .meetings: "person.wave.2"
+        case .secrets: "key"
+        case .rules: "checkmark.shield"
+        case .notifications: "bell.badge"
+        case .appLock: "lock"
+        case .thisMac: "desktopcomputer"
+        case .phone: "iphone"
+        case .appearance: "paintpalette"
+        case .shortcuts: "keyboard"
+        case .backup: "externaldrive.badge.timemachine"
+        case .deleted: "trash"
+        case .about: "info.circle"
         }
+    }
+}
+
+/// What a page is for, and whether it counts only here.
+struct SettingsPurpose: View {
+    var section: SettingsSection
+
+    var body: some View {
+        if !section.purpose.isEmpty {
+            Text(section.purpose + (section.isLocal ? " Only on this \(AuthKind.device)." : ""))
+                .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The row on a page that opens the page under it.
+struct SettingsPageLink: View {
+    var section: SettingsSection
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button { app.openSettings(.init(section)) } label: {
+            SettingsRow(icon: section.symbol, iconTint: section.tint, title: section.title, subtitle: section.purpose) { RowChevron() }
+        }
+        .buttonStyle(.acornRow)
+        .accessibilityIdentifier("settings.page.\(section.rawValue)")
     }
 }
 
@@ -101,15 +155,14 @@ public struct SettingsSectionView: View {
         switch section {
         case .server: ServerSettings()
         case .agents: AgentsAndKeysView()
-        case .voice: VoiceSettingsView()
-        case .connections: ConnectionsView(embedded: true)
-        case .mail: MailSettings()
-        case .channels: ChannelsView()
-        case .meetings: MeetingSettingsView()
-        case .secrets: SecretsView(embedded: true)
-        case .skills: SkillsView(embedded: true)
+        case .voice: FeatureSettings(feature: .voice) { VoiceSettingsView() }
+        case .overview: OverviewView()
+        case .access: AccessView()
+        case .connections: ConnectionsPage()
+        case .channels: FeatureSettings(feature: .channels) { ChannelsView() }
+        case .meetings: FeatureSettings(feature: .meetings) { MeetingSettingsView() }
+        case .secrets: SecretsView()
         case .rules: ApprovalSettingsView()
-        case .appleData: AppleDataSettings()
         case .notifications: NotificationSettings()
         case .appLock: AppLockSettingsView()
         case .thisMac: ThisMacSettings()
@@ -161,7 +214,7 @@ public struct SettingsList: View {
             }
             if !isSearching {
                 ForEach(SettingsCategory.allCases) { category in
-                    Section(category.title) {
+                    Section(category.title ?? "") {
                         ForEach(category.sections) { s in
                             NavigationLink(value: s) {
                                 HStack(spacing: 12) {
@@ -242,7 +295,13 @@ private struct SettingsPhonePage: View {
     }
 
     private var scrolled: some View {
-        SettingsPageScroll(target: target, token: token) { SettingsSectionView(section).padding(16) }
+        SettingsPageScroll(target: target, token: token) {
+            VStack(alignment: .leading, spacing: 16) {
+                SettingsPurpose(section: section).padding(.horizontal, Space.xs)
+                SettingsSectionView(section)
+            }
+            .padding(16)
+        }
     }
 
     private func take() {
@@ -274,12 +333,15 @@ struct ServerSettings: View {
                 if let info = store.serverInfo {
                     RowDivider(inset: 52)
                     SettingsRow(title: "Version", subtitle: AppUpdate.shared.newer(than: info.version).map { "Acorn \($0) is there. On the server, run: acorn update" }) { Text(info.version).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
-                    RowDivider()
-                    SettingsRow(title: "Host", subtitle: nil) { Text("\(info.hostname) · \(info.os)/\(info.arch)").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
-                    RowDivider()
-                    SettingsRow(title: "Up for", subtitle: nil) {
-                        Text(Duration.seconds(info.uptimeSeconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)))
-                            .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                    // Not known while the server is away.
+                    if !info.hostname.isEmpty {
+                        RowDivider()
+                        SettingsRow(title: "Host", subtitle: nil) { Text("\(info.hostname) · \(info.os)/\(info.arch)").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
+                        RowDivider()
+                        SettingsRow(title: "Up for", subtitle: nil) {
+                            Text(Duration.seconds(info.uptimeSeconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)))
+                                .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                        }
                     }
                 }
                 if let disk = store.disk {
@@ -316,6 +378,9 @@ struct ServerSettings: View {
                         .buttonStyle(.acornSecondary(small: true)).padding(12)
                 }
             }
+            #if os(macOS)
+            SettingsGroup { SettingsPageLink(section: .phone) }
+            #endif
             SettingsGroup("Devices") {
                 ForEach(Array(store.devices.enumerated()), id: \.element.id) { idx, d in
                     if idx > 0 { RowDivider(inset: 52) }
@@ -340,6 +405,7 @@ struct ServerSettings: View {
                                     .accessibilityLabel("Forget \(a.serverName)")
                                 Button("Switch") { app.activate(a) }.buttonStyle(.acornSecondary(small: true))
                             }
+                            .lineLimit(1).fixedSize()
                         }
                     }
                 }
@@ -354,9 +420,9 @@ struct ServerSettings: View {
                 .buttonStyle(.acornSecondary(small: true))
                 .settingsMark("Add Another Server…")
                 Spacer()
-                Button("Sign Out of This Server…") { confirmSignOut = true }
+                Button("Sign Out…") { confirmSignOut = true }
                     .buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
-                    .settingsMark("Sign Out of This Server…")
+                    .settingsMark("Sign Out…")
             }
         }
         .task { await store.refreshDevices(); try? await store.refreshBackups() }
@@ -404,8 +470,8 @@ struct ThisMacSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            if store.appleHost != nil { AppleDataSettings() }
             computer
+            AccessPicker(item: .ability(.computer), title: "Bots that may use a Mac")
         }
     }
 
@@ -414,7 +480,7 @@ struct ThisMacSettings: View {
             computerSettingsView(store)
         } else {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsGroup("Let bots use this Mac", footer: "When on, bots with the \"Use your computer\" permission can see the screen, click, type and run commands here. Every action goes through approvals, with a Stop button on screen.") {
+                SettingsGroup("Let bots use this Mac", footer: "When on, bots with the “Use your Mac” ability can see the screen, click, type and run commands here. Every action goes through approvals, with a Stop button on screen.") {
                     SettingsRow(icon: "desktopcomputer", title: "Computer control", subtitle: "Not included in this build of Acorn.") {
                         Toggle("Computer control", isOn: .constant(false)).labelsHidden().toggleStyle(.switch).disabled(true)
                     }

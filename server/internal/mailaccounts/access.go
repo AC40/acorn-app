@@ -25,7 +25,7 @@ type closed struct {
 }
 
 func (c closed) String() string {
-	return fmt.Sprintf("%s is not open in this conversation: %s would read along and has no access to it. The user can ask you in your own chat, or give %s access in Settings › Mail.",
+	return fmt.Sprintf("%s is not open in this conversation: %s would read along and has no access to it. The user can ask you in your own chat, or give %s access in Settings › Connections.",
 		c.account.Address, joinAnd(c.readers), map[bool]string{true: "that bot", false: "those bots"}[len(c.readers) == 1])
 }
 
@@ -70,7 +70,7 @@ func (s *Service) circle(ctx context.Context, call tools.Call) (open []domain.Ma
 	return open, shut, nil
 }
 
-const noAccounts = "You have no mail account. The user can give you one in Settings › Mail."
+const noAccounts = "You have no mail account. The user can give you one in Settings › Connections."
 
 // accounts is circle for a tool: it is an error when nothing is open.
 func (s *Service) accounts(ctx context.Context, call tools.Call) ([]domain.MailAccount, []string, error) {
@@ -164,7 +164,7 @@ func (s *Service) Prompt(ctx context.Context, botID string) string {
 		return ""
 	}
 	if len(l) == 0 {
-		return "- You have no mail account of the user (mailbox_* tools). When the user wants you to read or write their mail, tell them to add the address in Settings › Mail and to choose you there. Never ask for a mail password.\n"
+		return "- You have no mail account of the user (mailbox_* tools). When the user wants you to read or write their mail, tell them to add the address in Settings › Connections and to choose you there. Never ask for a mail password.\n"
 	}
 	var names []string
 	for _, a := range l {

@@ -366,7 +366,7 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 			}, argString("bot"), p.botChanges),
 			p.gated(tools.Tool{
 				Name: "bot_delete", Kind: "acorn", Annotations: destructive(),
-				Description: "Delete a bot. The user can bring it back for 30 days (Settings › Deleted). The user is always asked first.",
+				Description: "Delete a bot. The user can bring it back for 30 days (Settings › Backup & Storage › Deleted). The user is always asked first.",
 				InputSchema: obj(map[string]any{"bot": str("@handle or id.")}, "bot"),
 				Handler: handler(func(ctx context.Context, call tools.Call, a botArgs) (tools.Result, error) {
 					b, err := p.Bots.Get(ctx, a.Bot)

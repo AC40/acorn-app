@@ -20,6 +20,7 @@ struct VoiceSettingsView: View {
                     VoiceSettingsRows(keyToken: "\(p.keyHint ?? "")|\(p.lastError ?? "")")
                 }
             }
+            BotsWithOwn(what: .voice)
         }
         .task { await store.refreshAgents(); await center.loadInfo(store) }
         .sheet(isPresented: $editingKey) { ProviderKeySheet(id: "elevenlabs", kind: .elevenlabs, existing: elevenLabs) }

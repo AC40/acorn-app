@@ -79,10 +79,10 @@ func candidates(devs []Device, kind string) []Device {
 func whyNot(d Device, kind string, now time.Time) error {
 	st := d.Kinds[kind]
 	name := Name(kind)
-	place := "Settings › This Mac › Apple data"
+	place := "Settings › Computer Use › Apple data"
 	pane := "System Settings › Privacy & Security › " + infos[kind].macPane
 	if isPhone(d) {
-		place = "Settings › Apple Data"
+		place = "Settings › Connections"
 		pane = infos[kind].iosPane
 	}
 	switch {
@@ -151,8 +151,8 @@ func unavailable(devs []Device, kind string, now time.Time) error {
 // howToOffer says where a kind is turned on when no device offers it yet.
 func howToOffer(kind string) string {
 	i := infos[kind]
-	mac := "in Acorn on the Mac, Settings › This Mac › Apple data"
-	ios := "in Acorn on the iPhone, Settings › Apple Data"
+	mac := "in Acorn on the Mac, Settings › Computer Use › Apple data"
+	ios := "in Acorn on the iPhone, Settings › Connections"
 	switch {
 	case i.mac && i.ios:
 		return fmt.Sprintf("No device offers %s yet. The user turns it on %s, or %s", i.name, mac, ios)

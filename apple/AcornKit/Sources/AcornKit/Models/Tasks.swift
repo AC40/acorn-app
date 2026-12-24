@@ -134,24 +134,3 @@ public struct TaskRoutine: Codable, Hashable, Sendable {
     /// The run has its own session beside the chat.
     @Lenient public var beside: Bool
 }
-
-/// `POST /api/tasks`: the user starts a task.
-public struct TaskInput: Encodable, Sendable {
-    public var botId: String
-    public var prompt: String
-    public var title: String?
-    /// Gives the task the recent chat (the server's default: true).
-    public var withChat: Bool?
-    public var attachments: [AttachmentRef]?
-    public var mentions: [Mention]?
-    public init(botId: String, prompt: String, title: String? = nil, withChat: Bool? = nil,
-                attachments: [AttachmentRef] = [], mentions: [Mention] = []) {
-        self.attachments = attachments.isEmpty ? nil : attachments
-        let known = mentions.filter { $0.kind != .unknown }
-        self.mentions = known.isEmpty ? nil : known
-        self.botId = botId
-        self.prompt = prompt
-        self.title = title
-        self.withChat = withChat
-    }
-}

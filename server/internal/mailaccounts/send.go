@@ -127,7 +127,7 @@ func (s *Service) send(ctx context.Context, call tools.Call, l letter) (tools.Re
 		return tools.Result{}, errorf("Nothing was sent. %s You can keep the text as a draft with mailbox_draft.", switchedOff(l.account.Address))
 	}
 	if l.account.Sending != domain.MailSendingOn {
-		return tools.Result{}, errorf("%s is set up for reading only, so nothing was sent. The user can set up sending in Settings › Mail. You can keep the text as a draft with mailbox_draft.", l.account.Address)
+		return tools.Result{}, errorf("%s is set up for reading only, so nothing was sent. The user can set up sending in Settings › Connections. You can keep the text as a draft with mailbox_draft.", l.account.Address)
 	}
 	l.mail.From = l.account.Address
 	l.mail.Subject = oneLine(l.mail.Subject)
@@ -296,7 +296,7 @@ func notSent(a domain.MailAccount, err error) string {
 	case errors.Is(err, mailbox.ErrSwitchedOff):
 		return switchedOff(a.Address) + " You can keep the text as a draft with mailbox_draft."
 	case errors.Is(err, mailbox.ErrSignIn):
-		return "the server for sending does not accept the sign-in. The user can check " + a.Address + " in Settings › Mail."
+		return "the server for sending does not accept the sign-in. The user can check " + a.Address + " in Settings › Connections."
 	}
 	return plainError(err)
 }

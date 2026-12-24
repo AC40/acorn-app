@@ -244,6 +244,9 @@ func (e *Engine) sideConfig(cfg *runtime.SessionConfig, sideID string) {
 		}
 		cfg.MCPServers[i].Headers = h
 	}
+	if tools.IsFront(sideID) {
+		return // see chatConfig
+	}
 	cfg.SystemPrompt += `
 ## This session
 

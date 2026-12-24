@@ -1,7 +1,17 @@
-# Report a security problem
+# Security Policy
 
-Please do not open a public issue. Use [Report a vulnerability](https://github.com/AC40/acorn-app/security/advisories/new) on GitHub. Only the maintainer sees it.
+## Reporting a Vulnerability
 
-Say which version you use (`acorn version`), what an attacker can do, and how to repeat it. Leave out real keys and private chats.
+Please do not open a public GitHub issue for security bugs.
 
-Only the newest version gets fixes. `acorn update` installs it.
+Use [GitHub Security Advisories](https://github.com/AC40/acorn-app/security/advisories/new) to report a vulnerability privately to the maintainer.
+
+When reporting, please include:
+
+- The Acorn version (`acorn version`) and platform (Linux/macOS, Mac/iPhone app)
+- What an attacker can achieve
+- Steps to reproduce (omit any real keys, tokens, or private conversations)
+
+## Supported Versions
+
+Only the latest release receives security fixes. Run `acorn update` on your server and update the Mac app via **Settings › About**.

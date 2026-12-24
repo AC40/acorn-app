@@ -131,7 +131,7 @@ struct ReadAloudButton: View {
     }
 
     var body: some View {
-        if Self.fits(item) {
+        if Self.fits(item), store.has(.voice) || center.reading == item.id {
             let mine = center.reading == item.id
             let playing = mine && center.reader.phase == .playing
             Button(playing ? "Pause Reading" : mine ? "Go On Reading" : "Read Aloud", systemImage: playing ? "pause.fill" : "speaker.wave.2") {

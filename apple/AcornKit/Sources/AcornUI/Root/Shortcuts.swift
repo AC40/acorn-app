@@ -86,8 +86,8 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case palette, searchMessages, inbox, routines, meetings, tasks, files, pages, skills, usage, connections, secrets, settings, addMail
     case joinCall, recordCall
     case nextBot, previousBot, nextUnread, back, forward
-    case pinChat, markUnread, snoozeChat, muteChat, hideChat, renameChat, duplicateBot, openWindow
-    case newBot, newGroup, quickMessage, focusMessage, attach, captureWindow, captureArea, voice, dictate, background, brain, moreEffort, lessEffort, copyAnswer, readAloud, botSettings, memory, openWork, stop
+    case pinChat, markUnread, muteChat, hideChat, renameChat, duplicateBot, openWindow
+    case newBot, newGroup, quickMessage, focusMessage, attach, captureWindow, captureArea, voice, dictate, brain, moreEffort, lessEffort, copyAnswer, readAloud, botSettings, memory, openWork, stop
     case sideQuestion, compact, freshSession
     case find, findNext, findPrevious, previousQuestion, nextQuestion, reply
     case editQueued, steerQueued, sendQueuedNow
@@ -95,6 +95,20 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case sidebar, unreadOnly, details, toolCalls, theme, textLarger, textSmaller, textNormal, reconnect, lock, shortcuts
 
     public var id: String { rawValue }
+
+    /// The part of Acorn it belongs to: with that turned off, the action is
+    /// not in the menus and its keys do nothing.
+    var feature: Feature? {
+        switch self {
+        case .routines: .routines
+        case .meetings, .joinCall, .recordCall: .meetings
+        case .tasks: .tasks
+        case .pages: .pages
+        case .skills: .skills
+        case .voice, .dictate, .readAloud: .voice
+        default: nil
+        }
+    }
 
     public var title: String {
         switch self {
@@ -130,7 +144,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .forward: "Forward"
         case .pinChat: "Pin or Unpin"
         case .markUnread: "Mark as Read or Unread"
-        case .snoozeChat: "Snooze…"
         case .muteChat: "Mute or Unmute"
         case .hideChat: "Hide or Show in List"
         case .renameChat: "Rename"
@@ -147,7 +160,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .voice: "Voice Mode"
         case .dictate: "Dictate Message"
         case .readAloud: "Read Last Answer Aloud"
-        case .background: "Run Message in Background"
         case .brain: "Change Brain…"
         case .moreEffort: "More Effort"
         case .lessEffort: "Less Effort"
@@ -211,7 +223,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .forward: KeyCombo("]", .command)
         case .pinChat: KeyCombo("p", [.command, .control])
         case .markUnread: KeyCombo("u", [.command, .control])
-        case .snoozeChat: KeyCombo("z", [.command, .control])
         case .muteChat: KeyCombo("m", [.command, .control])
         case .hideChat: KeyCombo("h", [.command, .control])
         case .renameChat: KeyCombo("e", [.command, .control])
@@ -229,7 +240,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .voice: KeyCombo("m", [.command, .shift])
         case .dictate: KeyCombo("d", [.command, .shift])
         case .readAloud: KeyCombo("l", [.command, .option])
-        case .background: KeyCombo("b", [.command, .option])
         case .brain: KeyCombo("b", [.command, .shift])
         case .moreEffort: KeyCombo("=", [.command, .option])
         case .lessEffort: KeyCombo("-", [.command, .option])
@@ -323,7 +333,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .forward: "chevron.right"
         case .pinChat: "pin.fill"
         case .markUnread: "envelope.badge.fill"
-        case .snoozeChat: "moon.zzz.fill"
         case .muteChat: "bell.slash.fill"
         case .hideChat: "eye.slash.fill"
         case .renameChat: "pencil"
@@ -340,7 +349,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .voice: "waveform"
         case .dictate: "mic.fill"
         case .readAloud: "speaker.wave.2.fill"
-        case .background: "square.stack.3d.up"
         case .brain: "brain"
         case .moreEffort: "gauge.with.dots.needle.67percent"
         case .lessEffort: "gauge.with.dots.needle.33percent"
@@ -377,7 +385,6 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .joinCall: "meeting join link zoom teams google meet notetaker"
         case .recordCall: "meeting talk microphone notes transcript start stop"
         case .tasks: "background jobs running work subagents"
-        case .background: "task job start parallel"
         case .skills: "library instructions"
         case .pages: "documents reports dashboards trackers library"
         case .usage: "tokens cost spend limits quota plan billing"
@@ -386,13 +393,12 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .memory: "remember notes knowledge"
         case .openWork: "chief of staff promises due to do"
         case .sidebar: "bot list navigation"
-        case .connections: "mcp tools servers"
-        case .secrets: "vault keys passwords"
+        case .connections: "settings mcp tools servers mail calendar"
+        case .secrets: "settings vault keys passwords"
         case .nextUnread: "unread approval waiting"
         case .back, .forward: "history previous next page"
         case .pinChat: "favorite top list"
         case .markUnread: "read later badge"
-        case .snoozeChat: "later remind quiet pause"
         case .muteChat: "notifications silence quiet"
         case .hideChat: "archive remove list"
         case .renameChat: "name title"
@@ -439,9 +445,9 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     /// True when the action only makes sense with a bot's thread open.
     public var needsBot: Bool {
         switch self {
-        case .focusMessage, .attach, .captureWindow, .captureArea, .voice, .dictate, .background, .brain, .moreEffort, .lessEffort, .copyAnswer, .readAloud, .botSettings, .memory, .stop, .details,
+        case .focusMessage, .attach, .captureWindow, .captureArea, .voice, .dictate, .brain, .moreEffort, .lessEffort, .copyAnswer, .readAloud, .botSettings, .memory, .stop, .details,
              .sideQuestion, .compact, .freshSession,
-             .pinChat, .markUnread, .snoozeChat, .muteChat, .hideChat, .renameChat, .duplicateBot, .openWindow,
+             .pinChat, .markUnread, .muteChat, .hideChat, .renameChat, .duplicateBot, .openWindow,
              .find, .findNext, .findPrevious, .previousQuestion, .nextQuestion, .reply, .editQueued, .steerQueued, .sendQueuedNow: true
         default: false
         }
@@ -566,9 +572,11 @@ extension AppModel {
     public func canPerform(_ action: AppAction) -> Bool {
         guard let store, !isOnboarding, !isLocked, !action.isApprovalKey, action.worksHere else { return false }
         if let parent, !action.staysInChatWindow { return parent.canPerform(action) }
+        // What runs already can still be stopped.
+        if let f = action.feature, !store.has(f), !(action == .recordCall && recordings.isRecording) { return false }
         switch action {
         case .back, .forward: return canGo(back: action == .back)
-        case .pinChat, .markUnread, .snoozeChat, .hideChat: return currentChat != nil && store.supportsChatList
+        case .pinChat, .markUnread, .hideChat: return currentChat != nil && store.supportsChatList
         case .muteChat, .renameChat: return currentChat != nil
         case .openWindow: return currentChat != nil && windowChat == nil
         case .duplicateBot: return selectedBot != nil && store.supportsChatList
@@ -587,7 +595,7 @@ extension AppModel {
             case .quickMessage: return !store.bots.isEmpty
             // A group's queue can only be removed from.
             case .sideQuestion, .compact, .freshSession: return false
-            case .voice, .background, .brain, .moreEffort, .lessEffort, .memory, .openWork, .editQueued, .steerQueued, .sendQueuedNow: return false
+            case .voice, .brain, .moreEffort, .lessEffort, .memory, .openWork, .editQueued, .steerQueued, .sendQueuedNow: return false
             case .newGroup: return store.bots.count >= BotGroup.minMembers
             default: return true
             }
@@ -662,16 +670,16 @@ extension AppModel {
             guard let openSettingsWindow else { return false }
             openSettingsWindow()
         case .addMail: addMailAccount()
-        case .connections: selection = .connections
-        case .secrets: selection = .secrets
+        case .connections: openSettings(.init(.connections))
+        case .secrets: openSettings(.init(.secrets))
         case .nextBot, .previousBot:
             // Bots and groups, in the sidebar's order.
             let ids = visibleChats.map(\.id)
             guard let next = Self.neighbour(of: bot?.id ?? group?.id, in: ids, by: action == .nextBot ? 1 : -1) else { return false }
             open(chat: next)
         case .nextUnread:
-            // Folded sections count; snoozed and hidden chats do not.
-            let order = chatLayout.parts.filter { $0.kind != .snoozed && $0.kind != .hidden }.flatMap(\.entries)
+            // Folded sections count; hidden chats do not.
+            let order = chatLayout.parts.filter { $0.kind != .hidden }.flatMap(\.entries)
             let waiting = store.chatsWithApprovals
             let needy = order.filter { $0.unreadCount > 0 || waiting.contains($0.id) }.map(\.id)
             if let next = Self.nextNeedy(after: bot?.id ?? group?.id, order: order.map(\.id), needy: needy) {
@@ -682,7 +690,7 @@ extension AppModel {
                 notice = Notice(text: "No bot needs you", symbol: "checkmark.circle")
             }
         case .back, .forward: return go(back: action == .back)
-        case .pinChat, .markUnread, .snoozeChat, .muteChat, .hideChat, .renameChat, .duplicateBot, .openWindow, .freshSession, .botSettings:
+        case .pinChat, .markUnread, .muteChat, .hideChat, .renameChat, .duplicateBot, .openWindow, .freshSession, .botSettings:
             return currentChat.map { perform(action, on: $0) } ?? false
         case .unreadOnly: withAnimation(Motion.gentle(Motion.standard)) { chatPrefs.unreadOnly.toggle() }
         case .newBot: showsNewBot = true
@@ -703,7 +711,6 @@ extension AppModel {
         case .voice: composerVoiceToken += 1
         case .dictate: composerDictateToken += 1
         case .readAloud: return readLastAnswer()
-        case .background: composerBackgroundToken += 1
         case .brain: showsBrainPickerFor = bot?.id
         case .sideQuestion: if let bot { if openSide == bot.id { openSide = nil } else { askSide(bot) } }
         case .compact: if let bot { compactSession(bot) }

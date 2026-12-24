@@ -69,6 +69,9 @@ type Options struct {
 	Connections ConnectionService
 	Voice       *voice.Service // nil: the voice endpoints answer not_configured
 
+	// FeatureChanged is told when the user turned a feature on or off.
+	FeatureChanged func(feature string, on bool)
+
 	DataDir string
 	// PublicURL is how browsers reach the server (OAuth callback). Optional.
 	PublicURL string
@@ -87,6 +90,8 @@ type Server struct {
 	cardMu sync.Mutex // answers to routine suggestions
 
 	glossary *voice.Glossary // names and terms; there even when voice calls are off
+
+	accessMu sync.Mutex // who may use a connection or a secret
 
 	seenMu sync.Mutex
 	seen   map[string]time.Time
@@ -242,6 +247,7 @@ func (s *Server) routes() {
 	s.device("POST /api/devices/pairing-code", s.newPairingCode)
 	s.device("PATCH /api/devices/me", s.patchMe)
 
+	s.featureRoutes()
 	s.chatListRoutes()
 	s.upkeepRoutes()
 	s.device("GET /api/bots", s.listBots)
@@ -350,6 +356,7 @@ func (s *Server) routes() {
 	s.device("PATCH /api/approval-rules/{id}", s.patchRule)
 	s.device("DELETE /api/approval-rules/{id}", s.deleteRule)
 
+	s.device("PUT /api/access", s.setAccess)
 	s.device("GET /api/secrets", s.listSecrets)
 	s.device("POST /api/secrets", s.createSecret)
 	s.device("PATCH /api/secrets/{id}", s.patchSecret)

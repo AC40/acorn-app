@@ -2,11 +2,11 @@ import SwiftUI
 
 /// Acorn's own slash commands. They run in the app; nothing is sent.
 enum AcornCommand: String, CaseIterable, Identifiable {
-    case model, effort, dictate, voice, background, side, compact, fresh, routine, stop, memory, files, settings, attach, new, help
+    case model, effort, dictate, voice, side, compact, fresh, routine, stop, memory, files, settings, attach, new, help
     var id: String { rawValue }
 
     static func named(_ name: String) -> AcornCommand? {
-        let aliases: [String: AcornCommand] = ["brain": .model, "think": .effort, "newbot": .new, "bot": .new, "cancel": .stop, "bg": .background, "task": .background, "btw": .side, "clear": .fresh, "reset": .fresh, "commands": .help]
+        let aliases: [String: AcornCommand] = ["brain": .model, "think": .effort, "newbot": .new, "bot": .new, "cancel": .stop, "btw": .side, "clear": .fresh, "reset": .fresh, "commands": .help]
         return AcornCommand(rawValue: name.lowercased()) ?? aliases[name.lowercased()]
     }
 
@@ -16,7 +16,6 @@ enum AcornCommand: String, CaseIterable, Identifiable {
         case .effort: return "Set how hard \(bot.name) thinks"
         case .voice: return "Talk with \(bot.name)"
         case .dictate: return "Speak instead of typing"
-        case .background: return "Start a task beside this chat"
         case .side: return "Ask without disturbing the chat"
         case .compact: return "Make room in \(bot.name)'s session"
         case .fresh: return "Start with an empty session"
@@ -37,7 +36,6 @@ enum AcornCommand: String, CaseIterable, Identifiable {
         case .model: return "model"
         case .effort: return "level"
         case .routine: return "what and when"
-        case .background: return "what to do"
         case .side: return "question"
         default: return nil
         }
@@ -50,7 +48,6 @@ enum AcornCommand: String, CaseIterable, Identifiable {
         case .voice: return "waveform"
         case .dictate: return "mic.fill"
         case .routine: return "clock.arrow.circlepath"
-        case .background: return "square.stack.3d.up.fill"
         case .side: return AppAction.sideQuestion.symbol
         case .compact: return AppAction.compact.symbol
         case .fresh: return AppAction.freshSession.symbol
@@ -66,7 +63,7 @@ enum AcornCommand: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .model, .effort, .background, .fresh: return AcornColor.accent
+        case .model, .effort, .fresh: return AcornColor.accent
         case .voice, .dictate, .compact: return AcornColor.plum
         case .routine, .side: return AcornColor.sky
         case .stop: return AcornColor.rust
@@ -138,10 +135,11 @@ struct SuggestionBuilder {
         if group != nil, ![.stop, .files, .attach, .dictate, .new, .help].contains(c) { return false }
         if inTask, ![.stop, .files, .attach, .dictate].contains(c) { return false }
         switch c {
-        case .background: return store.tasksSupported
         case .side, .compact, .fresh: return store.turnsSupported
         case .stop: return bot.status.state.isBusy
-        case .voice: return voiceAvailable
+        case .voice: return voiceAvailable && store.has(.voice)
+        case .dictate: return store.has(.voice)
+        case .routine: return store.has(.routines)
         case .effort: return BrainLevel(brain: bot.brain, models: store.models(for: bot.brain)) != nil
         default: return true
         }
@@ -197,7 +195,8 @@ struct SuggestionBuilder {
     }
 
     private func skills(_ q: String) -> [Suggestion] {
-        sorted(store.skills.compactMap { s in
+        guard store.has(.skills) else { return [] }
+        return sorted(store.skills.compactMap { s in
             guard let score = FuzzyMatch.score(q, s.name) else { return nil }
             return Suggestion(id: "skill:" + s.name, title: "$" + s.name, subtitle: s.description,
                               icon: .symbol("sparkles", AcornColor.moss), action: .skill(s.name), score: score)
@@ -228,7 +227,7 @@ struct SuggestionBuilder {
                               // Files near the top of a folder come first when nothing is typed.
                               score: s * 10 - rel.filter { $0 == "/" }.count)
         }
-        let routines = store.routines.compactMap { r -> Suggestion? in
+        let routines = (store.has(.routines) ? store.routines : []).compactMap { r -> Suggestion? in
             guard let s = FuzzyMatch.score(q, r.name) else { return nil }
             let owner = r.botId == bot.id ? nil : store.bot(r.botId)?.name
             return Suggestion(id: "routine:" + r.id, title: r.name, subtitle: [owner, r.scheduleText].compactMap { $0 }.joined(separator: " · "),
@@ -240,7 +239,7 @@ struct SuggestionBuilder {
             return Suggestion(id: "connection:" + c.id, title: c.name, subtitle: c.tools.isEmpty ? c.status.label : "\(c.tools.count) tools",
                               icon: .connection(c), action: .mention(Mention(kind: .connection, id: c.id, label: c.name)), score: s)
         }
-        let skills = store.skills.compactMap { s -> Suggestion? in
+        let skills = (store.has(.skills) ? store.skills : []).compactMap { s -> Suggestion? in
             guard let score = FuzzyMatch.score(q, s.name) else { return nil }
             return Suggestion(id: "skill:" + s.name, title: s.name, subtitle: s.description, icon: .symbol("sparkles", AcornColor.moss),
                               action: .mention(Mention(kind: .skill, id: s.name, label: s.name)), score: score)
@@ -321,6 +320,7 @@ struct SuggestionBuilder {
         case .command:
             return ("No command named “/\(q)”", bot.brain.kind == .acp ? "Return sends it to the agent as typed." : "Return sends it as a message.")
         case .skill:
+            if !store.has(.skills) { return ("Skills are off", "Turn them on in Settings › Overview.") }
             if store.skills.isEmpty { return ("No skills yet", "Add one in Skills, in the Library.") }
             return ("No skill named “$\(q)”", nil)
         case .mention:
