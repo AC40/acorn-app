@@ -63,6 +63,9 @@ struct PagesTests {
         let noHead = PageSandbox.wrap("<html><body><header>H</header></body></html>")
         #expect(noHead.hasPrefix("<html><head><meta http-equiv=\"Content-Security-Policy\""))
         #expect(noHead.contains("<header>H</header>"))
+        // The phone's style comes after the policy and before the page's own.
+        let phone = PageSandbox.wrap(PageSandbox.withHead("<head><style>table{max-width:none}</style></head>", PageSandbox.narrowStyle))
+        #expect(phone.hasPrefix("<head>" + PageSandbox.meta + PageSandbox.narrowStyle + "<style>table{max-width:none}"))
         let bare = PageSandbox.wrap("<p>Hi</p>")
         #expect(bare.hasPrefix("<head><meta http-equiv=\"Content-Security-Policy\"") && bare.hasSuffix("</head><p>Hi</p>"))
         let upper = PageSandbox.wrap("<HTML><HEAD id=x>\n</HEAD></HTML>")

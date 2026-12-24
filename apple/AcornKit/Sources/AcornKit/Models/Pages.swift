@@ -193,6 +193,29 @@ public enum PageSandbox {
     /// applies before any script or style of the page.
     public static func wrap(_ html: String) -> String { insertInHead(html, meta) }
 
+    /// For a phone: a picture wider than the screen
+    /// becomes as narrow as the screen, and long words break, so the text
+    /// wraps. The page's own rules win. See also `narrowTables`.
+    public static let narrowStyle = "<style>body{overflow-wrap:break-word}img,video,canvas,svg[viewBox]{max-width:100%}"
+        + "img,video,canvas{height:auto}pre{white-space:pre-wrap}</style>"
+
+    /// Run when the page is there: a table that is too wide (a width of its
+    /// own, a long address in a cell) takes the width of the page and breaks
+    /// its words, if it then fits. One with many columns stays as it is, and
+    /// the page scrolls to the side.
+    public static let narrowTables = """
+    for (const t of document.querySelectorAll('table')) {
+      const wide = () => t.getBoundingClientRect().right > Math.min(document.documentElement.clientWidth, screen.width) + 1;
+      if (!wide()) continue;
+      const all = [t, ...t.querySelectorAll('td,th')], before = all.map(e => e.style.cssText);
+      for (const e of all) {
+        if (e === t) { e.style.width = '100%'; continue; }
+        e.style.overflowWrap = 'anywhere'; e.style.minWidth = '5em';
+      }
+      if (wide()) all.forEach((e, i) => { e.style.cssText = before[i]; });
+    }
+    """
+
     /// The page with a style of the app's before its own (the page's own rules win).
     public static func withHead(_ html: String, _ markup: String) -> String { insertInHead(html, markup) }
 

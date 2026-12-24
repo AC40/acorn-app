@@ -85,6 +85,9 @@ struct PageWebView {
                     ready = true
                 }
                 if !first, let y = try? await web.evaluateJavaScript("window.scrollY") as? Double { pendingScroll = y }
+                #if os(iOS)
+                let html = PageSandbox.withHead(html, PageSandbox.narrowStyle)
+                #endif
                 web.loadHTMLString(PageSandbox.wrap(html), baseURL: nil)
             }
         }
@@ -101,6 +104,9 @@ struct PageWebView {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            #if os(iOS)
+            webView.evaluateJavaScript(PageSandbox.narrowTables)
+            #endif
             if let y = pendingScroll {
                 pendingScroll = nil
                 webView.evaluateJavaScript("window.scrollTo(0, \(y))")

@@ -783,9 +783,23 @@ public struct ThreadView: View {
 
     private func jumpButton(_ thread: ThreadStore) -> some View {
         let new = pinned ? 0 : thread.unseenCount
-        return JumpButton(shows: showsJump || new > 0, new: new) { Task { await jump(thread) } } onQuestion: { by in
+        let shows = showsJump || new > 0
+        return JumpButton(shows: shows, new: new) { Task { await jump(thread) } } onQuestion: { by in
             Task { await goToQuestion(by, thread) }
         }
+        #if os(iOS)
+        // No margin to stand in: the text fades out above the button, so no
+        // line is cut by it.
+        .background(alignment: .bottom) {
+            CanvasFade(stops: [.init(color: AcornColor.canvas.opacity(0), location: 0), .init(color: AcornColor.canvas.opacity(0.94), location: 0.4), .init(color: AcornColor.canvas.opacity(0.94), location: 1)])
+                .padding(.top, -26)
+                // On under the message field, to where that one's own fade is solid.
+                .padding(.bottom, -28)
+                .opacity(shows ? 1 : 0)
+                .animation(Motion.gentle(Motion.quick), value: shows)
+                .allowsHitTesting(false)
+        }
+        #endif
     }
 }
 

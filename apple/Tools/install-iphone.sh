@@ -25,7 +25,7 @@ remote="acorn-build/apps-install" # shared with install-mac.sh
 
 phone="${ACORN_IPHONE:-}"
 if [ -z "$phone" ]; then
-  found="$(ssh "$mac" "xcrun devicectl list devices 2>/dev/null" | grep -E "iPhone" | grep -E "available|connected" | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' || true)"
+  found="$(ssh "$mac" "xcrun devicectl list devices 2>/dev/null" | grep -E "iPhone" | grep -wE "available|connected" | grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' || true)"
   [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { echo "Need exactly one reachable iPhone; set ACORN_IPHONE. Found: ${found:-none}" >&2; exit 1; }
   phone="$found"
 fi

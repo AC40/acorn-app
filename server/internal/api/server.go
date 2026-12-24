@@ -37,7 +37,7 @@ import (
 )
 
 // Version is the server version (set at build time with -ldflags).
-var Version = "0.2.0-dev"
+var Version = "0.3.0-dev"
 
 // Options wires the API to the services.
 type Options struct {

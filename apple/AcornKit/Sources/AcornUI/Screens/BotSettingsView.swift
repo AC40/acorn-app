@@ -677,7 +677,12 @@ public struct MemoryListView: View {
             let list = try await store.api.memories(bot: botId, query: query)
             memories = list.sorted { ($0.pinned ? 0 : 1, $0.kind == .core ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $1.kind == .core ? 0 : 1, $0.updatedAt) }
             error = nil
-        } catch { self.error = AcornError.from(error) }
+        } catch {
+            let e = AcornError.from(error)
+            // Another bot or another search took its place, and loads now.
+            if e.code == "cancelled" { return }
+            self.error = e
+        }
         loading = false
         await loadReach()
     }

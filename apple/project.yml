@@ -21,7 +21,7 @@ settings:
     # The team that signs. To build Acorn yourself, put your own here.
     DEVELOPMENT_TEAM: 6JVD287K7S
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.2.0"
+    MARKETING_VERSION: "0.3.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
