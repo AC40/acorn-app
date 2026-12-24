@@ -87,7 +87,9 @@ func (k KindState) usable() bool {
 type Report struct {
 	// Awake is false when the app went to the background on an iPhone: it is
 	// still connected for some seconds but cannot answer. Missing = true.
-	Awake *bool                `json:"awake,omitempty"`
+	Awake *bool `json:"awake,omitempty"`
+	// Away is true when nobody is at the Mac. It can still answer.
+	Away  bool                 `json:"away,omitempty"`
 	Kinds map[string]KindState `json:"kinds"`
 }
 
@@ -162,7 +164,7 @@ func (s *Service) HandleStatus(ctx context.Context, deviceID string, data json.R
 	if json.Unmarshal(data, &in) != nil {
 		return
 	}
-	clean := Report{Awake: in.Awake, Kinds: map[string]KindState{}}
+	clean := Report{Awake: in.Awake, Away: in.Away, Kinds: map[string]KindState{}}
 	for _, k := range Kinds {
 		if st, ok := in.Kinds[k]; ok {
 			clean.Kinds[k] = st
@@ -218,6 +220,29 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		ov.Bots[bot] = inOrder(kinds)
 	}
 	return ov, nil
+}
+
+// AppOnline reports whether an Acorn app is connected where the user can see
+// it: not in the background of an iPhone, not on a Mac nobody is at. Command-line devices do not count.
+func (s *Service) AppOnline(ctx context.Context) bool {
+	devs, err := s.Store.Devices(ctx)
+	if err != nil {
+		return false
+	}
+	reports, _ := s.Store.AppleReports(ctx)
+	for _, d := range devs {
+		if d.Platform == domain.PlatformCLI || !s.Presence.Online(d.ID) {
+			continue
+		}
+		var rep Report // a device that did not report counts as awake
+		if i := slices.IndexFunc(reports, func(r store.AppleReport) bool { return r.DeviceID == d.ID }); i >= 0 {
+			_ = json.Unmarshal(reports[i].Report, &rep)
+		}
+		if rep.awake() && !rep.Away {
+			return true
+		}
+	}
+	return false
 }
 
 // Grants returns the kinds one bot may use.

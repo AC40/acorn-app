@@ -687,6 +687,19 @@ type AgentInfo struct {
 	Featured    bool         `json:"featured"`
 	Models      []ModelInfo  `json:"models"`
 	LastError   *string      `json:"lastError"`
+	// Version is the newest version; bots run on InstalledVersion.
+	InstalledVersion string `json:"installedVersion"`
+	UpdateAvailable  bool   `json:"updateAvailable"`
+	Updating         bool   `json:"updating"`
+	// UpdateError says why the last update did not work; the agent goes on
+	// with the version it has.
+	UpdateError *string `json:"updateError"`
+}
+
+// AgentSettings is what holds for all agents.
+type AgentSettings struct {
+	// AutoUpdate installs a new version a day after it came out.
+	AutoUpdate bool `json:"autoUpdate"`
 }
 
 // AuthMethod is a sign-in method of an agent.
@@ -769,6 +782,17 @@ type Provider struct {
 type BrainsResponse struct {
 	Agents    []AgentInfo    `json:"agents"`
 	Providers []ProviderInfo `json:"providers"`
+	// Favorites are the models the user marked, in the order they did it.
+	// A model of an agent that is gone stays in the list.
+	Favorites []FavoriteModel `json:"favorites"`
+}
+
+// FavoriteModel names a model of an agent ("acp") or a provider ("api").
+type FavoriteModel struct {
+	Kind     string `json:"kind"`
+	AgentID  string `json:"agentId,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model"`
 }
 
 // Login flow states.

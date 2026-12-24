@@ -123,6 +123,10 @@ type Decider struct {
 // 105 of 105 lines right, median 0.16 s. GPT-6 Luna: 82 of 91, 0.53 s.
 const deciderModel = "typesafe/jev-1.14"
 
+// FollowsTalk tells whether a bot that listens quietly can hear whom a line
+// is for. If not, each line needs its name.
+func (s *Service) FollowsTalk(ctx context.Context) bool { return s.decider(ctx) != nil }
+
 // decider returns the decision model there is a key for (nil: none).
 func (s *Service) decider(ctx context.Context) *Decider {
 	base, key := s.talkerKey(ctx, domain.ProviderOpenRouter)

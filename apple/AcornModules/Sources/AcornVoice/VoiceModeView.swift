@@ -99,6 +99,7 @@ public struct VoiceModeView: View {
         .preferredColorScheme(.dark)
         .animation(frozenTime == nil ? .smooth(duration: 0.35) : nil, value: session.state)
         .animation(frozenTime == nil ? .smooth(duration: 0.35) : nil, value: session.error)
+        .animation(frozenTime == nil ? .smooth(duration: 0.5) : nil, value: atRest)
         #if os(macOS)
         .focusable()
         .focusEffectDisabled()
@@ -141,7 +142,7 @@ public struct VoiceModeView: View {
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
             StatusPill(text: statusText, color: statusColor,
-                       pulsing: session.state == .listening && !session.isMuted && session.inputMode != .nameOnly && frozenTime == nil)
+                       pulsing: session.state == .listening && !session.isMuted && !atRest && frozenTime == nil)
         }
         .accessibilityElement(children: .combine)
     }
@@ -152,8 +153,8 @@ public struct VoiceModeView: View {
                            motion: frozenTime == nil ? .lively : .still)
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: maxSize, maxHeight: maxSize)
-            .saturation(session.isMuted || session.state == .idle ? 0.35 : 1)
-            .opacity(session.state == .preparing ? 0.75 : 1)
+            .saturation(session.isMuted || session.state == .idle ? 0.35 : atRest ? 0.6 : 1)
+            .opacity(session.state == .preparing || atRest ? 0.75 : 1)
             .contentShape(Circle().scale(0.7))
             .onTapGesture { session.interrupt() }
             .accessibilityLabel("\(botName), \(statusText)")
@@ -193,7 +194,7 @@ public struct VoiceModeView: View {
             case .listening:
                 if !session.partialTranscript.isEmpty {
                     // What it only overhears stays small.
-                    userLine(session.partialTranscript, dim: false, large: session.inputMode != .nameOnly)
+                    userLine(session.partialTranscript, dim: false, large: !atRest)
                 } else if let activity = session.statusDetail {
                     activityLine(activity)
                 } else {
@@ -322,7 +323,13 @@ public struct VoiceModeView: View {
 
     // MARK: Text
 
+    /// Only by name, and nobody has called: the bot hears, but it stays out of the talk.
+    private var atRest: Bool {
+        session.inputMode == .nameOnly && !session.inConversation && session.state == .listening
+    }
+
     private var figure: TangramState {
+        if atRest { return .idle }
         switch session.state {
         case .idle, .preparing: return .idle
         case .listening: return .listening
@@ -340,7 +347,7 @@ public struct VoiceModeView: View {
             if session.isTalking { return "Listening" }
             switch session.inputMode {
             case .handsFree: return "Listening"
-            case .nameOnly: return "Only by name"
+            case .nameOnly: return atRest ? "Only by name" : "Listening"
             case .pushToTalk: return "Ready"
             }
         case .thinking: return "Thinking"
@@ -350,6 +357,7 @@ public struct VoiceModeView: View {
 
     private var statusColor: Color {
         if session.isMuted { return .orange }
+        if atRest { return .white.opacity(0.5) }
         switch session.state {
         case .listening: return Color(red: 0.36, green: 0.9, blue: 0.6)
         case .thinking: return colors[1]
@@ -367,8 +375,8 @@ public struct VoiceModeView: View {
             return "Hold the button while you talk."
             #endif
         }
-        if session.inputMode == .nameOnly { return "Say “\(botName)” when you want an answer." }
-        return "Go ahead, I'm listening."
+        if atRest { return session.nameEachTime ? "Say “\(botName)” each time you want an answer." : "Say “\(botName)” to start talking." }
+        return session.inputMode == .nameOnly ? "Go ahead, no name needed." : "Go ahead, I'm listening."
     }
 
     private func end() {
@@ -619,11 +627,11 @@ public extension VoiceSession {
     static func preview(state: State, partialTranscript: String = "", replyText: String = "",
                         turns: [VoiceTurn] = [], inputLevel: Double = 0, outputLevel: Double = 0,
                         inputMode: InputMode = .handsFree, isMuted: Bool = false, isTalking: Bool = false,
-                        error: VoiceError? = nil, statusDetail: String? = nil) -> VoiceSession {
+                        error: VoiceError? = nil, statusDetail: String? = nil, inConversation: Bool = false, nameEachTime: Bool = false) -> VoiceSession {
         let s = VoiceSession(connection: .offline, inputMode: inputMode)
         s.applyPreview(state: state, partialTranscript: partialTranscript, replyText: replyText, turns: turns,
                        inputLevel: inputLevel, outputLevel: outputLevel, isMuted: isMuted, isTalking: isTalking,
-                       error: error, statusDetail: statusDetail)
+                       error: error, statusDetail: statusDetail, inConversation: inConversation, nameEachTime: nameEachTime)
         return s
     }
 }

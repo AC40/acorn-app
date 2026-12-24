@@ -133,8 +133,11 @@ func TestBinaryInstallChecksum(t *testing.T) {
 	s, _ := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), HTTPClient: srv.Client()})
 	a := RegistryAgent{ID: "bin-agent", Name: "Bin", Version: "1.0"}
 	good := BinaryTarget{Archive: srv.URL + "/a.tar.gz", Cmd: "./pkg/agent", Args: []string{"acp"}, Sha256: hex.EncodeToString(sum[:])}
-	in, err := s.installBinary(context.Background(), a, good, s.agentDir(a.ID), nil)
+	in, err := s.installBinary(context.Background(), a, good, filepath.Join(s.agentDir(a.ID), "v-1.0"), nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.writeInstall(*in); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := s.readInstall("bin-agent"); !ok || got.Command != in.Command || got.Args[0] != "acp" {
@@ -142,7 +145,7 @@ func TestBinaryInstallChecksum(t *testing.T) {
 	}
 	bad := good
 	bad.Sha256 = strings.Repeat("0", 64)
-	_, err = s.installBinary(context.Background(), a, bad, s.agentDir(a.ID), nil)
+	_, err = s.installBinary(context.Background(), a, bad, filepath.Join(s.agentDir(a.ID), "v-1.0-2"), nil)
 	var e *Error
 	if !asErr(err, &e) || e.Code != "checksum_mismatch" {
 		t.Fatalf("got %v", err)

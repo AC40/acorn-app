@@ -122,6 +122,7 @@ public enum ServerEvent: Hashable, Sendable {
     /// Something was deleted, restored or removed for good.
     case deletedChanged
     case agentUpdated(AgentInfo)
+    case favoriteModelsUpdated([FavoriteModel])
     case loginUpdated(LoginFlow)
     case connectionUpdated(Connection)
     case channelUpdated(Channel)
@@ -204,6 +205,7 @@ public struct EventEnvelope: Decodable, Sendable {
         case "chat_list.updated": event = .chatListUpdated(try d(ChatList.self))
         case "deleted.changed": event = .deletedChanged
         case "agent.updated": event = .agentUpdated(try d(AgentInfo.self))
+        case "favorite_models.updated": event = .favoriteModelsUpdated(try d(FavoritesAnswer.self).favorites)
         case "login.updated": event = .loginUpdated(try d(LoginFlow.self))
         case "connection.updated": event = .connectionUpdated(try d(Connection.self))
         case "channel.updated": event = .channelUpdated(try d(Channel.self))

@@ -107,6 +107,9 @@ type Config struct {
 	// BrainReady says whether the user has set a brain up (the agent is
 	// installed and signed in, the provider has a key). Optional.
 	BrainReady func(ctx context.Context, b runtime.Brain) bool
+	// BrainVersion names the installed version of an agent. When it changes,
+	// a live session is opened again before its next turn. Optional.
+	BrainVersion func(b runtime.Brain) string
 	// SourceName names an agent ("acp") or provider ("api") the engine does
 	// not know by itself. Optional.
 	SourceName func(ctx context.Context, kind, id string) string

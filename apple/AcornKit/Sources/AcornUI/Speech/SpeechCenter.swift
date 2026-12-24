@@ -187,6 +187,9 @@ public final class SpeechCenter {
         return info
     }
 
+    /// What this server last said about calls (nil: nothing yet).
+    func status(_ store: AcornStore) -> VoiceStatus.State? { server == store.account.id ? info?.status.state : nil }
+
     /// New from the server or from the settings.
     func set(_ i: VoiceInfo) {
         if info?.status != i.status { refused = nil }

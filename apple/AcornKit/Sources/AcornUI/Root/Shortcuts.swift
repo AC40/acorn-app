@@ -92,7 +92,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     case find, findNext, findPrevious, previousQuestion, nextQuestion, reply
     case editQueued, steerQueued, sendQueuedNow
     case approve, allowAlways, deny, denyWithNote
-    case sidebar, unreadOnly, details, toolCalls, theme, textLarger, textSmaller, textNormal, reconnect, lock, shortcuts
+    case sidebar, unreadOnly, details, toolCalls, theme, textLarger, textSmaller, textNormal, reconnect, lock, shortcuts, feedback
 
     public var id: String { rawValue }
 
@@ -185,6 +185,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reconnect: "Reconnect"
         case .lock: "Lock Acorn"
         case .shortcuts: "Keyboard Shortcuts"
+        case .feedback: "Send Feedback…"
         }
     }
 
@@ -267,6 +268,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reconnect: KeyCombo("r", .command)
         case .lock: KeyCombo("l", [.command, .shift])
         case .shortcuts: KeyCombo("/", .command)
+        case .feedback: KeyCombo("b", [.command, .option])
         }
     }
 
@@ -374,6 +376,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reconnect: "arrow.clockwise"
         case .lock: "lock"
         case .shortcuts: "keyboard"
+        case .feedback: "bubble.left.and.exclamationmark.bubble.right.fill"
         }
     }
 
@@ -430,6 +433,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .reconnect: "refresh reload"
         case .lock: "hide password touch id privacy"
         case .shortcuts: "keys help"
+        case .feedback: "help support contact bug problem report idea wish"
         case .searchMessages: "find history text conversation"
         case .find: "search text messages"
         case .findNext, .findPrevious: "search match"
@@ -570,6 +574,8 @@ extension AppModel {
 
     /// True when the action can run now. The menus and the palette use it.
     public func canPerform(_ action: AppAction) -> Bool {
+        // Also without a server: the first setup is where people get stuck.
+        if action == .feedback { return !isLocked }
         guard let store, !isOnboarding, !isLocked, !action.isApprovalKey, action.worksHere else { return false }
         if let parent, !action.staysInChatWindow { return parent.canPerform(action) }
         // What runs already can still be stopped.
@@ -617,6 +623,24 @@ extension AppModel {
     /// to whatever else wants it.
     @discardableResult
     public func perform(_ action: AppAction) -> Bool {
+        if action == .feedback {
+            guard canPerform(action) else { return false }
+            #if os(macOS)
+            if store != nil, !isOnboarding, !root.showsFeedback {
+                Task {
+                    // The command palette is gone from the window by then.
+                    try? await Task.sleep(for: .milliseconds(60))
+                    root.feedbackWindow = WindowPicture.take()
+                    root.showMainWindow?()
+                    root.showsFeedback = true
+                }
+                return true
+            }
+            #endif
+            root.showMainWindow?()
+            root.showsFeedback = true
+            return true
+        }
         guard let store, canPerform(action) else { return false }
         if let parent, !action.staysInChatWindow {
             parent.showMainWindow?()
@@ -768,6 +792,7 @@ extension AppModel {
         case .reconnect:
             store.reconnectNow()
             notice = Notice(text: "Reconnecting", symbol: action.symbol)
+        case .feedback: return false // done above
         case .shortcuts: showsShortcuts = true
         }
         return true

@@ -110,7 +110,8 @@ func (e *Engine) sessionConfig(ctx context.Context, bot domain.Bot, resumeID, gr
 }
 
 // sessionKey sums up what a session is opened with besides the brain: name,
-// role, instructions, abilities and attached connections. When it changes, the
+// role, instructions, abilities, attached connections and the version of the
+// agent. When it changes, the
 // actor reopens the session so the brain sees its new tools and prompt.
 func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string) string {
 	h := sha256.New()
@@ -134,6 +135,9 @@ func (e *Engine) sessionKey(ctx context.Context, bot domain.Bot, groupID string)
 	}
 	if off := features.Off(ctx, e.Store); len(off) > 0 {
 		fmt.Fprintln(h, "off", off) // tools and prompt lines are missing
+	}
+	if e.cfg.BrainVersion != nil {
+		fmt.Fprintln(h, "brain", e.cfg.BrainVersion(bot.Brain))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

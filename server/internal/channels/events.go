@@ -3,7 +3,6 @@ package channels
 import (
 	"context"
 	"encoding/json"
-	"html"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +44,7 @@ type turnEvent struct {
 	Trigger     string `json:"trigger"`
 	Status      string `json:"status"`
 	InputItemID string `json:"inputItemId"`
+	ForUser     *bool  `json:"forUser"` // missing = true
 }
 
 const botGone = "The bot this channel delivered to was deleted. Pick another bot."
@@ -143,10 +143,13 @@ func (s *Service) turnStarted(ctx context.Context, t turnEvent) {
 	if _, err := s.Store.TaskByThread(ctx, t.ThreadID); err == nil {
 		return // a background task: the bot reports what came out
 	}
-	it, src := s.sourceOf(ctx, t.InputItemID)
+	_, src := s.sourceOf(ctx, t.InputItemID)
+	// Answers to what the user wrote in the app. What a routine has for the
+	// user is a notification; the rest is not meant for them.
+	toUser := src == nil && (t.Trigger == "user" || t.Trigger == "task_results") && (t.ForUser == nil || *t.ForUser)
 	for _, r := range chans {
 		origin := src != nil && src.Kind == domain.SourceTelegram && src.ChannelID == r.ID
-		if !origin && !r.Telegram.MirrorAll {
+		if !origin && !(toUser && r.Telegram.MirrorAll) {
 			continue
 		}
 		chats := r.Telegram.chatIDs()
@@ -161,30 +164,6 @@ func (s *Service) turnStarted(ctx context.Context, t turnEvent) {
 		c, err := s.tgClientFor(ctx, r)
 		if err != nil {
 			continue
-		}
-		if !origin {
-			// Mirror: show what started the turn.
-			var head string
-			switch {
-			case t.Trigger == "user" && it.ID != "":
-				who := "You in Acorn"
-				if src != nil {
-					who = "Via " + src.Kind
-					if src.Kind == domain.SourceEmail {
-						who = "Email from " + src.From + " — " + src.Subject
-					}
-				}
-				head = "<b>" + html.EscapeString(who) + ":</b>\n" + html.EscapeString(domain.Truncate(domain.Deref(it.Text), 3500))
-			case t.Trigger == "routine" && it.ID != "":
-				head = "<i>Routine: " + html.EscapeString(domain.Deref(it.Author.Name)) + "</i>"
-			}
-			if head != "" {
-				go func(c *tgClient, chats []int64) {
-					for _, ch := range chats {
-						_, _ = c.sendMessage(ctx, ch, head, true, nil, 0)
-					}
-				}(c, chats)
-			}
 		}
 		tctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		turn := &tgTurn{channelID: r.ID, chats: chats, origin: origin, stop: cancel}
@@ -220,6 +199,11 @@ func (s *Service) turnCompleted(ctx context.Context, t turnEvent) {
 		if err != nil {
 			continue
 		}
+		online := s.AppOnline(ctx)
+		if online && !tt.origin {
+			continue // the app shows it
+		}
+		c = c.quiet(online)
 		out := text
 		switch {
 		case t.Status == "cancelled" && tt.origin:
@@ -283,7 +267,8 @@ func (s *Service) turnError(ctx context.Context, t turnEvent) string {
 }
 
 // approvalRequested sends a card to the Telegram channels of the bot when
-// the turn came from Telegram, or when the channel sends every approval.
+// the turn came from Telegram, or when the channel sends every approval and
+// no app is online.
 func (s *Service) approvalRequested(ctx context.Context, ar domain.ApprovalRequest) {
 	chans := s.tgChannelsFor(ar.BotID)
 	var src *domain.MessageSource
@@ -301,23 +286,24 @@ func (s *Service) approvalRequested(ctx context.Context, ar domain.ApprovalReque
 	}
 	for _, r := range chans {
 		origin := src != nil && src.Kind == domain.SourceTelegram && src.ChannelID == r.ID
-		if !origin && !r.Telegram.SendApprovals {
+		if !origin && (!r.Telegram.SendApprovals || s.AppOnline(ctx)) {
 			continue
 		}
 		s.sendApprovalCard(ctx, r, ar, task)
 	}
 }
 
-// notification sends notify_user and routine notifications to Telegram.
+// notification sends notify_user and routine notifications to Telegram
+// while no app is there to show them.
 func (s *Service) notification(ctx context.Context, n domain.Notification) {
+	if s.AppOnline(ctx) {
+		return
+	}
 	for _, r := range s.tgChannelsFor("") {
 		t := r.Telegram
 		// A note without a bot comes from Acorn itself (a full disk).
 		if !t.SendNotifications || (n.BotID != "" && r.BotID != n.BotID && !t.NotifyAllBots) {
 			continue
-		}
-		if t.MirrorAll && r.BotID == n.BotID && n.ItemID != nil {
-			continue // a routine result; the mirrored answer already went out
 		}
 		c, err := s.tgClientFor(ctx, r)
 		if err != nil {

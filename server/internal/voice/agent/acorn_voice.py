@@ -418,13 +418,13 @@ async def entrypoint(ctx: JobContext) -> None:
 
     settings = cfg["settings"]
     key = cfg["elevenLabsKey"]
-    language = settings.get("language") or NOT_GIVEN
+    language, second = settings.get("language") or NOT_GIVEN, settings.get("secondLanguage") or ""
     vad = ctx.proc.userdata.get("vad") or silero.VAD.load(min_silence_duration=TUNE["vad_silence"])
 
     await ctx.connect()
     status = Status(ctx.room)
     mode = {"value": "name_only" if settings.get("answer") == "name" else "hands_free"}
-    status.set(activity="", error="", mode=mode["value"])
+    status.set(activity="", error="", mode=mode["value"], open="")
 
     bot_name = cfg.get("botName") or "the bot"
     # The lab puts a stand-in for ElevenLabs here.
@@ -438,6 +438,8 @@ async def entrypoint(ctx: JobContext) -> None:
         commit_strategy=TUNE["stt"],
         **({"eager_end_of_turn_threshold": TUNE["eager"], "vad": vad} if TUNE["stt"] == "turn_prediction" else {}),
         language_code=language,
+        # Without these a short or unclear word can come out in any language.
+        **({"secondary_languages": [second]} if second else {}),
         tag_audio_events=False,
         # Names Scribe should know.
         keyterms=cfg.get("keyterms") or [w for w in ["Acorn", bot_name[:20]] if w],
@@ -453,7 +455,7 @@ async def entrypoint(ctx: JobContext) -> None:
         **where,
         voice_id=settings["voiceId"],
         model=settings.get("model") or "eleven_flash_v2_5",
-        language=language,
+        language=NOT_GIVEN if second else language,
         voice_settings=elevenlabs.VoiceSettings(
             stability=0.5, similarity_boost=0.75, speed=max(0.8, min(1.2, float(settings.get("speed") or 1)))
         ),
@@ -526,6 +528,9 @@ async def entrypoint(ctx: JobContext) -> None:
         else:
             keep(acorn.post("/log", {"role": role, "text": text.strip(), "interrupted": False}))
 
+    agent.on_open = lambda on: status.set(open="1" if on else "")
+    if not agent.called.ask:  # each line needs the name: the app says so
+        status.set(open="never")
     asks = Asks(acorn, lambda: session, talker._floor if talker else asyncio.Lock(), note=note, log=log, talks=talker is not None)
     agent.asks = asks
 
@@ -585,6 +590,8 @@ async def entrypoint(ctx: JobContext) -> None:
         if ev.new_state == "speaking":
             asks.user_started()
             agent.user_began()
+        if ev.old_state == "speaking":
+            agent.user_ended()
 
     @session.on("metrics_collected")
     def _on_metrics(ev: Any) -> None:

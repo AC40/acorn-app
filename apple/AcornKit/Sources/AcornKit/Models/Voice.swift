@@ -7,11 +7,16 @@ public struct VoiceInfo: Codable, Hashable, Sendable {
     @Lenient public var models: [VoiceModel]
     /// Fast models that can do the talking.
     @Lenient public var talkers: [VoiceTalker]
-    public init(status: VoiceStatus, settings: VoiceSettings, models: [VoiceModel] = [], talkers: [VoiceTalker] = []) {
+    /// A bot that listens quietly can tell whom a line is for, so one call by
+    /// name starts a conversation. If not (no OpenRouter key), each line needs
+    /// its name. Missing on older servers.
+    public var followsTalk: Bool?
+    public init(status: VoiceStatus, settings: VoiceSettings, models: [VoiceModel] = [], talkers: [VoiceTalker] = [], followsTalk: Bool? = nil) {
         self.status = status
         self.settings = settings
         self.models = models
         self.talkers = talkers
+        self.followsTalk = followsTalk
     }
 }
 
@@ -41,6 +46,8 @@ public struct VoiceSettings: Codable, Hashable, Sendable {
     public var model: String
     /// Language code ("" = detect).
     public var language: String?
+    /// Spoken as well ("" = none). Missing on older servers.
+    public var secondLanguage: String?
     public var speed: Double
     public var interruptions: Bool
     /// Who talks: a `VoiceTalker` id, "" (the best one with a key) or
@@ -61,18 +68,20 @@ public struct VoiceSettingsPatch: Encodable, Sendable {
     public var voiceName: String?
     public var model: String?
     public var language: String?
+    public var secondLanguage: String?
     public var speed: Double?
     public var interruptions: Bool?
     public var talker: String?
     public var answer: String?
     public var callWords: [String]?
     public init(voiceId: String? = nil, voiceName: String? = nil, model: String? = nil, language: String? = nil,
-                speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil,
+                secondLanguage: String? = nil, speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil,
                 answer: String? = nil, callWords: [String]? = nil) {
         self.voiceId = voiceId
         self.voiceName = voiceName
         self.model = model
         self.language = language
+        self.secondLanguage = secondLanguage
         self.speed = speed
         self.interruptions = interruptions
         self.talker = talker

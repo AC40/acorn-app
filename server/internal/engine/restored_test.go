@@ -21,7 +21,8 @@ import (
 // backup; its card can still be used.
 func TestPlannedWorkRestsAfterABackup(t *testing.T) {
 	dir := t.TempDir()
-	script, _ := mailThenFail(quotaError(time.Now().Add(time.Second)))
+	back := time.Now().Add(4 * time.Second) // enough time to plan it, on a slow machine too
+	script, _ := mailThenFail(quotaError(back))
 	s := startSrv(t, dir, script, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	s.say(b, "work")
@@ -46,7 +47,7 @@ func TestPlannedWorkRestsAfterABackup(t *testing.T) {
 		return fakeruntime.Echo(ctx, r, req)
 	}, nil, nil)
 	defer s.stop()
-	time.Sleep(1300 * time.Millisecond)
+	time.Sleep(time.Until(back) + 500*time.Millisecond)
 	if n.Load() != 0 {
 		t.Fatal("old work went on after the restore")
 	}

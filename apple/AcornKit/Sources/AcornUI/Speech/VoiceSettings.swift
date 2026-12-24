@@ -14,10 +14,10 @@ struct VoiceSettingsView: View {
             DictationSettings(center: center)
             ReadingSettings(center: center)
             VoiceTermsGroup(center: center)
-            SettingsGroup("Calls", footer: "Calls hear you and speak with ElevenLabs. The key stays on the server. A bot can have a voice of its own in its settings.") {
+            SettingsGroup("Calls", footer: "Calls hear you and speak with ElevenLabs, for about 30 cents an hour. The key stays on the server. A bot can have a voice of its own in its settings.") {
                 ProviderRow(name: "ElevenLabs", kind: .elevenlabs, provider: elevenLabs) { editingKey = true }
                 if let p = elevenLabs, p.configured {
-                    VoiceSettingsRows(keyToken: "\(p.keyHint ?? "")|\(p.lastError ?? "")")
+                    VoiceSettingsRows(keyToken: "\(p.keyHint ?? "")|\(p.lastError ?? "")|\(openRouter?.keyHint ?? "")")
                 }
             }
             BotsWithOwn(what: .voice)
@@ -27,6 +27,7 @@ struct VoiceSettingsView: View {
         .onDisappear { center.stopSample() }
     }
 
+    private var openRouter: ProviderInfo? { store.providers.first { $0.id == "openrouter" } }
     private var elevenLabs: ProviderInfo? { store.providers.first { $0.id == "elevenlabs" } }
 }
 

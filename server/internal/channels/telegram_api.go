@@ -16,6 +16,15 @@ type tgClient struct {
 	http  *http.Client
 	base  string // https://api.telegram.org
 	token string
+	// silent messages arrive without a sound or a banner.
+	silent bool
+}
+
+// quiet returns a client whose messages arrive silently when on is set.
+func (c *tgClient) quiet(on bool) *tgClient {
+	q := *c
+	q.silent = on
+	return &q
 }
 
 // tgError is an error answer of the Bot API.
@@ -192,6 +201,9 @@ func (c *tgClient) getUpdates(ctx context.Context, offset int64) ([]tgUpdate, er
 // sendMessage sends text (HTML when html is set) and returns the message id.
 func (c *tgClient) sendMessage(ctx context.Context, chatID int64, text string, html bool, kb *tgKeyboard, replyTo int64) (int64, error) {
 	p := map[string]any{"chat_id": chatID, "text": text, "link_preview_options": map[string]any{"is_disabled": true}}
+	if c.silent {
+		p["disable_notification"] = true
+	}
 	if html {
 		p["parse_mode"] = "HTML"
 	}

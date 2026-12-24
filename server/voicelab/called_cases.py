@@ -112,7 +112,8 @@ H = [
     ("Mara", ["user: Mara, kommst du heute Abend?"], "Mara, wann muss ich morgen los?", YES),
 ]
 
-# The first words after a question of the bot, without its name: are they the answer?
+# The first words after a question of the bot, without its name: are they the
+# answer? These and G are asked in open_bench.py.
 F = [
     (["user: Pac, book a table for tonight.", "Pac: For how many?"], "Two.", YES),
     (["user: Pac, book a table for tonight.", "Pac: For how many?"], "Uh, let's say four, maybe five.", YES),

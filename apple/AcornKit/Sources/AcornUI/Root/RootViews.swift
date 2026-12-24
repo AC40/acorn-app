@@ -21,6 +21,7 @@ public struct AcornRootView: View {
                     .environment(store)
             }
         }
+        .sheet(isPresented: Bindable(app).showsFeedback) { FeedbackSheet().environment(app) }
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
         #if os(iOS)
@@ -114,6 +115,15 @@ public struct MacMainView: View {
     /// width in a window tiled to half a screen. It comes back when there is
     /// room again, unless the reader hid it.
     private static let sidebarFitsFrom: CGFloat = 900
+    /// The reader can still open the sidebar in a narrower window. Both columns
+    /// then share it: the two minimums together are never more than the
+    /// smallest window (640), or the split view slides out of it at both sides.
+    nonisolated static let sidebarMinWidth: CGFloat = 220
+    nonisolated static let pageMinWidth: CGFloat = 400
+    /// The system's distance around the sidebar's glass, on top of its width.
+    nonisolated static let sidebarMargin: CGFloat = 8
+    /// The widest sidebar that leaves the page its minimum.
+    nonisolated static func sidebarMaxWidth(window: CGFloat) -> CGFloat { min(340, max(sidebarMinWidth, window - pageMinWidth - sidebarMargin)) }
     private var showsPanel: Bool { app.panel != nil ? taskFits : app.showsInspector && hasDetails && inspectorFits }
     @State private var panelEcho = PanelEcho()
     @State private var sidebarAutoHidden = false
@@ -132,7 +142,8 @@ public struct MacMainView: View {
             } else {
                 NavigationSplitView(columnVisibility: $columns) {
                     Sidebar()
-                        .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
+                        .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: min(260, Self.sidebarMaxWidth(window: windowWidth)),
+                                                        max: Self.sidebarMaxWidth(window: windowWidth))
                 } detail: {
                     MainChrome {
                         detail
@@ -141,7 +152,7 @@ public struct MacMainView: View {
                     // page that wants more would push the sidebar out of the
                     // window. The same for the height: the whole window, with
                     // its sidebar, slid up under the title bar.
-                    .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: Self.pageMinWidth, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -381,6 +392,10 @@ public struct MacMainView: View {
         // Each page has its own large title; the same name again in the
         // toolbar was noise. The window keeps it for the Window menu.
         .toolbar(removing: .title)
+        // The page takes the room there is. The inspector's split view adds
+        // the sidebar's width to a page's own minimum; in a narrow window that
+        // was more than the column, and the page stood off its middle.
+        .frame(minWidth: 0, maxWidth: .infinity)
         // One inspector for the window, not one per bot: its width and state
         // stay put when you move between bots.
         // A background task opens in its place.

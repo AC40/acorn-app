@@ -95,7 +95,8 @@ func (s *Server) voiceInfo(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"status": v.Status(r.Context()), "settings": set, "models": voice.Models, "talkers": v.TalkerChoices(r.Context())})
+	writeJSON(w, 200, map[string]any{"status": v.Status(r.Context()), "settings": set, "models": voice.Models, "talkers": v.TalkerChoices(r.Context()),
+		"followsTalk": v.FollowsTalk(r.Context())})
 	return nil
 }
 

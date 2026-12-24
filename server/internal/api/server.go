@@ -93,6 +93,8 @@ type Server struct {
 
 	accessMu sync.Mutex // who may use a connection or a secret
 
+	favoritesMu sync.Mutex // the list of favorite models
+
 	seenMu sync.Mutex
 	seen   map[string]time.Time
 }
@@ -294,6 +296,11 @@ func (s *Server) routes() {
 
 	s.device("GET /api/agents", s.listAgents)
 	s.device("POST /api/agents/{id}/install", s.installAgent)
+	s.device("POST /api/agents/{id}/update", s.updateAgent)
+	s.device("POST /api/agents/check-updates", s.checkAgentUpdates)
+	s.device("GET /api/agent-settings", s.getAgentSettings)
+	s.device("PUT /api/agent-settings", s.putAgentSettings)
+	s.device("PUT /api/favorite-models", s.putFavoriteModel)
 	s.device("POST /api/agents/{id}/login", s.startLogin)
 	s.device("POST /api/agents/{id}/logout", s.logout)
 	s.device("DELETE /api/agents/{id}", s.uninstallAgent)

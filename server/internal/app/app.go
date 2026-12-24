@@ -341,7 +341,7 @@ func New(ctx context.Context, o Options) (*App, error) {
 	a.Trash.DropMeeting, a.Trash.MeetingBack = a.Meetings.Drop, a.Meetings.Restored
 	a.Backups = a.newBackups()
 	a.Channels = channels.New(channels.Deps{Store: st, Bus: a.Bus, Engine: a.Engine, Approvals: a.Approvals, Files: a.Files,
-		Log: o.Log, TelegramURL: o.TelegramURL})
+		Log: o.Log, TelegramURL: o.TelegramURL, AppOnline: a.Apple.AppOnline})
 	a.Tools = acorntools.New(acorntools.Deps{Store: st, Memory: a.Memory, Bots: a.Bots, Messenger: a.Engine,
 		Routines: a.Routines, Apps: a.Apps, Notify: a.Notify, Approvals: a.Approvals, Computer: a.Computer, Files: a.Files, Skills: a.Skills,
 		Threads: a.Writer, Usage: a.Usage, Limits: a.Limits, Groups: a.Engine, Pages: a.Pages, Tasks: a.Engine, Sessions: a.Engine,
@@ -457,6 +457,8 @@ func (a *App) buildFull(o *Options, ecfg *engine.Config) error {
 			AcornBin:       filepath.Join(BinDir(o.DataDir), "acorn"),
 			Hosted:         o.Hosted,
 			OnAgentUpdated: func(info agents.AgentInfo) { a.Bus.Publish(events.TypeAgentUpdated, convert[domain.AgentInfo](info)) },
+			AutoUpdate:     func(ctx context.Context) bool { return api.AgentSettings(ctx, a.Store).AutoUpdate },
+			OnUpdated:      func(id string) { a.brainBack("acp", id) },
 			OnLoginUpdated: func(f agents.LoginFlow) {
 				if f.State == agents.LoginSucceeded {
 					a.brainBack("acp", f.AgentID)
@@ -515,6 +517,7 @@ func (a *App) Start(ctx context.Context) error {
 	}
 	if a.AgentSvc != nil {
 		go a.AgentSvc.CheckInstalled(ctx)
+		go a.AgentSvc.RunUpdates(ctx)
 	}
 	return nil
 }

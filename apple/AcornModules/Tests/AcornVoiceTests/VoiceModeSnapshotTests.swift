@@ -49,6 +49,8 @@ struct VoiceModeSnapshotTests {
                                               turns: turns, outputLevel: 0.7), phone, colors, 7),
             ("voice-ptt-phone", .preview(state: .listening, inputLevel: 0.2, inputMode: .pushToTalk), phone, teal, 42),
             ("voice-name-phone", .preview(state: .listening, inputMode: .nameOnly), phone, colors, 7),
+            ("voice-name-each-phone", .preview(state: .listening, inputMode: .nameOnly, nameEachTime: true), phone, colors, 7),
+            ("voice-name-talks-phone", .preview(state: .listening, inputMode: .nameOnly, inConversation: true), phone, colors, 7),
             ("voice-name-overhears-mac", .preview(state: .listening, partialTranscript: "And then the printer was gone, so we took the old one", inputLevel: 0.4, inputMode: .nameOnly), mac, teal, 42),
             ("voice-muted-phone", .preview(state: .listening, isMuted: true), phone, teal, 42),
             ("voice-error-phone", .preview(state: .idle, error: .microphoneDenied), phone, colors, 7),

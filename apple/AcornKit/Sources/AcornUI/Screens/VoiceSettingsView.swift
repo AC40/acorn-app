@@ -15,6 +15,7 @@ struct VoiceSettingsRows: View {
     @State private var speed: Double = 1
     @State private var error: AcornError?
     @State private var editingWords = false
+    @State private var addingKey = false
     private let center = SpeechCenter.shared
 
     struct Language: Hashable {
@@ -48,6 +49,7 @@ struct VoiceSettingsRows: View {
             }
         }
         .task(id: keyToken) { await load() }
+        .sheet(isPresented: $addingKey) { ProviderKeySheet(id: "openrouter", kind: .openrouter, existing: store.providers.first { $0.id == "openrouter" }) }
     }
 
     // MARK: Rows
@@ -101,15 +103,16 @@ struct VoiceSettingsRows: View {
             .accessibilityIdentifier("settings.voice.model")
         }
         talkerRow(info)
-        answerRows(info.settings)
+        answerRows(info)
         RowDivider()
-        SettingsRow(title: "Language", subtitle: "What you speak. Detect works for most people.") {
+        SettingsRow(title: "Language", subtitle: "What you speak. If it hears the wrong language, pick yours.") {
             ChoicePicker("Language", value: languageName(info.settings.language ?? ""), selection: Binding(get: { info.settings.language ?? "" },
                                                   set: { save(VoiceSettingsPatch(language: $0)) })) {
                 ForEach(languageChoices(current: info.settings.language ?? ""), id: \.code) { l in Text(l.name).tag(l.code) }
             }
             .accessibilityIdentifier("settings.voice.language")
         }
+        secondLanguageRow(info.settings)
         RowDivider()
         SettingsRow(title: "Speed", subtitle: String(format: "%.2f×", speed)) {
             Slider(value: $speed, in: 0.8...1.2, step: 0.05) { editing in
@@ -128,6 +131,22 @@ struct VoiceSettingsRows: View {
         }
     }
 
+    /// With two languages recognition listens for these and no other.
+    @ViewBuilder
+    private func secondLanguageRow(_ s: VoiceSettings) -> some View {
+        if let second = s.secondLanguage, let first = s.language, !first.isEmpty {
+            RowDivider()
+            SettingsRow(title: "Second language", subtitle: "Bots listen for these two languages and no other.") {
+                ChoicePicker("Second language", value: second.isEmpty ? "None" : languageName(second),
+                             selection: Binding(get: { second }, set: { save(VoiceSettingsPatch(secondLanguage: $0)) })) {
+                    Text("None").tag("")
+                    ForEach(languageChoices(current: second).filter { !$0.code.isEmpty && $0.code != first }, id: \.code) { l in Text(l.name).tag(l.code) }
+                }
+                .accessibilityIdentifier("settings.voice.secondLanguage")
+            }
+        }
+    }
+
     /// Who does the talking. Servers without talkers do not send any.
     @ViewBuilder
     private func talkerRow(_ info: VoiceInfo) -> some View {
@@ -136,7 +155,9 @@ struct VoiceSettingsRows: View {
             RowDivider()
             if usable.isEmpty {
                 SettingsRow(title: "Quick replies",
-                            subtitle: "Add an OpenRouter or OpenAI key in Agents. Then a fast model talks and your bot works in the background.")
+                            subtitle: "With an OpenRouter key, a fast model talks and your bot works in the background. Without one, each answer takes several seconds.") {
+                    Button("Add Key…") { addingKey = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add the OpenRouter key")
+                }
             } else {
                 SettingsRow(title: "Who talks", subtitle: talkerSubtitle(info)) {
                     ChoicePicker("Who talks", value: talkerName(info, usable), selection: Binding(get: { talkerChoice(info) },
@@ -153,12 +174,14 @@ struct VoiceSettingsRows: View {
 
     /// When a bot answers, and what it answers to. Older servers do not send these.
     @ViewBuilder
-    private func answerRows(_ s: VoiceSettings) -> some View {
+    private func answerRows(_ voice: VoiceInfo) -> some View {
+        let s = voice.settings
         if let answer = s.answer {
             let byName = answer == VoiceSettings.answerName
             RowDivider()
             SettingsRow(title: "When a bot answers",
-                        subtitle: byName ? "It hears what you say to others and answers when you call it. You can change this during a call."
+                        subtitle: byName ? (voice.followsTalk == false ? "Say its name each time. What you say to others, it only hears."
+                                                                       : "Say its name to start talking. When you turn to somebody else, it only listens again.")
                                          : "To listen quietly, tell the bot, or use the button on the right during a call.") {
                 ChoicePicker("When a bot answers", value: byName ? "Only by name" : "Always", selection: Binding(get: { byName ? VoiceSettings.answerName : VoiceSettings.answerAll },
                                                      set: { save(VoiceSettingsPatch(answer: $0)) })) {
@@ -166,6 +189,13 @@ struct VoiceSettingsRows: View {
                     Text("Only by name").tag(VoiceSettings.answerName)
                 }
                 .accessibilityIdentifier("settings.voice.answer")
+            }
+            // Without any key for a fast model, "Quick replies" offers this one.
+            if byName, voice.followsTalk == false, voice.talkers.contains(where: \.available) {
+                RowDivider()
+                SettingsRow(title: "Talk without the name", subtitle: "With an OpenRouter key, one call by name starts a conversation.") {
+                    Button("Add Key…") { addingKey = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add the OpenRouter key")
+                }
             }
             RowDivider()
             Button { editingWords = true } label: {

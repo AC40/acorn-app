@@ -16,7 +16,12 @@ struct AcornMacApp: App {
         // System notifications while the app runs (Settings › Notifications).
         // Started in applicationWillFinishLaunching; not in unit tests.
         if !MacAppDelegate.isTesting {
-            app.appleData = AppleDataController.system()
+            let appleData = AppleDataController.system()
+            app.appleData = appleData
+            // Nobody at this Mac: bots reach the user in Telegram instead.
+            let inUse = MacInUse(appleData)
+            inUse.start()
+            MacAppDelegate.inUse = inUse
             app.recordings.recorder = AppRecorder()
             let notifier = LocalNotifier(app: app)
             notifier.focusedBotId = { [weak app] in MacAppDelegate.focusedBotId(app) }
@@ -31,6 +36,7 @@ struct AcornMacApp: App {
                 QuickMessageCenter.shared.start(app: app)
                 // A new version, and the iPhone app this Mac installed.
                 AppUpdate.shared.start()
+                UsageNumbers.shared.start()
                 PhoneSetup.shared.keepFresh()
             }
         }
@@ -100,6 +106,7 @@ struct AcornMacApp: App {
 /// reliably on macOS, so the app delegate takes them.
 final class MacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var app: AppModel?
+    static var inUse: MacInUse?
 
     static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 

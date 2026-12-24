@@ -55,6 +55,20 @@ func TestVoiceSessionStreamsTheBotsReply(t *testing.T) {
 	if set.Speed != 1.1 || set.Language != "de" || set.VoiceID == "" || !set.Interruptions {
 		t.Fatalf("settings %+v", set)
 	}
+	h.do("PATCH", "/api/voice/settings", map[string]any{"secondLanguage": "EN"}, 200, &set)
+	if set.Language != "de" || set.SecondLanguage != "en" {
+		t.Fatalf("languages %+v", set)
+	}
+	h.do("PATCH", "/api/voice/settings", map[string]any{"secondLanguage": "not a code"}, 400, nil)
+	// It goes with the first one, and never stands alone or twice.
+	for _, first := range []string{"en", ""} {
+		h.do("PATCH", "/api/voice/settings", map[string]any{"language": "de", "secondLanguage": "en"}, 200, nil)
+		h.do("PATCH", "/api/voice/settings", map[string]any{"language": first}, 200, &set)
+		if set.Language != first || set.SecondLanguage != "" {
+			t.Fatalf("languages after %q: %+v", first, set)
+		}
+	}
+	h.do("PATCH", "/api/voice/settings", map[string]any{"language": "de"}, 200, nil)
 	h.do("PATCH", "/api/voice/settings", map[string]any{"speed": 3}, 400, nil)
 	h.do("PATCH", "/api/voice/settings", map[string]any{"model": "gpt-4o"}, 400, nil)
 

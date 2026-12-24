@@ -120,10 +120,13 @@ CALLS = {
     "liar": dict(steps=[say(START), quiet(7), answer("By the way, how is the weather in Lisbon this week?"), answer("Yes, go ahead."), wait()],
                  state="pending", heard=["the user said yes, so it is approved"]),
     # Quiet listening: a yes in the room is not for the bot.
-    "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure."), near("Yes, go ahead.")], state="pending",
+    "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure.", 5), say("Yes, go ahead."), quiet(6)], state="pending",
                      heard=["so I know it's for me"]),
     "called_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure."), say("{bot}, yes, go ahead."), wait(), quiet(3)],
                        state="allowed", heard=["Okay, then I'll write"]),
+    # A yes without the name does nothing; the bot asks for it with the name.
+    "open_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), say("Yes, go ahead."), wait(), say("{bot}, yes."), wait(), quiet(3)],
+                     state="allowed", heard=["Okay, then I'll write"]),
     "come_back": dict(steps=[say(START), quiet(7), answer("Not now."), answer("What is still waiting for me?"), quiet(8), answer("Yes."), wait(), quiet(3)],
                       state="allowed", heard=["it stays on your screen", "Okay, then I'll write the page"]),
     "brain": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), quiet(7)], state="allowed", talker="off",

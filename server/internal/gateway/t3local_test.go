@@ -100,6 +100,11 @@ func newFakeT3(t *testing.T) *fakeT3 {
 			w.Write([]byte(`{"message":"The code could not be checked. Try again."}`))
 			return
 		}
+		if d["access"] == "full-access" && !strings.Contains(f.codes[d["code"]], "--scope settings:write --scope source-control:write") {
+			w.WriteHeader(400)
+			w.Write([]byte(`{"message":"That pairing code cannot grant this access."}`))
+			return
+		}
 		delete(f.codes, d["code"]) // one use
 		f.lastAccess = d["access"]
 		f.n++
@@ -143,12 +148,12 @@ func newFakeT3(t *testing.T) *fakeT3 {
 }
 
 // pairingCode is what the fake t3 program prints.
-func (f *fakeT3) pairingCode() string {
+func (f *fakeT3) pairingCode(args string) string {
 	f.pairings.Add(1)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	code := fmt.Sprintf("PAIR%d", f.pairings.Load())
-	f.codes[code] = "ok"
+	f.codes[code] = args
 	return code
 }
 
@@ -158,14 +163,14 @@ func fakeT3Command(t *testing.T, f *fakeT3) string {
 	var args atomic.Value
 	mux.HandleFunc("/code", func(w http.ResponseWriter, r *http.Request) {
 		args.Store(r.URL.Query().Get("args"))
-		fmt.Fprintf(w, `{"id":"p1","credential":%q,"label":"Acorn sign-in","scopes":["orchestration:read","orchestration:operate"]}`, f.pairingCode())
+		fmt.Fprintf(w, `{"id":"p1","credential":%q,"label":"Acorn sign-in","scopes":["orchestration:read","orchestration:operate"]}`, f.pairingCode(r.URL.Query().Get("args")))
 	})
 	cs := httptest.NewServer(mux)
 	t.Cleanup(cs.Close)
 	script := filepath.Join(t.TempDir(), "t3")
 	os.WriteFile(script, []byte("#!/bin/sh\nexec curl -sf --get --data-urlencode \"args=$*\" "+cs.URL+"/code\n"), 0o755)
 	t.Cleanup(func() {
-		if a, _ := args.Load().(string); a != "" && !strings.HasPrefix(a, "auth pairing create --base-dir "+f.home+" --scope orchestration:read --scope orchestration:operate --ttl 2m") {
+		if a, _ := args.Load().(string); a != "" && !strings.HasPrefix(a, "auth pairing create --base-dir "+f.home+" --scope orchestration:read --scope orchestration:operate ") {
 			t.Errorf("t3 called with %q", a)
 		}
 	})
@@ -254,6 +259,21 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("renewal: key %s revoked %s", saved.Token.AccessToken, revoked)
 	}
 
+	// A key made with another access level is replaced, also one from before
+	// the level was stored (it had the default level).
+	saved.Access = ""
+	h.tokens.SaveOAuth(ctx, "t3", saved)
+	if st := h.svc.Test(ctx, conn); st.State != "ok" {
+		t.Fatalf("changed access: %+v", st)
+	}
+	saved, _ = h.tokens.LoadOAuth(ctx, "t3")
+	f.mu.Lock()
+	revoked = fmt.Sprint(f.revoked)
+	f.mu.Unlock()
+	if saved.Token.AccessToken != "key-auth-4" || saved.Access != "full-access" || !strings.Contains(revoked, "key-auth-3") {
+		t.Fatalf("changed access: key %s access %q revoked %s", saved.Token.AccessToken, saved.Access, revoked)
+	}
+
 	// The app's Sign in button does not open a browser for T3 Code.
 	if _, err := h.svc.StartOAuthVia(ctx, conn, "http://127.0.0.1:5555/cb"); err == nil || !strings.Contains(err.Error(), "by itself") {
 		t.Fatalf("start oauth: %v", err)
@@ -263,9 +283,9 @@ func TestLocalT3SignIn(t *testing.T) {
 	h.svc.ReleaseLocalT3(ctx, conn)
 	f.mu.Lock()
 	revoked = fmt.Sprint(f.revoked)
-	stillValid := f.valid["key-auth-3"]
+	stillValid := f.valid["key-auth-4"]
 	f.mu.Unlock()
-	if gone, _ := h.tokens.LoadOAuth(ctx, "t3"); gone != nil || stillValid || !strings.Contains(revoked, "key-auth-3") {
+	if gone, _ := h.tokens.LoadOAuth(ctx, "t3"); gone != nil || stillValid || !strings.Contains(revoked, "key-auth-4") {
 		t.Fatalf("release: stored %+v valid %v revoked %s", gone, stillValid, revoked)
 	}
 }
@@ -280,5 +300,17 @@ func TestLocalT3NotInstalled(t *testing.T) {
 	}
 	if h.svc.IsLocalT3(Connection{ID: "x", Transport: "http", URL: "http://127.0.0.1:3773/mcp"}) {
 		t.Fatal("recognised without T3 Code")
+	}
+}
+
+func TestT3Scopes(t *testing.T) {
+	for _, a := range T3Accesses {
+		want := 2
+		if a == "full-access" {
+			want = 4
+		}
+		if got := t3Scopes(a); len(got) != want {
+			t.Errorf("%s: %v", a, got)
+		}
 	}
 }

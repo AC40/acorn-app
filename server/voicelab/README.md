@@ -36,7 +36,10 @@ export LAB_OPENROUTER_KEY_FILE=… LAB_ELEVENLABS_KEY_FILE=…
   bot that something is done when it is not.
 
 The scenarios are in `scenarios.py`. The name `quiet` runs the nine calls in
-which the bot listens quietly and answers only when it is called.
+which the bot listens quietly and answers only when it is called, and `open`
+the seven longer ones in which it is called once and the user then talks with
+it without its name while somebody else is in the room (`--parallel 4`; the
+longest takes over a minute).
 
 `--free` and `approvals.py` need the package `piper-tts` and three voices from
 huggingface.co/rhasspy/piper-voices in `~/.cache/acorn-voicelab/piper`:
@@ -48,15 +51,24 @@ huggingface.co/rhasspy/piper-voices in `~/.cache/acorn-voicelab/piper`:
 ```sh
 python server/voicelab/lines.py --model openai/gpt-6-luna --repeat 2 --budget 5    # how the bot words things
 python server/voicelab/called_bench.py --model typesafe/jev-1.14                   # is the bot meant?
+python server/voicelab/open_bench.py                                               # does the user still talk to it?
+python server/voicelab/memory_bench.py --talk talk.json                            # what does it know after hours of listening?
 ```
+
+`memory_bench.py` lets a model write two and a half hours of family talk once
+(about one cent), then asks the bot after 30 and after 150 minutes. Read the
+lines marked LOOK; the check is only a search for words. With
+`LAB_LONG_TALK=talk.json`, `lab.py long` plays the first half hour of that talk
+in real time in one call.
 
 `lines.py` gives the talking model one moment of a call at a time ("check the
 T3 threads") and marks what it would say: does it announce its steps, does it
 start the work, is it short and natural. `called_bench.py` measures the
-decision model on 128 lines (`called_cases.py`): called, only talked about,
-answers to the bot's own question, and sentences that go on after a pause. `--model none` measures the rule that is
-used without a model. Keep the held-out cases (`H`) out of the wording of the
-question, or they measure nothing.
+decision model on 99 lines with the bot's name (`called_cases.py`): called, or
+only talked about. `--model none` measures the rule that is used without a
+model. `open_bench.py` does the same for an open conversation (`open_cases.py`):
+is a line without the name still for the bot? Keep the held-out cases (`H`, and
+`K2` with `--held`) out of the wording of the questions, or they measure nothing.
 
 ```sh
 LAB_ELEVENLABS_KEY_FILE=… python server/voicelab/names_bench.py --names Pac,Acorn --out heard.json

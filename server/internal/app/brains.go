@@ -13,6 +13,12 @@ import (
 // they are called, and when a used-up plan starts again.
 func (a *App) brainConfig(c *engine.Config) {
 	c.BrainReady = a.brainReady
+	c.BrainVersion = func(b domain.Brain) string {
+		if b.Kind != "acp" || a.AgentSvc == nil {
+			return ""
+		}
+		return a.AgentSvc.InstalledVersion(b.AgentID)
+	}
 	c.SourceName = func(ctx context.Context, kind, id string) string {
 		if a.Usage.Name == nil {
 			return ""

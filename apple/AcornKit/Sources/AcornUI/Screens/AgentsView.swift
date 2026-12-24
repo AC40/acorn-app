@@ -37,6 +37,7 @@ public struct AgentsAndKeysView: View {
                     .buttonStyle(.acornRow)
                 }
             }
+            AgentUpdatesGroup()
             if showAll {
                 SearchField("Search agents", text: $query)
                     .transition(.reveal)
@@ -59,6 +60,7 @@ public struct AgentsAndKeysView: View {
         .task {
             await store.refreshAgents()
             await store.loadTurnSettings()
+            await store.loadAgentSettings()
         }
         .sheet(item: $signingIn) { agent in AgentSignInSheet(agent: agent) }
         .sheet(item: $editingProvider) { req in ProviderKeySheet(id: req.id, kind: req.kind, existing: req.existing) }
@@ -85,6 +87,76 @@ public struct AgentsAndKeysView: View {
     }
 }
 
+/// How many agents have a newer version, on the row of the page.
+struct AgentUpdatesBadge: View {
+    @Environment(AcornStore.self) private var store
+    var body: some View {
+        let n = store.agentUpdates.count
+        CountBadge(n, .quiet).accessibilityLabel(n == 1 ? "1 update available" : "\(n) updates available").accessibilityHidden(n == 0)
+    }
+}
+
+/// New versions of the installed agents.
+struct AgentUpdatesGroup: View {
+    @Environment(AcornStore.self) private var store
+    @State private var checking = false
+    @State private var error: AcornError?
+
+    var body: some View {
+        if let settings = store.agentSettings, store.agents.contains(where: \.installed) {
+            let updates = store.agentUpdates, waiting = updates.filter { !$0.updating }
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsGroup("Updates", footer: "A new version is tried before bots get it. A bot that is working finishes on the old one.") {
+                    SettingsRow(title: Self.title(updates), subtitle: updates.isEmpty ? nil : updates.map(\.name).joined(separator: ", ")) {
+                        if checking || (waiting.isEmpty && !updates.isEmpty) {
+                            ProgressView().controlSize(.small)
+                        } else if updates.isEmpty {
+                            Button("Check Now", action: check).buttonStyle(.acornSecondary(small: true)).fixedSize()
+                                .accessibilityIdentifier("agents.check")
+                        } else {
+                            Button(waiting.count == 1 ? "Update" : "Update All", action: updateAll).buttonStyle(.acornPrimary(small: true)).fixedSize()
+                                .accessibilityIdentifier("agents.updateAll")
+                        }
+                    }
+                    RowDivider(inset: 12)
+                    Toggle(isOn: Binding(get: { settings.autoUpdate }, set: { on in run { try await store.saveAgentSettings(.init(autoUpdate: on)) } })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Update agents automatically").font(.acornBody).foregroundStyle(AcornColor.ink)
+                            Text("One day after a new version comes out").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.switch).tint(AcornColor.moss)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .settingsMark("Update agents automatically")
+                    .accessibilityIdentifier("agents.autoUpdate")
+                }
+                if let error { ErrorMessageView(error) }
+            }
+            .animation(Motion.quick, value: updates.map(\.id))
+        }
+    }
+
+    static func title(_ updates: [AgentInfo]) -> String {
+        if updates.isEmpty { return "All agents are up to date" }
+        let running = updates.filter(\.updating).count
+        if running == updates.count { return running == 1 ? "Updating 1 agent…" : "Updating \(running) agents…" }
+        return updates.count == 1 ? "1 update available" : "\(updates.count) updates available"
+    }
+
+    private func check() {
+        checking = true
+        run { defer { checking = false }; try await store.checkAgentUpdates() }
+    }
+
+    private func updateAll() { run { try await store.updateAllAgents() } }
+
+    private func run(_ work: @escaping () async throws -> Void) {
+        error = nil
+        Task { do { try await work() } catch { self.error = AcornError.from(error) } }
+    }
+}
+
 struct AgentRow: View {
     var agent: AgentInfo
     var signIn: () -> Void
@@ -108,18 +180,27 @@ struct AgentRow: View {
                 action.fixedSize()
             }
             if let error { ErrorMessageView(error) }
-            else if let e = agent.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
+            else if let e = agent.updateError, !agent.updating {
+                Text("Still on \(agent.installedVersion ?? "the old version"). \(e)").font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(3)
+            } else if let e = agent.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
     }
 
     private var name: some View { Text(agent.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink) }
     @ViewBuilder private var version: some View {
-        if !agent.version.isEmpty { Text(agent.version).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
+        if !versionText.isEmpty { Text(versionText).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle) }
+    }
+
+    /// The version bots run on, and the newer one there is.
+    var versionText: String {
+        guard agent.installed, let own = agent.installedVersion, !own.isEmpty else { return agent.version }
+        return agent.updateAvailable ? "\(own) → \(agent.version)" : own
     }
 
     var status: String {
         if agent.installing { return "Installing…" }
+        if agent.updating { return "Updating to \(agent.version)…" }
         if !agent.installed { return agent.description.isEmpty ? "Not installed" : agent.description }
         if agent.ready { return "Ready · \(agent.models.count) model\(agent.models.count == 1 ? "" : "s")" }
         if agent.auth == .required { return "Sign in to use" }
@@ -133,7 +214,7 @@ struct AgentRow: View {
     }
 
     @ViewBuilder var action: some View {
-        if agent.installing {
+        if agent.installing || agent.updating {
             ProgressView().controlSize(.small)
         } else if !agent.installed {
             Button("Install") {
@@ -144,6 +225,15 @@ struct AgentRow: View {
             HStack(spacing: 8) {
                 if agent.auth != .ok {
                     Button("Sign In…", action: signIn).buttonStyle(.acornPrimary(small: true))
+                }
+                if agent.updateAvailable {
+                    Button("Update") {
+                        error = nil
+                        Task { do { try await store.updateAgent(agent.id) } catch { self.error = AcornError.from(error) } }
+                    }
+                    .buttonStyle(.acornSecondary(small: true))
+                    .accessibilityLabel("Update \(agent.name)")
+                    .accessibilityIdentifier("agents.update.\(agent.id)")
                 }
                 Menu {
                     if agent.auth == .ok {

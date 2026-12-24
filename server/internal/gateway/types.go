@@ -168,6 +168,9 @@ type OAuthState struct {
 	// Local is "t3-local" for keys the gateway got from T3 Code on this
 	// machine by itself (see t3local.go).
 	Local string `json:"local,omitempty"`
+	// Access is the T3 Code access level a local key was made with. Empty
+	// (keys from before it was stored) means T3DefaultAccess.
+	Access string `json:"access,omitempty"`
 }
 
 // Status is the health of a connection, in words a person can read.

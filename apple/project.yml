@@ -27,6 +27,10 @@ settings:
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_PREVIEWS: YES
+    # The TelemetryDeck app for the anonymous numbers (docs/PRIVACY.md).
+    # Empty: this build has none and does not ask. The releases set them.
+    ACORN_TELEMETRY_APP: ""
+    ACORN_TELEMETRY_NAMESPACE: ""
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
 
 packages:
@@ -157,6 +161,8 @@ targets:
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         NSHumanReadableCopyright: "© 2026 Acorn"
         AcornAppGroup: $(ACORN_APP_GROUP)
+        AcornTelemetryApp: $(ACORN_TELEMETRY_APP)
+        AcornTelemetryNamespace: $(ACORN_TELEMETRY_NAMESPACE)
         CFBundleURLTypes:
           - CFBundleURLName: app.acorn.link
             CFBundleURLSchemes: [acorn]
@@ -254,6 +260,8 @@ targets:
         NSLocationWhenInUseUsageDescription: Bots you choose can ask where you are while Acorn is open.
         AcornHealth: $(ACORN_HEALTH)
         AcornAppGroup: $(ACORN_APP_GROUP)
+        AcornTelemetryApp: $(ACORN_TELEMETRY_APP)
+        AcornTelemetryNamespace: $(ACORN_TELEMETRY_NAMESPACE)
         AcornKeychainGroup: $(ACORN_KEYCHAIN_GROUP)
         NSFaceIDUsageDescription: Acorn unlocks with Face ID when you turn on the app lock.
         # While a bot works, its status is on the Lock Screen and in the Dynamic Island.

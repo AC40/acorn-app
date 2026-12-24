@@ -240,6 +240,16 @@ extension APIClient {
 
     // Agents and providers
     public func agents() async throws -> [AgentInfo] { try await request(.get, "/api/agents") }
+    public func updateAgent(_ id: String) async throws { try await send(.post, "/api/agents/\(Self.esc(id))/update", body: Empty()) }
+    /// Asks the registry now; the answer is the new list.
+    public func checkAgentUpdates() async throws -> [AgentInfo] { try await request(.post, "/api/agents/check-updates", body: Empty()) }
+    public func agentSettings() async throws -> AgentSettings { try await request(.get, "/api/agent-settings") }
+    public func saveAgentSettings(_ s: AgentSettings) async throws -> AgentSettings { try await request(.put, "/api/agent-settings", body: s) }
+    public func setFavorite(_ model: FavoriteModel, _ on: Bool) async throws -> [FavoriteModel] {
+        struct Body: Encodable { var kind: BrainKind; var agentId: String?; var provider: String?; var model: String; var favorite: Bool }
+        let body = Body(kind: model.kind, agentId: model.agentId, provider: model.provider, model: model.model, favorite: on)
+        return try await request(.put, "/api/favorite-models", body: body, as: FavoritesAnswer.self).favorites
+    }
     public func installAgent(_ id: String) async throws { try await send(.post, "/api/agents/\(Self.esc(id))/install", body: Empty()) }
     public func startLogin(agent id: String, methodId: String? = nil) async throws -> LoginFlow {
         struct Body: Encodable { var methodId: String? }

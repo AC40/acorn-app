@@ -40,7 +40,7 @@ ssh "$mac" "mkdir -p ~/$remote && rsync -a --delete --exclude build/ ~/$remote.s
 # Signing needs the login keychain, which only the GUI session can reach.
 ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-macOS -configuration Release \
   -derivedDataPath build/dd-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=macOS \
-  \"ARCHS=$archs\" build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" \
+  \"ARCHS=$archs\" ACORN_TELEMETRY_APP=${ACORN_TELEMETRY_APP:-} ACORN_TELEMETRY_NAMESPACE=${ACORN_TELEMETRY_NAMESPACE:-} build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" \
   | tee /dev/stderr | grep -q "BUILD SUCCEEDED"
 
 ssh "$mac" "set -e

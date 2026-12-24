@@ -258,7 +258,14 @@ public struct BrainPicker: View {
     @State private var pending: (brain: Brain, preview: SwitchPreview)?
     @State private var previewError: AcornError?
     @FocusState private var searchFocused: Bool
+    /// The favorites as they were when this list opened (`Row.id`). They stand
+    /// first; a new star does not move the row away from under the pointer.
+    @State private var leading: Set<String> = []
+    @State private var hovered: String?
     @Namespace private var railSpace
+
+    /// The rail's entry for the favorites of all sources.
+    private static let favorites = "favorites"
 
     init(current: Brain, switchNote: String, onSelect: @escaping (Brain) -> Void) {
         self.init(current: current, onSelect: onSelect)
@@ -296,6 +303,11 @@ public struct BrainPicker: View {
         var source: Source
         var model: ModelInfo?
         var id: String { source.key + "/" + (model?.id ?? "") }
+        var brain: Brain {
+            var b = source.brain
+            b.model = model?.id
+            return b
+        }
     }
 
     var sources: [Source] {
@@ -306,19 +318,36 @@ public struct BrainPicker: View {
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// The sources in the list with their rows: the chosen source, or every source with a match while searching.
+    private var showsFavorites: Bool { !searching && rail == Self.favorites }
+
+    private func favoriteGroups(_ all: [Source]) -> [(source: Source, rows: [Row])] {
+        all.compactMap { source in
+            let rows = source.models.map { Row(source: source, model: $0) }.filter { store.isFavorite($0.brain) }
+            return rows.isEmpty ? nil : (source, rows)
+        }
+    }
+
+    /// The favorites before the others.
+    private func arranged(_ rows: [Row]) -> [Row] {
+        rows.filter { leading.contains($0.id) } + rows.filter { !leading.contains($0.id) }
+    }
+
+    private func readFavorites() { leading = Set(favoriteGroups(sources).flatMap(\.rows).map(\.id)) }
+
+    /// The sources in the list with their rows: the chosen source, the ones with favorites, or every source with a match while searching.
     var groups: [(source: Source, rows: [Row])] {
         let all = sources
+        if showsFavorites { return favoriteGroups(all) }
         guard searching else {
             guard let source = all.first(where: { $0.key == rail }) ?? all.first else { return [] }
-            let rows = source.models.isEmpty ? [Row(source: source, model: nil)] : source.models.map { Row(source: source, model: $0) }
+            let rows = source.models.isEmpty ? [Row(source: source, model: nil)] : arranged(source.models.map { Row(source: source, model: $0) })
             return [(source, rows)]
         }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return all.compactMap { source in
             let models = source.name.lowercased().contains(q) ? source.models
                 : source.models.filter { $0.name.lowercased().contains(q) || $0.id.lowercased().contains(q) }
-            return models.isEmpty ? nil : (source, models.map { Row(source: source, model: $0) })
+            return models.isEmpty ? nil : (source, arranged(models.map { Row(source: source, model: $0) }))
         }
     }
 
@@ -361,6 +390,8 @@ public struct BrainPicker: View {
                             if sources.isEmpty {
                                 Text("No brains are ready yet. Add an agent or an API key in Settings › Brains.")
                                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(16)
+                            } else if groups.isEmpty, showsFavorites {
+                                Text("No favorites yet. The star beside a model puts it here.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(16)
                             } else if groups.isEmpty {
                                 Text("No model matches “\(query)”.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(16)
                             }
@@ -370,7 +401,7 @@ public struct BrainPicker: View {
                                 // one stack are drawn only once.
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 7) {
-                                        if searching { BrainSourceIcon(brain: group.source.brain, size: 16) }
+                                        if searching || showsFavorites { BrainSourceIcon(brain: group.source.brain, size: 16) }
                                         Text(group.source.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
                                         Text(group.source.note).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                                     }
@@ -435,6 +466,12 @@ public struct BrainPicker: View {
             }
         }
         .animation(Motion.fade, value: pending?.brain)
+        .onAppear {
+            readFavorites()
+            // As in T3 Code, the favorites open first. A settings page shows what the bot runs on.
+            if !embedded, proposed == nil, !leading.isEmpty { rail = Self.favorites }
+        }
+        .onChange(of: rail) { readFavorites() }
         .task { if let proposed { rail = Source.key(proposed.kind, proposed.sourceId ?? ""); propose(proposed) } }
         #if os(iOS)
         // As wide as the phone. Search is a tap away: the keyboard would
@@ -466,37 +503,13 @@ public struct BrainPicker: View {
     private var railView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 4) {
-                ForEach(sources) { source in
-                    let selected = !searching && source.key == rail
-                    Button {
-                        rail = source.key
-                        query = ""
-                        highlighted = nil
-                        Haptics.selection()
-                    } label: {
-                        BrainSourceIcon(brain: source.brain, size: 20)
-                            .frame(width: textScaled(34), height: textScaled(34))
-                            .background(selected ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-                            .overlay(alignment: .leading) {
-                                if selected {
-                                    Capsule().fill(AcornColor.accent).frame(width: 3, height: 18).offset(x: -6)
-                                        .matchedGeometryEffect(id: "bar", in: railSpace)
-                                }
-                            }
-                            .overlay(alignment: .bottomTrailing) {
-                                // The source the bot uses now.
-                                if source.key == Source.key(current.kind, current.sourceId ?? "") {
-                                    Circle().fill(AcornColor.moss).frame(width: 6, height: 6)
-                                        .overlay(Circle().strokeBorder(AcornColor.raised, lineWidth: 1)).offset(x: -4, y: -4)
-                                }
-                            }
-                            .contentShape(Rectangle())
+                if store.favoritesSupported, !sources.isEmpty {
+                    railButton(Self.favorites, name: "Favorites", help: "Favorites") {
+                        Image(systemName: "star.fill").font(.system(size: 15)).foregroundStyle(AcornColor.amber)
                     }
-                    .buttonStyle(.plain)
-                    .help("\(source.name) (\(source.note))")
-                    .accessibilityLabel(source.name)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    .accessibilityIdentifier("brain.source.\(source.id)")
+                }
+                ForEach(sources) { source in
+                    railButton(source.key, name: source.name, help: "\(source.name) (\(source.note))") { BrainSourceIcon(brain: source.brain, size: 20) }
                 }
             }
             .padding(.vertical, 8)
@@ -504,6 +517,39 @@ public struct BrainPicker: View {
         }
         .frame(width: textScaled(50))
         .background(AcornColor.sunken.opacity(0.45))
+    }
+
+    private func railButton(_ key: String, name: String, help: String, @ViewBuilder icon: () -> some View) -> some View {
+        let selected = !searching && key == rail
+        return Button {
+            rail = key
+            query = ""
+            highlighted = nil
+            Haptics.selection()
+        } label: {
+            icon()
+                .frame(width: textScaled(34), height: textScaled(34))
+                .background(selected ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                .overlay(alignment: .leading) {
+                    if selected {
+                        Capsule().fill(AcornColor.accent).frame(width: 3, height: 18).offset(x: -6)
+                            .matchedGeometryEffect(id: "bar", in: railSpace)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    // The source the bot uses now.
+                    if key == Source.key(current.kind, current.sourceId ?? "") {
+                        Circle().fill(AcornColor.moss).frame(width: 6, height: 6)
+                            .overlay(Circle().strokeBorder(AcornColor.raised, lineWidth: 1)).offset(x: -4, y: -4)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("brain.source.\(key.split(separator: ":", maxSplits: 1).last ?? "")")
     }
 
     // MARK: Rows
@@ -542,14 +588,13 @@ public struct BrainPicker: View {
     }
 
     private func choose(_ row: Row, closes: Bool = false) {
-        var b = row.source.brain
-        b.model = row.model?.id
+        var b = row.brain
         // Keep options that the new model also has.
         if let opts = row.model?.options, let old = draft.options {
             let kept = old.filter { kv in opts.contains { $0.id == kv.key && $0.values.contains(kv.value) } }
             b.options = kept.isEmpty ? nil : kept
         }
-        rail = row.source.key
+        if !showsFavorites { rail = row.source.key }
         Haptics.selection()
         propose(b, closes: closes)
     }
@@ -558,6 +603,7 @@ public struct BrainPicker: View {
         let model = row.model
         let selected = isCurrent(row)
         let waits = pending.map { $0.brain.sourceId == row.source.id && $0.brain.kind == row.source.kind && $0.brain.model == model?.id } ?? false
+        let canMark = model != nil && store.favoritesSupported, isFavorite = store.isFavorite(row.brain)
         return Button { choose(row) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -569,6 +615,7 @@ public struct BrainPicker: View {
                 Spacer(minLength: 8)
                 if let ctx = model?.contextWindow { Text("\(ctx.compact) ctx").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).fixedSize() }
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(AcornColor.accent).opacity(selected ? 1 : 0)
+                if canMark { Color.clear.frame(width: textScaled(Self.starSize), height: 1) }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(selected ? AcornColor.accentSoft : (waits ? AcornColor.amber.opacity(0.14) : highlighted == row.id ? AcornColor.sunken : .clear), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
@@ -577,6 +624,39 @@ public struct BrainPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .overlay(alignment: .trailing) {
+            if canMark {
+                // In the favorites every row has the star: there it shows only under the pointer.
+                let shows = PlatformTouch.isTouch || hovered == row.id || !showsFavorites
+                Button { mark(row, !isFavorite) } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star").foregroundStyle(isFavorite ? AcornColor.amber : AcornColor.inkTertiary)
+                }
+                .buttonStyle(.acornIcon(size: Self.starSize))
+                .opacity(shows ? 1 : 0)
+                .help(Self.markTitle(isFavorite))
+                .accessibilityLabel("\(Self.markTitle(isFavorite)): \(model?.name ?? "")")
+                .accessibilityIdentifier("brain.favorite.\(row.id)")
+                .padding(.trailing, 9)
+            }
+        }
+        .onHover { inside in if inside { hovered = row.id } else if hovered == row.id { hovered = nil } }
+        .contextMenu {
+            if canMark { Button(Self.markTitle(isFavorite), systemImage: isFavorite ? "star.slash" : "star") { mark(row, !isFavorite) } }
+        }
+    }
+
+    #if os(iOS)
+    private static let starSize: CGFloat = 34
+    #else
+    private static let starSize: CGFloat = 24
+    #endif
+
+    private static func markTitle(_ isFavorite: Bool) -> String { isFavorite ? "Remove from Favorites" : "Add to Favorites" }
+
+    private func mark(_ row: Row, _ on: Bool) {
+        previewError = nil
+        Haptics.selection()
+        Task { do { try await store.setFavorite(row.brain, on) } catch { previewError = AcornError.from(error) } }
     }
 
     // MARK: Options

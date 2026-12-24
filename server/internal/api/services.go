@@ -32,6 +32,10 @@ var ErrNotConfigured = errors.New("not configured")
 type AgentService interface {
 	ListAgents(ctx context.Context) ([]domain.AgentInfo, error)
 	InstallAgent(ctx context.Context, agentID string) error
+	// UpdateAgent installs the newest version of an installed agent.
+	UpdateAgent(ctx context.Context, agentID string) error
+	// CheckAgentUpdates looks for new versions now.
+	CheckAgentUpdates(ctx context.Context) ([]domain.AgentInfo, error)
 	StartLogin(ctx context.Context, agentID, methodID string) (domain.LoginFlow, error)
 	LoginFlow(ctx context.Context, flowID string) (domain.LoginFlow, error)
 	LoginInput(ctx context.Context, flowID, text string) error
@@ -88,6 +92,10 @@ func (noAgents) ListAgents(context.Context) ([]domain.AgentInfo, error) {
 	return []domain.AgentInfo{}, nil
 }
 func (noAgents) InstallAgent(context.Context, string) error { return ErrNotConfigured }
+func (noAgents) UpdateAgent(context.Context, string) error  { return ErrNotConfigured }
+func (noAgents) CheckAgentUpdates(context.Context) ([]domain.AgentInfo, error) {
+	return nil, ErrNotConfigured
+}
 func (noAgents) StartLogin(context.Context, string, string) (domain.LoginFlow, error) {
 	return domain.LoginFlow{}, ErrNotConfigured
 }

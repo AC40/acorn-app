@@ -17,7 +17,7 @@ package gateway
 //
 // Keys last 30 days and cannot be refreshed, so the gateway signs in again
 // a day before a key ends, after T3 Code refused the key (revoked in T3 Code
-// settings), and revokes the key it replaces. T3 Connect is not used.
+// settings) or when the access level changed, and revokes the key it replaces. T3 Connect is not used.
 
 import (
 	"bytes"
@@ -194,6 +194,14 @@ func (s *Service) ensureT3Key(ctx context.Context, c Connection) error {
 	s.mu.Unlock()
 	usable := prev != nil && prev.Local == t3LocalMarker && prev.Token != nil && prev.Token.AccessToken != "" &&
 		(prev.Token.Expiry.IsZero() || time.Until(prev.Token.Expiry) > t3RenewBefore)
+	// A key keeps the access level it was made with: a changed level needs a new key.
+	if usable {
+		had := prev.Access
+		if had == "" {
+			had = T3DefaultAccess
+		}
+		usable = had == s.t3Access()
+	}
 	if usable && !stale {
 		return nil
 	}
@@ -229,7 +237,7 @@ func (s *Service) signInLocalT3(ctx context.Context, c Connection, prev *OAuthSt
 	st := OAuthState{
 		Issuer: asm.Issuer, AuthURL: asm.AuthorizationEndpoint, TokenURL: asm.TokenEndpoint,
 		RegistrationURL: asm.RegistrationEndpoint, RedirectURL: t3Redirect, Resource: d.Resource,
-		TokenAuthMethod: "none", Local: t3LocalMarker,
+		TokenAuthMethod: "none", Local: t3LocalMarker, Access: s.t3Access(),
 	}
 	if prev != nil && prev.Local == t3LocalMarker && prev.ClientID != "" && prev.Issuer == asm.Issuer && prev.RedirectURL == t3Redirect {
 		st.ClientID = prev.ClientID
@@ -376,6 +384,16 @@ func (s *Service) t3Command() (string, error) {
 	return exec.LookPath("t3")
 }
 
+// t3Scopes are the scopes a pairing code needs to approve an access level.
+// T3 Code refuses a code with fewer (its mcpClientScopes, 0.1.17).
+func t3Scopes(access string) []string {
+	scopes := []string{"orchestration:read", "orchestration:operate"}
+	if access == "full-access" {
+		scopes = append(scopes, "settings:write", "source-control:write")
+	}
+	return scopes
+}
+
 // t3PairingCode makes a one-time T3 Code pairing code for MCP access.
 func (s *Service) t3PairingCode(ctx context.Context) (string, error) {
 	bin, err := s.t3Command()
@@ -384,10 +402,11 @@ func (s *Service) t3PairingCode(ctx context.Context) (string, error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, bin, "auth", "pairing", "create",
-		"--base-dir", s.t3Home(),
-		"--scope", "orchestration:read", "--scope", "orchestration:operate",
-		"--ttl", "2m", "--label", "Acorn sign-in", "--json")
+	args := []string{"auth", "pairing", "create", "--base-dir", s.t3Home()}
+	for _, scope := range t3Scopes(s.t3Access()) {
+		args = append(args, "--scope", scope)
+	}
+	cmd := exec.CommandContext(cctx, bin, append(args, "--ttl", "2m", "--label", "Acorn sign-in", "--json")...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

@@ -14,7 +14,7 @@ public enum AppMenu: String, CaseIterable, Sendable {
 
     public var groups: [[AppAction]] {
         switch self {
-        case .app: [[.settings, .lock], [.shortcuts]]
+        case .app: [[.settings, .lock], [.shortcuts, .feedback]]
         case .file: [[.newBot, .newGroup, .quickMessage], [.joinCall, .recordCall], [.openWindow]]
         case .find: [[.find, .findNext, .findPrevious], [.searchMessages]]
         case .view: [[.sidebar, .details, .unreadOnly], [.toolCalls, .theme], [.textLarger, .textSmaller, .textNormal], [.reconnect]]
@@ -217,7 +217,7 @@ public struct AcornCommands: Commands {
             DeleteChatItem(app: app)
         }
         #if os(macOS)
-        CommandGroup(replacing: .help) { MenuItems(app: app, actions: [.shortcuts]) }
+        CommandGroup(replacing: .help) { MenuItems(app: app, actions: [.shortcuts, .feedback]) }
         #endif
     }
 }
@@ -266,8 +266,8 @@ private struct MenuItems: View {
     private func enabled(_ action: AppAction, _ menu: MenuState?) -> Bool {
         // Behind the lock screen nothing works, and no menu says more than its name.
         if app.isLocked { return false }
-        // These two also with no window of the app in front.
-        if action == .settings { return true }
+        // These also with no window of the app in front.
+        if action == .settings || action == .feedback { return true }
         if action == .lock { return app.system?.lock.settings.isOn == true }
         return menu?.enabled.contains(action) == true
     }

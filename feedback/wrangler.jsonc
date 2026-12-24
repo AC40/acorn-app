@@ -1,0 +1,14 @@
+{
+  "name": "acorn-feedback",
+  "main": "relay.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Nothing about who sends feedback is kept.
+  "observability": { "enabled": false },
+  "vars": { "REPO": "AC40/acorn-feedback" },
+  "ratelimits": [
+    { "name": "PER_SENDER", "namespace_id": "4101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "ALL", "namespace_id": "4102", "simple": { "limit": 30, "period": 60 } }
+  ]
+}

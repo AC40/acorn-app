@@ -41,7 +41,7 @@ ssh "$mac" "mkdir -p ~/$remote && rsync -a --delete --exclude build/ ~/$remote.s
 build() {
   ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH ACORN_IOS_EXTENSIONS=$1; cd ~/$remote && xcodegen generate --quiet"
   ssh "$mac" "cd ~/$remote && Tools/gui-run.sh 'xcodebuild -project Acorn.xcodeproj -scheme Acorn-iOS -configuration Release \
-    -derivedDataPath build/dd-ios-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=iOS -allowProvisioningUpdates build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" || true
+    -derivedDataPath build/dd-ios-rel -clonedSourcePackagesDirPath build/packages -destination generic/platform=iOS -allowProvisioningUpdates ACORN_TELEMETRY_APP=${ACORN_TELEMETRY_APP:-} ACORN_TELEMETRY_NAMESPACE=${ACORN_TELEMETRY_NAMESPACE:-} build 2>&1 | grep -E \"error:|BUILD (SUCCEEDED|FAILED)\"'" || true
 }
 out="$(build YES | tee /dev/stderr)"
 if ! grep -q "BUILD SUCCEEDED" <<<"$out"; then

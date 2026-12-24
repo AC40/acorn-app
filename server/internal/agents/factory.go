@@ -31,13 +31,19 @@ type botRuntime struct {
 	*acp.Runtime
 	s     *Service
 	brain runtime.Brain
+	// release lets go of the version this runs on.
+	release func()
 }
 
 func (r *botRuntime) Open(ctx context.Context, cfg runtime.SessionConfig, host runtime.Host) (string, bool, error) {
-	in, ok := r.s.readInstall(r.brain.AgentID)
+	in, release, ok := r.s.use(r.brain.AgentID)
 	if !ok {
 		return "", false, notInstalled(r.brain.AgentID)
 	}
+	if r.release != nil {
+		r.release()
+	}
+	r.release = release
 	env := map[string]string{}
 	for k, v := range cfg.Env {
 		env[k] = v
@@ -69,6 +75,9 @@ func (r *botRuntime) Open(ctx context.Context, cfg runtime.SessionConfig, host r
 }
 
 func (r *botRuntime) Close() error {
+	if r.release != nil {
+		defer r.release()
+	}
 	if r.Runtime == nil {
 		return nil
 	}

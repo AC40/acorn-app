@@ -10,6 +10,7 @@
 
 - **[Calls & Meetings](CALLS.md)** — Send a self-hosted bot into calls, record directly on Mac or iPhone, and generate transcripts and notes.
 - **[Security & Sandboxing](SAFETY.md)** — How Linux `bubblewrap` isolation, the secret vault, approvals, and Mac computer use work.
+- **[Privacy](PRIVACY.md)** — What the apps send to the makers of Acorn, field by field, and when.
 
 ## Hosting & Operations
 

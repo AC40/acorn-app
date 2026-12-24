@@ -81,6 +81,7 @@ public nonisolated struct FixtureTransport: HTTPTransport {
             return respond(Fixtures.data(name))
         }
         if let (data, status) = MeetingFixtures.answer(method, path, query: query, body: request.httpBody, fresh: fresh) { return respond(data, status) }
+        if method == "GET", path == "/api/agent-settings" { return respond(Data(#"{"autoUpdate":false}"#.utf8)) }
         if method == "GET", path == "/api/safety" { return respond(Data(#"{"review":"decide","strict":true,"brain":null}"#.utf8)) }
         if method == "GET", path == "/api/decisions" {
             return respond(Data(#"""

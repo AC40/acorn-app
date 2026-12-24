@@ -46,6 +46,10 @@ type Config struct {
 	OnLoginUpdated func(LoginFlow)
 	// Hosted: the server is run for its user by somebody else.
 	Hosted bool
+	// AutoUpdate says whether agents are updated without being asked.
+	AutoUpdate func(context.Context) bool
+	// OnUpdated is called when an agent runs on another version than before.
+	OnUpdated func(id string)
 	// ProbeTimeout bounds an auth/model probe (default 2 min).
 	ProbeTimeout time.Duration
 }
@@ -67,9 +71,15 @@ type AgentInfo struct {
 	Featured    bool            `json:"featured"`
 	Models      []acp.ModelInfo `json:"models"`
 	LastError   *string         `json:"lastError"`
-	// Extra fields (not in PROTOCOL.md yet).
-	InstalledVersion string `json:"installedVersion,omitempty"`
-	Website          string `json:"website,omitempty"`
+	// Version is the newest one in the registry; InstalledVersion is the one
+	// bots run on ("" when the agent is not installed).
+	InstalledVersion string `json:"installedVersion"`
+	UpdateAvailable  bool   `json:"updateAvailable"`
+	Updating         bool   `json:"updating"`
+	// UpdateError says why the last update did not work. The agent goes on
+	// with the version it has.
+	UpdateError *string `json:"updateError"`
+	Website     string  `json:"website,omitempty"`
 }
 
 // AuthMethod mirrors the protocol auth method entry.
@@ -136,6 +146,9 @@ func notInstalled(id string) error {
 
 type agentState struct {
 	installing    bool
+	updating      bool
+	updateError   string
+	announced     string // the newer version the apps have heard of
 	lastError     string
 	auth          string
 	authCheckedAt time.Time
@@ -161,6 +174,12 @@ type Service struct {
 	logins   map[string]*loginProc
 	byAgent  map[string]string // agentID → active login id
 	probing  map[string]chan struct{}
+
+	// One update at a time: package managers are heavy.
+	updateMu sync.Mutex
+	// inUse counts who runs from an installed version's folder (update.go).
+	useMu sync.Mutex
+	inUse map[string]int
 }
 
 // NewService makes the service. It does not touch the network.
@@ -200,6 +219,7 @@ func NewService(cfg Config) (*Service, error) {
 		logins:  map[string]*loginProc{},
 		byAgent: map[string]string{},
 		probing: map[string]chan struct{}{},
+		inUse:   map[string]int{},
 	}
 	return s, nil
 }
@@ -306,6 +326,11 @@ func (s *Service) info(a RegistryAgent) AgentInfo {
 	}
 	if installed {
 		info.InstalledVersion = in.Version
+		info.UpdateAvailable = updatable(in, a)
+		info.Updating = st.updating
+		if st.updateError != "" {
+			info.UpdateError = strp(st.updateError)
+		}
 	}
 	for _, m := range st.methods {
 		info.AuthMethods = append(info.AuthMethods, AuthMethod{ID: m.ID, Name: m.Name, Description: m.Description})
@@ -401,7 +426,7 @@ func (s *Service) Install(ctx context.Context, id string) (AgentInfo, error) {
 	}
 	s.mu.Lock()
 	st := s.st(id)
-	if st.installing {
+	if st.installing || st.updating {
 		s.mu.Unlock()
 		return s.info(a), nil
 	}
@@ -427,7 +452,7 @@ func (s *Service) InstallWait(ctx context.Context, id string) (AgentInfo, error)
 	}
 	s.mu.Lock()
 	st := s.st(id)
-	if st.installing {
+	if st.installing || st.updating {
 		s.mu.Unlock()
 		return AgentInfo{}, &Error{Code: "install_running", Message: "An install of " + a.Name + " is already running.", Status: 409}
 	}
@@ -438,7 +463,7 @@ func (s *Service) InstallWait(ctx context.Context, id string) (AgentInfo, error)
 }
 
 func (s *Service) install(ctx context.Context, a RegistryAgent) error {
-	_, err := s.installAgent(ctx, a, nil)
+	_, err := s.installAgent(ctx, a, nil, nil)
 	s.mu.Lock()
 	s.st(a.ID).installing = false
 	s.mu.Unlock()
@@ -455,8 +480,15 @@ func (s *Service) install(ctx context.Context, a RegistryAgent) error {
 
 // Uninstall removes an installed agent.
 func (s *Service) Uninstall(ctx context.Context, id string) error {
-	if _, ok := s.find(ctx, id); !ok {
+	a, ok := s.find(ctx, id)
+	if !ok {
 		return notFound(id)
+	}
+	s.mu.Lock()
+	busy := s.st(id).installing || s.st(id).updating
+	s.mu.Unlock()
+	if busy {
+		return &Error{Code: "install_running", Message: a.Name + " is being installed right now.", Hint: "Remove it when that is done.", Status: 409}
 	}
 	if err := os.RemoveAll(s.agentDir(id)); err != nil {
 		return err
@@ -479,10 +511,11 @@ type ProbeResult struct {
 // Probe starts the agent with the agent home, opens a throwaway session,
 // and records auth status, auth methods and models.
 func (s *Service) Probe(ctx context.Context, id string) (ProbeResult, error) {
-	in, ok := s.readInstall(id)
+	in, release, ok := s.use(id)
 	if !ok {
 		return ProbeResult{}, notInstalled(id)
 	}
+	defer release()
 	// One probe per agent at a time.
 	s.mu.Lock()
 	if ch := s.probing[id]; ch != nil {
@@ -673,10 +706,16 @@ func (s *Service) StartLogin(ctx context.Context, agentID, methodID string) (Log
 		return LoginFlow{}, &Error{Code: "login_not_offered", Message: "A hosted Acorn cannot sign in to a Claude subscription.",
 			Hint: "Add an Anthropic API key under Settings › Brains, and choose it as the brain of your bots.", Status: 403}
 	}
-	in, ok := s.readInstall(agentID)
+	in, release, ok := s.use(agentID)
 	if !ok {
 		return LoginFlow{}, notInstalled(agentID)
 	}
+	started := false
+	defer func() {
+		if !started {
+			release()
+		}
+	}()
 	s.mu.Lock()
 	methods := s.st(agentID).methods
 	s.mu.Unlock()
@@ -717,11 +756,13 @@ func (s *Service) StartLogin(ctx context.Context, agentID, methodID string) (Log
 
 	id := newID()
 	p, err := startLogin(id, agentID, *spec, s.cfg.OnLoginUpdated, func(f LoginFlow) {
+		release()
 		s.afterLogin(agentID, f)
 	})
 	if err != nil {
 		return LoginFlow{}, &Error{Code: "login_failed", Message: "Could not start the sign-in.", Hint: err.Error()}
 	}
+	started = true
 	s.mu.Lock()
 	s.logins[id] = p
 	s.byAgent[agentID] = id

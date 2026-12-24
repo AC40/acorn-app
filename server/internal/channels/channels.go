@@ -93,6 +93,9 @@ type Deps struct {
 	HTTP *http.Client
 	// TelegramURL overrides https://api.telegram.org (tests).
 	TelegramURL string
+	// AppOnline reports whether an Acorn app is connected and in use. Then
+	// only answers to Telegram messages go to Telegram, silently.
+	AppOnline func(ctx context.Context) bool
 	// Now returns the current time (tests).
 	Now func() time.Time
 }
@@ -152,6 +155,9 @@ func New(d Deps) *Service {
 	}
 	if d.Now == nil {
 		d.Now = func() time.Time { return time.Now().UTC() }
+	}
+	if d.AppOnline == nil {
+		d.AppOnline = func(context.Context) bool { return false }
 	}
 	return &Service{Deps: d, recs: map[string]*record{}, status: map[string]Status{}, runners: map[string]*runner{},
 		tg: newTGState()}

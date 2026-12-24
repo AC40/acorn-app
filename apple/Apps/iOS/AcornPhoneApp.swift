@@ -36,7 +36,10 @@ struct AcornPhoneApp: App {
             system.indexForSpotlight = SpotlightIndex.update
             system.start(app: app)
         }
-        if !testing { app.recordings.recorder = AppRecorder() }
+        if !testing {
+            app.recordings.recorder = AppRecorder()
+            UsageNumbers.shared.start()
+        }
         IntentApp.model = app
         app.appleData = apple
         apple.onBusy = AnswerTime.shared.set

@@ -56,6 +56,8 @@ public final class AcornStore {
     public private(set) var agents: [AgentInfo] = []
     public private(set) var providers: [ProviderInfo] = []
     public private(set) var brains = BrainCatalog()
+    /// Nil until it is read, and on a server that cannot update agents.
+    public private(set) var agentSettings: AgentSettings?
     public private(set) var templates: [BotTemplate] = []
     public private(set) var connections: [Connection] = []
     public private(set) var catalog: [ConnectionTemplate] = []
@@ -523,6 +525,8 @@ public final class AcornStore {
             } else if a.ready {
                 brains.agents.append(a)
             }
+        case .favoriteModelsUpdated(let list):
+            brains.favorites = list
         case .loginUpdated(let flow):
             loginFlows[flow.id] = flow
         case .connectionUpdated(let c):
@@ -1106,6 +1110,76 @@ public final class AcornStore {
         if let i = agents.firstIndex(where: { $0.id == id }) { agents[i].installing = true }
         do { try await api.installAgent(id) } catch {
             if let i = agents.firstIndex(where: { $0.id == id }) { agents[i].installing = false }
+            throw AcornError.from(error)
+        }
+    }
+
+    // MARK: Updates of agents
+
+    /// Installed agents with a newer version, or with an update that runs.
+    public var agentUpdates: [AgentInfo] {
+        (agents.isEmpty ? brains.agents : agents).filter { $0.updateAvailable || $0.updating }
+    }
+
+    public func updateAgent(_ id: String) async throws {
+        mark(id) { $0.updating = true; $0.updateError = nil }
+        do { try await api.updateAgent(id) } catch {
+            mark(id) { $0.updating = false }
+            throw AcornError.from(error)
+        }
+    }
+
+    /// Updates all agents that have a newer version. The first problem is
+    /// thrown at the end, so that one agent does not hold up the others.
+    public func updateAllAgents() async throws {
+        var problem: (any Error)?
+        for a in agentUpdates where !a.updating {
+            do { try await updateAgent(a.id) } catch { problem = problem ?? error }
+        }
+        if let problem { throw problem }
+    }
+
+    private func mark(_ id: String, _ change: (inout AgentInfo) -> Void) {
+        if let i = agents.firstIndex(where: { $0.id == id }) { change(&agents[i]) }
+        if let i = brains.agents.firstIndex(where: { $0.id == id }) { change(&brains.agents[i]) }
+    }
+
+    public func checkAgentUpdates() async throws {
+        do { agents = try await api.checkAgentUpdates() } catch { throw AcornError.from(error) }
+    }
+
+    /// Stays nil on an older server.
+    public func loadAgentSettings() async {
+        if let s = try? await api.agentSettings() { agentSettings = s }
+    }
+
+    public func saveAgentSettings(_ s: AgentSettings) async throws {
+        let before = agentSettings
+        agentSettings = s
+        do { agentSettings = try await api.saveAgentSettings(s) } catch {
+            agentSettings = before
+            throw AcornError.from(error)
+        }
+    }
+
+    // MARK: Favorite models
+
+    /// False on a server older than favorites.
+    public var favoritesSupported: Bool { brains.favorites != nil }
+
+    public func isFavorite(_ brain: Brain) -> Bool {
+        guard let list = brains.favorites, let model = FavoriteModel(brain) else { return false }
+        return list.contains(model)
+    }
+
+    /// Marks a model on all devices, or takes the mark away.
+    public func setFavorite(_ brain: Brain, _ on: Bool) async throws {
+        guard let model = FavoriteModel(brain), var list = brains.favorites, list.contains(model) != on else { return }
+        if on { list.append(model) } else { list.removeAll { $0 == model } }
+        brains.favorites = list
+        do { brains.favorites = try await api.setFavorite(model, on) } catch {
+            // Only this one goes back: another change may have come in between.
+            if on { brains.favorites?.removeAll { $0 == model } } else { brains.favorites?.append(model) }
             throw AcornError.from(error)
         }
     }

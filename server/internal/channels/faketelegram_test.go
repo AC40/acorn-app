@@ -34,6 +34,7 @@ type tgSent struct {
 	MessageID int64
 	Text      string
 	HTML      bool
+	Silent    bool
 	Keyboard  [][]map[string]any
 }
 
@@ -120,7 +121,7 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.nextMsg++
-		s := tgSent{Method: method, ChatID: num("chat_id"), MessageID: f.nextMsg, Text: text, HTML: html, Keyboard: keyboard(p)}
+		s := tgSent{Method: method, ChatID: num("chat_id"), MessageID: f.nextMsg, Text: text, HTML: html, Silent: p["disable_notification"] == true, Keyboard: keyboard(p)}
 		f.sent = append(f.sent, s)
 		f.mu.Unlock()
 		f.reply(w, map[string]any{"message_id": s.MessageID, "chat": map[string]any{"id": s.ChatID, "type": "private"}, "date": time.Now().Unix()})

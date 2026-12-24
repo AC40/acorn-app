@@ -62,6 +62,6 @@ Mac computer use is **off by default** and must be enabled locally on that Mac (
 ## 5. Device Pairing & Telemetry
 
 - **Paired devices:** Every Mac, iPhone, or CLI client authenticates with its own bearer token created via a one-time pairing code or link. Revoke any device immediately in **Settings › Server & Devices**.
-- **Zero telemetry:** Acorn only checks GitHub Releases once a day for new versions (optional; toggle in **Settings › About**). No analytics, crash dumps, or usage metrics ever leave your server.
+- **No telemetry without your yes:** The server sends no analytics, crash dumps or usage metrics. The apps send anonymous numbers only after you agree, and feedback only when you press Send; [Privacy](PRIVACY.md) lists every field. Acorn checks GitHub Releases once a day for new versions (optional; toggle in **Settings › About**).
 
 Found a vulnerability? Report it privately via [SECURITY.md](../SECURITY.md).

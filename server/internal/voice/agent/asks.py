@@ -53,6 +53,10 @@ class Asks:
     def reading_back(self) -> bool:
         return bool(self._open) and self._while == "readback"
 
+    @property
+    def waiting(self) -> bool:
+        return bool(self._open) and not self.reading_back
+
     def start(self) -> None:
         self._keep(self._watch())
         self._keep(self._work())
@@ -132,6 +136,9 @@ class Asks:
                 except asyncio.TimeoutError:
                     s = self._session()
                     busy = s.user_state == "speaking" or s.agent_state != "listening"
+                    if not self.call_name:
+                        last = max(last, self._spoke)
+                    last = max(last, self._ended)  # it spoke meanwhile: their yes was read back
                     if last + 6.0 > time.monotonic() or busy and not (self.call_name and last + 2 * LISTEN < time.monotonic()):
                         continue
                     break

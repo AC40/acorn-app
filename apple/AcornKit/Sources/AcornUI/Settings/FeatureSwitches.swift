@@ -107,7 +107,7 @@ struct FeatureGate<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AcornColor.canvas)
         } else {
-            content
+            content.onAppear { if let f = item.feature { UsageNumbers.shared.used(f) } }
         }
     }
 }

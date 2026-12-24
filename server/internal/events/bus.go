@@ -34,6 +34,7 @@ const (
 	TypeRoutineRun       = "routine.run"
 	TypeNotification     = "notification"
 	TypeAgentUpdated     = "agent.updated"
+	TypeFavoriteModels   = "favorite_models.updated"
 	TypeLoginUpdated     = "login.updated"
 	TypeConnection       = "connection.updated"
 	TypeUsageLimits      = "usage.limits"

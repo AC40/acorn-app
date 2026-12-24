@@ -79,6 +79,33 @@ import AppleFixtures
         #expect(reports == [AppleKindState(on: true, permission: .granted)])
     }
 
+    @Test func awayGoesToTheServer() async {
+        let c = await controller(AppleSources())
+        var sent = 0
+        c.onChange = { sent += 1 }
+        func away() -> Any? {
+            let d = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(c.report)) as! [String: Any]
+            #expect(d["awake"] as? Bool == true, "bots can still use the Mac")
+            return d["away"]
+        }
+        #expect(away() == nil)
+        c.setAway(true)
+        c.setAway(true)
+        #expect(away() as? Bool == true && sent == 1)
+        c.setAway(false)
+        #expect(away() == nil && sent == 2)
+    }
+
+    #if os(macOS)
+    @Test func whenNobodyIsAtTheMac() {
+        #expect(!MacInUse.isAway(idle: 0, locked: false, onConsole: true))
+        #expect(!MacInUse.isAway(idle: 299, locked: false, onConsole: true))
+        #expect(MacInUse.isAway(idle: 300, locked: false, onConsole: true))
+        #expect(MacInUse.isAway(idle: 0, locked: true, onConsole: true))
+        #expect(MacInUse.isAway(idle: 0, locked: false, onConsole: false))
+    }
+    #endif
+
     @Test func awakeGoesToTheServer() async {
         let c = await controller(AppleSources())
         c.setAwake(false)

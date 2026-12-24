@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"acorn/internal/api"
 	"acorn/internal/app"
 	"acorn/internal/channels"
@@ -257,17 +259,152 @@ func TestTelegramLinkRefuseAndChat(t *testing.T) {
 		t.Fatalf("app message mirrored (%d → %d)", before, n)
 	}
 
-	// With "Mirror the whole conversation" it is.
+	// With mirrorAll the answer goes out, but never the user's own message.
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"telegram": map[string]any{"mirrorAll": true}}, 200, nil)
 	h.do("POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": "mirror me"}, 201, nil)
-	waitFor(t, "mirror", func() bool {
-		var head, answer bool
+	waitFor(t, "mirrored answer", func() bool {
 		for _, s := range h.tg.sentTo(chat) {
-			head = head || strings.Contains(s.Text, "You in Acorn:</b>\nmirror me")
-			answer = answer || strings.HasPrefix(s.Text, "echo:") && strings.Contains(s.Text, "mirror me")
+			if strings.HasPrefix(s.Text, "echo:") && strings.Contains(s.Text, "mirror me") {
+				return !s.Silent
+			}
 		}
-		return head && answer
+		return false
 	})
+	if n := len(h.tg.sentTo(chat)); n != before+1 {
+		t.Fatalf("%d messages for one answer", n-before)
+	}
+}
+
+// A routine reaches Telegram once, and only when it notifies the user.
+func TestTelegramRoutines(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	h.linkedTelegram(bot, map[string]any{"mirrorAll": true})
+	before := len(h.tg.sentTo(chat))
+	run := func(name, notify string) {
+		var r domain.Routine
+		h.do("POST", "/api/routines", map[string]any{"botId": bot.ID, "enabled": true, "name": name, "prompt": "do " + name, "notify": notify,
+			"schedule": map[string]any{"type": "cron", "cron": "0 3 1 1 *", "timezone": "UTC"}}, 201, &r)
+		h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
+		waitFor(t, name+" ran", func() bool {
+			for _, it := range h.items(bot.ThreadID) {
+				if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "do "+name) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	run("New mail", "never")
+	run("Check-in", "always")
+	waitFor(t, "check-in", func() bool { return len(h.tg.sentTo(chat)) > before })
+	time.Sleep(300 * time.Millisecond)
+	got := h.tg.sentTo(chat)[before:]
+	if len(got) != 1 || !strings.Contains(got[0].Text, "🔔 <b>Check-in</b>") || got[0].Silent {
+		t.Fatalf("sent %+v", got)
+	}
+}
+
+// With an app online only answers to Telegram messages go out, silently. An
+// iPhone app in the background, a Mac nobody is at and a command-line device
+// do not count.
+func TestTelegramWhileAppOnline(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	h.linkedTelegram(bot, map[string]any{"mirrorAll": true})
+	ctx := context.Background()
+
+	connect := func(token string) *websocket.Conn {
+		ws, _, err := websocket.Dial(ctx, h.srv.URL+"/api/ws?token="+token, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws.SetReadLimit(-1)
+		go func() {
+			for {
+				if _, _, err := ws.Read(ctx); err != nil {
+					return
+				}
+			}
+		}()
+		return ws
+	}
+	online := func(want bool) {
+		waitFor(t, fmt.Sprintf("app online %v", want), func() bool { return h.app.Apple.AppOnline(ctx) == want })
+	}
+	answer := func(text string) {
+		h.do("POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": text}, 201, nil)
+		waitFor(t, "answer to "+text, func() bool {
+			for _, s := range h.tg.sentTo(chat) {
+				if strings.HasPrefix(s.Text, "echo:") && strings.Contains(s.Text, text) {
+					return !s.Silent
+				}
+			}
+			return false
+		})
+	}
+
+	code, _, err := api.NewPairingCode(ctx, h.app.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cli struct {
+		Token string `json:"token"`
+	}
+	h.do("POST", "/api/pair", map[string]any{"code": code, "deviceName": "Script", "platform": "cli"}, 200, &cli)
+	defer connect(cli.Token).CloseNow()
+	waitFor(t, "cli connected", func() bool { return len(h.app.Hub.OnlineDevices()) == 1 })
+	answer("only a script")
+
+	ws := connect(h.token)
+	defer ws.CloseNow()
+	online(true)
+	before := len(h.tg.sentTo(chat))
+	h.do("POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": "at the desk"}, 201, nil)
+	waitFor(t, "answer in the app", func() bool {
+		for _, it := range h.items(bot.ThreadID) {
+			if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "at the desk") {
+				return true
+			}
+		}
+		return false
+	})
+	if _, err := h.app.Notify.Notify(ctx, bot.ID, "Build done", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := h.tg.sentTo(chat)[before:]; len(got) != 0 {
+		t.Fatalf("sent while the app is online: %+v", got)
+	}
+	h.tg.message(chat, "from telegram", nil)
+	waitFor(t, "answer to Telegram", func() bool {
+		got := h.tg.sentTo(chat)[before:]
+		return len(got) == 1 && strings.Contains(got[0].Text, "from telegram") && got[0].Silent
+	})
+
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"apple.status","data":{"awake":false,"kinds":{}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	online(false)
+	answer("in the pocket")
+
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"apple.status","data":{"awake":true,"away":false,"kinds":{}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	online(true)
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"apple.status","data":{"awake":true,"away":true,"kinds":{}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	online(false)
+	answer("left the desk")
+
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"apple.status","data":{"awake":true,"kinds":{}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	online(true)
+	ws.CloseNow()
+	online(false)
+	answer("gone home")
 }
 
 func TestTelegramLongAnswerStopAndPhoto(t *testing.T) {

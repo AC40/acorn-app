@@ -38,9 +38,7 @@ public struct OnboardingView: View {
         ZStack {
             OnboardingBackground()
             VStack(spacing: 0) {
-                if model.step > .welcome && model.step < .done {
-                    StepDots(step: model.step).padding(.top, 18)
-                }
+                header(model.step)
                 Group {
                     switch model.step {
                     case .welcome: WelcomeStep()
@@ -62,6 +60,26 @@ public struct OnboardingView: View {
             }
         }
         .animation(Motion.gentle(Motion.page), value: model.step)
+    }
+
+    /// The dots and the way to say that something is wrong, in a row of their
+    /// own: above the page, never on it. A phone has no room for the dots in
+    /// the middle when the text is large.
+    private func header(_ step: OnboardingModel.Step) -> some View {
+        let dots = step > .welcome && step < .done
+        return HStack(spacing: 12) {
+            #if os(iOS)
+            if dots { StepDots(step: step) }
+            #endif
+            Spacer(minLength: 0)
+            Button("Send Feedback") { app.showsFeedback = true }
+                .buttonStyle(.acornLink(.acornCallout))
+                .accessibilityIdentifier("onboarding.feedback")
+        }
+        #if os(macOS)
+        .overlay { if dots { StepDots(step: step) } }
+        #endif
+        .padding(.horizontal, 28).padding(.top, 14)
     }
 }
 
@@ -651,6 +669,13 @@ struct TemplateCard: View {
 struct DoneStep: View {
     @Environment(AppModel.self) private var app
     @State private var bounce = false
+    @State private var showsCalls = false
+
+    /// Calls can be set up here, but nobody has to.
+    private var offersCalls: Bool {
+        guard let store = app.store, store.has(.voice) else { return false }
+        return [.needsKey, .settingUp].contains(SpeechCenter.shared.status(store))
+    }
 
     var body: some View {
         let bot = app.onboarding.createdBot
@@ -661,6 +686,16 @@ struct DoneStep: View {
                 Text("Say hi to \(bot.name)").font(.acornDisplay(32))
                 Text("\(bot.name) lives on \(app.onboarding.server?.name ?? "your server") now. Ask for anything: it can remember, schedule routines and work while you're away.")
                     .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center).frame(maxWidth: 420)
+                if offersCalls, let store = app.store {
+                    Button { showsCalls = true } label: {
+                        Label("Want to call \(bot.name), too? Set up calls", systemImage: "waveform").font(.acornCallout).foregroundStyle(AcornColor.accent)
+                            .frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("onboarding.calls")
+                    .transition(.opacity)
+                    .sheet(isPresented: $showsCalls) { CallSetupSheet(bot: bot).environment(store) }
+                }
             } else {
                 AcornMark().frame(width: 110, height: 110)
                 Text("You're connected").font(.acornDisplay(32))
@@ -668,6 +703,7 @@ struct DoneStep: View {
                     .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             }
             Spacer()
+            NumbersQuestion()
             Button {
                 if let bot { app.open(bot: bot.id) }
                 app.isOnboarding = false
@@ -685,6 +721,8 @@ struct DoneStep: View {
             Color.clear.frame(height: 12)
         }
         .padding(28)
+        .animation(Motion.gentle(Motion.standard), value: offersCalls)
+        .task { if let store = app.store, bot != nil { await SpeechCenter.shared.loadInfo(store) } }
         .onAppear {
             Haptics.success()
             bounce = true

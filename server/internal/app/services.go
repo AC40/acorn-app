@@ -79,6 +79,16 @@ func (a agentService) InstallAgent(ctx context.Context, id string) error {
 	return apiErr(err)
 }
 
+func (a agentService) UpdateAgent(ctx context.Context, id string) error {
+	_, err := a.s.Update(ctx, id)
+	return apiErr(err)
+}
+
+func (a agentService) CheckAgentUpdates(ctx context.Context) ([]domain.AgentInfo, error) {
+	list, err := a.s.CheckUpdates(ctx)
+	return convert[[]domain.AgentInfo](list), apiErr(err)
+}
+
 func (a agentService) StartLogin(ctx context.Context, id, method string) (domain.LoginFlow, error) {
 	f, err := a.s.StartLogin(ctx, id, method)
 	return convert[domain.LoginFlow](f), apiErr(err)

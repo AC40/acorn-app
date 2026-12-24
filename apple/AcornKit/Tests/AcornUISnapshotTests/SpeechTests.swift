@@ -133,4 +133,38 @@ struct SpeechTests {
                 .environment(app)
         }
     }
+
+    /// What stands before the first call, state by state.
+    @Test func callSetup() async throws {
+        _ = Self.standIn
+        let app = await Stage.app()
+        let store = app.store!
+        let center = SpeechCenter.shared
+        await center.loadInfo(store) // the test has no server: only marks which one is meant
+        let settings = try JSONDecoder().decode(VoiceSettings.self, from: Data(#"{"voiceId":"a","model":"m","speed":1,"interruptions":true,"answer":"name","callWords":[]}"#.utf8))
+        let states: [(String, VoiceStatus, Bool)] = [
+            ("key", .init(state: .needsKey), false),
+            ("wait", .init(state: .settingUp, detail: "Installing the voice worker (1 of 3)"), false),
+            ("ready", .init(state: .ready), true),
+            ("slow", .init(state: .ready), false),
+            ("error", .init(state: .error, message: "Voice mode could not be set up on the server.", hint: "No space left on the disk."), true),
+        ]
+        #if os(macOS)
+        let size = CGSize(width: 480, height: 500)
+        #else
+        let size = Stage.sheet
+        #endif
+        for (name, status, follows) in states {
+            center.set(VoiceInfo(status: status, settings: settings, followsTalk: follows))
+            #expect(center.status(store) == status.state)
+            await Snapshot.record("\(p)-call-setup-\(name)", size: size, schemes: .both, settle: 0.8) {
+                CallSetupSheet(bot: store.bot("pip")!) {}.environment(app).environment(store)
+            }
+        }
+        center.set(VoiceInfo(status: .init(state: .needsKey), settings: settings, followsTalk: false))
+        app.onboarding.createdBot = store.bot("pip")
+        await Snapshot.record("\(p)-onboarding-done-calls", size: Stage.main, settle: 1.0) {
+            OnboardingView().environment(Stage.onboarding(.done, app: app)).environment(store)
+        }
+    }
 }

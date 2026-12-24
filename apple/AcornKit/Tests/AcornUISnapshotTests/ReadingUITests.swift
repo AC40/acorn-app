@@ -96,6 +96,17 @@ struct ReadingUITests {
         #expect(PanelEcho.isByHand(pressed: true, afterMouse: false, sinceChange: 60))
         #expect(PanelEcho.isByHand(pressed: false, afterMouse: true, sinceChange: 60))
     }
+
+    /// The sidebar and the page fit side by side in every window, from the
+    /// smallest on: else the split view slides out of the window at both sides.
+    @Test func theSidebarFitsBesideThePageInANarrowWindow() {
+        for window in stride(from: CGFloat(640), through: 1400, by: 10) {
+            let widest = MacMainView.sidebarMaxWidth(window: window)
+            #expect(widest >= MacMainView.sidebarMinWidth && widest <= 340)
+            #expect(widest + MacMainView.sidebarMargin + MacMainView.pageMinWidth <= window)
+        }
+        #expect(MacMainView.sidebarMaxWidth(window: 1240) == 340)
+    }
     #endif
 
     /// Waiting requests in one card count as read only up to the first of them.

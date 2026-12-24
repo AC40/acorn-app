@@ -215,6 +215,10 @@ agents = [
     {"id": "copilot", "name": "GitHub Copilot", "description": "Copilot coding agent", "icon": None, "version": "",
      "installed": False, "installing": False, "auth": "unknown", "authMethods": [], "ready": False, "featured": False, "models": [], "lastError": None},
 ]
+for a in agents:
+    if a["installed"]:
+        a["installedVersion"], a["updateAvailable"] = a["version"], False
+agents[1]["installedVersion"], agents[1]["updateAvailable"] = "0.70.2", True
 write("agents", agents)
 
 providers = [
@@ -224,7 +228,8 @@ providers = [
      "models": [model("moonshotai/kimi-k3", "Kimi K3", None, 256000, effort=False), model("deepseek/deepseek-v4", "DeepSeek V4", None, 128000, effort=False)], "lastError": None},
 ]
 write("providers", providers)
-write("brains", {"agents": [a for a in agents if a["ready"]], "providers": providers})
+write("brains", {"agents": [a for a in agents if a["ready"]], "providers": providers,
+                 "favorites": [{"kind": "acp", "agentId": "claude-acp", "model": "claude-opus-5-5"}]})
 
 write("templates", [
     {"id": "assistant", "name": "Pip", "role": "Personal assistant for mail, calendar and errands", "instructions": "You help with everyday life. Be brief.",

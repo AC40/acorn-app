@@ -160,8 +160,8 @@ func (s *Service) Transcribe(ctx context.Context, name string, audio io.Reader) 
 	mw := multipart.NewWriter(&body)
 	_ = mw.WriteField("model_id", "scribe_v1")
 	_ = mw.WriteField("tag_audio_events", "false")
-	if set.Language != "" {
-		_ = mw.WriteField("language_code", set.Language)
+	if l := set.only(); l != "" {
+		_ = mw.WriteField("language_code", l)
 	}
 	fw, err := mw.CreateFormFile("file", name)
 	if err != nil {

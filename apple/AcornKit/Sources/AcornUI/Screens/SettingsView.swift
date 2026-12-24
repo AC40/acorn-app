@@ -189,6 +189,7 @@ public struct SettingsSectionView: View {
 /// iPhone: settings as a list of sections.
 public struct SettingsList: View {
     @Environment(AppModel.self) private var app
+    @State private var writesFeedback = false
     @State private var query = ""
     public init() {}
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -220,12 +221,29 @@ public struct SettingsList: View {
                                 HStack(spacing: 12) {
                                     IconTile(symbol: s.symbol, tint: s.tint)
                                     Text(s.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                                    if s == .agents, let store = app.store {
+                                        Spacer(minLength: 0)
+                                        AgentUpdatesBadge().environment(store)
+                                    }
                                 }
                                 .padding(.vertical, 2)
                             }
                             .accessibilityIdentifier("settings.page.\(s.rawValue)")
                         }
                     }
+                }
+                .listRowBackground(AcornColor.surface)
+                Section {
+                    Button { writesFeedback = true } label: {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: AppAction.feedback.symbol, tint: AcornColor.accent)
+                            Text("Send Feedback").font(.acornBody).foregroundStyle(AcornColor.ink)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 2).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.feedback")
                 }
                 .listRowBackground(AcornColor.surface)
             } else {
@@ -235,6 +253,7 @@ public struct SettingsList: View {
         .scrollContentBackground(.hidden)
         .background(AcornColor.canvas)
         .navigationTitle("Settings")
+        .sheet(isPresented: $writesFeedback) { FeedbackSheet() }
         #if os(iOS)
         .searchable(text: $query, prompt: "Search settings")
         #endif
@@ -679,8 +698,9 @@ struct AboutView: View {
                 .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             Text("Free software under the AGPL. [Source code](\(AcornRelease.source.absoluteString)) · [Licenses](\(AcornRelease.source.appendingPathComponent("blob/main/THIRD-PARTY.txt").absoluteString))")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).tint(AcornColor.accent).multilineTextAlignment(.center)
+            HelpAcornGroup().padding(.top, Space.l)
             #if os(macOS)
-            AppUpdateGroup().padding(.top, Space.l)
+            AppUpdateGroup().padding(.top, Space.s)
             #endif
         }
         .frame(maxWidth: .infinity)

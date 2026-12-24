@@ -44,10 +44,13 @@ public struct AppleKindState: Codable, Hashable, Sendable {
 public struct AppleReport: Codable, Hashable, Sendable {
     /// False when the iPhone app is about to be paused by the system.
     public var awake: Bool
+    /// True when nobody is at this Mac. It still answers bots. Left out otherwise.
+    public var away: Bool?
     public var kinds: [String: AppleKindState]
 
-    public init(awake: Bool = true, kinds: [AppleKind: AppleKindState]) {
+    public init(awake: Bool = true, away: Bool = false, kinds: [AppleKind: AppleKindState]) {
         self.awake = awake
+        self.away = away ? true : nil
         self.kinds = Dictionary(uniqueKeysWithValues: kinds.map { ($0.key.rawValue, $0.value) })
     }
 

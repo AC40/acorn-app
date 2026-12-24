@@ -152,12 +152,14 @@ public enum SettingsCatalog {
         row(.voice, "Reading aloud", "Voice of this device", "text to speech siri system listen")
         row(.voice, "Reading aloud", "Speed", "faster slower rate listen", shown: "Reading speed")
         row(.voice, "Calls", "When a bot answers", "wake word name quiet listen hands free call always")
+        row(.voice, "Calls", "Talk without the name", "openrouter key conversation wake word")
         row(.voice, "Calls", "Call words", "wake word name nickname listen call")
         group(.voice, "Names and terms", "dictionary pronunciation vocabulary spelling words mishears")
         group(.voice, "Calls", "elevenlabs key phone voice mode talk conversation")
         row(.voice, "Calls", "Voice", "elevenlabs speaker sound of the bot", shown: "Voice in calls")
         row(.voice, "Calls", "Model", "elevenlabs quality latency", shown: "Voice model in calls")
         row(.voice, "Calls", "Language", "elevenlabs german english spoken", shown: "Language of calls")
+        row(.voice, "Calls", "Second language", "two languages bilingual german english spoken")
         row(.voice, "Calls", "Speed", "faster slower rate elevenlabs", shown: "Speed of the voice in calls")
         row(.voice, "Calls", "Let me interrupt", "barge in stop talking elevenlabs")
         row(.voice, "Calls", "Quick replies", "fast answers latency elevenlabs")
@@ -180,6 +182,8 @@ public enum SettingsCatalog {
         }
         page(.agents, "agents api keys model provider llm claude codex gemini")
         group(.agents, "Agents", "claude code codex gemini acp subscription sign in log in install brain model")
+        group(.agents, "Updates", "new version upgrade agents acp check latest")
+        row(.agents, "Updates", "Update agents automatically", "auto new version upgrade acp")
         group(.agents, "API keys", "anthropic openai openrouter google key token provider pay local ollama endpoint")
         group(.agents, "When a brain can’t work", "fallback backup limit rate limit error retry other model")
 
@@ -244,6 +248,10 @@ public enum SettingsCatalog {
 
         page(.deleted, "trash bin undo restore bring back recover removed")
         page(.about, "version build number app info")
+        row(.about, "Help Acorn", "Send Feedback", "bug problem report idea wish contact support help")
+        if UsageNumbers.shared.isAvailable {
+            row(.about, "Help Acorn", "Share anonymous numbers", "telemetry analytics statistics tracking privacy usage")
+        }
         if mac {
             row(.about, "New versions", "Update", "upgrade new version release download", shown: "Update Acorn")
             row(.about, "New versions", "Look every day", "automatic update check version", shown: "Look for new versions")

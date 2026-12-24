@@ -152,6 +152,13 @@ public final class AppModel {
     /// Start what the message field holds as a background task (⌥⌘B).
     /// The page of keyboard shortcuts (⌘/).
     public var showsShortcuts = false
+    /// "Send Feedback", also during the first setup, and what is written in it.
+    public var showsFeedback = false
+    var feedbackDraft = FeedbackDraft()
+    #if os(macOS)
+    /// The window as it was before the sheet came. It stays here unless the user adds it.
+    var feedbackWindow: Data?
+    #endif
     /// Find in the open thread: open the bar (⌘F), next and previous match
     /// (⌘G, ⇧⌘G), reply (⌥⌘R). The thread view watches the tokens.
     public var findToken = 0

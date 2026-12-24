@@ -56,8 +56,8 @@ func (s *Service) Speak(ctx context.Context, text string, bot *domain.Bot, voice
 		return Speech{}, err
 	}
 	in := map[string]any{"text": Pronounce(text, terms), "model_id": set.Model}
-	if set.Language != "" && set.Model != "eleven_multilingual_v2" { // that model takes no language
-		in["language_code"] = set.Language
+	if l := set.only(); l != "" && set.Model != "eleven_multilingual_v2" { // that model takes no language
+		in["language_code"] = l
 	}
 	raw, _ := json.Marshal(in)
 	audio, err := s.elevenLabs(ctx, "POST", "/v1/text-to-speech/"+set.VoiceID+"?output_format=mp3_44100_128", bytes.NewReader(raw), "application/json")

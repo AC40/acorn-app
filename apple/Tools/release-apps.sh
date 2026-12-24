@@ -14,7 +14,9 @@
 # ACORN_NOTARY_PROFILE (xcrun notarytool store-credentials) it is notarized
 # too, and opens without a question.
 #
-# Env: ACORN_MAC (ssh name of a Mac with Xcode).
+# Env: ACORN_MAC (ssh name of a Mac with Xcode), ACORN_TELEMETRY_APP and
+# ACORN_TELEMETRY_NAMESPACE (for the anonymous numbers; without them the apps
+# have none).
 set -euo pipefail
 # shellcheck source=/dev/null
 [ ! -f "$(dirname "$0")/../../tools/dev.env" ] || . "$(dirname "$0")/../../tools/dev.env"
@@ -36,7 +38,8 @@ set -e
 cd ~/$dir
 export PATH=/opt/homebrew/bin:\$PATH ACORN_IOS_EXTENSIONS=YES
 xcodegen generate --quiet
-common=(-project Acorn.xcodeproj -configuration Release -derivedDataPath build/dd MARKETING_VERSION=$version CURRENT_PROJECT_VERSION=$number)
+common=(-project Acorn.xcodeproj -configuration Release -derivedDataPath build/dd MARKETING_VERSION=$version CURRENT_PROJECT_VERSION=$number
+  ACORN_TELEMETRY_APP=${ACORN_TELEMETRY_APP:-} ACORN_TELEMETRY_NAMESPACE=${ACORN_TELEMETRY_NAMESPACE:-})
 # Without the names for the debugger the programs have half the size; the build
 # folder keeps them (dSYM) for crash reports.
 slim() { for b in \$1/Contents/MacOS/*(N) \$1/Contents/PlugIns/*.appex/Contents/MacOS/*(N) \$1/Acorn(N) \$1/PlugIns/*.appex/*(N.x); do strip -STx \$b 2>/dev/null; done }

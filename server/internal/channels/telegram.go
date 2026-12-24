@@ -581,6 +581,7 @@ func (s *Service) sendApprovalCard(ctx context.Context, r record, ar domain.Appr
 	if err != nil {
 		return
 	}
+	c = c.quiet(s.AppOnline(ctx))
 	text, kb, textReply := approvalText(s.botName(ctx, ar.BotID), ar, usertz.Location(ctx, s.Store))
 	if task != nil {
 		text += "\n<i>Background task: " + html.EscapeString(domain.Truncate(task.Title, 120)) + "</i>"

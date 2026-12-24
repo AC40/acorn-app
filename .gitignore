@@ -19,3 +19,4 @@ node_modules/
 /.claude/
 __pycache__/
 *.gesture-telemetry.json
+feedback/.wrangler/

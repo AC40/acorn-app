@@ -271,7 +271,7 @@ struct SuggestionBuilder {
         return list.isEmpty ? [] : [SuggestionGroup(title: "Members", items: list)]
     }
 
-    /// The models of every ready brain, the bot's own source first.
+    /// The favorites, then the models of every ready brain, the bot's own source first.
     private func modelGroups(_ q: String) -> [SuggestionGroup] {
         let current = bot.brain
         var sources: [(name: String, base: Brain, models: [ModelInfo])] =
@@ -279,7 +279,8 @@ struct SuggestionBuilder {
         if let i = sources.firstIndex(where: { $0.base.kind == current.kind && $0.base.sourceId == current.sourceId }) {
             sources.insert(sources.remove(at: i), at: 0)
         }
-        return sources.compactMap { source in
+        var favorites: [Suggestion] = []
+        let groups = sources.compactMap { source -> SuggestionGroup? in
             let rows = source.models.compactMap { m -> Suggestion? in
                 guard let s = FuzzyMatch.score(q, any: [m.name, m.id, source.name + " " + m.name]) else { return nil }
                 var brain = source.base
@@ -290,12 +291,15 @@ struct SuggestionBuilder {
                     brain.options = kept.isEmpty ? nil : kept
                 }
                 let isCurrent = current.kind == brain.kind && current.sourceId == brain.sourceId && current.model == m.id
-                return Suggestion(id: "model:\(brain.kind.rawValue):\(brain.sourceId ?? ""):\(m.id)", title: m.name,
-                                  subtitle: m.description ?? source.name, trailing: isCurrent ? "current" : nil,
-                                  icon: .brain(brain), action: .brain(brain), score: s)
+                let row = Suggestion(id: "model:\(brain.kind.rawValue):\(brain.sourceId ?? ""):\(m.id)", title: m.name,
+                                     subtitle: m.description ?? source.name, trailing: isCurrent ? "current" : nil,
+                                     icon: .brain(brain), action: .brain(brain), score: s)
+                guard !store.isFavorite(brain) else { favorites.append(row); return nil }
+                return row
             }
             return rows.isEmpty ? nil : SuggestionGroup(title: source.name, items: sorted(rows, keepOrder: q.isEmpty))
         }
+        return favorites.isEmpty ? groups : [SuggestionGroup(title: "Favorites", items: sorted(favorites, keepOrder: q.isEmpty))] + groups
     }
 
     private func effortGroups(_ q: String) -> [SuggestionGroup] {

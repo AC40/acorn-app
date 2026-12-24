@@ -606,6 +606,7 @@ final class ShotWindow: NSWindow {
             else { print("no routine", name) }
         }
         if let b = c["shortcuts"] as? Bool { app.showsShortcuts = b }
+        if let b = c["feedback"] as? Bool { app.showsFeedback = b }
         if let t = c["theme"] as? String { UserDefaults.standard.set(t, forKey: AcornTheme.key) }
         if let on = c["contrast"] as? Bool {
             AcornContrast.forced = on ? true : nil

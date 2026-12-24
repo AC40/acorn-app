@@ -230,7 +230,7 @@ func TestMarksOfRememberedReports(t *testing.T) {
 		}
 	}
 	for bot, want := range map[string]int{b.ID: 1, clean.ID: 0} {
-		for range 2 {
+		for n := range 2 {
 			_ = e.store.ClearOutsideMarks(e.ctx, bot) // as if a day had passed
 			if _, err := e.eng.SendUserMessage(e.ctx, bot, engine.MessageInput{Text: "hello"}); err != nil {
 				t.Fatal(err)
@@ -239,7 +239,7 @@ func TestMarksOfRememberedReports(t *testing.T) {
 			if bot == clean.ID {
 				w = clean
 			}
-			e.waitFor("the turn", func() bool { return e.idle(w) })
+			e.waitFor("the turn", func() bool { return count(e.items(w), domain.KindTurnSummary) == n+1 && e.idle(w) })
 			if ms, _ := e.store.OutsideMarks(e.ctx, bot, now.Add(-1e12)); len(ms) != want {
 				t.Fatalf("%s: %+v, want %d", w.Name, ms, want)
 			}

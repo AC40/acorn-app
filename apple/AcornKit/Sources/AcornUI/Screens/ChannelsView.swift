@@ -272,11 +272,11 @@ struct TelegramCardRows: View {
             TelegramLinkArea(channel: channel, info: info)
             if let error { ErrorMessageView(error).padding(Space.m) }
             RowDivider()
-            toggle("Send notifications to Telegram", "Bot notifications and routine results.", \.sendNotifications) { TelegramInput(sendNotifications: $0) }
+            toggle("Send notifications to Telegram", "Bot notifications and routine results, while no Acorn app is online.", \.sendNotifications) { TelegramInput(sendNotifications: $0) }
             RowDivider()
             toggle("Send approvals to Telegram", "Also for work you started in the app. Approvals for messages from Telegram always go there.", \.sendApprovals) { TelegramInput(sendApprovals: $0) }
             RowDivider()
-            toggle("Mirror the whole conversation", "Also send what you write in the app and the bot's answers to it.", \.mirrorAll) { TelegramInput(mirrorAll: $0) }
+            toggle("Send answers from the app", "Also the bot's answers to what you write in the app.", \.mirrorAll) { TelegramInput(mirrorAll: $0) }
             RowDivider()
             toggle("Notifications from all bots", "Not only from \(store.bot(channel.botId)?.name ?? "this bot").", \.notifyAllBots) { TelegramInput(notifyAllBots: $0) }
         }

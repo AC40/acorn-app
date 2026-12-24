@@ -18,6 +18,7 @@ public final class AppleDataController: AppleDataHost {
     @ObservationIgnored private let permissions: any ApplePermissions
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var awake = true
+    @ObservationIgnored private var away = false
     @ObservationIgnored private var running = 0
     /// The system's question is on the screen: there is no state to report yet.
     @ObservationIgnored private var asking = 0
@@ -62,7 +63,7 @@ public final class AppleDataController: AppleDataHost {
     static func isOn(_ kind: AppleKind, _ defaults: UserDefaults) -> Bool { defaults.bool(forKey: key(kind)) }
 
     private func read() -> AppleReport {
-        AppleReport(awake: awake, kinds: Dictionary(uniqueKeysWithValues: kinds.map { ($0, AppleKindState(on: Self.isOn($0, defaults), permission: permissions.status($0))) }))
+        AppleReport(awake: awake, away: away, kinds: Dictionary(uniqueKeysWithValues: kinds.map { ($0, AppleKindState(on: Self.isOn($0, defaults), permission: permissions.status($0))) }))
     }
 
     public func refresh() {
@@ -99,6 +100,13 @@ public final class AppleDataController: AppleDataHost {
     /// The iPhone app comes to the front or leaves the screen.
     public func setAwake(_ on: Bool) {
         awake = on
+        refresh()
+    }
+
+    /// Nobody is at this Mac, or somebody is back.
+    public func setAway(_ on: Bool) {
+        guard on != away else { return }
+        away = on
         refresh()
     }
 

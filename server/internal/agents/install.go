@@ -53,16 +53,43 @@ func (s *Service) readInstall(id string) (*Install, bool) {
 
 func (s *Service) writeInstall(in Install) error {
 	b, _ := json.MarshalIndent(in, "", "  ")
-	return os.WriteFile(filepath.Join(s.agentDir(in.ID), manifestName), b, 0o644)
+	// In one step: a bot may open a session with this agent right now.
+	path := filepath.Join(s.agentDir(in.ID), manifestName)
+	if err := os.WriteFile(path+".new", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
 }
 
-// installAgent installs one agent. Preference: npx when npm exists, then a
-// binary for this platform, then uvx.
-func (s *Service) installAgent(ctx context.Context, a RegistryAgent, logf func(string)) (*Install, error) {
-	dir := s.agentDir(a.ID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// installAgent installs one agent into a folder of its own version, next to
+// the version that is there, and then points the manifest to it. check (may be
+// nil) sees the new version first; when it fails, everything stays as it was.
+func (s *Service) installAgent(ctx context.Context, a RegistryAgent, logf func(string), check func(context.Context, *Install) error) (*Install, error) {
+	if err := os.MkdirAll(s.agentDir(a.ID), 0o755); err != nil {
 		return nil, err
 	}
+	dir, done := s.newVersionDir(a)
+	in, err := s.installFiles(ctx, a, dir, logf)
+	if err == nil && check != nil {
+		err = check(ctx, in)
+	}
+	if err == nil {
+		err = s.writeInstall(*in)
+	}
+	if err != nil {
+		_ = os.RemoveAll(dir)
+	}
+	done()
+	s.prune(a.ID)
+	if err != nil {
+		return nil, err
+	}
+	return in, nil
+}
+
+// installFiles puts the agent's files into dir. Preference: npx when npm
+// exists, then a binary for this platform, then uvx.
+func (s *Service) installFiles(ctx context.Context, a RegistryAgent, dir string, logf func(string)) (*Install, error) {
 	_, npmErr := exec.LookPath("npm")
 	bin, hasBin := a.BinaryFor()
 	switch {
@@ -111,6 +138,9 @@ func (s *Service) installNpm(ctx context.Context, a RegistryAgent, dir string, l
 	pkg := a.Distribution.Npx.Package
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
 	env := s.toolEnv()
 	if err := runLogged(ctx, logf, env, dir, "npm", "install", "--prefix", dir, "--no-audit", "--no-fund", "--omit=dev", "--loglevel=error", pkg); err != nil {
 		return nil, &Error{Code: "install_failed", Message: "npm could not install " + pkg + ".", Hint: err.Error()}
@@ -121,7 +151,7 @@ func (s *Service) installNpm(ctx context.Context, a RegistryAgent, dir string, l
 		return nil, &Error{Code: "install_failed", Message: err.Error()}
 	}
 	in := Install{ID: a.ID, Version: a.Version, Type: "npx", Command: binPath, Args: a.Distribution.Npx.Args, Env: a.Distribution.Npx.Env, InstalledAt: time.Now().UTC()}
-	return &in, s.writeInstall(in)
+	return &in, nil
 }
 
 // npmBin finds the executable of an installed npm package.
@@ -168,14 +198,13 @@ func npmBin(prefix, name string) (string, error) {
 	return link, nil
 }
 
-func (s *Service) installBinary(ctx context.Context, a RegistryAgent, t BinaryTarget, dir string, logf func(string)) (*Install, error) {
+func (s *Service) installBinary(ctx context.Context, a RegistryAgent, t BinaryTarget, verDir string, logf func(string)) (*Install, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	verDir := filepath.Join(dir, "bin-"+sanitize(a.Version))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(verDir), 0o755); err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp(dir, "download-")
+	tmp, err := os.MkdirTemp(filepath.Dir(verDir), "download-")
 	if err != nil {
 		return nil, err
 	}
@@ -211,16 +240,6 @@ func (s *Service) installBinary(ctx context.Context, a RegistryAgent, t BinaryTa
 	}
 	_ = os.Chmod(cmdPath, 0o755)
 	in := Install{ID: a.ID, Version: a.Version, Type: "binary", Command: cmdPath, Args: t.Args, Env: t.Env, InstalledAt: time.Now().UTC()}
-	if err := s.writeInstall(in); err != nil {
-		return nil, err
-	}
-	// Remove older versions.
-	old, _ := filepath.Glob(filepath.Join(dir, "bin-*"))
-	for _, o := range old {
-		if o != verDir {
-			_ = os.RemoveAll(o)
-		}
-	}
 	return &in, nil
 }
 
@@ -342,9 +361,11 @@ func (s *Service) installUv(ctx context.Context, a RegistryAgent, dir string, lo
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
 	binDir := filepath.Join(dir, "bin")
 	env := append(s.toolEnv(), "UV_TOOL_DIR="+filepath.Join(dir, "uv-tools"), "UV_TOOL_BIN_DIR="+binDir)
-	_ = os.RemoveAll(binDir)
 	if err := runLogged(ctx, logf, env, dir, uv, "tool", "install", "--force", a.Distribution.Uvx.Package); err != nil {
 		return nil, &Error{Code: "install_failed", Message: "uv could not install " + a.Distribution.Uvx.Package + ".", Hint: err.Error()}
 	}
@@ -361,5 +382,5 @@ func (s *Service) installUv(ctx context.Context, a RegistryAgent, dir string, lo
 		return nil, &Error{Code: "install_failed", Message: "uv installed " + name + " but no executable was found."}
 	}
 	in := Install{ID: a.ID, Version: a.Version, Type: "uvx", Command: filepath.Join(binDir, pick), Args: a.Distribution.Uvx.Args, Env: a.Distribution.Uvx.Env, InstalledAt: time.Now().UTC()}
-	return &in, s.writeInstall(in)
+	return &in, nil
 }

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,6 +65,11 @@ func newEnv(t *testing.T, script fakeruntime.Script) *env {
 
 func newEnvWith(t *testing.T, script fakeruntime.Script, routines engine.RoutineSink, opts ...func(dir string, d *engine.Deps)) *env {
 	t.Helper()
+	return newEnvCfg(t, script, routines, engine.Config{}, opts...)
+}
+
+func newEnvCfg(t *testing.T, script fakeruntime.Script, routines engine.RoutineSink, cfg engine.Config, opts ...func(dir string, d *engine.Deps)) *env {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	st, err := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
@@ -84,8 +90,8 @@ func newEnvWith(t *testing.T, script fakeruntime.Script, routines engine.Routine
 	for _, o := range opts {
 		o(dir, &deps)
 	}
-	eng := engine.New(deps,
-		engine.Config{BaseURL: "http://127.0.0.1:7777", CancelGrace: time.Second})
+	cfg.BaseURL, cfg.CancelGrace = "http://127.0.0.1:7777", time.Second
+	eng := engine.New(deps, cfg)
 	eng.Register(fake)
 	eng.Register(other)
 	if err := eng.Start(ctx); err != nil {
@@ -684,6 +690,38 @@ func TestAbilityChangeReopensSession(t *testing.T) {
 	}
 	if cfg.ResumeID == "" {
 		t.Fatal("the new session did not resume the old one")
+	}
+}
+
+// After an update of the agent, the next message opens the session again on the
+// new version and resumes it; until then the open session is left alone.
+func TestAgentUpdateReopensSession(t *testing.T) {
+	var version atomic.Value
+	version.Store("1.0.0")
+	e := newEnvCfg(t, nil, nil, engine.Config{BrainVersion: func(runtime.Brain) string { return version.Load().(string) }})
+	e.fake.Resume = true
+	b := e.bot("ada", domain.BotPermissions{})
+	send := func(turns int) {
+		t.Helper()
+		e.send(b, engine.MessageInput{Text: "hi"})
+		e.waitFor("turn", func() bool { return count(e.items(b), domain.KindTurnSummary) == turns && e.idle(b) })
+	}
+	send(1)
+	first := e.fake.Last()
+	version.Store("1.1.0")
+	if first.Closed() {
+		t.Fatal("the update closed the open session")
+	}
+	send(2)
+	if n := len(e.fake.Runtimes()); n != 2 || !first.Closed() {
+		t.Fatalf("sessions after the update: %d, old one closed: %v", n, first.Closed())
+	}
+	if e.fake.Last().Config().ResumeID == "" {
+		t.Fatal("the new session did not resume the old one")
+	}
+	send(3)
+	if n := len(e.fake.Runtimes()); n != 2 {
+		t.Fatalf("the same version opened %d sessions", n)
 	}
 }
 

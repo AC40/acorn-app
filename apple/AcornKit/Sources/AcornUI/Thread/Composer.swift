@@ -67,6 +67,9 @@ struct Composer: View {
     @State private var proposedBrain: Brain?
     @State private var showsFileImporter = false
     @State private var showsVoice = false
+    /// Calls are not set up yet: what is missing. The call starts when it closes with `startsCall`.
+    @State private var preparesCall = false
+    @State private var startsCall = false
     @State private var dictation = ComposerDictation()
     @State private var panel: ComposerPanel?
     /// The menu row the arrow keys are on (nil: the first).
@@ -352,7 +355,7 @@ struct Composer: View {
             }
         }
         .onChange(of: app.composerAttachToken) { if takesCommands { showsFileImporter = true } }
-        .onChange(of: app.composerVoiceToken) { if takesCommands, canCall { showsVoice = true } }
+        .onChange(of: app.composerVoiceToken) { if takesCommands, canCall { call() } }
         .onChange(of: text) { old, new in
             #if os(iOS)
             // The field says only what it holds now, so a long paste is
@@ -471,6 +474,9 @@ struct Composer: View {
             if case .success(let urls) = result { attached.add(urls, store: store) }
         }
         .sheet(item: $panel) { panel in panelView(panel) }
+        .sheet(isPresented: $preparesCall, onDismiss: { if startsCall { startsCall = false; showsVoice = true } }) {
+            CallSetupSheet(bot: bot) { startsCall = true; preparesCall = false }
+        }
         #if os(iOS)
         .photosPicker(isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) { _, items in
@@ -564,9 +570,23 @@ struct Composer: View {
     }
     #endif
 
+    /// Starts a call, or shows what is missing for one. What the server said
+    /// last decides at once; when it said nothing yet, it is asked first.
+    private func call() {
+        let center = SpeechCenter.shared
+        Task {
+            let known = center.status(store)
+            let state = known == .ready ? known : await center.loadInfo(store)?.status.state
+            // Without an answer the call itself says what is wrong.
+            if state == nil || state == .ready { showsVoice = true } else { preparesCall = true }
+            if known == .ready { await center.loadInfo(store) }
+        }
+    }
+
     @ViewBuilder private var voiceView: some View {
         if let voiceModeView {
             voiceModeView(VoiceModeContext(store: store, bot: bot, thread: thread, dismiss: { showsVoice = false }))
+                .onAppear { UsageNumbers.shared.used(.voice) }
         }
     }
 
@@ -651,7 +671,7 @@ struct Composer: View {
                 .accessibilityLabel("Stop")
                 .transition(.pop)
             } else if offersVoice {
-                Button { showsVoice = true } label: {
+                Button { call() } label: {
                     Image(systemName: "waveform").font(.system(size: 13, weight: .bold))
                         .foregroundStyle(AcornColor.onAccent)
                         .frame(width: textScaled(30), height: textScaled(30))
@@ -974,7 +994,7 @@ struct Composer: View {
             .accessibilityLabel("Stop")
             .transition(.pop)
         } else if offersVoice {
-            Button { showsVoice = true } label: {
+            Button { call() } label: {
                 // The microphone in the field is dictation; this is a call.
                 Image(systemName: "waveform").font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(AcornColor.ink)
@@ -1238,7 +1258,7 @@ struct Composer: View {
         case .compact: app.compactSession(bot)
         case .fresh: app.freshSession(bot)
         case .voice:
-            if canCall { showsVoice = true } else { fail("Voice mode isn't available in this app.") }
+            if canCall { call() } else { fail("Voice mode isn't available in this app.") }
         case .dictate:
             toggleDictation()
         case .routine:

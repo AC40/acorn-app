@@ -8,6 +8,10 @@ name (or another call word) and means it. Two steps:
 2. A decision model reads the last lines and says whether the bot is spoken
    to ("Pac, what do you think?") or about ("I told Pac yesterday"). Without
    that model, or when it is late, where the name stands decides.
+
+Once called, the bot is in a conversation (listen.py) and its name is not
+needed any more. Then the model says for each line whether it is still for
+the bot or for somebody else in the room.
 """
 
 from __future__ import annotations
@@ -23,7 +27,10 @@ from typing import Any, Awaitable, Callable
 logger = logging.getLogger("acorn-voice")
 
 LATE = 0.9  # seconds the decision model has
+PATIENT = 2.0  # the same where there is no other way to know: late beats never
 MEANT = 0.5  # odds from here on: the bot is spoken to
+STILL = 0.55  # the same in an open conversation (voicelab/open_bench.py)
+AWAY = 0.4  # odds below, there: clearly for somebody else
 
 
 def _key(word: str) -> str:
@@ -141,22 +148,32 @@ STATEMENT = (
 )
 
 
-FOLLOW = (
-    '{name}, the voice assistant, has just asked a question, and the last line is the answer to it, given to {name}. '
-    'Not true when the last line is said to another person or is about something else.'
+Ask = Callable[..., Awaitable[list[float]]]
+
+# Two views of the same thing: their mean is right more often than either.
+FOR_IT = (
+    'The last line is said to {name}, a voice assistant that knows a lot and can look up, write, remind and set timers, but has no hands or body and knows nobody in the room. '
+    'Said to {name}: a question about what it just said, a new question for information, a correction, a job, a thank-you, telling it to stop or be quiet, '
+    'the rest of a sentence that broke off, or the answer to its question. '
+    'Not said to {name}: calling somebody else; asking for a hand at home (to open, close, pass, peel or fetch something); asking what "we" have at home, telling where something is; offering food or drink; '
+    'telling others what {name} said; talking about shared plans, family or what somebody did or said earlier; telling where the speaker has to be; answering another person.'
+)
+FOR_OTHERS = (
+    'The last line is said to another person in the room, not to {name}. {name} is a voice assistant without hands or a body. '
+    'Said to another person: calling somebody else; asking for a hand at home (to open, close, pass, peel or fetch something); asking what "we" have at home, telling where something is; offering or asking what somebody wants to eat or drink; '
+    'telling what {name} said, or talking about it; talking about shared plans, family or what somebody did or said earlier; telling where somebody has to be; answering another person. '
+    'Said to {name}: a question about what it just said, a new question for information, a correction, a job such as looking up, writing, reminding or setting a timer, a thank-you, '
+    'the rest of a sentence that broke off, or the answer to its question.'
 )
 
-
-MORE = (
-    'The last line goes on with what the speaker was just saying to {name}, the voice assistant: it finishes, adds to or corrects that. '
-    'Not true when the last line is said to another person or is about something else.'
-)
+# Who a line of the transcript was said to.
+TO_IT, TO_OTHERS = "user to {name}", "user to another person"
 
 
 class Called:
-    """Decides for each turn; ask: (transcript, statement) -> odds."""
+    """Decides for each turn; ask: (transcript, *statements) -> their odds."""
 
-    def __init__(self, name: str, words: list[str], ask: Callable[[str, str], Awaitable[float]] | None) -> None:
+    def __init__(self, name: str, words: list[str], ask: Ask | None) -> None:
         self.name, self.names, self.ask = name, Names([name, *words]), ask
         more = [n for n in self.names.names if n != name]
         self.also = f" (who also answers to {', '.join(more)})" if more else ""
@@ -167,39 +184,38 @@ class Called:
         if self.names.only(text) and not (self.ask and before):
             return True  # "Pac?"; after a question it can be the answer to it
         placed = self.names.only(text) or self.names.placed(text)
-        return await self._ask(self.names.right(text), before, STATEMENT.format(name=self.name, also=self.also), placed)
+        odds = await self._odds(self.names.right(text), before, STATEMENT.format(name=self.name, also=self.also))
+        return placed if odds is None else odds[0] >= MEANT
 
-    async def follows(self, text: str, before: list[str]) -> bool:
-        """The answer to a question the bot has just asked needs no name.
-        Without the model it does: better quiet than butting in."""
-        return await self._ask(text, before, FOLLOW.format(name=self.name), False)
+    async def still(self, text: str, before: list[str]) -> float | None:
+        """In an open conversation, without the name: the odds that the line
+        is for the bot. None: nobody knows."""
+        odds = await self._odds(text, before, FOR_IT.format(name=self.name), FOR_OTHERS.format(name=self.name), late=PATIENT)
+        return None if odds is None else (odds[0] + 1 - odds[1]) / 2
 
-    async def goes_on(self, text: str, before: list[str], other: bool) -> bool:
-        """After a pause to think: "Pac, can you check … the train on Friday"."""
-        return await self._ask(text, before, MORE.format(name=self.name), other)
-
-    async def _ask(self, text: str, before: list[str], statement: str, other: bool) -> bool:
+    async def _odds(self, text: str, before: list[str], *statements: str, late: float = 0.0) -> list[float] | None:
         if not self.ask:
-            return other
+            return None
         start = time.monotonic()
         try:
-            odds = await asyncio.wait_for(self.ask("\n".join([*before[-6:], "user: " + text]), statement), LATE)
+            odds = await asyncio.wait_for(self.ask("\n".join([*before[-6:], "user: " + text]), *statements), late or LATE)
         except Exception as e:
-            logger.warning("could not ask whether the bot is meant (%s); without it: %s", type(e).__name__, other)
-            return other
-        logger.info("timing: meant %.2f after %.2fs", odds, time.monotonic() - start)
-        return odds >= MEANT
+            logger.warning("could not ask whether the bot is meant: %s", type(e).__name__)
+            return None
+        logger.info("timing: meant %s after %.2fs", " ".join(f"{o:.2f}" for o in odds), time.monotonic() - start)
+        return odds
 
 
-def jev(http: Any, d: dict[str, str]) -> Callable[[str, str], Awaitable[float]]:
-    """Asks a decision model through OpenRouter: how likely is the statement
+def jev(http: Any, d: dict[str, str]) -> Ask:
+    """Asks a decision model through OpenRouter: how likely is each statement
     true of the transcript?"""
 
-    async def ask(transcript: str, statement: str) -> float:
-        body = {"model": d["model"], "state": transcript, "questions": {"meant": {"type": "noul", "instructions": statement}}}
-        async with http.post(d["url"], headers={"Authorization": "Bearer " + d["apiKey"]}, json=body) as r:
+    async def ask(transcript: str, *statements: str) -> list[float]:
+        questions = {f"q{i}": {"type": "noul", "instructions": s} for i, s in enumerate(statements)}
+        async with http.post(d["url"], headers={"Authorization": "Bearer " + d["apiKey"]}, json={"model": d["model"], "state": transcript, "questions": questions}) as r:
             if r.status != 200:
                 raise RuntimeError(f"the decision model answered {r.status}")
-            return float((await r.json())["answers"]["meant"]["noul"])
+            answers = (await r.json())["answers"]
+            return [float(answers[q]["noul"]) for q in questions]
 
     return ask

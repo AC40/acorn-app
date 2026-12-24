@@ -105,6 +105,10 @@ public final class VoiceSession {
     /// A non-blocking note from the server, for example "ElevenLabs could not speak".
     public private(set) var notice: String?
     public private(set) var inputMode: InputMode
+    /// Only by name: the bot was called, and the two are talking now (`acorn.open`).
+    public private(set) var inConversation = false
+    /// Only by name, and the server cannot tell whom a line is for: each line needs the name.
+    public private(set) var nameEachTime = false
     /// True while push-to-talk is held.
     public private(set) var isTalking = false
     public var isMuted = false {
@@ -328,6 +332,8 @@ public final class VoiceSession {
         activity = all["acorn.activity"] ?? ""
         let err = all["acorn.error"] ?? ""
         notice = err.isEmpty ? nil : err
+        inConversation = all["acorn.open"] == "1"
+        nameEachTime = all["acorn.open"] == "never"
         if let mode = all["acorn.mode"].flatMap(InputMode.init), mode != inputMode, !isTalking {
             inputMode = mode
             chosenMode = mode
@@ -467,8 +473,10 @@ public final class VoiceSession {
 
     func applyPreview(state: State, partialTranscript: String, replyText: String, turns: [VoiceTurn],
                       inputLevel: Double, outputLevel: Double, isMuted: Bool, isTalking: Bool,
-                      error: VoiceError?, statusDetail: String?) {
+                      error: VoiceError?, statusDetail: String?, inConversation: Bool = false, nameEachTime: Bool = false) {
         self.state = state
+        self.inConversation = inConversation
+        self.nameEachTime = nameEachTime
         self.partialTranscript = partialTranscript
         self.replyText = replyText
         self.turns = turns

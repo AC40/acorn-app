@@ -22,13 +22,13 @@ import numpy as np
 from livekit import rtc
 
 from standin import StandIn
-from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, QUIET, SCENARIOS
+from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, OPEN, QUIET, SCENARIOS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RATE = 16000
 STEP = RATE // 100  # 10 ms
 CACHE = os.path.expanduser("~/.cache/acorn-voicelab")
-VOICES = {"en": "TX3LPaxmHKxFdv7VOQHJ", "de": "TX3LPaxmHKxFdv7VOQHJ"}
+VOICES = {"en": "TX3LPaxmHKxFdv7VOQHJ", "de": "TX3LPaxmHKxFdv7VOQHJ", "other": "Xb7hH8MSUJpSbSDYk0k2"}
 JUDGE = "anthropic/claude-sonnet-5.6"
 ROUTER = "https://openrouter.ai/api/v1"
 CALLS = {**SCENARIOS, **QUIET, **EXTRA}
@@ -150,6 +150,9 @@ class Server:
         self.api("PUT", "/api/providers/elevenlabs", {"apiKey": a.el_key if a.real else "stand-in"})
         self.api("PUT", "/api/providers/openrouter", {"apiKey": a.or_key})
         self.api("PUT", "/api/providers/slow", {"baseUrl": f"http://127.0.0.1:{a.port + 1}/v1", "apiKey": "x", "name": "Slow"})
+        if getattr(a, "languages", ""):
+            first, _, second = a.languages.partition(",")
+            self.api("PATCH", "/api/voice/settings", {"language": first, "secondLanguage": second})
         if talker:
             self.api("PATCH", "/api/voice/settings", {"talker": talker})
         for _ in range(300):
@@ -242,6 +245,7 @@ class Call:
         self.said = []  # {text, start, end, kind}
         self.agent_loud, self.agent_starts, self.agent_run = -9.0, [], None
         self.state, self.activity, self.task_seen, self.task_over = "", "", 0, 0.0
+        self.open = False  # in a conversation, though it answers only by name
         self.problems, self.heard, self.states = [], [], []
 
     def now(self): return time.monotonic() - self.t0
@@ -358,6 +362,12 @@ class Call:
             await asyncio.sleep(s[2])
             if any(x > r["start"] + 0.2 for x in self.agent_starts):
                 self.problems.append(f"the bot butted in after {r['text'][:50]!r}")
+        elif k == "is_open":
+            t = self.now()
+            while self.now() - t < 4 and self.open != s[1]:
+                await asyncio.sleep(0.05)
+            if self.open != s[1]:
+                self.problems.append(f"after {self.said[-1]['text'][:50]!r} it was " + ("not in a conversation" if s[1] else "still in a conversation"))
         elif k == "result":
             t = self.now()
             # A corrected task ends and the new one starts right after it.
@@ -388,6 +398,8 @@ class Call:
                 if self.activity and not ch["acorn.activity"]:
                     self.task_over = self.now()
                 self.activity = ch["acorn.activity"]
+            if "acorn.open" in ch:
+                self.open = bool(ch["acorn.open"])
             if ch.get("acorn.error"):
                 self.problems.append("error shown: " + ch["acorn.error"])
 
@@ -532,6 +544,7 @@ async def main():
     p.add_argument("--port", type=int, default=7790)
     p.add_argument("--server", help="acorn binary (default: build this checkout)")
     p.add_argument("--out", default="")
+    p.add_argument("--languages", default="", help="for example en,de: the languages of the voice settings (else detect)")
     p.add_argument("--bot", help="the name of every bot (else a different one for each call)")
     p.add_argument("--real", action="store_true", help="use ElevenLabs itself (costs credits)")
     p.add_argument("--free", action="store_true", help="Piper speaks as the caller: no ElevenLabs key, no credits")
@@ -544,6 +557,8 @@ async def main():
     a.or_key, a.el_key = open(a.openrouter_key_file).read().strip(), open(a.elevenlabs_key_file).read().strip() if a.elevenlabs_key_file else ""
     if not a.el_key and (a.real or not FREE):
         sys.exit("Give an ElevenLabs key, or --free for a caller without one.")
+    if a.names == ["open"]:
+        a.names = list(OPEN)
     if a.names == ["quiet"]:
         a.names = list(QUIET)
     a.parallel = a.parallel or (2 if a.real else 6)
@@ -576,7 +591,7 @@ async def main():
             c = Call(n if a.repeat == 1 else f"{n}-{i}", CALLS[n], a.el_key, NAMES[i % len(NAMES)])
             standin.calls[c.bot] = c
             try:
-                await asyncio.wait_for(c.run(srv), 150)
+                await asyncio.wait_for(c.run(srv), max(150, 6 * len(CALLS[n]["steps"])))
             except Exception as e:
                 print(f"!! {n}: {type(e).__name__} {e}", flush=True); return
             c.measure(); c.save(out)

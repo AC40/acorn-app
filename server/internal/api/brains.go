@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/store"
 )
 
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) error {
@@ -24,6 +26,51 @@ func (s *Server) installAgent(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, 202, map[string]bool{"started": true})
+	return nil
+}
+
+func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Agents.UpdateAgent(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	writeJSON(w, 202, map[string]bool{"started": true})
+	return nil
+}
+
+func (s *Server) checkAgentUpdates(w http.ResponseWriter, r *http.Request) error {
+	as, err := s.Agents.CheckAgentUpdates(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, domain.NonNil(as))
+	return nil
+}
+
+const agentSettingsKey = "agent_settings"
+
+// AgentSettings are the stored settings for all agents.
+func AgentSettings(ctx context.Context, st *store.Store) domain.AgentSettings {
+	var v domain.AgentSettings
+	if raw, err := st.Setting(ctx, agentSettingsKey); err == nil && raw != "" {
+		_ = json.Unmarshal([]byte(raw), &v)
+	}
+	return v
+}
+
+func (s *Server) getAgentSettings(w http.ResponseWriter, r *http.Request) error {
+	writeJSON(w, 200, AgentSettings(r.Context(), s.Store))
+	return nil
+}
+
+func (s *Server) putAgentSettings(w http.ResponseWriter, r *http.Request) error {
+	var in domain.AgentSettings
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Store.SetSetting(r.Context(), agentSettingsKey, string(domain.MustJSON(in))); err != nil {
+		return err
+	}
+	writeJSON(w, 200, in)
 	return nil
 }
 
@@ -194,7 +241,7 @@ func (s *Server) brains(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := domain.BrainsResponse{Agents: []domain.AgentInfo{}, Providers: []domain.ProviderInfo{}}
+	out := domain.BrainsResponse{Agents: []domain.AgentInfo{}, Providers: []domain.ProviderInfo{}, Favorites: s.favoriteModels(r.Context())}
 	ctx := r.Context()
 	for _, a := range as {
 		if !a.Ready {

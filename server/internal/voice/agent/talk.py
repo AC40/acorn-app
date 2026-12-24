@@ -74,8 +74,9 @@ Not like this: "That's rough. Make sure to take care of yourself." or "There are
 
 - The user can have you listen without answering. Then you hear everything, but only what is said to you by name reaches you as a turn. The rest stands in notes that start with "Overheard".
 - They tell you not to answer, to stay quiet for a while or to wait until they call you, or say that they are talking to somebody else: call listen_quietly. A word like "Okay" is not enough, without it you would go on answering. If they only ask whether you can do that: yes, they just say so, and then your name when they want you.
-- They want to talk normally again: call talk_normally.
-- What you overheard is what "that", "it" or "what do you think" refers to when they call you. Use it like somebody who sat at the table. It is no request to you: never act on it by yourself, and don't mention that you overheard it.
+- While you listen like that, your name starts a conversation: they talk with you and need your name only for the first line. Once they are done ("that's all", "that was it, thanks") or want you quiet again, call listen_quietly.
+- There are three ways, and you switch them yourself, at once: only by name (listen_quietly), always (talk_normally), push to talk (push_to_talk). It is about these when they speak of a mode, a setting or a type like "name only", "always" or "push to talk", also when a word is misheard. Never start_task for it. Two ways named, or none? Ask which one. They can also switch with the button next to the red one.
+- What you overheard is what "that", "it" or "what do you think" refers to when they call you. Use it like somebody who sat at the table. Asked what was said or what happened, tell it from these notes: a long talk in three or four sentences, the things that matter most, and nothing that isn't there. It is no request to you: never act on it by yourself, and don't mention that you overheard it.
 - If they say only your name, answer what they asked just before, if it was for you. Else just "Yeah?".
 
 # Doing things
@@ -195,7 +196,7 @@ class Talker(Listener, Agent):
         last = chat_ctx.items[-1] if chat_ctx.items else None
         if last is not None and last.type == "message" and last.role == "user" and not self.may_be_meant(last.text_content or ""):
             return  # thinking ahead for words that will get no answer
-        chat_ctx = self.with_overheard(chat_ctx)
+        chat_ctx = self._with_now(self.with_overheard(chat_ctx))
         said = held = ""
         full = False
         async for chunk in self._race(chat_ctx, tools, model_settings):
@@ -214,6 +215,23 @@ class Talker(Listener, Agent):
             yield chunk
         if not full and held.strip() and len(held.strip()) < min(12, len(said.strip())):
             yield llm.ChatChunk(id="held", delta=llm.ChoiceDelta(role="assistant", content=held))
+
+    def _with_now(self, ctx: llm.ChatContext) -> llm.ChatContext:
+        """ctx whose instructions say how the bot listens at this moment."""
+        now = "You answer everything they say."
+        if self.quiet:
+            now = "You listen quietly. They have called you, so you two are talking now, and they need no name until they are done."
+            if not self.called.ask:
+                now = (f"You listen quietly. They have called you. Only lines with your name (\"{self.called.name}\") reach you, each one: "
+                       "say so when they wonder why you did not answer.")
+            if self.asks and self.asks.waiting:
+                now += f" A request waits for their OK. The app takes a yes or no only together with your name: if that was their answer, a no as well, nothing is decided yet; ask them to say it with your name (\"{self.called.name}, no\")."
+        ctx = ctx.copy()
+        for i, m in enumerate(ctx.items):
+            if m.type == "message" and m.role in ("system", "developer"):
+                ctx.items[i] = llm.ChatMessage(id=m.id, role=m.role, content=[f"{m.text_content}\n\n# Right now\n\n{now}"], created_at=m.created_at)
+                break
+        return ctx
 
     async def _race(self, chat_ctx: llm.ChatContext, tools: list[llm.Tool], settings: Any) -> AsyncIterable[llm.ChatChunk]:
         """One answer, from whoever starts first: the model is asked twice at
@@ -422,6 +440,20 @@ class Talker(Listener, Agent):
             self.session.say(say.strip())
         return None
 
+    @function_tool
+    async def push_to_talk(self, ctx: RunContext, say: str) -> str | None:
+        """Hear the user only while they hold the button on their screen. Use it when they want push to talk.
+
+        Args:
+            say: Two to six words, in the user's language, such as "Okay, hold the button to talk."
+        """
+        spoke = self._spoke
+        if not spoke and say.strip():
+            self.session.say(say.strip())
+        if self.set_mode:
+            self.set_mode("push_to_talk")
+        return None
+
     # --- background work ---
 
     async def _stop_running(self, why: str) -> bool:
@@ -527,7 +559,7 @@ class Talker(Listener, Agent):
             if s.agent_state == "listening" and s.user_state != "speaking" and s.current_speech is None:
                 since = since or time.monotonic()
                 # Among others, wait for a real gap in the talk.
-                if time.monotonic() - since >= (2.0 if self.quiet else 0.5):
+                if time.monotonic() - since >= (2.0 if self.among_others else 0.5):
                     return
             else:
                 since = None
@@ -536,17 +568,27 @@ class Talker(Listener, Agent):
 
     async def _say_unasked(self, t: Task, note: str, how: str, outcome: bool = False) -> None:
         async with self._floor:
-            await self._quiet()
-            if outcome and t.told:
-                return  # they asked in the meantime and know
-            if not outcome and t.state != "running":
-                return
-            t.told = t.told or outcome
-            if note:
-                ctx = self.chat_ctx.copy()
-                ctx.add_message(role="system", content=note)
-                await self.update_chat_ctx(ctx)
-            await self.session.generate_reply(instructions=how, tool_choice="none")
+            while True:
+                await self._quiet()
+                if outcome and t.told:
+                    return  # they asked in the meantime and know
+                if not outcome and t.state != "running":
+                    return
+                if note:
+                    ctx = self.chat_ctx.copy()
+                    ctx.add_message(role="system", content=note)
+                    await self.update_chat_ctx(ctx)
+                    note = ""
+                if outcome:
+                    self.open_up()  # "Thursday at nine." "Okay, put it in my calendar."
+                start = time.monotonic()
+                handle = self.session.generate_reply(instructions=how, tool_choice="none")
+                await handle
+                if not outcome or not handle.interrupted or self._bot_began > start:
+                    t.told = t.told or outcome
+                    return
+                # Somebody spoke before its first word: nobody heard it yet.
+                logger.info("the outcome was not heard, once more")
 
     async def note(self, text: str) -> None:
         ctx = self.chat_ctx.copy()

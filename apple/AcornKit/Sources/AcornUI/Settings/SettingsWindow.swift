@@ -165,6 +165,8 @@ private struct SettingsWindowContent: View {
         HStack(spacing: 7) {
             IconTile(symbol: s.symbol, tint: s.tint, size: 21)
             SidebarText(s.title, .acornBody, AcornColor.ink, selected: s == current)
+            Spacer(minLength: 0)
+            if s == .agents { AgentUpdatesBadge() }
         }
         .tag(Choice.page(s))
         .accessibilityIdentifier("settings.page.\(s.rawValue)")

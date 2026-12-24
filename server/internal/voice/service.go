@@ -57,6 +57,9 @@ type Settings struct {
 	Model string `json:"model"`
 	// Language is a language code for recognition and speech ("" = detect).
 	Language string `json:"language"`
+	// SecondLanguage is spoken as well: recognition listens for these two and
+	// no other. Only with Language.
+	SecondLanguage string `json:"secondLanguage"`
 	// Speed of the voice, 0.8 to 1.2.
 	Speed float64 `json:"speed"`
 	// Interruptions: speaking while the bot talks stops it.
@@ -243,6 +246,7 @@ type SettingsPatch struct {
 	VoiceName     *string  `json:"voiceName"`
 	Model         *string  `json:"model"`
 	Language      *string  `json:"language"`
+	Second        *string  `json:"secondLanguage"`
 	Speed         *float64 `json:"speed"`
 	Interruptions *bool    `json:"interruptions"`
 	Talker        *string  `json:"talker"`
@@ -279,11 +283,17 @@ func (s *Service) SaveSettings(ctx context.Context, p SettingsPatch) (Settings, 
 		cur.Model = *p.Model
 	}
 	if p.Language != nil {
-		l := strings.ToLower(strings.TrimSpace(*p.Language))
-		if len(l) > 8 || strings.ContainsAny(l, " /") {
-			return cur, &Error{400, "invalid_input", "That language code is not valid.", "Use a code like en or de, or leave it empty to detect the language."}
+		if cur.Language, err = languageCode(*p.Language); err != nil {
+			return cur, err
 		}
-		cur.Language = l
+	}
+	if p.Second != nil {
+		if cur.SecondLanguage, err = languageCode(*p.Second); err != nil {
+			return cur, err
+		}
+	}
+	if cur.Language == "" || cur.SecondLanguage == cur.Language {
+		cur.SecondLanguage = ""
 	}
 	if p.Speed != nil {
 		if *p.Speed < 0.8 || *p.Speed > 1.2 {
@@ -318,6 +328,22 @@ func (s *Service) SaveSettings(ctx context.Context, p SettingsPatch) (Settings, 
 		return cur, err
 	}
 	return cur, nil
+}
+
+func languageCode(in string) (string, error) {
+	l := strings.ToLower(strings.TrimSpace(in))
+	if len(l) > 8 || strings.ContainsAny(l, " /") {
+		return "", &Error{400, "invalid_input", "That language code is not valid.", "Use a code like en or de, or leave it empty to detect the language."}
+	}
+	return l, nil
+}
+
+// only is the language when just one is spoken, "" when it has to be detected.
+func (s Settings) only() string {
+	if s.SecondLanguage != "" {
+		return ""
+	}
+	return s.Language
 }
 
 // callWords cleans a list of words to call a bot by.
