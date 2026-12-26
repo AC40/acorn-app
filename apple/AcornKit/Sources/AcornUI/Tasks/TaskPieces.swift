@@ -118,12 +118,6 @@ struct TaskRow: View {
     var lines = 1
     var isSelected = false
 
-    /// "just now", "26m ago", "Dec 3".
-    static func ended(_ date: Date) -> String {
-        let s = -date.timeIntervalSinceNow
-        if s < 45 { return String(localized: "just now") }
-        return s < 3600 || s < 86400 && Calendar.current.isDateInToday(date) ? String(localized: "\(date.shortRelative) ago") : date.shortRelative
-    }
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
@@ -150,7 +144,7 @@ struct TaskRow: View {
                     TaskClock(task: task).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     if showsBot, let end = task.finishedAt {
                         // "1h 56m" above is how long it took.
-                        TimelineView(.everyMinute) { _ in Text(Self.ended(end)) }.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                        TimelineView(.everyMinute) { _ in Text(end.ago()) }.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)

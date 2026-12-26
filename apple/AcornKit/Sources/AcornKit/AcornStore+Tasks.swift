@@ -34,9 +34,8 @@ extension AcornStore {
     public var openTasks: [BotTask] { tasks.filter(\.state.isOpen) }
 
     /// Reads the tasks of a card that is older than the loaded list.
-    public func loadBatch(_ batchId: String) async {
-        guard let list = try? await api.tasks(batch: batchId) else { return }
-        for t in list { upsertTask(t) }
+    public func loadBatch(_ batchId: String) async throws {
+        for t in try await api.tasks(batch: batchId) { upsertTask(t) }
     }
 
     /// Reads one task with its usage.

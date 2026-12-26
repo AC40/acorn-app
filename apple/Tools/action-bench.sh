@@ -6,13 +6,13 @@
 #   apple/Tools/action-bench.sh phone <simulator-udid>    builds and installs it (then open app.acorn.bench)
 #   apple/Tools/action-bench.sh read <simulator-udid>     prints what the run wrote
 #
-# Env: ACORN_REMOTE_DIR, BENCH_ROUNDS, BENCH_ONLY.
+# Env: ACORN_REMOTE_DIR; for mac also BENCH_ROUNDS, BENCH_ONLY, BENCH_LATENCY_MS.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 case "${1:-}" in
 mac)
   "$here/remote.sh" "cd AcornKit && swift build -c release --disable-keychain --product ActionBench 2>&1 | grep -E 'error|Compiling|Build' | tail -30 && \
-    BENCH_ROUNDS=${BENCH_ROUNDS:-} BENCH_ONLY='${BENCH_ONLY:-}' .build/release/ActionBench" ;;
+    BENCH_ROUNDS=${BENCH_ROUNDS:-} BENCH_ONLY='${BENCH_ONLY:-}' BENCH_LATENCY_MS=${BENCH_LATENCY_MS:-} .build/release/ActionBench" ;;
 phone)
   udid="${2:?the id of a simulator}"
   "$here/remote.sh" "set -e; cd AcornKit

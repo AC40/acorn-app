@@ -92,18 +92,17 @@ enum FileLink {
 /// Which paths are files, asked from the server once per message.
 @MainActor
 enum FileLinks {
-    private static var known: [String: [String: FoundFile]] = [:]
+    private static var known = RecentCache<String, [String: FoundFile]>(sure: 300)
 
     private static func key(_ paths: [String], _ bot: String, _ api: APIClient) -> String { "\(api.baseURL.absoluteString)|\(bot)|\(paths.joined(separator: "\n"))" }
 
     /// The paths in the texts seen lately. Looked for beside the main thread:
     /// a chat that opens has a dozen texts to go through.
-    private static var paths: [String: [String]] = [:]
+    private static var paths = RecentCache<String, [String]>(sure: 300)
 
     private static func paths(in text: String) async -> [String] {
         if let done = paths[text] { return done }
         let found = await Task.detached { FilePaths.candidates(in: text) }.value
-        if paths.count > 400 { paths.removeAll() }
         paths[text] = found
         return found
     }
@@ -124,7 +123,6 @@ enum FileLinks {
         let key = key(paths, bot, api)
         if let hit = known[key] { return hit }
         let found = Dictionary(try await api.findFiles(bot: bot, paths: paths).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-        if known.count > 400 { known.removeAll() }
         // What was not there may be made later: only a full hit is kept.
         if found.count == paths.count { known[key] = found }
         return found

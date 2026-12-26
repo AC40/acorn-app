@@ -11,7 +11,7 @@ struct FileFolderItems: View {
     var isEmpty: Bool
 
     var body: some View {
-        Button("New Folder…", systemImage: "folder.badge.plus") { tidy.startFolder(in: place.path) }
+        Button("New Folder…", systemImage: "folder.badge.plus") { tidy.askFolder(place) }
         Button("Select", systemImage: "checkmark.circle") { tidy.isSelecting = true }.disabled(isEmpty)
         Button("Download as Zip", systemImage: "arrow.down.circle") {
             tidy.zip([place.path], name: place.path == "/" ? place.root.title(place.store) : (place.path as NSString).lastPathComponent, place)
@@ -56,16 +56,16 @@ struct FileSelectionBar: View {
 
     var body: some View {
         let list = shown.filter { tidy.selected.contains($0.path) }
-        let movable = list.filter { !FileTidy.isFixed($0, in: place.root) }
+        let movable = FileTidy.changeable(list, in: place.root)
         HStack(spacing: 6) {
             Text(list.isEmpty ? "Select files" : "\(list.count) selected")
                 .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
                 .contentTransition(.numericText())
             Spacer(minLength: 0)
-            icon("folder", "Move to…") { tidy.moving = movable }.disabled(movable.isEmpty)
+            icon("folder", "Move to…") { tidy.askMove(movable, place) }.disabled(movable.isEmpty)
             icon("arrow.down.circle", "Download as Zip") { tidy.zip(list.map(\.path), name: FileTidy.zipName(list), place) }
                 .disabled(list.isEmpty || tidy.zipping != nil)
-            icon("trash", "Delete") { tidy.deleting = movable }.disabled(movable.isEmpty)
+            icon("trash", "Delete") { tidy.askDelete(movable, place) }.disabled(movable.isEmpty)
             Button("All") { tidy.selectAll(shown) }.buttonStyle(.acornLink(.acornCallout)).padding(.leading, 6)
                 .accessibilityLabel("Select all")
             Button("Done") { tidy.isSelecting = false }.buttonStyle(.acornSecondary(small: true)).padding(.leading, 4)
@@ -89,10 +89,10 @@ struct FileTidyItems: View {
 
     var body: some View {
         let list = tidy.targets(entry, in: shown)
-        let movable = list.filter { !FileTidy.isFixed($0, in: place.root) }
+        let movable = FileTidy.changeable(list, in: place.root)
         if !movable.isEmpty {
-            if list.count == 1 { Button("Rename…", systemImage: "pencil") { tidy.startRename(entry) } }
-            Button("Move to…", systemImage: "folder") { tidy.moving = movable }
+            if list.count == 1 { Button("Rename…", systemImage: "pencil") { tidy.askName(entry, place) } }
+            Button("Move to…", systemImage: "folder") { tidy.askMove(movable, place) }
         }
         Button("Download as Zip", systemImage: "arrow.down.circle") { tidy.zip(list.map(\.path), name: FileTidy.zipName(list), place) }
             .disabled(tidy.zipping != nil)
@@ -101,43 +101,43 @@ struct FileTidyItems: View {
 }
 
 extension View {
-    /// The questions of a `FileTidy`: a name, where to, replace or keep, delete.
-    func asksForFiles(_ tidy: FileTidy, _ place: FileTidy.Place, lockedToBot: Bool) -> some View {
-        modifier(FileQuestions(tidy: tidy, place: place, lockedToBot: lockedToBot))
+    /// The questions of a `FileTidy`: a name, where to, replace or keep, and
+    /// delete, when no row asks that.
+    func asksForFiles(_ tidy: FileTidy, lockedToBot: Bool) -> some View {
+        modifier(FileQuestions(tidy: tidy, lockedToBot: lockedToBot))
     }
 }
 
 private struct FileQuestions: ViewModifier {
     @Bindable var tidy: FileTidy
-    var place: FileTidy.Place
     var lockedToBot: Bool
 
     func body(content: Content) -> some View {
         content
-            .alert(tidy.naming?.title ?? "", isPresented: Binding(get: { tidy.naming != nil }, set: { if !$0 { tidy.naming = nil } }), presenting: tidy.naming) { naming in
+            .alert(tidy.naming?.what.title ?? "", isPresented: tidy.asks { $0.naming }, presenting: tidy.naming) { q in
                 TextField("Name", text: $tidy.name)
                 Button("Cancel", role: .cancel) {}
-                Button("Save") { tidy.saveName(naming, place) }
+                Button("Save") { Task { await tidy.saveName(q) } }
             }
-            .alert(tidy.clash?.question ?? "", isPresented: Binding(get: { tidy.clash != nil }, set: { if !$0 { tidy.clash = nil } }), presenting: tidy.clash) { c in
-                Button("Keep Both") { tidy.answer(c, .keep, place) }
-                Button("Replace", role: .destructive) { tidy.answer(c, .replace, place) }
+            .alert(tidy.clash?.what.question ?? "", isPresented: tidy.asks { $0.clash }, presenting: tidy.clash) { q in
+                Button("Keep Both") { Task { await tidy.answer(q, .keep) } }
+                Button("Replace", role: .destructive) { Task { await tidy.answer(q, .replace) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("Replace deletes what is there now. Keep Both adds a number to the name.")
             }
-            .alert("Delete \(FileTidy.words(tidy.deleting ?? []))?", isPresented: Binding(get: { tidy.deleting != nil }, set: { if !$0 { tidy.deleting = nil } }), presenting: tidy.deleting) { list in
-                Button("Delete", role: .destructive) { tidy.delete(list, place) }
+            .alert(tidy.deleting?.what.title ?? "", isPresented: tidy.asksDelete(at: nil), presenting: tidy.deleting) { q in
+                Button("Delete", role: .destructive) { Task { await tidy.delete(q.what.files, q.place) } }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("This cannot be undone.")
-            }
-            .sheet(isPresented: Binding(get: { tidy.moving != nil }, set: { if !$0 { tidy.moving = nil } })) {
-                MoveFilesSheet(list: tidy.moving ?? [], from: place.root, path: place.path, lockedToBot: lockedToBot) { folder, root in
-                    tidy.move(tidy.moving ?? [], to: folder, in: root, place)
-                    tidy.moving = nil
+            } message: { q in Text(q.what.warning) }
+            // By its item: while the sheet goes away the question is closed already,
+            // and the sheet must not be empty then.
+            .sheet(item: Binding(get: { tidy.moving }, set: { if $0 == nil, tidy.moving != nil { tidy.closeQuestion() } })) { q in
+                MoveFilesSheet(list: q.what, from: q.place.root, path: q.place.path, lockedToBot: lockedToBot) { folder, root in
+                    tidy.closeQuestion()
+                    Task { await tidy.move(q.what, to: folder, in: root, q.place) }
                 }
-                .environment(place.store)
+                .environment(q.place.store)
             }
     }
 }
@@ -173,7 +173,7 @@ struct MoveFilesSheet: View {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     if path != "/" {
-                        Button { path = (path as NSString).deletingLastPathComponent } label: { Image(systemName: "chevron.left") }
+                        Button { path = path.folderAbove } label: { Image(systemName: "chevron.left") }
                             .buttonStyle(.acornIcon(size: 24)).help("Back").accessibilityLabel("Back")
                     }
                     if path == "/", !lockedToBot {
@@ -199,7 +199,7 @@ struct MoveFilesSheet: View {
                 rows
             }
         }
-        .task(id: "\(root.queryValue)|\(path)") { folders = nil; await load() }
+        .task(id: "\(root.queryValue)|\(path)") { folders = nil; error = nil; await load() }
         .alert("New Folder", isPresented: $addsFolder) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -253,39 +253,47 @@ struct MoveFilesSheet: View {
     }
 
     private func addFolder() {
-        guard let n = FileTidy.usable(name) else { return }
         Task {
-            do { path = try await store.api.newFolder(root: root, path: FileTidy.join(path, n)).path } catch { self.error = AcornError.from(error) }
+            do { path = try await store.api.newFolder(root: root, path: FileTidy.join(path, FileTidy.usable(name))).path } catch { self.error = AcornError.from(error) }
         }
-    }
-}
-
-/// The circle in front of a file while files are being selected.
-struct FileMark: View {
-    var on: Bool
-    var body: some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 18))
-            .foregroundStyle(on ? AcornColor.accent : AcornColor.inkTertiary)
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityHidden(true)
     }
 }
 
 // MARK: - Mac: dragging and keys
 
-/// What can be dropped on a folder: files from the Mac, or files of this
-/// list. Those travel as their paths, a line each.
-enum FileDrop: Transferable {
-    case file(URL), paths([String])
+#if os(macOS)
+/// Rows on their way to another folder, with the place they are from: every
+/// bot has files with the same names. As text, for a message field, they are
+/// their paths.
+struct DraggedFiles: Codable, Transferable {
+    var root: String
+    var paths: [String]
 
     static var transferRepresentation: some TransferRepresentation {
-        ProxyRepresentation(importing: { (u: URL) in FileDrop.file(u) })
-        ProxyRepresentation(importing: { (s: String) in FileDrop.paths(s.components(separatedBy: "\n")) })
+        CodableRepresentation(contentType: UTType(exportedAs: "app.acorn.files"))
+        ProxyRepresentation(exporting: \.text)
+    }
+
+    var text: String { paths.joined(separator: "\n") }
+
+    /// Those that this list shows, when they are from the same place.
+    func rows(in shown: [FileEntry], of place: FileRoot) -> [FileEntry] {
+        guard root == place.queryValue else { return [] }
+        let paths = Set(paths)
+        return shown.filter { paths.contains($0.path) }
     }
 }
 
-#if os(macOS)
+/// What can be dropped on a folder: files from the Mac, or files of this list.
+enum FileDrop: Transferable {
+    case file(URL), rows(DraggedFiles)
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(importing: { (d: DraggedFiles) in FileDrop.rows(d) })
+        ProxyRepresentation(importing: { (u: URL) in FileDrop.file(u) })
+    }
+}
+
 /// Lets a row be dragged, and a folder take what is dropped on it.
 struct FileDrag: ViewModifier {
     var entry: FileEntry
@@ -293,12 +301,11 @@ struct FileDrag: ViewModifier {
     var tidy: FileTidy
     var place: FileTidy.Place
     var upload: ([URL], String) -> Void
-    @State private var isTarget = false
 
     func body(content: Content) -> some View {
         let list = tidy.targets(entry, in: shown)
         content
-            .draggable(list.map(\.path).joined(separator: "\n")) {
+            .draggable(DraggedFiles(root: place.root.queryValue, paths: list.map(\.path))) {
                 Label(list.count == 1 ? entry.name : String(localized: "\(list.count) items"), systemImage: "doc.on.doc")
                     .font(.acornCallout).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
                     .acornSurface(AcornColor.raised, radius: Radius.m)
@@ -327,11 +334,9 @@ struct FolderTarget: ViewModifier {
     private func drop(_ items: [FileDrop], _ path: String) -> Bool {
         let files = items.compactMap { if case .file(let u) = $0 { u } else { nil } }
         if !files.isEmpty { upload(files, path); return true }
-        // Only what this list shows: other text that is dropped moves nothing.
-        let paths = Set(items.flatMap { (item: FileDrop) -> [String] in if case .paths(let p) = item { p } else { [] } })
-        let list = shown.filter { paths.contains($0.path) }
+        let list = items.flatMap { (item: FileDrop) -> [FileEntry] in if case .rows(let d) = item { d.rows(in: shown, of: place.root) } else { [] } }
         guard !FileTidy.movable(list, from: place.root, to: path, in: place.root).isEmpty else { return false }
-        tidy.move(list, to: path, place)
+        Task { await tidy.move(list, to: path, place) }
         return true
     }
 }
@@ -348,17 +353,17 @@ struct FileKeys: ViewModifier {
             .focusable().focused(focus).focusEffectDisabled()
             .onCommand(#selector(NSResponder.selectAll(_:))) { tidy.selectAll(shown) }
             .onKeyPress(phases: .down) { press in
-                let list = shown.filter { tidy.selected.contains($0.path) && !FileTidy.isFixed($0, in: place.root) }
+                let list = FileTidy.changeable(shown.filter { tidy.selected.contains($0.path) }, in: place.root)
                 switch press.key {
                 case .escape where tidy.isSelecting: tidy.isSelecting = false
-                case .return where list.count == 1 && press.modifiers.isEmpty: tidy.startRename(list[0])
-                case .delete where !list.isEmpty && press.modifiers == .command: tidy.deleting = list
+                case .return where list.count == 1 && press.modifiers.isEmpty: tidy.askName(list[0], place)
+                case .delete where !list.isEmpty && press.modifiers == .command: tidy.askDelete(list, place)
                 default: return .ignored
                 }
                 return .handled
             }
             .background {
-                Button("New Folder…") { tidy.startFolder(in: place.path) }.keyboardShortcut("n", modifiers: [.command, .control])
+                Button("New Folder…") { tidy.askFolder(place) }.keyboardShortcut("n", modifiers: [.command, .control])
                     .opacity(0).accessibilityHidden(true)
             }
     }

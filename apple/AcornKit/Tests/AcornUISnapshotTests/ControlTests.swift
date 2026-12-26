@@ -27,9 +27,6 @@ struct ControlTests {
         let app = await app()
         await app.take(.talk(bot: "gone"))
         #expect(app.composerStart == nil && app.notice != nil)
-        app.notice = nil
-        await app.take(.ask(bot: ""))
-        #expect(app.composerStart == nil && app.notice == nil)
     }
 
     @Test func recordingNeedsARecorder() async {

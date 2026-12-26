@@ -204,7 +204,7 @@ public final class SpeechCenter {
             let data = try await store.api.speech(text: text, botId: botId)
             refused = nil
             let own = voice?.id(for: info.settings.speaks) != nil
-            return .init(data: data, name: own ? voice?.name : info.settings.voiceNameNow, maker: VoiceProvider.inSentence(info.settings.speaks).capitalizedFirst)
+            return .init(data: data, name: own ? voice?.name : info.settings.voiceNameNow, maker: Self.maker(info.settings.speaks))
         } catch let error as AcornError {
             if ["elevenlabs_quota", "elevenlabs_key", "speech_quota", "speech_key"].contains(error.code) { refused = (.now + 600, error) }
             // The user's computer may only sleep.
@@ -212,6 +212,8 @@ public final class SpeechCenter {
             throw error
         }
     }
+
+    private static func maker(_ provider: String) -> String { VoiceProvider.inSentence(provider).capitalizedFirst }
 
     @discardableResult
     func loadInfo(_ store: AcornStore) async -> VoiceInfo? {
@@ -271,29 +273,37 @@ public final class SpeechCenter {
     /// Sound that is here already: what a test spoke.
     func play(_ sound: Data) {
         stopSample()
-        sample("test", "Test", voice: SpeechVoice(server: { _ in .init(data: sound, name: nil) }))
+        let maker = Self.maker(speaker)
+        sample("test", "Test", voice: SpeechVoice(server: { _ in .init(data: sound, name: nil, maker: maker) }))
     }
 
     /// A sample of a voice of a provider: its own free recording when there
     /// is one, else a few words (which can cost something).
-    func sample(_ voice: VoiceOption, of provider: String? = nil, store: AcornStore) {
-        let api = store.api
+    func sample(_ voice: VoiceOption, of provider: String, store: AcornStore) {
+        let api = store.api, maker = Self.maker(provider)
+        let words = Self.greeting(voice.name, sampleLanguage) ?? Self.greeting(voice.name, "en") ?? voice.name
         sample("eleven." + voice.id, "Hello.", voice: SpeechVoice(server: { _ in
             if let url = voice.previewUrl.flatMap(URL.init(string:)) {
                 let (data, response) = try await URLSession.shared.data(from: url)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AcornError(code: "sample", message: String(localized: "The sample could not be loaded.")) }
-                return .init(data: data, name: voice.name)
+                return .init(data: data, name: voice.name, maker: maker)
             }
-            return .init(data: try await api.speech(text: "Hi, I'm \(voice.name). This is how I sound.", voiceId: voice.id, provider: provider == VoiceProvider.elevenLabs ? nil : provider), name: voice.name)
+            return .init(data: try await api.speech(text: words, voiceId: voice.id, provider: provider == VoiceProvider.elevenLabs ? nil : provider), name: voice.name, maker: maker)
         }))
     }
 
-    func sample(_ voice: SystemVoice, says name: String? = nil) {
-        sample("system." + voice.id, Self.greeting(name ?? voice.name, voice.language), voice: SpeechVoice(system: voice.id, terms: spokenTerms))
+    /// What the user speaks in calls, else the language of the app.
+    private var sampleLanguage: String {
+        if let chosen = info?.settings.language, !chosen.isEmpty { return chosen }
+        return Locale.app.language.languageCode?.identifier ?? "en"
     }
 
-    /// A few words in the language of the voice.
-    static func greeting(_ name: String, _ language: String) -> String {
+    func sample(_ voice: SystemVoice, says name: String? = nil) {
+        sample("system." + voice.id, Self.greeting(name ?? voice.name, voice.language) ?? name ?? voice.name, voice: SpeechVoice(system: voice.id, terms: spokenTerms))
+    }
+
+    /// A few words in this language; nil when there are none in it.
+    static func greeting(_ name: String, _ language: String) -> String? {
         switch language.prefix(2) {
         case "de": "Hallo, ich bin \(name). So klinge ich."
         case "fr": "Bonjour, je suis \(name). Voici ma voix."
@@ -302,7 +312,7 @@ public final class SpeechCenter {
         case "nl": "Hallo, ik ben \(name). Zo klink ik."
         case "pt": "Olá, eu sou \(name). Esta é a minha voz."
         case "en": "Hi, I'm \(name). This is how I sound."
-        default: name
+        default: nil
         }
     }
 }

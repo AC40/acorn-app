@@ -42,7 +42,6 @@ public struct OffsiteStatus: Codable, Hashable, Sendable {
     public var hint: String?
     public var code: String?
     public var lastOkAt: Date?
-    public var lastTryAt: Date?
     public var fetched: BackupOutcome?
 
     public var isSetUp: Bool { hasPassword && !place.isEmpty }
@@ -96,22 +95,18 @@ public struct OffsiteCopy: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension APIClient {
+    /// The other place may take its time: the server waits a minute for it.
+    private static let placeTimeout: TimeInterval = 90
+
     public func saveOffsite(_ p: OffsitePatch) async throws -> BackupOverview { try await request(.patch, "/api/backups/offsite", body: p) }
 
     /// Signs in, writes a small file, reads it back and removes it.
-    public func testOffsite() async throws -> BackupOverview { try await slow("/api/backups/offsite/test") }
+    public func testOffsite() async throws -> BackupOverview { try await request(.post, "/api/backups/offsite/test", body: Empty(), timeout: Self.placeTimeout) }
     public func copyOffsite() async throws -> BackupOverview { try await request(.post, "/api/backups/offsite/copy", body: Empty()) }
-    public func offsiteCopies() async throws -> [OffsiteCopy] { try await request(.get, "/api/backups/offsite/files") }
+    public func offsiteCopies() async throws -> [OffsiteCopy] { try await request(.get, "/api/backups/offsite/files", timeout: Self.placeTimeout) }
 
     /// Brings a copy to the list of backups on the server. It is not put back yet.
     public func fetchOffsite(_ name: String) async throws -> BackupOverview {
         try await request(.post, "/api/backups/offsite/files/\(Self.esc(name))/fetch", body: Empty())
-    }
-
-    /// The other place may take its time to answer.
-    private func slow(_ path: String) async throws -> BackupOverview {
-        var req = try makeRequest(.post, path, body: Data("{}".utf8))
-        req.timeoutInterval = 90
-        do { return try AcornJSON.decoder.decode(BackupOverview.self, from: await raw(req)) } catch { throw AcornError.from(error) }
     }
 }

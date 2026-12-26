@@ -230,8 +230,8 @@ struct DataRowSheet: View {
     private func footer(_ row: PageDataRow) -> some View {
         HStack {
             if let at = row.updatedAt {
-                Text(row.updatedBy?.type == .user ? String(localized: "Changed by you \(PageTime.short(at))")
-                    : row.updatedBy?.name.map { String(localized: "Changed by \($0) \(PageTime.short(at))") } ?? String(localized: "Changed \(PageTime.short(at))"))
+                Text(row.updatedBy?.type == .user ? String(localized: "Changed by you \(at.ago())")
+                    : row.updatedBy?.name.map { String(localized: "Changed by \($0) \(at.ago())") } ?? String(localized: "Changed \(at.ago())"))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
             }
             Spacer()
@@ -445,7 +445,7 @@ struct DataHistorySheet: View {
                     }
                     if c.details.count > 4 { Text("and \(c.details.count - 4) more").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary) }
                 }
-                Text(who(c) + " · " + PageTime.short(c.createdAt)).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                Text(who(c) + " · " + c.createdAt.ago()).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
             }
             Spacer(minLength: 6)
             if c.undoneBy != nil {

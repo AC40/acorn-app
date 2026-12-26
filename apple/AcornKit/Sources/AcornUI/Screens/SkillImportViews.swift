@@ -12,7 +12,7 @@ struct SkillPick: Identifiable, Hashable {
         self.url = url
     }
 
-    static let types: [UTType] = [.folder, .zip, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+    static let types: [UTType] = [.folder, .zip] + [UTType(filenameExtension: "md")].compactMap { $0 }
 
     static func fits(_ url: URL) -> Bool {
         guard url.isFileURL else { return url.scheme == "https" }
@@ -50,7 +50,7 @@ struct SkillReview: View {
 
     var body: some View {
         SheetScaffold(updates ? String(localized: "Update $\(offer.skills.first?.name ?? "")") : single ? String(localized: "Install Skill") : String(localized: "Choose Skills"), size: CGSize(width: 600, height: 620),
-                      confirm: SheetConfirm(installTitle, disabled: chosen.isEmpty || saving, action: install)) {
+                      cancelDisabled: saving, confirm: SheetConfirm(installTitle, disabled: chosen.isEmpty || saving, action: install)) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if let error { ErrorMessageView(error) }
@@ -63,14 +63,14 @@ struct SkillReview: View {
                     ForEach(offer.skills) { skill in
                         ImportSkillCard(skill: skill, updates: updates, open: single,
                                         chosen: single ? nil : Binding(get: { chosen.contains(skill.name) }, set: { if $0 { chosen.insert(skill.name) } else { chosen.remove(skill.name) } })) {
-                            reading = SkillReading(skill: skill.name, file: $0)
+                            reading = SkillReading(importId: offer.id, skill: skill.name, file: $0)
                         }
                     }
                     if !offer.problems.isEmpty {
                         SettingsGroup(String(localized: "Cannot be installed")) {
                             ForEach(Array(offer.problems.enumerated()), id: \.offset) { i, p in
                                 if i > 0 { RowDivider(inset: 12) }
-                                SettingsRow(title: p.folder.isEmpty ? String(localized: "The top folder") : p.folder, subtitle: p.reason.prefix(1).uppercased() + p.reason.dropFirst() + ".")
+                                SettingsRow(title: p.folder.isEmpty ? String(localized: "The top folder") : p.folder, subtitle: p.reason.capitalizedFirst + ".")
                             }
                         }
                     }
@@ -81,7 +81,7 @@ struct SkillReview: View {
             .background(AcornColor.page)
         }
         .sheet(item: $reading) { r in
-            SkillFileSheet(file: r.file) { try await store.api.skillImportFile(offer.id, skill: r.skill, path: r.file.path) }
+            SkillFileSheet(file: r.file) { try await store.api.skillImportFile(r.importId, skill: r.skill, path: r.file.path) }
         }
         .interactiveDismissDisabled(saving)
         .onDisappear {
@@ -113,6 +113,7 @@ struct SkillReview: View {
 
 /// A file of an import that is being read.
 struct SkillReading: Identifiable {
+    var importId: String
     var skill: String
     var file: SkillFile
     var id: String { skill + "/" + file.path }

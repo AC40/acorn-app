@@ -98,14 +98,13 @@ public final class AcornStore {
     @ObservationIgnored var eventsWhileReading: [ServerEvent] = []
     /// Counts the live connections, so that one connection reads everything again only once.
     @ObservationIgnored private var connection = 0
+    @ObservationIgnored private var firstLoad: Task<Void, Never>?
     @ObservationIgnored private var resyncing: (connection: Int, task: Task<Void, Never>)?
     /// The lists were loaded again (the app keeps them for the next start).
     @ObservationIgnored public var onRefreshed: (() -> Void)?
     public private(set) var isRefreshing = false
     /// The last error from a background action, for a transient banner.
     public private(set) var lastError: AcornError?
-    /// Set when the server refused this device's token.
-    public private(set) var isUnauthorized = false
 
     /// The other addresses of the server, and the one that answers now. See `ServerRoute`.
     public internal(set) var addresses = ServerAddresses()
@@ -181,32 +180,32 @@ public final class AcornStore {
         s.onEvent = { [weak self] env in self?.apply(env.event, replayed: env.replayed) }
         s.onStateChange = { [weak self] state in
             self?.streamState = state
-            if state == .unauthorized { self?.isUnauthorized = true }
             if state == .connected {
-                self?.isUnauthorized = false
                 self?.outbox.wake()
                 Task { await self?.refreshAddresses() }
             }
         }
-        s.onConnected = { [weak self] isReconnect in
-            guard let self else { return }
-            self.connection += 1
-            self.sendAppleReport()
-            if let caps = self.computerCapabilities { self.stream?.send(.computerStatus(caps)) }
-            if isReconnect || self.needsRefresh { Task { await self.resync() } }
-        }
+        s.onConnected = { [weak self] in self?.connected(isReconnect: $0) }
         stream = s
         outbox.removeLeftovers(keep: Array(openDrafts.drafts.values))
         s.start()
-        Task {
+        firstLoad = Task {
             await refreshAll()
             // The server came just after the lists were asked for.
             if needsRefresh, streamState == .connected { await resync() }
         }
-        reportTimeZone()
         zoneObserver = NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.reportTimeZone() }
         }
+    }
+
+    /// The live connection is open, for the first time or again.
+    func connected(isReconnect: Bool) {
+        connection += 1
+        sendAppleReport()
+        if let caps = computerCapabilities { stream?.send(.computerStatus(caps)) }
+        reportTimeZone()
+        if isReconnect || needsRefresh { Task { await resync() } }
     }
 
     /// The demo: what its transport holds, without a connection (see `Demo`).
@@ -216,8 +215,8 @@ public final class AcornStore {
     }
 
     /// Tells the server which time zone the user is in, so that "at 9" in a
-    /// message or a routine means 9 where they are. Sent at start and when
-    /// the device changes zone (a trip, daylight saving rules).
+    /// message or a routine means 9 where they are. Sent once, with
+    /// the first connection, and when the device changes zone (a trip).
     private func reportTimeZone() {
         let zone = TimeZone.current.identifier
         guard zone != reportedZone else { return }
@@ -226,7 +225,7 @@ public final class AcornStore {
                 try await api.updateThisDevice(DevicePatch(timezone: zone))
                 reportedZone = zone
             } catch {
-                // The next start tries again. Until then, bots use the zone the server knows.
+                // The next connection tries again. Until then, bots use the zone the server knows.
             }
         }
     }
@@ -234,11 +233,21 @@ public final class AcornStore {
     /// Writes the drafts of the message fields to disk now (before the app quits on its own).
     public func saveDrafts() { openDrafts.save() }
 
+    /// Ends all work for good. An answer that is still on its way changes
+    /// nothing on the disk: the user may have just forgotten this server.
     public func stop() {
+        firstLoad?.cancel()
+        resyncing?.task.cancel()
+        onRefreshed = nil
+        meetings.stop()
+        // A view that goes away after this can no longer save its thread.
+        for t in threads.values { t.saveCacheSoon() }
+        threadCacheDirectory = nil
+        ThreadStore.finishWriting()
         if let zoneObserver { NotificationCenter.default.removeObserver(zoneObserver) }
         zoneObserver = nil
         outbox.stop()
-        saveDrafts()
+        openDrafts.stop()
         stream?.stop()
         stream = nil
         for t in computerTasks.values { t.cancel() }
@@ -344,7 +353,6 @@ public final class AcornStore {
     public func report(_ error: any Error) {
         let e = AcornError.from(error)
         if e.code == "cancelled" { return }
-        if e.isUnauthorized { isUnauthorized = true }
         lastError = e
     }
 

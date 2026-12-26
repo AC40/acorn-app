@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 
 /// Fallback display names for ids like "claude-acp" or "gpt-5.2-codex".
 public enum BrainNames {
@@ -17,7 +16,7 @@ public enum BrainNames {
     public static func prettify(_ id: String) -> String {
         let known: [String: String] = [
             "claude-acp": "Claude Agent", "codex-acp": "Codex", "gemini-cli": "Gemini CLI", "opencode": "OpenCode",
-            "anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter", "google": "Google", "elevenlabs": "ElevenLabs", "voice-server": "Own Server",
+            "anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter", "google": "Google", "elevenlabs": "ElevenLabs", "voice-server": String(localized: "Own server"),
         ]
         if let k = known[id] { return k }
         let cleaned = id.replacingOccurrences(of: "-acp", with: "").replacingOccurrences(of: "_", with: " ")

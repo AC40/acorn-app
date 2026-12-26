@@ -31,13 +31,13 @@ struct QueuedList: View {
                                 .transition(.opacity)
                         }
                     }
-                    .dropDestination(for: String.self) { ids, _ in
-                        guard canChange, let id = ids.first, id != item.id, queued.contains(where: { $0.id == id }) else { return false }
+                    .modifier(DropPlace(isOn: canChange) { id in
+                        guard id != item.id, queued.contains(where: { $0.id == id }) else { return false }
                         move(id, to: index)
                         return true
                     } isTargeted: { on in
                         if on { dropTarget = item.id } else if dropTarget == item.id { dropTarget = nil }
-                    }
+                    })
                     .transition(.opacity)
             }
         }
@@ -53,13 +53,14 @@ struct QueuedList: View {
     private func row(_ item: Item, index: Int, count: Int) -> some View {
         let editing = item.id == editingId
         return HStack(spacing: 6) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(AcornColor.inkTertiary)
-                .frame(width: textScaled(14))
-                .help("Drag to change the order")
-                .accessibilityHidden(true)
-                .opacity(canChange ? 1 : 0)
+            if canChange {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(AcornColor.inkTertiary)
+                    .frame(width: textScaled(14))
+                    .help("Drag to change the order")
+                    .accessibilityHidden(true)
+            }
             Text(summary(item))
                 .font(.acornCallout)
                 .foregroundStyle(editing ? AcornColor.accent : AcornColor.inkSecondary)
@@ -75,10 +76,7 @@ struct QueuedList: View {
         .frame(minHeight: textScaled(28))
         .background(AcornColor.sunken.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .draggable(item.id) {
-            Text(summary(item)).font(.acornCallout).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
-                .acornSurface(AcornColor.raised, radius: Radius.m)
-        }
+        .modifier(Drags(isOn: canChange, id: item.id, text: summary(item)))
         .contextMenu { menuItems(item, index: index, count: count) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Queued: \(summary(item))")
@@ -182,6 +180,35 @@ struct QueuedList: View {
 
     private func remove(_ item: Item) {
         Task { do { try await thread.removeQueued(item.id) } catch { store.report(error) } }
+    }
+}
+
+/// A queued message that can be picked up. Where the order is fixed it cannot.
+private struct Drags: ViewModifier {
+    var isOn: Bool
+    var id: String
+    var text: String
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.draggable(id) {
+                Text(text).font(.acornCallout).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
+                    .acornSurface(AcornColor.raised, radius: Radius.m)
+            }
+        } else { content }
+    }
+}
+
+private struct DropPlace: ViewModifier {
+    var isOn: Bool
+    /// Takes the message with this id; false: it does not belong here.
+    var drop: (String) -> Bool
+    var isTargeted: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.dropDestination(for: String.self) { ids, _ in ids.first.map(drop) ?? false } isTargeted: { isTargeted($0) }
+        } else { content }
     }
 }
 

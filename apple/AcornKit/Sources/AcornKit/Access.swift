@@ -111,14 +111,20 @@ extension AcornStore {
 
     /// Lets one bot use a thing, or takes it away. `bot` nil: all bots at once,
     /// for connections and secrets also the ones that come later.
-    ///
+    public func setAccess(_ item: AccessItem, bot: Bot?, on: Bool) async throws {
+        try await afterOtherAccess { [self] in try await changeAccess(item, bot: bot, on: on) }
+    }
+
     /// One change after the other: each sends a whole list, so two quick
     /// clicks would undo each other.
-    public func setAccess(_ item: AccessItem, bot: Bot?, on: Bool) async throws {
+    func afterOtherAccess(_ change: @escaping @MainActor () async throws -> Void) async throws {
         let before = accessChange
-        let change = Task { _ = try? await before?.value; try await changeAccess(item, bot: bot, on: on) }
-        accessChange = change
-        try await change.value
+        let mine = Task {
+            _ = try? await before?.value
+            try await change()
+        }
+        accessChange = mine
+        try await mine.value
     }
 
     private func changeAccess(_ item: AccessItem, bot: Bot?, on: Bool) async throws {

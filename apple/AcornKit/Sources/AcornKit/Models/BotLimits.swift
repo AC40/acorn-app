@@ -87,7 +87,7 @@ extension AcornStore {
         botLimits?.all = l
         do { botLimits = try await api.saveBotLimits(l) } catch {
             botLimits = before
-            throw AcornError.from(error)
+            throw error
         }
     }
 }

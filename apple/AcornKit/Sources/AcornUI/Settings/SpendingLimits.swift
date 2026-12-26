@@ -79,33 +79,19 @@ private struct SpendingLimitRow: View {
     }
 
     private var menu: some View {
-        Menu {
-            Button { save(nil) } label: { check(String(localized: "No Limit"), limit == nil) }
+        ChoiceMenu(title, value: limit.map(SpendingText.dollars) ?? String(localized: "None (limit)", defaultValue: "None")) {
+            Button { save(nil) } label: { CheckedLabel(String(localized: "No Limit"), isOn: limit == nil) }
             Divider()
             ForEach(Self.choices, id: \.self) { v in
-                Button { save(v) } label: { check(SpendingText.dollars(v), limit == v) }
+                Button { save(v) } label: { CheckedLabel(SpendingText.dollars(v), isOn: limit == v) }
             }
             Divider()
             Button("Another Amount…") {
-                typed = limit.map { SpendingText.dollars($0) } ?? ""
+                typed = limit.map(SpendingText.dollars) ?? ""
                 typing = true
             }
-        } label: {
-            HStack(spacing: 6) {
-                Text(limit.map(SpendingText.dollars) ?? String(localized: "None (limit)", defaultValue: "None")).foregroundStyle(AcornColor.ink).lineLimit(1)
-                PopUpChevron()
-            }
-            .font(.acornCallout)
-            .contentShape(Rectangle())
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("\(title): \(limit.map(SpendingText.dollars) ?? String(localized: "No limit"))")
         .accessibilityIdentifier("spending.limit.\(bot ?? "all")")
-    }
-
-    @ViewBuilder private func check(_ title: String, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
     }
 
     private func saveTyped() {

@@ -27,6 +27,7 @@ struct ConnectionBannerTests {
         #expect(ConnectionBanner.announcement(from: first, to: waiting)?.isUrgent == true)
         #expect(ConnectionBanner.announcement(from: waiting, to: trying) == nil && ConnectionBanner.announcement(from: trying, to: waiting) == nil)
         #expect(ConnectionBanner.announcement(from: trying, to: .connected)?.text == "Connected again")
+        #expect(ConnectionBanner.announcement(from: .unauthorized, to: .connected)?.text == "Connected again")
         #expect(ConnectionBanner.announcement(from: first, to: .connected) == nil)
         #expect(ConnectionBanner.announcement(from: trying, to: .unauthorized)?.isUrgent == true)
     }

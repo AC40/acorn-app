@@ -23,7 +23,8 @@ public enum StreamState: Hashable, Sendable {
     case connected
     /// Lost; the next try is at `retryAt`.
     case waiting(retryAt: Date, failures: Int, error: AcornError?)
-    /// The token was refused; needs pairing again.
+    /// The token was refused; needs pairing again. The stream goes on trying:
+    /// another Acorn at the same address may have said it.
     case unauthorized
 
     /// Down for longer than one short gap, also while the next try runs.
@@ -115,11 +116,13 @@ public final class EventStream {
     /// Skip the backoff wait (app became active, network came back, user tapped
     /// Retry). A connection that is open may be dead by now, so it is checked.
     public func reconnectNow() {
-        if case .waiting = state {
+        switch state {
+        case .waiting, .unauthorized:
             attempt = 0
             wake()
-        } else if state == .connected, let task {
-            Task { await check(task) }
+        case .connected:
+            if let task { Task { await check(task) } }
+        case .idle, .connecting: break
         }
     }
 
@@ -136,11 +139,7 @@ public final class EventStream {
     /// Moves the open connection when another address is the right one now.
     func followAddress() {
         guard let route = api.route else { return }
-        if state == .unauthorized, loop != nil {
-            // Another Acorn may have answered at the same address of another home.
-            loop = Task { [weak self] in await self?.run() }
-            return
-        }
+        guard state == .connected else { return reconnectNow() }
         Task {
             guard let now = try? await route.resolved(), now != base, state == .connected else { return }
             task?.cancel(with: .goingAway, reason: nil)
@@ -161,16 +160,12 @@ public final class EventStream {
     private func run() async {
         var failures = 0, failure: AcornError?
         while !Task.isCancelled {
-            state = .connecting(failures: failures, error: failure)
+            // "Signed out" stays until another answer comes.
+            if state != .unauthorized { state = .connecting(failures: failures, error: failure) }
             let at: URL
             do { at = try await api.route?.resolved() ?? api.baseURL } catch {
                 if Task.isCancelled { return }
-                let e = AcornError.from(error)
-                if e.isUnauthorized {
-                    state = .unauthorized
-                    return
-                }
-                failure = e
+                failure = AcornError.from(error)
                 failures += 1
                 await pause(failures: failures, error: failure)
                 continue
@@ -202,12 +197,8 @@ public final class EventStream {
                     handle(message)
                 }
             } catch {
-                if let http = ws.response as? HTTPURLResponse, http.statusCode == 401 {
-                    state = .unauthorized
-                    pinger?.cancel()
-                    return
-                }
-                failure = AcornError.from(silent === ws ? URLError(.timedOut) : error)
+                let refused = (ws.response as? HTTPURLResponse)?.statusCode == 401
+                failure = refused ? AcornError.answer(status: 401, body: Data()) : AcornError.from(silent === ws ? URLError(.timedOut) : error)
             }
             pinger?.cancel()
             ws.cancel(with: .goingAway, reason: nil)
@@ -221,7 +212,7 @@ public final class EventStream {
     private func pause(failures: Int, error: AcornError?) async {
         let delay = backoff.delay(attempt: attempt)
         attempt += 1
-        state = .waiting(retryAt: Date().addingTimeInterval(delay), failures: failures, error: error)
+        state = error?.isUnauthorized == true ? .unauthorized : .waiting(retryAt: Date().addingTimeInterval(delay), failures: failures, error: error)
         await sleepOrWake(seconds: delay)
     }
 

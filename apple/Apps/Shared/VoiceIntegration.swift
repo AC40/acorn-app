@@ -12,8 +12,8 @@ extension View {
 
 /// Voice mode for one bot: AcornVoice's `VoiceModeView` on a LiveKit room.
 /// The server opens the room (`POST /api/threads/{id}/voice`); its voice
-/// worker hears the user (ElevenLabs Scribe), sends each turn to the bot as a
-/// voice message, and speaks the reply (ElevenLabs).
+/// worker hears the user, sends each turn to the bot as a voice message, and
+/// speaks the reply, with the providers chosen in Settings › Voice.
 struct VoiceModeHost: View {
     let context: VoiceModeContext
     @State private var session: VoiceSession

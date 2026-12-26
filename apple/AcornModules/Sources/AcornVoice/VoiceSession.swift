@@ -30,9 +30,9 @@ public struct VoiceConnection: Sendable {
 
 /// A voice conversation with a bot over LiveKit.
 ///
-/// The server's voice worker joins the same room. It hears the user
-/// (ElevenLabs), decides when they finished, sends the words to the bot and
-/// speaks the reply; speaking over it stops it. This class only moves audio
+/// The server's voice worker joins the same room. It hears the user, decides
+/// when they finished, sends the words to the bot and speaks the reply;
+/// speaking over it stops it. This class only moves audio
 /// (with the device's echo cancellation), shows what the worker reports and
 /// sends the user's controls (interrupt, push-to-talk) as RPC.
 ///

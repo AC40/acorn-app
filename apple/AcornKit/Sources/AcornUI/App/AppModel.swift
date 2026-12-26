@@ -143,14 +143,14 @@ public final class AppModel {
     var composerStart: ComposerStart?
     /// A quote from the file viewer for the message field of a thread.
     var composerQuote: ComposerQuote?
+    /// Whether a message is being written, if only a file or a quote.
+    @ObservationIgnored var composerHasDraft: (() -> Bool)?
     #if os(macOS)
     /// Take a picture of a window (⌥⌘5) or a part of the screen (⌥⌘4).
     public var composerCaptureToken = 0
     var composerCaptureKind: ScreenGrab.Kind = .window
     /// Esc while the message field does not have the keyboard.
     @ObservationIgnored var composerEscape: (() -> Bool)?
-    /// Whether a message is being written, if only a file or a quote.
-    @ObservationIgnored var composerHasDraft: (() -> Bool)?
     /// ⌘Return while the comment of a quote is being written: sends the
     /// message. False when no comment has the keyboard.
     @ObservationIgnored var composerSendFromComment: (() -> Bool)?
@@ -455,7 +455,8 @@ public final class AppModel {
     public func pair(server: URL, code: String) async throws -> PairResponse {
         let api = APIClient(baseURL: server, transport: transport)
         let response = try await api.pair(PairRequest(code: code, deviceName: Self.deviceName, platform: .current))
-        let account = ServerAccount(serverURL: server, token: response.token, deviceId: response.device.id, serverName: response.server.name)
+        var account = ServerAccount(serverURL: server, token: response.token, deviceId: response.device.id, serverName: response.server.name)
+        if let old = accounts.last(where: { $0.serverURL == server }) { account = await account.keepingAddresses(of: old, transport: transport) }
         let before = accounts.filter { $0.serverURL == server }
         try save(accounts.filter { $0.serverURL != server } + [account])
         // What was written and recorded for this server is still to be sent.
@@ -489,16 +490,73 @@ public final class AppModel {
     public func signOut(_ account: ServerAccount) throws {
         if isDemo { leaveDemo(); return }
         try save(accounts.filter { $0.id != account.id })
+        let isActive = store?.account.id == account.id
+        // First: it writes its drafts when it stops.
+        if isActive { store?.stop() }
         SnapshotCache.remove(for: account)
         ServerRoute.forgetLast(of: account)
-        if store?.account.id == account.id {
-            store?.stop()
+        if isActive {
             store = nil
             if let next = accounts.first { activate(next) } else {
+                forgetPlaces()
                 onboarding = OnboardingModel()
                 isOnboarding = true
             }
         }
+    }
+
+    /// Nothing of the server that is left is open, can be gone back to, or
+    /// waits to open. A new field for such a thing belongs in here.
+    func forgetPlaces() {
+        meetingPlayer.stop()
+        selection = .inbox
+        history = NavHistory()
+        panel = nil
+        pageReturn = nil
+        jumpTarget = nil
+        filesTarget = nil
+        meetingTarget = nil
+        settingsTarget = nil
+        memoryQuery = nil
+        // Sheets
+        botSettings = nil
+        showsNewBot = false
+        showsNewGroup = false
+        editGroup = nil
+        routineSheet = nil
+        meetingSheet = nil
+        snoozing = nil
+        duplicatingBot = nil
+        sharingBot = nil
+        importingBot = nil
+        exportingChat = nil
+        namingSection = nil
+        renamingChat = nil
+        confirmingDelete = nil
+        showsBrainPickerFor = nil
+        shownSkill = nil
+        addsMailAccount = false
+        addsConnection = false
+        showsShortcuts = false
+        showsCommandPalette = false
+        paletteMessagesOnly = false
+        // The message field, and what is shown for a moment
+        composerStart = nil
+        composerQuote = nil
+        composerTypeAhead = ""
+        undo = nil
+        notice = nil
+        // iPhone and iPad
+        phonePage = nil
+        phoneMeeting = nil
+        phonePath = []
+        phoneTab = .bots
+        phoneSettingsPath = []
+        phoneLibraryPath = NavigationPath()
+        #if os(iOS)
+        showsPadSettings = false
+        botSettingsAfterPadSettings = nil
+        #endif
     }
 
     /// The demo's store, or none (see `startDemo`).

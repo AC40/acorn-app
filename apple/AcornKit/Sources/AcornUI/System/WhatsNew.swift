@@ -75,7 +75,8 @@ enum WhatsNew {
 
 extension AppModel {
     /// After an update: shows the notes at the first quiet moment.
-    func offerWhatsNew(_ notes: ReleaseNotes? = .current, version: String = DeviceFacts.appVersion, defaults: UserDefaults = .standard, pause: Duration = .seconds(2)) async {
+    func offerWhatsNew(_ notes: ReleaseNotes? = .current, version: String = DeviceFacts.appVersion, defaults: UserDefaults = .standard, pause: Duration = .seconds(2),
+                       windowIsFree: () -> Bool = { AppModel.windowIsFree }) async {
         guard WhatsNew.isDue(version, seen: defaults.string(forKey: WhatsNew.key), updated: wasUsedBefore), notes != nil else {
             if defaults.string(forKey: WhatsNew.key).map({ AcornRelease.isNewer(version, than: $0) }) ?? true { defaults.set(version, forKey: WhatsNew.key) }
             return
@@ -84,18 +85,22 @@ extension AppModel {
         for _ in 0..<300 {
             try? await Task.sleep(for: pause)
             guard !Task.isCancelled else { return }
-            guard isQuiet else { continue }
+            guard isQuiet, windowIsFree() else { continue }
             defaults.set(version, forKey: WhatsNew.key)
             showsWhatsNew = true
             return
         }
     }
 
-    /// Nothing is open over the window, nobody is in a call or writes a message.
+    /// Nobody is in the middle of something that this model knows of.
     private var isQuiet: Bool {
-        guard store?.hasLoaded == true, !isOnboarding, !isLocked, !showsCommandPalette, !showsWhatsNew, !recordings.isRecording else { return false }
+        store?.hasLoaded == true && !isOnboarding && !isLocked && !showsCommandPalette && !showsWhatsNew && !recordings.isRecording && composerHasDraft?() != true
+    }
+
+    /// Acorn is in front, and nothing is open over its window.
+    private static var windowIsFree: Bool {
         #if os(macOS)
-        return NSApp?.isActive != false && NSApp?.modalWindow == nil && NSApp?.windows.contains { $0.attachedSheet != nil } != true && composerHasDraft?() != true
+        return NSApp?.isActive != false && NSApp?.modalWindow == nil && NSApp?.windows.contains { $0.attachedSheet != nil } != true
         #else
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }) else { return false }
         return !scene.windows.contains { $0.rootViewController?.presentedViewController != nil }

@@ -23,10 +23,9 @@ extension AppModel {
     public func take(_ request: ControlRequest) async {
         if let lock = system?.lock, !(await lock.waitUntilUnlocked()) { return }
         guard let store else { return } // the first setup is on screen
-        for _ in 0..<50 where !store.hasLoaded { try? await Task.sleep(for: .milliseconds(200)) }
         switch request {
-        case .talk(let id): start(.call, bot: id, store)
-        case .ask(let id): start(.write, bot: id, store)
+        case .talk(let id): await start(.call, bot: id, store)
+        case .ask(let id): await start(.write, bot: id, store)
         case .record:
             uncover()
             // A second press must not end the recording.
@@ -36,16 +35,36 @@ extension AppModel {
         }
     }
 
-    private func start(_ kind: ComposerStart.Kind, bot id: String, _ store: AcornStore) {
-        guard let bot = store.bot(id) else {
-            uncover()
-            // Without a chosen bot (no bot was there yet) the app only opens.
+    private func start(_ kind: ComposerStart.Kind, bot id: String, _ store: AcornStore) async {
+        uncover()
+        let found: Bot?
+        do { found = try await id.isEmpty ? lastActiveBot(store) : bot(id, store) } catch { return store.report(error) }
+        guard let bot = found else {
+            // Without any bot the app only opens.
             return id.isEmpty ? () : say(String(localized: "This bot is gone. Choose another one in the control."), "questionmark.circle")
         }
         guard kind == .write || store.has(.voice) else { return say(String(localized: "Voice is turned off in Settings › Overview"), "waveform.slash") }
         botSettings = nil // saves by itself
         open(bot: bot.id)
         composerStart = ComposerStart(chat: bot.id, kind: kind)
+    }
+
+    /// Nil when the server says that it is gone. The list may be the saved one
+    /// of the last time, without a bot that was made on another device.
+    private func bot(_ id: String, _ store: AcornStore) async throws -> Bot? {
+        if let bot = store.bot(id) { return bot }
+        do {
+            let bot = try await store.api.bot(id)
+            store.apply(.botUpdated(bot))
+            return bot
+        } catch let e as AcornError where e.status == 404 { return nil }
+    }
+
+    /// For a control without a chosen bot, and for one that must not say which
+    /// it is because the lock hides names.
+    private func lastActiveBot(_ store: AcornStore) async -> Bot? {
+        if !store.hasLoaded { await store.refreshAll() }
+        return store.bots.first { !store.chatList.place($0.id).hidden }
     }
 
     private func say(_ text: String, _ symbol: String) { notice = Notice(text: text, symbol: symbol) }

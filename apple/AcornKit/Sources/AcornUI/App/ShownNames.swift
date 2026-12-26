@@ -44,7 +44,7 @@ extension ToolKind {
         case .execute: String(localized: "Execute")
         case .think: String(localized: "Think")
         case .fetch: String(localized: "Fetch")
-        case .mcp: String(localized: "Mcp")
+        case .mcp: "MCP"
         case .acorn: "Acorn"
         case .computer: String(localized: "Computer")
         case .other: String(localized: "Other")
@@ -52,9 +52,7 @@ extension ToolKind {
     }
 
     /// The kind of a rule, which may be one that this app does not know.
-    static func title(of kind: String) -> String { allTitles[kind] ?? kind.capitalized }
-    private static let allTitles = Dictionary(uniqueKeysWithValues: [Self.read, .edit, .delete, .move, .search, .execute, .think, .fetch, .mcp, .acorn, .computer, .other]
-        .map { ($0.rawValue, $0.title) })
+    static func title(of kind: String) -> String { Self(rawValue: kind)?.title ?? kind.capitalized }
 }
 
 extension ImageMarkup.Ink {

@@ -31,49 +31,64 @@ struct CalendarAccountSheet: View {
     @State private var password = ""
     @State private var name = ""
     @State private var defaultCalendar = ""
-    @State private var chosen: Set<String> = []
+    @State private var chosen: [String] = []
     @State private var saving = false
     @State private var checking = false
     @State private var confirmsRemove = false
     @State private var error: AcornError?
+    /// Why the list of services could not be read.
+    @State private var loadError: AcornError?
 
     /// The account as it is now: its state goes on changing under the sheet.
     private var current: CalendarAccount? { account.map { a in store.calendarAccounts?.account(a.id) ?? a } }
     private var isNew: Bool { account == nil }
     private var providers: [CalendarProvider] { store.calendarAccounts?.providers ?? [] }
     private var provider: CalendarProvider? { providers.first { $0.id == (current?.provider ?? providerId) } }
-    /// iCloud and Fastmail have one address for everybody.
+    /// iCloud and Fastmail have one address for everybody, and the user signs
+    /// in there with an email address.
     private var asksServer: Bool { provider?.server.isEmpty != false }
 
     var body: some View {
         SheetScaffold(isNew ? String(localized: "Add Calendar Account") : String(localized: "Calendar Account"), size: CGSize(width: 520, height: 600), cancelTitle: isNew ? String(localized: "Cancel") : String(localized: "Close"),
-                      confirm: SheetConfirm(saving ? String(localized: "Checking…") : isNew ? String(localized: "Add") : String(localized: "Save"), disabled: saving || !canSave, action: save)) {
-            Form {
-                if let error { Section { ErrorMessageView(error) }.transition(.opacity) }
-                if let current { state(current) } else { service }
-                signIn
-                if let current { calendars(current) }
-                bots
-                if isNew {
-                    Section {
-                        Label("Stored encrypted on your server. Bots never see the password.", systemImage: "lock.shield")
-                            .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                } else {
-                    Section {
-                        Button(role: .destructive) { confirmsRemove = true } label: { RowLabel(String(localized: "Remove Account…")) }.buttonStyle(.borderless).foregroundStyle(AcornColor.rust)
-                            .confirmationDialog("Remove \(account?.name ?? "")?", isPresented: $confirmsRemove, titleVisibility: .visible) {
-                                Button("Remove", role: .destructive, action: remove)
-                            } message: { Text("Acorn deletes the sign-in. The calendars themselves stay with your provider.") }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .disabled(saving)
-            .onSubmit { if canSave, !saving { save() } }
+                      confirm: store.calendarAccounts == nil ? nil : SheetConfirm(saving ? String(localized: "Checking…") : isNew ? String(localized: "Add") : String(localized: "Save"), disabled: saving || !canSave, action: save)) {
+            if store.calendarAccounts == nil { loading } else { form }
         }
         .onAppear(perform: fill)
+        .task { if store.calendarAccounts == nil { await load() } }
         .interactiveDismissDisabled(saving)
+    }
+
+    private var loading: some View {
+        VStack(alignment: .leading) {
+            if let loadError { ErrorMessageView(loadError) { Task { await load() } } } else { SkeletonRows(count: 3, avatar: false) }
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var form: some View {
+        Form {
+            if let error { Section { ErrorMessageView(error) }.transition(.opacity) }
+            if let current { state(current) } else { service }
+            signIn
+            if let current { calendars(current) }
+            bots
+            if isNew {
+                Section {
+                    Label("Stored encrypted on your server. Bots never see the password.", systemImage: "lock.shield")
+                        .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                }
+            } else {
+                Section {
+                    Button(role: .destructive) { confirmsRemove = true } label: { RowLabel(String(localized: "Remove Account…")) }.buttonStyle(.borderless).foregroundStyle(AcornColor.rust)
+                        .confirmationDialog("Remove \(account?.name ?? "")?", isPresented: $confirmsRemove, titleVisibility: .visible) {
+                            Button("Remove", role: .destructive, action: remove)
+                        } message: { Text("Acorn deletes the sign-in. The calendars themselves stay with your provider.") }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .disabled(saving)
+        .onSubmit { if canSave, !saving { save() } }
     }
 
     private var service: some View {
@@ -98,8 +113,8 @@ struct CalendarAccountSheet: View {
                     #endif
                     .accessibilityIdentifier("calendar.server")
             }
-            let own = provider?.userLabel ?? "", label = own.isEmpty ? String(localized: "User name") : own
-            TextField(label, text: $user, prompt: Text(own.isEmpty || own == "User name" ? "anna" : "anna@example.com"))
+            let label = provider?.userLabel.nonEmpty ?? String(localized: "User name")
+            TextField(label, text: $user, prompt: Text(asksServer ? "anna" : "anna@example.com"))
                 .autocorrectionDisabled()
                 .textContentType(.username)
                 #if os(iOS)
@@ -158,19 +173,7 @@ struct CalendarAccountSheet: View {
 
     private var bots: some View {
         Section {
-            if store.bots.isEmpty { Text("You have no bots yet.").foregroundStyle(AcornColor.inkSecondary) }
-            if store.bots.count > 1 {
-                AllBotsToggle(chosen: Array(chosen)) { chosen = Set($0 ? store.bots.map(\.id) : []) }
-            }
-            ForEach(store.bots) { bot in
-                Toggle(isOn: Binding(get: { chosen.contains(bot.id) }, set: { if $0 { chosen.insert(bot.id) } else { chosen.remove(bot.id) } })) {
-                    HStack(spacing: 8) {
-                        BlobView(avatar: bot.avatar, animated: false).frame(width: 20, height: 20)
-                        Text(bot.name)
-                    }
-                }
-                .tint(AcornColor.moss)
-            }
+            BotAccessPicker(botIds: Binding(get: { chosen }, set: { chosen = $0 ?? [] }), canBeForAll: false)
         } header: { Text("Bots that may use it") } footer: {
             Text(chosen.isEmpty ? "No bot reads these calendars until you choose one. Calls in them show up in Meetings."
                  : "They can read its events, and add, change or delete them after you allowed it.")
@@ -179,35 +182,37 @@ struct CalendarAccountSheet: View {
 
     // MARK: Work
 
-    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func load() async {
+        loadError = nil
+        do { try await store.loadCalendars() } catch {
+            if !Task.isCancelled { loadError = AcornError.from(error) }
+        }
+    }
 
     private func fill() {
-        guard let a = account, user.isEmpty else {
-            if !providers.contains(where: { $0.id == providerId }) { providerId = providers.first?.id ?? "other" }
-            return
-        }
-        (server, user, name, defaultCalendar, chosen) = (a.server, a.user, a.name, a.defaultCalendar, Set(a.botIds))
+        guard let a = account, user.isEmpty else { return }
+        (server, user, name, defaultCalendar, chosen) = (a.server, a.user, a.name, a.defaultCalendar, a.botIds)
     }
 
     /// Only what the user changed: a new sign-in is tried before it is saved.
     private var input: CalendarAccountInput {
         let bots = store.bots.map(\.id).filter(chosen.contains)
         guard let a = current else {
-            return CalendarAccountInput(provider: providerId, server: asksServer ? trimmed(server) : nil, user: trimmed(user), password: trimmed(password), botIds: bots)
+            return CalendarAccountInput(provider: providerId, server: asksServer ? server.trimmed : nil, user: user.trimmed, password: password.trimmed, botIds: bots)
         }
         var i = CalendarAccountInput()
-        if asksServer, trimmed(server) != a.server { i.server = trimmed(server) }
-        if trimmed(user) != a.user { i.user = trimmed(user) }
-        if !trimmed(password).isEmpty { i.password = trimmed(password) }
-        if !trimmed(name).isEmpty, trimmed(name) != a.name { i.name = trimmed(name) }
-        if chosen != Set(a.botIds) { i.botIds = bots }
+        if asksServer, server.trimmed != a.server { i.server = server.trimmed }
+        if user.trimmed != a.user { i.user = user.trimmed }
+        if !password.trimmed.isEmpty { i.password = password.trimmed }
+        if !name.trimmed.isEmpty, name.trimmed != a.name { i.name = name.trimmed }
+        if Set(chosen) != Set(a.botIds) { i.botIds = bots }
         if defaultCalendar != a.defaultCalendar { i.defaultCalendar = defaultCalendar }
         return i
     }
 
     private var canSave: Bool {
-        guard !trimmed(user).isEmpty, !asksServer || !trimmed(server).isEmpty else { return false }
-        return isNew ? !trimmed(password).isEmpty : input != CalendarAccountInput()
+        guard !user.trimmed.isEmpty, !asksServer || !server.trimmed.isEmpty else { return false }
+        return isNew ? !password.trimmed.isEmpty : input != CalendarAccountInput()
     }
 
     private func save() {

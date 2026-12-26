@@ -126,8 +126,7 @@ extension GlanceLoader {
     /// chatting. Without rights on the server, every device may.
     /// Nothing is offered when the server does not answer.
     static func mayApprove(_ api: APIClient, device: String) async -> Bool {
-        struct Me: Decodable { var id: String; var rights: String? }
-        guard let me = try? await (api.request(.get, "/api/devices") as [Me]).first(where: { $0.id == device }) else { return false }
-        return me.rights.map { ["all", "approve"].contains($0) } ?? true
+        guard let me = try? await api.devices().first(where: { $0.id == device }) else { return false }
+        return (me.rights ?? .all).mayApprove
     }
 }

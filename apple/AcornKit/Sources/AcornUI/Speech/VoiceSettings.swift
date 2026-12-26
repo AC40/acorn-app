@@ -119,7 +119,15 @@ struct SystemVoicePicker: View {
 
     static func label(_ v: SystemVoice) -> String {
         let country = Locale(identifier: v.language).region.flatMap { Locale.current.localizedString(forRegionCode: $0.identifier) }
-        return ([v.name, country] + [v.quality == 3 ? "best" : v.quality == 2 ? "better" : nil]).compactMap { $0 }.joined(separator: " · ")
+        return [v.name, country, quality(v)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private static func quality(_ v: SystemVoice) -> String? {
+        switch v.quality {
+        case 3: String(localized: "best (voice)", defaultValue: "best")
+        case 2: String(localized: "better (voice)", defaultValue: "better")
+        default: nil
+        }
     }
 
     struct Group: Equatable {

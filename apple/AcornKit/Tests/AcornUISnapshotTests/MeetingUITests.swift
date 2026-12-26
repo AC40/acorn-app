@@ -59,7 +59,7 @@ struct MeetingUITests {
         await app.takeNotes(of: try #require(r.call))
         let job = try #require(app.recordings.current)
         #expect(job.title.isEmpty && job.app == "Slack" && job.shownTitle == "Slack call")
-        while job.meetingId == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the meeting is there") { job.meetingId != nil }
         // The stand-in server names a meeting as the request does, else "New call".
         #expect(store.meetings.meeting(job.meetingId)?.title == "New call")
         app.recordings.discard(job)

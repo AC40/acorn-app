@@ -95,7 +95,7 @@ struct RuleRow: View {
         if let server = m.server { return "\(server) › \(m.tool ?? String(localized: "any tool"))" }
         if let kind = m.kind {
             if let pat = m.pattern { return String(localized: "\(ToolKind.title(of: kind)) matching “\(ToolTitle.shortPath(pat))”") }
-            return String(localized: "Every \(ToolKind.title(of: kind).insideSentence) action")
+            return String(localized: "Every \(ToolKind.title(of: kind).afterOtherWords) action")
         }
         if let tool = m.tool { return String(localized: "Tool \(tool)") }
         return String(localized: "Everything")
@@ -103,9 +103,9 @@ struct RuleRow: View {
 
     var matchText: String {
         var p: [String] = []
-        if let k = rule.match.kind { p.append(ToolKind.title(of: k).insideSentence) }
+        if let k = rule.match.kind { p.append(ToolKind.title(of: k).afterOtherWords) }
         // Acorn's own tools have the server as their kind: once is enough.
-        if let s = rule.match.server, s != p.last { p.append(s) }
+        if let s = rule.match.server, s != rule.match.kind { p.append(s) }
         if let t = rule.match.tool { p.append(t) }
         if let pat = rule.match.pattern { p.append(String(localized: "“\(ToolTitle.shortPath(pat))”")) }
         return p.isEmpty ? String(localized: "everything") : p.joined(separator: " › ")

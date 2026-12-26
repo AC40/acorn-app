@@ -13,6 +13,9 @@ public enum DeviceRights: String, OpenEnum, CaseIterable, Identifiable {
     /// A right this app does not know: the smallest one it does.
     public static let unknownValue = DeviceRights.chat
 
+    /// Allow and deny what bots ask for.
+    var mayApprove: Bool { self != .chat }
+
     public var title: String {
         switch self {
         case .all: String(localized: "Everything")
@@ -64,7 +67,7 @@ extension AcornStore {
     /// This device may change bots and settings.
     public var maySetUp: Bool { deviceRights ?? .all == .all }
     /// This device may allow and deny what bots ask for.
-    public var mayApprove: Bool { deviceRights != .chat }
+    public var mayApprove: Bool { (deviceRights ?? .all).mayApprove }
 
     /// Whether this device may answer the request.
     public func mayAnswer(_ request: ApprovalRequest) -> Bool {
@@ -95,6 +98,6 @@ extension AcornStore {
     }
 
     public func setRights(_ rights: DeviceRights, of device: Device) async throws {
-        do { take(try await api.setRights(rights, device: device.id)) } catch { throw AcornError.from(error) }
+        take(try await api.setRights(rights, device: device.id))
     }
 }

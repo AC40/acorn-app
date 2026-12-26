@@ -305,16 +305,12 @@ extension AppModel {
         guard let store, !store.maySetUp else { return SettingsCatalog.search(query, limit: limit) }
         let own = SettingsCatalog.all.filter { e in
             switch e.place {
-            case .settings(let t):
-                t.section == .rules ? store.shows(.rules) && t.row == String(localized: RiskyApprovalSetting.mark) : store.shows(t.section) && !Self.needEverything.contains(t.group ?? "")
+            case .settings(let t): store.shows(t.section) && !e.needsEverything
             case .bot: false
             }
         }
         return SettingsCatalog.search(query, in: own, limit: limit)
     }
-
-    /// Groups that a limited device does not have on the pages it has.
-    private static let needEverything: Set<String> = [String(localized: "Pair another device"), String(localized: "Devices you don’t use")]
 }
 
 extension AppAction {

@@ -13,7 +13,7 @@ import Testing
 /// It needs a program of its own, as `AcceptedPictures` does. What it found is
 /// written to `$ACORN_SNAPSHOT_DIR/macos/accessibility/<screen>.txt`.
 @MainActor
-@Suite("Accessibility checks", .serialized)
+@Suite("Accessibility checks", .serialized, .alone)
 struct AccessibilityChecks {
     struct Known: Hashable {
         /// The start of the screen's name; empty for every screen.
@@ -45,7 +45,6 @@ struct AccessibilityChecks {
     }
 
     @Test func everyControlCanBeUsedWithVoiceOver() async throws {
-        guard Steady.isAlone else { return }
         defer { Steady.leave() }
         Steady.settle(theme: .acorn)
         try await check(Self.screens.map { ($0, $0.size) }, named: "")
@@ -54,7 +53,6 @@ struct AccessibilityChecks {
     /// The largest text on the narrowest page: nothing that can be pressed
     /// sticks out at a side.
     @Test func theLargestTextFits() async throws {
-        guard Steady.isAlone else { return }
         defer { Steady.leave() }
         Steady.settle(theme: .acorn, textScale: TextScale.steps.last!)
         let narrow = Self.screens.filter { $0.name.hasPrefix("settings-") || ["files", "routines", "inbox", "approvals", "parts-list"].contains($0.name) }
@@ -62,7 +60,6 @@ struct AccessibilityChecks {
     }
 
     @Test func aSwitchWithItsTextIsOneStopThatCanBePressed() async throws {
-        guard Steady.isAlone else { return }
         final class Box { var isOn = false }
         let box = Box()
         VoiceOverTree.wake()

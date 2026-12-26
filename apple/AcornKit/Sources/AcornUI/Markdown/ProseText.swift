@@ -123,17 +123,22 @@ struct ProseContent: Hashable {
     private init(_ text: NSAttributedString) { self.text = text }
 
     private struct Key: Hashable { var content: ProseContent; var theme: AcornTheme; var scale: CGFloat }
-    private static var made: [Key: ProseMade] = [:]
+    private static var made = RecentCache<Key, ProseMade>(sure: 300)
 
-    static func of(_ content: ProseContent) -> ProseMade {
-        let key = Key(content: content, theme: .current, scale: TextScale.points(100))
+    /// `before`: what the same view showed until now. A text that is being
+    /// written is a new one with each word, and nobody opens the shorter ones again.
+    static func of(_ content: ProseContent, after before: ProseContent? = nil) -> ProseMade {
+        let key = key(content)
         if let done = made[key] { return done }
         let done = ProseMade(ProseBuilder.build(content))
-        // A text that is being written is a new one with each word.
-        if made.count > 400 { made.removeAll() }
+        if let before, let shorter = made[self.key(before)]?.text, shorter.length < done.text.length, done.text.string.hasPrefix(shorter.string) {
+            made[self.key(before)] = nil
+        }
         made[key] = done
         return done
     }
+
+    private static func key(_ content: ProseContent) -> Key { Key(content: content, theme: .current, scale: TextScale.points(100)) }
 }
 
 /// The running text of a message on the Mac, in one AppKit text view. A
@@ -277,10 +282,10 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
 
     func show(_ content: ProseContent) {
         guard content != shown else { return }
+        let made = ProseMade.of(content, after: shown), text = made.text
         shown = content
         let kept = selectedRange()
         let before = (string as NSString)
-        let made = ProseMade.of(content), text = made.text
         self.made = made
         // While the bot writes, the text only grows: a selection stays.
         let keep = kept.length > 0 && NSMaxRange(kept) <= text.length
@@ -314,7 +319,7 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
 
     /// How far down some characters are.
     static func top(of range: NSRange, in content: ProseContent, width: CGFloat) -> CGFloat {
-        let storage = NSTextStorage(attributedString: ProseBuilder.build(content))
+        let storage = NSTextStorage(attributedString: ProseMade.of(content).text)
         let layout = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         box.lineFragmentPadding = 0
         layout.addTextContainer(box)

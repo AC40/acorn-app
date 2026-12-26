@@ -29,17 +29,11 @@ enum FilePreviewLoader {
     }
 
     static func load(attachment: AttachmentRef, api: APIClient) async throws -> URL {
-        let data = try await api.download(serverPath: attachment.url)
-        let url = tempURL(name: attachment.name)
-        try data.write(to: url)
-        return url
+        try await FileExport.temporaryFile(api.download(serverPath: attachment.url), name: attachment.name)
     }
 
     static func load(entry: FileEntry, root: FileRoot, api: APIClient) async throws -> URL {
-        let data = try await api.fileContent(root: root, path: entry.path)
-        let url = tempURL(name: entry.name)
-        try data.write(to: url)
-        return url
+        try await FileExport.temporaryFile(api.fileContent(root: root, path: entry.path), name: entry.name)
     }
 }
 
@@ -49,21 +43,11 @@ public struct FilesView: View {
     /// Optional: Files also shows in sheets that have only the store.
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.undoHost) private var undoHost
+    @State private var files: FilesModel
     @State private var tidy = FileTidy()
     #if os(macOS)
     @FocusState private var listFocused: Bool
     #endif
-    @State private var root: FileRoot
-    @State private var path = "/"
-    @State private var entries: [FileEntry] = []
-    /// The folder that `entries` belongs to.
-    @State private var entriesOf: Folder?
-    @State private var loading = false
-    @State private var deleting: FileEntry?
-    @State private var upload: FileUpload?
-    /// An upload that would replace files, until the user says what to do.
-    @State private var asking: FileUpload?
-    @State private var error: AcornError?
     @State private var previewURL: URL?
     /// The text file that is open with line numbers.
     @State private var reading: FileReading?
@@ -72,12 +56,6 @@ public struct FilesView: View {
     @State private var query = ""
     @State private var kind: FileKind?
     @AppStorage(FileListing.key) private var listing = FileListing()
-    /// What the search found; nil while the folder shows.
-    @State private var found: FileSearchPage?
-    /// The words that `found` belongs to.
-    @State private var foundFor = ""
-    @State private var searching = false
-    @State private var searchError: AcornError?
     @FocusState private var searchFocused: Bool
     var lockedToBot: Bool
     @Environment(\.pageVisit) private var visit
@@ -85,11 +63,11 @@ public struct FilesView: View {
     /// A folder that was opened from the list: a page of its own, so that a
     /// swipe back goes one folder up.
     private var isPushed = false
-    @State private var opened: Folder?
+    @State private var opened: FilesModel.Folder?
     /// "Search All of …": the search looks in the whole place, not only here.
     @State private var searchesAll = false
 
-    private init(folder: Folder, lockedToBot: Bool) {
+    private init(folder: FilesModel.Folder, lockedToBot: Bool) {
         self.init(root: folder.root, path: folder.path, lockedToBot: lockedToBot)
         isPushed = true
     }
@@ -99,43 +77,51 @@ public struct FilesView: View {
 
     public init(root: FileRoot = .shared, path: String = "/", lockedToBot: Bool = false, open: FileEntry? = nil) {
         _opensFirst = State(initialValue: open)
-        _root = State(initialValue: root)
-        _path = State(initialValue: path)
+        _files = State(initialValue: FilesModel(.init(root: root, path: path)))
         self.lockedToBot = lockedToBot
     }
 
-    /// Where the search looks.
-    private var searchPath: String {
+    private var root: FileRoot { files.folder.root }
+    private var path: String { files.folder.path }
+
+    /// Where the search looks, and for what.
+    private var search: FilesModel.Search {
         #if os(iOS)
-        searchesAll ? "/" : path
+        let folder = FilesModel.Folder(root: root, path: searchesAll ? "/" : path)
         #else
-        path
+        let folder = files.folder
         #endif
+        return .init(folder: folder, words: words, readsText: listing.searchesText)
     }
 
     private func searchEverywhere() {
         #if os(iOS)
         searchesAll = true
         #else
-        path = "/"
+        files.folder.path = "/"
         #endif
     }
 
     private func go(to folder: String) {
         #if os(iOS)
-        opened = Folder(root: root, path: folder)
+        opened = .init(root: root, path: folder)
         #else
         query = ""
-        path = folder
+        files.folder.path = folder
         #endif
     }
 
     public var body: some View {
-        page
+        let shown = shown
+        page(shown)
         .background(AcornColor.canvas)
-        .task(id: folder) { tidy.isSelecting = false; await load() }
-        .asksForFiles(tidy, place, lockedToBot: lockedToBot)
-        .task(id: SearchKey(root: root, path: searchPath, query: words, text: listing.searchesText)) { await search() }
+        .task(id: files.folder) { tidy.isSelecting = false; await load() }
+        .asksForFiles(tidy, lockedToBot: lockedToBot)
+        .task(id: search) {
+            // While someone types, only the last word is searched.
+            if !search.words.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            if !Task.isCancelled { await files.find(search, store.api) }
+        }
         .onChange(of: app?.filesSearchToken) { if visit?.isOn ?? true { searchFocused = true } }
         #if os(macOS)
         // "Show in Files" on a file a bot sent: open its folder.
@@ -149,10 +135,10 @@ public struct FilesView: View {
             do { add(try result.get()) } catch { store.report(error) }
         }
         #if os(macOS)
-        .modifier(AsksToReplace(asking: $asking) { u in Task { await send(u) } })
+        .modifier(AsksToReplace(files: files, store: store))
         .navigationTitle("Files")
         #else
-        .navigationTitle(path == "/" ? lockedToBot ? String(localized: "\(rootName)’s Files") : String(localized: "Files") : (path as NSString).lastPathComponent)
+        .navigationTitle(path == "/" ? lockedToBot ? String(localized: "\(root.title(store))’s Files") : String(localized: "Files") : (path as NSString).lastPathComponent)
         .modifier(InlineTitle(isOn: isPushed || lockedToBot))
         .acornSearch($query, prompt: String(localized: "Search files"))
         .onChange(of: words.isEmpty) { _, isEmpty in if isEmpty { searchesAll = false } }
@@ -167,7 +153,7 @@ public struct FilesView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Section { FileFolderItems(tidy: tidy, place: place, isEmpty: entries.isEmpty) }
+                    Section { FileFolderItems(tidy: tidy, place: place, isEmpty: files.isEmpty) }
                     Menu { FileKindItems(kind: $kind, listing: $listing) } label: { Label("Filter", systemImage: "line.3.horizontal.decrease") }
                         .accessibilityIdentifier("files.filter")
                     Section { FileOrderItems(listing: $listing) }
@@ -180,7 +166,7 @@ public struct FilesView: View {
             if tidy.zipping != nil { ToolbarItem(placement: .topBarTrailing) { FileZipCancel(tidy: tidy) } }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showsImporter = true } label: { Label("Upload Files", systemImage: "plus") }
-                    .modifier(AsksToReplace(asking: $asking) { u in Task { await send(u) } })
+                    .modifier(AsksToReplace(files: files, store: store))
             }
         }
         #endif
@@ -193,11 +179,11 @@ public struct FilesView: View {
 
     /// On the Mac, Files is a page like Routines and Secrets: a title, one
     /// line of explanation, and the browser in a card of the same width.
-    @ViewBuilder private var page: some View {
+    @ViewBuilder private func page(_ shown: [FileEntry]) -> some View {
         if PageMetrics.showsDisplayTitle && !lockedToBot {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
                 PageHeader(String(localized: "Files"), String(localized: "What your bots make, and what you give them. Every bot has its own folder; all bots can use Shared."))
-                browser
+                browser(shown)
                     .background(AcornColor.surface)
                     .acornClipped()
             }
@@ -206,7 +192,7 @@ public struct FilesView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .top))
         } else {
-            browser
+            browser(shown)
         }
     }
 
@@ -214,17 +200,16 @@ public struct FilesView: View {
     /// One list, straight under the bar: the title follows it, and what
     /// scrolls fades out under the bar. No row for the folder above: the
     /// back button is that.
-    @ViewBuilder private var browser: some View {
+    @ViewBuilder private func browser(_ shown: [FileEntry]) -> some View {
         if words.isEmpty {
             List {
                 if !lockedToBot, !isPushed { rootMenu.listRowBackground(Color.clear).listRowSeparator(.hidden) }
-                if let upload { uploading(upload).listRowBackground(Color.clear).listRowSeparator(.hidden) }
-                if let error, !entries.isEmpty {
+                if let upload = files.uploading { uploading(upload).listRowBackground(Color.clear).listRowSeparator(.hidden) }
+                if let error = files.error, !files.isEmpty {
                     ErrorMessageView(error) { Task { await load() } }.listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
-                let shown = shown
-                ForEach(shown) { row($0) }
-                if !entries.isEmpty, let kind, !shown.contains(where: { !$0.isDir }) {
+                ForEach(shown) { row($0, in: shown) }
+                if !files.isEmpty, let kind, !shown.contains(where: { !$0.isDir }) {
                     noneOfKind(String(localized: "No \(kind.title.insideSentence) in this folder."))
                 }
             }
@@ -232,16 +217,18 @@ public struct FilesView: View {
             .scrollContentBackground(.hidden)
             .refreshable { await load() }
             .overlay {
-                if entries.isEmpty {
-                    if loading { SkeletonRows(count: 6, avatar: true).padding(.top, 48).frame(maxHeight: .infinity, alignment: .top) } else if let error {
+                if files.isEmpty {
+                    if let error = files.error {
                         ErrorMessageView(error) { Task { await load() } }.padding()
+                    } else if files.files == nil {
+                        SkeletonRows(count: 6, avatar: true).padding(.top, 48).frame(maxHeight: .infinity, alignment: .top)
                     } else {
                         EmptyStateView(symbol: "folder", title: String(localized: "Nothing here yet"), message: Self.emptyWords)
                     }
                 }
             }
         } else {
-            results
+            results(shown)
         }
     }
 
@@ -250,23 +237,23 @@ public struct FilesView: View {
         func body(content: Content) -> some View { if isOn { content.acornInlineTitle() } else { content } }
     }
     #else
-    private var browser: some View {
+    private func browser(_ shown: [FileEntry]) -> some View {
         VStack(spacing: 0) {
             toolbar
             if tidy.isSelecting { FileSelectionBar(tidy: tidy, place: place, shown: shown) } else {
                 FileFindBar(query: $query, listing: $listing, kind: $kind, focus: $searchFocused)
             }
             RowDivider(inset: 0)
-            if let upload { uploading(upload).padding(.horizontal, 14).padding(.vertical, 8) }
+            if let upload = files.uploading { uploading(upload).padding(.horizontal, 14).padding(.vertical, 8) }
             Group {
                 if words.isEmpty {
-                    VStack(spacing: 0) { content }
+                    VStack(spacing: 0) { content(shown) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .dropDestination(for: URL.self) { urls, _ in
                             add(urls)
                             return true
                         }
-                } else { results }
+                } else { results(shown) }
             }
             .modifier(FileKeys(tidy: tidy, place: place, shown: shown, focus: $listFocused))
         }
@@ -274,13 +261,18 @@ public struct FilesView: View {
     #endif
 
     private var place: FileTidy.Place {
-        .init(root: root, path: path, api: store.api, store: store, app: app, host: undoHost) { await load(); await search() }
+        .init(root: root, path: path, api: store.api, store: store, app: app, host: undoHost) { await load(); await files.find(search, store.api) }
     }
 
     /// The files on the screen, in their order.
     private var shown: [FileEntry] {
-        if !words.isEmpty { return listed(found?.hits ?? []).map(\.entry) }
-        return listing.sorted(entries.filter { $0.isDir || kind?.contains($0) ?? true })
+        words.isEmpty ? files.shown(listing, kind) : hits.map(\.entry)
+    }
+
+    /// What the search found, in its order.
+    private var hits: [FileHit] {
+        guard let page = try? files.found(for: search)?.answer.get() else { return [] }
+        return files.shown(page.hits, listing, kind)
     }
 
     private func uploading(_ upload: FileUpload) -> some View {
@@ -295,15 +287,15 @@ public struct FilesView: View {
     /// Whose files these are.
     private var rootMenu: some View {
                 Menu {
-                    Button { root = .shared; path = "/"; found = nil } label: { Label("Shared", systemImage: "person.2") }
+                    Button { files.folder = .init(root: .shared, path: "/") } label: { Label("Shared", systemImage: "person.2") }
                     Divider()
                     ForEach(store.bots) { bot in
-                        Button { root = .bot(bot.id); path = "/"; found = nil } label: { Text(bot.name) }
+                        Button { files.folder = .init(root: .bot(bot.id), path: "/") } label: { Text(bot.name) }
                     }
                 } label: {
                     HStack(spacing: 6) {
                         rootIcon.accessibilityHidden(true)
-                        Text(rootName).font(.acornCallout.weight(.semibold)).accessibilityLabel("Files of \(rootName)")
+                        Text(root.title(store)).font(.acornCallout.weight(.semibold)).accessibilityLabel("Files of \(root.title(store))")
                         Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).accessibilityHidden(true)
                     }
                     .foregroundStyle(AcornColor.ink)
@@ -326,7 +318,7 @@ public struct FilesView: View {
             if !lockedToBot { rootMenu }
             if path != "/" {
                 // Also the way out of an empty folder, which has no ".." row.
-                Button { path = parentPath } label: { Image(systemName: "chevron.left") }
+                Button { files.folder.path = path.folderAbove } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(.acornIcon(size: 24))
                     .help("Back")
                     .accessibilityLabel("Back")
@@ -341,7 +333,7 @@ public struct FilesView: View {
                 .buttonStyle(.acornIcon())
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
-            FileFolderMenu(tidy: tidy, place: place, isEmpty: entries.isEmpty)
+            FileFolderMenu(tidy: tidy, place: place, isEmpty: files.isEmpty)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
@@ -355,11 +347,6 @@ public struct FilesView: View {
         }
     }
 
-    private var rootName: String {
-        if case .bot(let id) = root { return store.bot(id)?.name ?? String(localized: "Bot") }
-        return String(localized: "Shared")
-    }
-
     #if os(macOS)
     private var breadcrumbs: some View {
         let parts = path.split(separator: "/").map(String.init)
@@ -367,7 +354,7 @@ public struct FilesView: View {
             HStack(spacing: 3) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
-                    Button(part) { path = "/" + parts.prefix(i + 1).joined(separator: "/") }
+                    Button(part) { files.folder.path = "/" + parts.prefix(i + 1).joined(separator: "/") }
                         .buttonStyle(.plain)
                         .font(.acornCallout)
                         .foregroundStyle(i == parts.count - 1 ? AcornColor.ink : AcornColor.inkSecondary)
@@ -385,28 +372,27 @@ public struct FilesView: View {
     #endif
 
     #if os(macOS)
-    @ViewBuilder private var content: some View {
-        if loading && entries.isEmpty {
-            SkeletonRows(count: 6, avatar: true)
-            Spacer()
-        } else if let error, entries.isEmpty {
+    @ViewBuilder private func content(_ shown: [FileEntry]) -> some View {
+        if let error = files.error, files.isEmpty {
             ErrorMessageView(error) { Task { await load() } }.padding()
             Spacer()
-        } else if entries.isEmpty {
+        } else if files.files == nil {
+            SkeletonRows(count: 6, avatar: true)
+            Spacer()
+        } else if files.isEmpty {
             EmptyStateView(symbol: "folder", title: String(localized: "Nothing here yet"), message: Self.emptyWords)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            if let error { ErrorMessageView(error) { Task { await load() } }.padding() }
+            if let error = files.error { ErrorMessageView(error) { Task { await load() } }.padding() }
             List {
                 if path != "/" {
-                    Button { path = parentPath } label: {
+                    Button { files.folder.path = path.folderAbove } label: {
                         Label("..", systemImage: "arrow.turn.left.up").foregroundStyle(AcornColor.inkSecondary)
                     }
                     .buttonStyle(.plain)
-                    .modifier(FolderTarget(path: parentPath, shown: entries, tidy: tidy, place: place, upload: drop))
+                    .modifier(FolderTarget(path: path.folderAbove, shown: files.files ?? [], tidy: tidy, place: place, upload: { add($0, to: $1) }))
                 }
-                let shown = shown
-                ForEach(shown) { row($0) }
+                ForEach(shown) { row($0, in: shown) }
                 if let kind, !shown.contains(where: { !$0.isDir }) {
                     noneOfKind(String(localized: "No \(kind.title.insideSentence) in this folder."))
                 }
@@ -417,8 +403,8 @@ public struct FilesView: View {
     }
     #endif
 
-    private func row(_ entry: FileEntry, hit: FileHit? = nil) -> some View {
-        rowBody(entry, hit)
+    private func row(_ entry: FileEntry, in shown: [FileEntry], hit: FileHit? = nil) -> some View {
+        rowBody(entry, shown, hit)
             .contextMenu {
                 if TextFiles.isText(name: entry.name, mime: entry.mimeType ?? "", size: entry.size), !entry.isDir {
                     Button("Open", systemImage: "doc.text") { open(entry) }
@@ -428,27 +414,26 @@ public struct FilesView: View {
                 Button("Copy Path", systemImage: "doc.on.doc") { Clipboard.copy(entry.path) }
                 Divider()
                 FileTidyItems(tidy: tidy, place: place, entry: entry, shown: shown)
-                Divider()
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    let list = tidy.targets(entry, in: shown)
-                    if list.count > 1 { tidy.deleting = list } else { deleting = entry }
+                let list = FileTidy.changeable(tidy.targets(entry, in: shown), in: root)
+                if !list.isEmpty {
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) { tidy.askDelete(list, at: entry, place) }
                 }
             }
             .swipeActions(allowsFullSwipe: false) {
-                // Without the role: the row would go before the user has said yes.
-                Button("Delete", systemImage: "trash") { deleting = entry }.tint(AcornColor.rust)
+                if !FileTidy.isFixed(entry, in: root) {
+                    // Without the role: the row would go before the user has said yes.
+                    Button("Delete", systemImage: "trash") { tidy.askDelete([entry], at: entry, place) }.tint(AcornColor.rust)
+                }
             }
-            .confirmationDialog("Delete “\(deleting?.name ?? "")”?", isPresented: $deleting.holds(entry),
-                                titleVisibility: .visible, presenting: deleting) { entry in
-                Button("Delete", role: .destructive) { Task { await delete(entry) } }
-            } message: { entry in
-                Text(entry.isDir ? "Everything in this folder is deleted, too. This can't be undone." : "This can't be undone.")
-            }
+            .confirmationDialog(tidy.deleting?.what.title ?? "", isPresented: tidy.asksDelete(at: entry), titleVisibility: .visible, presenting: tidy.deleting) { q in
+                Button("Delete", role: .destructive) { Task { await tidy.delete(q.what.files, q.place) } }
+            } message: { q in Text(q.what.warning) }
     }
 
-    @ViewBuilder private func rowBody(_ entry: FileEntry, _ hit: FileHit?) -> some View {
+    @ViewBuilder private func rowBody(_ entry: FileEntry, _ shown: [FileEntry], _ hit: FileHit?) -> some View {
         let label = HStack(spacing: 10) {
-            if tidy.isSelecting { FileMark(on: tidy.selected.contains(entry.path)) }
+            if tidy.isSelecting { SelectionMark(on: tidy.selected.contains(entry.path)) }
             FileRow(entry: entry, downloading: downloading == entry.path, hit: hit, query: words)
         }
         let traits: AccessibilityTraits = tidy.selected.contains(entry.path) ? [.isButton, .isSelected] : .isButton
@@ -456,20 +441,20 @@ public struct FilesView: View {
         // A button would keep the drag for itself.
         label
             .modifier(RowVeil(inset: -5))
-            .onTapGesture { tap(entry, hit) }
-            .modifier(FileDrag(entry: entry, shown: shown, tidy: tidy, place: place, upload: drop))
+            .onTapGesture { tap(entry, shown, hit) }
+            .modifier(FileDrag(entry: entry, shown: shown, tidy: tidy, place: place, upload: { add($0, to: $1) }))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(traits)
-            .accessibilityAction { tap(entry, hit) }
+            .accessibilityAction { tap(entry, shown, hit) }
         #else
         ListRowButton(ground: AcornColor.canvas, isOpen: opened?.path == entry.path, insets: EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)) {
-            tap(entry, hit)
+            tap(entry, shown, hit)
         } label: { label }
         .accessibilityAddTraits(traits)
         #endif
     }
 
-    private func tap(_ entry: FileEntry, _ hit: FileHit?) {
+    private func tap(_ entry: FileEntry, _ shown: [FileEntry], _ hit: FileHit?) {
         #if os(macOS)
         listFocused = true
         if NSEvent.modifierFlags.contains(.command) { return tidy.toggle(entry) }
@@ -478,7 +463,7 @@ public struct FilesView: View {
         if tidy.isSelecting { tidy.toggle(entry) } else { open(entry, line: hit?.line) }
     }
 
-    private func drop(_ urls: [URL], into folder: String) { add(urls, to: folder) }
+    private func add(_ urls: [URL], to folder: String? = nil) { Task { await files.add(urls, to: folder, store) } }
 
     private func noneOfKind(_ text: String) -> some View {
         HStack(spacing: 10) {
@@ -493,56 +478,18 @@ public struct FilesView: View {
 
     // MARK: Search
 
-    private struct SearchKey: Hashable {
-        var root: FileRoot
-        var path: String
-        var query: String
-        var text: Bool
-    }
-
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var folderName: String { searchPath == "/" ? rootName : (searchPath as NSString).lastPathComponent }
+    private var folderName: String { search.folder.path == "/" ? root.title(store) : (search.folder.path as NSString).lastPathComponent }
 
     /// What was found, in this folder and the folders in it.
-    @ViewBuilder private var results: some View {
-        if let searchError {
-            ErrorMessageView(searchError) { Task { await search() } }.padding()
-            Spacer()
-        } else if let found {
-            let hits = listed(found.hits)
-            if hits.isEmpty {
-                EmptyStateView(symbol: "magnifyingglass", title: String(localized: "Nothing found"),
-                               message: found.hits.isEmpty
-                                   ? listing.searchesText ? String(localized: "No file in \(folderName) has “\(foundFor)” in its name or its text.") : String(localized: "No file in \(folderName) has “\(foundFor)” in its name.")
-                                   : found.hits.count == 1 ? String(localized: "1 file fits, but none of the kind you chose.") : String(localized: "\(found.hits.count) files fit, but none of the kind you chose.")) {
-                    if found.hits.isEmpty, searchPath != "/" { Button("Search All of \(rootName)", action: searchEverywhere).buttonStyle(.acornSecondary(small: true)) }
-                    if !found.hits.isEmpty { Button("Show All Files") { kind = nil }.buttonStyle(.acornSecondary(small: true)) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    HStack(spacing: 8) {
-                        Text(hits.count == 1 ? "1 result in \(folderName)" : "\(found.truncated ? "\(hits.count)+" : "\(hits.count)") results in \(folderName)")
-                            .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                        if searching { ProgressView().controlSize(.mini) }
-                        Spacer(minLength: 0)
-                        if searchPath != "/" {
-                            Button("Search All of \(rootName)", action: searchEverywhere).buttonStyle(.acornLink)
-                        }
-                    }
-                    #if os(iOS)
-                    .listRowBackground(Color.clear)
-                    #endif
-                    ForEach(hits) { row($0.entry, hit: $0) }
-                    if found.truncated {
-                        Text("There is more. Type another word to narrow it down.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                            #if os(iOS)
-                            .listRowBackground(Color.clear)
-                            #endif
-                    }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+    @ViewBuilder private func results(_ shown: [FileEntry]) -> some View {
+        if let last = files.found(for: search) {
+            switch last.answer {
+            case .failure(let error):
+                ErrorMessageView(error) { Task { await files.find(search, store.api) } }.padding()
+                Spacer()
+            case .success(let page):
+                results(shown, page, isOld: last.search != search, words: last.search.words)
             }
         } else {
             SkeletonRows(count: 4, avatar: true)
@@ -550,40 +497,44 @@ public struct FilesView: View {
         }
     }
 
-    /// Found files in the chosen order, those with the words in their name first.
-    private func listed(_ hits: [FileHit]) -> [FileHit] {
-        let by = Dictionary(hits.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let order = listing.sorted(hits.map(\.entry).filter { kind?.contains($0) ?? true }).compactMap { by[$0.path] }
-        return order.filter { $0.snippet == nil } + order.filter { $0.snippet != nil }
-    }
-
-    private func search() async {
-        let text = words
-        guard !text.isEmpty else { found = nil; searchError = nil; searching = false; return }
-        searching = true
-        // While someone types, only the last word is searched.
-        try? await Task.sleep(for: .milliseconds(200))
-        guard !Task.isCancelled else { return }
-        do {
-            let page = try await store.api.searchFiles(root: root, text, contents: listing.searchesText, path: searchPath)
-            guard !Task.isCancelled else { return }
-            found = page
-            foundFor = text
-            searchError = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            searchError = AcornError.from(error)
+    /// `isOld`: the answer to other words, while the new one is on its way.
+    @ViewBuilder private func results(_ shown: [FileEntry], _ found: FileSearchPage, isOld: Bool, words: String) -> some View {
+        let hits = hits
+        if hits.isEmpty {
+            EmptyStateView(symbol: "magnifyingglass", title: String(localized: "Nothing found"),
+                           message: found.hits.isEmpty
+                               ? listing.searchesText ? String(localized: "No file in \(folderName) has “\(words)” in its name or its text.") : String(localized: "No file in \(folderName) has “\(words)” in its name.")
+                               : found.hits.count == 1 ? String(localized: "1 file fits, but none of the kind you chose.") : String(localized: "\(found.hits.count) files fit, but none of the kind you chose.")) {
+                if found.hits.isEmpty, search.folder.path != "/" { Button("Search All of \(root.title(store))", action: searchEverywhere).buttonStyle(.acornSecondary(small: true)) }
+                if !found.hits.isEmpty { Button("Show All Files") { kind = nil }.buttonStyle(.acornSecondary(small: true)) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List {
+                HStack(spacing: 8) {
+                    Text(hits.count == 1 ? "1 result in \(folderName)" : "\(found.truncated ? "\(hits.count)+" : "\(hits.count)") results in \(folderName)")
+                        .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    if isOld { ProgressView().controlSize(.mini) }
+                    Spacer(minLength: 0)
+                    if search.folder.path != "/" {
+                        Button("Search All of \(root.title(store))", action: searchEverywhere).buttonStyle(.acornLink)
+                    }
+                }
+                #if os(iOS)
+                .listRowBackground(Color.clear)
+                #endif
+                ForEach(hits) { row($0.entry, in: shown, hit: $0) }
+                if found.truncated {
+                    Text("There is more. Type another word to narrow it down.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                        #if os(iOS)
+                        .listRowBackground(Color.clear)
+                        #endif
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
-        searching = false
     }
-
-    #if os(macOS)
-    private var parentPath: String {
-        var parts = path.split(separator: "/")
-        _ = parts.popLast()
-        return "/" + parts.joined(separator: "/")
-    }
-    #endif
 
     private func open(_ entry: FileEntry, line: Int? = nil) {
         if entry.isDir { go(to: entry.path); return }
@@ -611,141 +562,26 @@ public struct FilesView: View {
     private func takeTarget() {
         guard !lockedToBot, let app, let t = app.filesTarget else { return }
         app.filesTarget = nil
-        root = t.root
-        path = t.path
+        files.folder = .init(root: t.root, path: t.path)
         query = ""
         if let e = t.open { open(e) }
     }
     #endif
 
-    private struct Folder: Hashable {
-        var root: FileRoot
-        var path: String
-    }
-    private var folder: Folder { Folder(root: root, path: path) }
-
-    private func load() async {
-        let wanted = folder
-        // The files of another folder must not stand under this one's name.
-        if entriesOf != wanted { entries = []; error = nil }
-        loading = true
-        do {
-            // Like Finder: names that start with a dot (an agent's settings
-            // and caches in a bot's folder) are not shown.
-            let list = try await store.api.files(root: wanted.root, path: wanted.path).filter { !$0.name.hasPrefix(".") }
-            // An answer for the folder before.
-            guard wanted == folder else { return }
-            entries = list
-            entriesOf = wanted
-            error = nil
-        } catch {
-            guard wanted == folder else { return }
-            let e = AcornError.from(error)
-            if e.code != "cancelled" { self.error = e }
-        }
-        loading = false
-    }
-
-    /// Uploads to `folder`, or to the one that is open now, also when the user goes on to
-    /// another one meanwhile. Asks before it replaces something.
-    private func add(_ urls: [URL], to folder: String? = nil) {
-        guard !urls.isEmpty else { return }
-        guard upload == nil else {
-            store.report(AcornError(code: "upload_busy", message: String(localized: "Other files are still being uploaded."), hint: String(localized: "Try again when they are done.")))
-            return
-        }
-        var u = FileUpload(urls: urls, root: root, path: folder ?? path)
-        upload = u
-        Task {
-            do {
-                let there = Set(try await store.api.files(root: u.root, path: u.path).map { $0.name.lowercased() })
-                u.taken = urls.map(\.lastPathComponent).filter { there.contains($0.lowercased()) }
-            } catch {
-                upload = nil
-                store.report(error)
-                return
-            }
-            if u.taken.isEmpty { await send(u) } else {
-                upload = nil
-                asking = u
-            }
-        }
-    }
-
-    private func send(_ u: FileUpload) async {
-        asking = nil
-        upload = u
-        var problems: [AcornError] = []
-        for url in u.urls {
-            do {
-                let data = try await FileUpload.read(url)
-                try await store.api.putFile(root: u.root, path: u.target(of: url), data: data)
-            } catch { problems.append(AcornError.from(error)) }
-            upload?.done += 1
-        }
-        upload = nil
-        if let first = problems.first {
-            store.report(u.urls.count == 1 ? first : AcornError(code: "upload_failed", message: String(localized: "\(problems.count) of \(u.urls.count) files were not uploaded."),
-                                                                hint: [first.message, first.hint].compactMap { $0 }.joined(separator: " ")))
-        }
-        if folder == Folder(root: u.root, path: u.path) { await load() }
-    }
-
-    private func delete(_ entry: FileEntry) async {
-        do {
-            try await store.api.deleteFile(root: root, path: entry.path)
-            entries.removeAll { $0.path == entry.path }
-            found?.hits.removeAll { $0.entry.path == entry.path }
-        } catch { store.report(error) }
-    }
+    private func load() async { await files.load(store.api) }
 }
 
 /// Asks before an upload that would replace files.
 private struct AsksToReplace: ViewModifier {
-    @Binding var asking: FileUpload?
-    var send: (FileUpload) -> Void
+    var files: FilesModel
+    var store: AcornStore
 
     func body(content: Content) -> some View {
-        let asks = Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })
-        content.confirmationDialog(asking?.question ?? "", isPresented: asks, titleVisibility: .visible, presenting: asking) { u in
-            Button("Replace", role: .destructive) { send(u) }
-            if u.urls.count > u.taken.count { Button("Upload Only the Others") { send(u.withoutTaken) } }
+        let asks = Binding(get: { files.asking != nil }, set: { if !$0 { files.dropQuestion() } })
+        content.confirmationDialog(files.asking?.question ?? "", isPresented: asks, titleVisibility: .visible, presenting: files.asking) { u in
+            Button("Replace", role: .destructive) { Task { await files.send(u, store) } }
+            if u.urls.count > u.taken.count { Button("Upload Only the Others") { Task { await files.send(u.withoutTaken, store) } } }
         } message: { _ in Text("What is in the folder now is lost when you replace it.") }
-    }
-}
-
-/// Files on their way to one folder.
-struct FileUpload: Hashable {
-    var urls: [URL]
-    var root: FileRoot
-    var path: String
-    /// Names the folder has already.
-    var taken: [String] = []
-    var done = 0
-
-    func target(of url: URL) -> String { (path == "/" ? "" : path) + "/" + url.lastPathComponent }
-
-    var withoutTaken: FileUpload {
-        var u = self
-        u.urls.removeAll { taken.contains($0.lastPathComponent) }
-        u.taken = []
-        return u
-    }
-
-    var question: String {
-        taken.count == 1 ? String(localized: "Replace “\(taken[0])”?") : String(localized: "Replace \(taken.count) files?")
-    }
-
-    /// Reads the file beside the main thread: it can be large.
-    @concurrent static func read(_ url: URL) async throws -> Data {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-            throw AcornError(code: "upload_folder", message: String(localized: "“\(url.lastPathComponent)” is a folder."), hint: String(localized: "Put it in a zip file and upload that."))
-        }
-        do { return try Data(contentsOf: url) } catch {
-            throw AcornError(code: "upload_read", message: String(localized: "Couldn't read “\(url.lastPathComponent)”."), hint: error.localizedDescription)
-        }
     }
 }
 

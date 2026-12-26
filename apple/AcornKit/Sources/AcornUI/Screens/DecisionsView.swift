@@ -115,7 +115,7 @@ struct DecisionsSheet: View {
     @ViewBuilder private func days(_ list: [AutoDecision]) -> some View {
         ForEach(DecisionDay.days(list)) { day in
             VStack(alignment: .leading, spacing: 6) {
-                Text(day.title).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
+                Text(day.date.dayName).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
                 VStack(spacing: 0) {
                     ForEach(Array(day.decisions.enumerated()), id: \.element.id) { i, d in
                         if i > 0 { RowDivider(inset: 46) }
@@ -176,13 +176,6 @@ struct DecisionDay: Identifiable {
     var date: Date
     var decisions: [AutoDecision]
     var id: Date { date }
-
-    var title: String {
-        let c = Calendar.current
-        if c.isDateInToday(date) { return String(localized: "Today") }
-        if c.isDateInYesterday(date) { return String(localized: "Yesterday") }
-        return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-    }
 
     static func days(_ list: [AutoDecision], calendar: Calendar = .current) -> [DecisionDay] {
         var out: [DecisionDay] = []

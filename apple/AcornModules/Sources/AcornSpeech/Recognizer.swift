@@ -91,7 +91,7 @@ final class DeviceRecognizer: Recognizer {
             throw SpeechProblem.recognitionFailed(String(localized: "No audio format fits."))
         }
         try await analyzer.prepareToAnalyze(in: format)
-        feeder.format = format
+        feeder.want(format)
         self.analyzer = analyzer
     }
 
@@ -132,35 +132,24 @@ private final class Feeder: @unchecked Sendable {
     let stream: AsyncStream<AnalyzerInput>
     private let out: AsyncStream<AnalyzerInput>.Continuation
     private let lock = NSLock()
-    private var converter: AVAudioConverter?
-    var format: AVAudioFormat?
+    /// Nil until the recognition says which format it wants.
+    private var converter: SoundConverter?
 
     init() { (stream, out) = AsyncStream.makeStream() }
 
     func end() { out.finish() }
 
+    /// The microphone may run already, on a thread of its own.
+    func want(_ format: AVAudioFormat) {
+        lock.lock()
+        defer { lock.unlock() }
+        converter = SoundConverter(to: format)
+    }
+
     func feed(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
-        guard let format else { return }
-        if buffer.format == format { out.yield(AnalyzerInput(buffer: buffer)); return }
-        if converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: format)
-            converter?.primeMethod = .none
-        }
-        guard let converter else { return }
-        let size = AVAudioFrameCount((Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate).rounded(.up)) + 16
-        guard let to = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size) else { return }
-        nonisolated(unsafe) var given = false
-        nonisolated(unsafe) let from = buffer
-        var failure: NSError?
-        converter.convert(to: to, error: &failure) { _, status in
-            if given { status.pointee = .noDataNow; return nil }
-            given = true
-            status.pointee = .haveData
-            return from
-        }
-        if failure == nil, to.frameLength > 0 { out.yield(AnalyzerInput(buffer: to)) }
+        if let sound = converter?.convert(buffer) { out.yield(AnalyzerInput(buffer: sound)) }
     }
 }
 

@@ -99,9 +99,9 @@ struct NtfySettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Topic: \(s.topic)")
                     FlowLayout(spacing: Space.s) {
-                        Button("Copy Topic") { Clipboard.copy(s.topic); Haptics.success() }.buttonStyle(.acornPrimary(small: true))
+                        CopyButton(text: s.topic, title: String(localized: "Copy Topic")).buttonStyle(.acornPrimary(small: true))
                         if !s.isPublicServer {
-                            Button("Copy Server") { Clipboard.copy(s.server); Haptics.success() }.buttonStyle(.acornSecondary(small: true))
+                            CopyButton(text: s.server, title: String(localized: "Copy Server")).buttonStyle(.acornSecondary(small: true))
                         }
                         Link("Get ntfy", destination: Self.appStore).buttonStyle(.acornSecondary(small: true))
                     }
@@ -209,7 +209,7 @@ private struct NtfyServerSheet: View {
 
     private func save() {
         saving = true
-        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = token.trimmed
         Task {
             do {
                 saved(try await store.api.setNtfy(NtfyInput(server: server, token: token.isEmpty ? (removesToken ? "" : nil) : token)))

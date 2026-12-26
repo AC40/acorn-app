@@ -245,13 +245,12 @@ struct RowRoomTests {
         view.offset = room.space(0..<200) - 800
         room.screen.top = view.offset
         room.build()
-        for _ in 0..<200 {
+        try await until("enough rows are built") {
             for i in room.range() { room.note(room.ids[i], 20) }
             view.offset = room.space(0..<200) - 800
             room.screen.top = view.offset
-            try await Task.sleep(for: .milliseconds(5))
+            return room.range().count * 34 > 1_500
         }
-        #expect(room.range().count * 34 > 1_500)
     }
 
     /// "Show less": the message is in view again.

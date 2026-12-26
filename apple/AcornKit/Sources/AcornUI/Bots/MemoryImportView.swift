@@ -12,17 +12,69 @@ struct MemoryImportSheet: View {
     /// A file stays out of the field: a long one would make it slow.
     @State private var file: ReadFile?
     @State private var forAll = false
-    @State private var found: MemoryImportList?
-    @State private var drafts: [Draft] = []
-    @State private var work: Work?
-    @State private var running: Task<Void, Never>?
+    @State private var step: Step
+    @State private var running: Running?
     @State private var choosing = false
     @State private var targeted = false
-    @State private var copied = false
     @State private var error: AcornError?
 
     struct ReadFile { var name: String; var text: String }
     enum Work { case reading, sorting, saving }
+    private struct Running { var work: Work; var task: Task<Void, Never> }
+
+    /// What a list was made from: the same answer for the same bots gives the same list.
+    struct Source: Equatable { var text: String; var forAll: Bool }
+
+    /// A list that was read, with what the user changed in it.
+    struct Checklist {
+        var source: Source
+        var list: MemoryImportList
+        var drafts: [Draft]
+
+        init(_ list: MemoryImportList, from source: Source) {
+            self.source = source
+            self.list = list
+            drafts = MemoryImportSheet.drafts(list)
+        }
+    }
+
+    /// Asking and pasting, then checking.
+    enum Step {
+        /// `left`: the list the user came back from.
+        case paste(left: Checklist?)
+        case check(Checklist)
+
+        /// The list on screen.
+        var checklist: Checklist? { if case .check(let c) = self { c } else { nil } }
+
+        /// Also those of a list the user came back from: its rows are still
+        /// asked while they fade out.
+        var drafts: [Draft] {
+            get {
+                switch self {
+                case .check(let c), .paste(let c?): c.drafts
+                case .paste: []
+                }
+            }
+            set {
+                switch self {
+                case .check(var c): c.drafts = newValue; self = .check(c)
+                case .paste(var c?): c.drafts = newValue; self = .paste(left: c)
+                case .paste: break
+                }
+            }
+        }
+
+        mutating func goBack() { if case .check(let c) = self { self = .paste(left: c) } }
+
+        /// Back to the list of this answer, as the user left it. False: it must be read.
+        mutating func returns(to source: Source) -> Bool {
+            guard case .paste(let left?) = self, left.source == source else { return false }
+            self = .check(left)
+            return true
+        }
+    }
+
     struct Draft: Identifiable, Equatable {
         var id: Int
         var item: MemoryImportItem
@@ -33,32 +85,34 @@ struct MemoryImportSheet: View {
 
     init(botId: String, found: MemoryImportList? = nil) {
         self.botId = botId
-        _found = State(initialValue: found)
-        _drafts = State(initialValue: Self.drafts(found))
+        _step = State(initialValue: found.map { .check(Checklist($0, from: Source(text: "", forAll: false))) } ?? .paste(left: nil))
     }
 
-    static func drafts(_ list: MemoryImportList?) -> [Draft] {
-        (list?.items ?? []).enumerated().map { Draft(id: $0.offset, item: $0.element, on: $0.element.isWanted) }
+    static func drafts(_ list: MemoryImportList) -> [Draft] {
+        list.items.enumerated().map { Draft(id: $0.offset, item: $0.element, on: $0.element.isWanted) }
     }
 
     private var botName: String { store.bot(botId)?.name ?? String(localized: "The bot") }
     private var text: String { file?.text ?? pasted }
-    private var saved: [Draft] { drafts.filter(\.isSaved) }
+    private var work: Work? { running?.work }
+    private var checks: Bool { step.checklist != nil }
+    private var saved: [Draft] { step.drafts.filter(\.isSaved) }
 
     private var confirm: SheetConfirm {
-        if found == nil { return SheetConfirm(work == .reading ? String(localized: "Reading…") : String(localized: "Continue"), disabled: work != nil || text.trimmed.isEmpty) { read() } }
+        if !checks { return SheetConfirm(work == .reading ? String(localized: "Reading…") : String(localized: "Continue"), disabled: work != nil || text.trimmed.isEmpty) { read() } }
         let n = saved.count
         return SheetConfirm(work == .saving ? String(localized: "Saving…") : n == 1 ? String(localized: "Save 1 Memory") : String(localized: "Save \(n) Memories"), disabled: work != nil || n == 0, action: save)
     }
 
     var body: some View {
-        SheetScaffold(String(localized: "Import Memories"), size: CGSize(width: 600, height: 660), cancelTitle: found == nil ? String(localized: "Cancel") : String(localized: "Back"), onCancel: back, confirm: confirm) {
-            Group { if let found { check(found) } else { source } }
+        SheetScaffold(String(localized: "Import Memories"), size: CGSize(width: 600, height: 660), cancelTitle: checks ? String(localized: "Back") : String(localized: "Cancel"), onCancel: back,
+                      cancelDisabled: work == .saving, confirm: confirm) {
+            Group { if let c = step.checklist { check(c) } else { source } }
                 .background(AcornColor.page)
         }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.plainText, .json, UTType(filenameExtension: "md") ?? .plainText]) { if case .success(let url) = $0 { take(url) } }
-        .interactiveDismissDisabled(found != nil)
-        .onDisappear { running?.cancel() }
+        .interactiveDismissDisabled(checks)
+        .onDisappear { running?.task.cancel() }
         .accessibilityIdentifier("memory.import")
     }
 
@@ -75,14 +129,8 @@ struct MemoryImportSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 12)
                     RowDivider(inset: 0)
                     SettingsRow(title: String(localized: "Send it this message"), subtitle: String(localized: "Use a chat where its memory is on.")) {
-                        Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                            Clipboard.copy(MemoryImportText.question)
-                            Haptics.success()
-                            copied = true
-                        }
-                        .buttonStyle(.acornSecondary(small: true))
-                        .accessibilityLabel(copied ? "Copied" : "Copy the message")
-                        .accessibilityIdentifier("memory.import.copy")
+                        CopyButton(text: MemoryImportText.question, title: String(localized: "Copy")).buttonStyle(.acornSecondary(small: true))
+                            .accessibilityIdentifier("memory.import.copy")
                     }
                 }
                 SettingsGroup(String(localized: "2. Bring its answer here")) {
@@ -127,8 +175,9 @@ struct MemoryImportSheet: View {
 
     // MARK: Checking
 
-    private func check(_ list: MemoryImportList) -> some View {
-        ScrollView {
+    private func check(_ checklist: Checklist) -> some View {
+        let list = checklist.list, drafts = checklist.drafts
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if let error { ErrorMessageView(error) }
                 if list.prose { proseNote }
@@ -141,10 +190,10 @@ struct MemoryImportSheet: View {
                         Text(Self.summary(drafts, leftOut: list.leftOut)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         let all = drafts.allSatisfy(\.on)
-                        Button(all ? "Untick All" : "Tick All") { for i in drafts.indices { drafts[i].on = !all } }.buttonStyle(.acornSecondary(small: true))
+                        Button(all ? "Untick All" : "Tick All") { step.drafts = drafts.map { var d = $0; d.on = !all; return d } }.buttonStyle(.acornSecondary(small: true))
                     }
                     // Lazy: there can be 500.
-                    ForEach($drafts) { $d in MemoryImportRow(draft: $d) }
+                    ForEach($step.drafts) { $d in MemoryImportRow(draft: $d) }
                 }
             }
             .padding(20)
@@ -174,16 +223,15 @@ struct MemoryImportSheet: View {
     // MARK: Doing it
 
     private func back() {
-        guard found != nil else { return dismiss() }
+        guard checks else { return dismiss() }
         stop()
         error = nil
-        withAnimation(Motion.standard) { found = nil }
+        withAnimation(Motion.standard) { step.goBack() }
     }
 
     private func stop() {
-        running?.cancel()
+        running?.task.cancel()
         running = nil
-        work = nil
     }
 
     private func take(_ url: URL) {
@@ -197,43 +245,43 @@ struct MemoryImportSheet: View {
     }
 
     private func read(sorted: Bool = false) {
-        work = sorted ? .sorting : .reading
+        let source = Source(text: text, forAll: forAll)
         error = nil
-        running = Task { [text = self.text] in
+        if !sorted, withAnimation(Motion.standard, { step.returns(to: source) }) { return }
+        running = Running(work: sorted ? .sorting : .reading, task: Task {
             do {
                 let list = try await store.acrossRestart {
-                    try await store.api.readMemoryImport(text, bot: forAll ? nil : botId, sortBy: sorted ? botId : nil)
+                    try await store.api.readMemoryImport(source.text, bot: source.forAll ? nil : botId, sortBy: sorted ? botId : nil)
                 }
                 guard !Task.isCancelled else { return }
-                drafts = Self.drafts(list)
-                withAnimation(Motion.standard) { found = list }
+                withAnimation(Motion.standard) { step = .check(Checklist(list, from: source)) }
             } catch {
                 // Stopped by the user, who may have started something else.
                 guard !Task.isCancelled else { return }
                 self.error = AcornError.from(error)
             }
-            work = nil
-        }
+            running = nil
+        })
     }
 
     private func save() {
-        work = .saving
+        guard let source = step.checklist?.source else { return }
         error = nil
-        running = Task {
+        running = Running(work: .saving, task: Task {
             do {
                 try await store.saveMemoryImport(saved.map { d in
                     var item = d.item
                     item.text = item.text.trimmed
                     return item
-                }, bot: forAll ? nil : botId)
+                }, bot: source.forAll ? nil : botId)
                 Haptics.success()
                 dismiss()
             } catch {
                 self.error = AcornError.from(error)
                 Haptics.error()
             }
-            work = nil
-        }
+            running = nil
+        })
     }
 }
 

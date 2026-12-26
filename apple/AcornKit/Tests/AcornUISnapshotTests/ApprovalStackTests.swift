@@ -97,14 +97,17 @@ struct ApprovalStackTests {
             VStack { ApprovalList(approvals: list) }.approvalKeys(for: list).environment(store).frame(width: 520)
         }
         let host = NSHostingView(rootView: page([old])), window = window(host)
+        // A key that nobody takes yet does nothing, so it can be pressed again.
+        try await until("the panel opens by its key") { (try? press([.command, .option], in: window)) == true }
+        // The open panel only asks what its rule would cover.
+        try await until("the panel is open") { server.calls == ["preview"] }
         await Snapshot.spin(0.5)
-        #expect(try press([.command, .option], in: window))
-        await Snapshot.spin(0.5)
+        let height = host.fittingSize.height
         host.rootView = page([new, old])
+        try await until("the new request is on the page") { host.fittingSize.height > height }
         await Snapshot.spin(0.5)
         _ = try press(.command, in: window)
         await Snapshot.spin(0.3)
-        // The open panel only asks what its rule would cover.
         #expect(server.calls.filter { $0 != "preview" }.isEmpty)
     }
 
@@ -113,11 +116,13 @@ struct ApprovalStackTests {
         let list = try [Self.req("r1"), Self.req("r2"), Self.req("r3")]
         let host = NSHostingView(rootView: ApprovalStackCard(requests: list, model: model).approvalKeys(for: list).environment(store).frame(width: 520))
         let window = window(host)
-        await Snapshot.spin(0.2)
-        if let open { model.toggle(list.first { $0.id == open }!) }
-        await Snapshot.spin(0.5)
-        #expect(try press(.command, in: window))
-        await Snapshot.spin(0.3)
+        if let open {
+            let height = host.fittingSize.height
+            model.toggle(list.first { $0.id == open }!)
+            try await until("the request is open") { host.fittingSize.height > height }
+        }
+        try await until("a card takes the key") { (try? press(.command, in: window)) == true }
+        try await until("the server is asked") { !server.calls.isEmpty }
         #expect(server.calls == [open ?? "r1"])
     }
     #endif

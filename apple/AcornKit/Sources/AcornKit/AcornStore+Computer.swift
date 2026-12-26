@@ -101,7 +101,7 @@ extension AcornStore {
         }
     }
 
-    public func refreshApple() async { if let o = try? await api.apple() { apple = o } }
+    public func refreshApple() async { await refresh({ try await self.api.apple() }) { self.apple = $0 } }
 
     /// Sets the kinds a bot may use. Shows the change at once and takes it
     /// back when the server refuses.

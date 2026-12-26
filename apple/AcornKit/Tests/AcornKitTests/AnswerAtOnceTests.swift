@@ -45,14 +45,14 @@ struct AnswerAtOnceTests {
         if case .approval(let a)? = thread.item("itm-now")?.payload { a.state } else { nil }
     }
 
-    private func asked(_ server: SlowServer) async { while !server.isAsked { await Task.yield() } }
+    private func asked(_ server: SlowServer) async throws { try await until("the server is asked") { server.isAsked } }
 
     @Test(arguments: [(ApprovalDecision.allowOnce, ApprovalState.allowed), (.deny, .denied)])
     func theCardIsAnsweredAtOnce(_ decision: ApprovalDecision, _ shown: ApprovalState) async throws {
         let (store, server, bot, thread) = try await home()
         let request = try ask(store, bot, thread)
         let work = Task { try await store.decide(request, decision) }
-        await asked(server)
+        try await asked(server)
         #expect(state(thread) == shown)
         #expect(!store.approvals.contains { $0.id == request.id })
         server.answer(200)
@@ -64,7 +64,7 @@ struct AnswerAtOnceTests {
         let (store, server, bot, thread) = try await home()
         let request = try ask(store, bot, thread)
         let work = Task { try await store.decide(request, .allowOnce) }
-        await asked(server)
+        try await asked(server)
         server.answer(500)
         await #expect(throws: AcornError.self) { try await work.value }
         #expect(state(thread) == .pending)
@@ -76,7 +76,7 @@ struct AnswerAtOnceTests {
         let (store, server, bot, thread) = try await home()
         var request = try ask(store, bot, thread)
         let work = Task { [request] in try await store.decide(request, .allowOnce) }
-        await asked(server)
+        try await asked(server)
         request.state = .expired
         store.apply(.approvalResolved(request))
         server.answer(500)
@@ -90,7 +90,7 @@ struct AnswerAtOnceTests {
         let request = try ask(store, bot, thread, input: ["kind": "question"])
         try #require(request.isQuestion)
         let work = Task { try await store.decide(request, .answer, answer: "Blue") }
-        await asked(server)
+        try await asked(server)
         #expect(state(thread) == .pending)
         server.answer(200)
         try await work.value
@@ -101,7 +101,7 @@ struct AnswerAtOnceTests {
         func work() -> BotStatus { BotStatus(state: .working, detail: "Reading", currentTurnId: "turn") }
         store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: work())))
         let failed = Task { try await thread.cancelTurn() }
-        await asked(server)
+        try await asked(server)
         #expect(store.bot(bot.id)?.status.detail == "Stopping…")
         #expect(store.bot(bot.id)?.status.state == .working)
         server.answer(500)
@@ -109,7 +109,7 @@ struct AnswerAtOnceTests {
         #expect(store.bot(bot.id)?.status == work())
 
         let went = Task { try await thread.cancelTurn() }
-        await asked(server)
+        try await asked(server)
         store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: BotStatus(state: .idle))))
         server.answer(200)
         try await went.value

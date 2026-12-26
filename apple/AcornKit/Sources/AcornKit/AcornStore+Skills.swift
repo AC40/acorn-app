@@ -36,7 +36,7 @@ extension AcornStore {
         var s = skill
         s.content = nil
         skills.upsert(s)
-        skills.sort { $0.name < $1.name }
+        take(skills: skills)
     }
 
     /// Loads the slash commands of a bot's agent (once).
@@ -46,7 +46,7 @@ extension AcornStore {
     }
 
     /// Files under a root, a few folders deep, for `@` search. Kept for a
-    /// minute; the walk stops after `limit` entries or 30 folders.
+    /// minute, when the server answered; the walk stops after `limit` entries or 30 folders.
     public func indexedFiles(root: FileRoot, depth: Int = 3, limit: Int = 800) async -> [FileEntry] {
         let key = root.queryValue
         if let hit = fileIndex[key], Date().timeIntervalSince(hit.at) < 60 { return hit.entries }
@@ -57,7 +57,11 @@ extension AcornStore {
         while !queue.isEmpty, out.count < limit, listed < 30 {
             let (path, level) = queue.removeFirst()
             listed += 1
-            guard let entries = try? await api.files(root: root, path: path) else { continue }
+            guard let entries = try? await api.files(root: root, path: path) else {
+                // Without the first folder nothing is known: the next question asks again.
+                if level == 1 { return [] }
+                continue
+            }
             for e in entries where seen.insert(e.path).inserted {
                 // Hidden files and folders (".git", ".cache") are noise here.
                 if e.name.hasPrefix(".") { continue }

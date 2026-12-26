@@ -216,24 +216,11 @@ extension APIClient {
     }
     /// Saves the sound as a file to share. It does not go through memory: three hours are large.
     public func downloadMeetingAudio(_ id: String, name: String, contentType: String?) async throws -> URL {
-        var r = try meetingAudioRequest(id, download: true)
-        r.timeoutInterval = 3600
-        do {
-            let (temp, response) = try await URLSession.shared.download(for: addressed(r))
-            defer { try? FileManager.default.removeItem(at: temp) }
-            try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
+        try await download(meetingAudioRequest(id, download: true)) { response in
             let type = response.mimeType ?? contentType ?? ""
             let end = type.contains("mpeg") ? "mp3" : type.contains("wav") ? "wav" : type.contains("ogg") ? "ogg" : type.contains("webm") ? "webm" : type.contains("flac") ? "flac" : "m4a"
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let out = folder.appendingPathComponent(name + "." + end)
-            try FileManager.default.moveItem(at: temp, to: out)
-            return out
-        } catch { throw AcornError.from(error) }
-    }
-    static func check(_ response: URLResponse, data: () -> Data) throws {
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else { throw AcornError.answer(status: http.statusCode, body: data()) }
+            return FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent(name + "." + end)
+        }
     }
     public func exportMeeting(_ id: String, _ format: MeetingExport) async throws -> Data {
         var r = try makeRequest(.get, path(id, "/export"), query: [URLQueryItem(name: "format", value: format.rawValue)])

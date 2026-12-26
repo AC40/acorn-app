@@ -26,7 +26,7 @@ struct ConnectionBanner: View {
     /// What VoiceOver says when the connection changes: once that it is gone, once that it is back.
     /// The app's root says it: an iPhone has a banner on each page of a stack.
     static func announcement(from old: StreamState, to new: StreamState) -> Announcement? {
-        if old.isOffline, new == .connected { return Announcement(String(localized: "Connected again")) }
+        if message(old) != nil, new == .connected { return Announcement(String(localized: "Connected again")) }
         guard message(old) == nil || new == .unauthorized, let now = message(new) else { return nil }
         return Announcement(now.title, isUrgent: true)
     }

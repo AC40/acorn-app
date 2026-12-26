@@ -90,6 +90,11 @@ public struct ApprovalCard: View {
         req.isQuestion ? AcornColor.sky : req.isSecretRequest ? AcornColor.plum : AcornColor.amber
     }
 
+    /// Not while a rule is chosen: "Allow and Remember" sends the mail as the bot wrote it.
+    static func canEditEmail(_ req: ApprovalRequest, busy: Bool, panel: Panel) -> Bool {
+        req.state == .pending && !busy && panel != .always
+    }
+
     // MARK: What it says
 
     private func headline(_ req: ApprovalRequest) -> some View {
@@ -113,7 +118,7 @@ public struct ApprovalCard: View {
                 ApprovalWarnings(request: req)
                 if let mail = req.editableEmail {
                     ApprovalEmailView(original: mail, from: req.emailFrom, replyTo: req.emailReplyTo, files: req.emailFiles,
-                                      edited: $email, canEdit: req.state == .pending && !busy)
+                                      edited: $email, canEdit: Self.canEditEmail(req, busy: busy, panel: panel))
                         .onChange(of: email) { keys.reading.wrappedValue = request.id }
                 } else if !req.changes.isEmpty {
                     ApprovalChangesView(changes: req.changes)

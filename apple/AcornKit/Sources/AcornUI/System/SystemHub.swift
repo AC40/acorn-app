@@ -58,9 +58,10 @@ public final class SystemHub {
             let c = LockCover(lock: lock)
             c.start()
             cover = c
+            // Tests run several at a time and would take each other's files.
+            FilePreviewLoader.removeOld()
         }
         lock.onChange.append { [weak self] in self?.lockChanged() }
-        FilePreviewLoader.removeOld()
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.shareSettings() }

@@ -686,6 +686,9 @@ public final class ThreadStore {
     /// One after the other, so that an older page never comes last.
     private static let writer = DispatchQueue(label: "app.acorn.thread-cache", qos: .utility)
 
+    /// Comes back when nothing is being written any more.
+    static func finishWriting() { writer.sync {} }
+
     private func saveCache(waits: Bool) {
         guard loaded, opensSideOf == nil, let url = cacheURL else { return }
         let page = Array(items.filter { !$0.isLocal && $0.status != .queued }.suffix(60))

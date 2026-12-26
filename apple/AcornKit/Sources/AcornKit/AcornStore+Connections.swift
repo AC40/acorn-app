@@ -21,9 +21,8 @@ extension AcornStore {
 
     public func refreshConnections() async {
         async let c: Void = refresh({ try await self.api.connections() }) { self.connections = $0 }
-        async let cat = try? api.connectionCatalog()
-        await c
-        if let list = await cat { catalog = list }
+        async let t: Void = refresh({ try await self.api.connectionCatalog() }) { self.catalog = $0 }
+        _ = await (c, t)
     }
 
     @discardableResult
@@ -104,14 +103,24 @@ extension AcornStore {
     func forgetSetup() {
         routines = []
         routineRuns = [:]
+        eventCatalog = nil
         skills = []
         rules = []
         agents = []
         providers = []
+        agentSettings = nil
         connections = []
+        channels = []
         secrets = []
+        devices.removeAll { $0.id != deviceId }
         apple = nil
         mail = nil
+        calendarAccounts = nil
+        backups = nil
+        deletedThings = nil
+        usageLimits = nil
+        spending = nil
+        botLimits = nil
         fileIndex = [:]
         meetings.forgetForRestore()
     }

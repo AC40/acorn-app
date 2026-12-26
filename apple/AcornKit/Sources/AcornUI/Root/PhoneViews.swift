@@ -53,6 +53,9 @@ public struct PhoneMainView: View {
         Group {
             if app.isWide { PadMainView() } else { PhoneTabs() }
         }
+        // A page that loaded something once would keep showing it for the next
+        // server. The sheets stay: on an iPad the user changes the server in one.
+        .id(ObjectIdentifier(store))
         .recordingStrip()
         .modifier(PadAdaptive())
         .chatSheets()
@@ -102,10 +105,13 @@ struct PhoneBotList: View {
     @State private var ordering = EditMode.inactive
 
     var body: some View {
+        // The keyboard adds a space after a word it completed: that alone is no search.
+        let searches = !query.trimmed.isEmpty
+        let found = searches ? store.chats(matching: query) : []
         // Beside an open page the page has the banner and the errors.
         PadOptional(plain: app.isWide) {
             List {
-                if app.isWide, query.isEmpty { PadInboxRow() }
+                if app.isWide, !searches { PadInboxRow() }
                 if store.bots.isEmpty {
                     if store.hasLoaded {
                         EmptyStateView(avatar: Avatar(colors: AcornColor.blobPalettes[2], seed: 9, shape: "rabbit"), title: String(localized: "No bots yet"), message: store.maySetUp ? String(localized: "Make one to get started.") : String(localized: "Make one on a device that may do everything.")) {
@@ -117,7 +123,7 @@ struct PhoneBotList: View {
                         SkeletonRows(count: 4).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     }
                 }
-                if query.isEmpty {
+                if !searches {
                     let parts = app.chatLayout.parts
                     ForEach(parts) { part in
                         // One plain list has no title; the page has one.
@@ -141,11 +147,11 @@ struct PhoneBotList: View {
                     }
                 } else {
                     // The search finds every bot, also hidden ones.
-                    if search.only == nil { ForEach(filtered) { row($0) }.listSectionSeparator(.hidden) }
+                    if search.only == nil { ForEach(found) { row($0) }.listSectionSeparator(.hidden) }
                 }
-                if app.isWide, query.isEmpty { PadLibraryRows() }
-                if !query.isEmpty { PhoneFound(search: search) }
-                if !query.isEmpty && filtered.isEmpty && search.groups.isEmpty && !search.searching && !search.isOffline && search.error == nil && !store.bots.isEmpty {
+                if app.isWide, !searches { PadLibraryRows() }
+                if searches { PhoneFound(search: search) }
+                if searches && found.isEmpty && search.groups.isEmpty && !search.searching && !search.isOffline && search.error == nil && !store.bots.isEmpty {
                     ContentUnavailableView.search(text: query)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -169,7 +175,7 @@ struct PhoneBotList: View {
         .background { ReturnWatch { if !app.isWide { withAnimation(.easeOut(duration: 0.25)) { app.botListOnScreen = true } } } }
         .onDisappear { if app.isWide || !app.phonePath.isEmpty { app.botListOnScreen = false } }
         .searchable(text: $query, prompt: "Search")
-        .onChange(of: query) { _, text in if text.isEmpty { search.show(only: nil) } }
+        .onChange(of: query) { _, text in if text.trimmed.isEmpty { search.show(only: nil) } }
         .task(id: [query, search.only?.rawValue]) {
             search.find(query, app: app, store: store, commands: nil)
             await search.ask(app: app, store: store) { nil }
@@ -256,18 +262,6 @@ struct PhoneBotList: View {
                     .tint(AcornColor.inkTertiary)
             }
             .contextMenu { ChatMenuItems(chat: entry) }
-    }
-
-    /// Bots and groups, most recently active first; the search filters by name.
-    var filtered: [ChatEntry] {
-        let q = query.lowercased()
-        guard !q.isEmpty else { return store.chats }
-        return store.chats.filter { entry in
-            switch entry {
-            case .bot(let b): b.name.lowercased().contains(q) || b.role.lowercased().contains(q)
-            case .group(let g): g.name.lowercased().contains(q) || store.members(of: g).contains { $0.name.lowercased().contains(q) }
-            }
-        }
     }
 }
 
@@ -443,11 +437,9 @@ struct PhoneLibrary: View {
                 row(.pages, store.pages.first.map { String(localized: "Newest: \($0.title)") } ?? String(localized: "Small apps and documents that bots build"))
                 row(.skills, store.skills.isEmpty ? String(localized: "Instructions any bot can follow") : store.skills.prefix(3).map(\.name).joined(separator: ", "))
             }
-            .listRowBackground(AcornColor.surface)
-            Section {
+            ListGroup(nil) {
                 row(.usage, String(localized: "Tokens, cost and limits"))
             }
-            .listRowBackground(AcornColor.surface)
         }
         .scrollContentBackground(.hidden)
         .background(AcornColor.page)

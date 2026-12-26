@@ -21,12 +21,11 @@ struct LineDiff: Equatable {
 
     /// The edits of the calls on screen. The row and the opened call both ask,
     /// each time they are drawn.
-    @MainActor private static var known: [FileDiff: LineDiff] = [:]
+    @MainActor private static var known = RecentCache<FileDiff, LineDiff>(sure: 75)
 
     @MainActor static func of(_ diff: FileDiff) -> LineDiff {
         if let hit = known[diff] { return hit }
         let new = LineDiff(old: diff.oldText ?? "", new: diff.newText)
-        if known.count > 100 { known.removeAll() }
         known[diff] = new
         return new
     }

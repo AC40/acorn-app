@@ -47,7 +47,7 @@ public struct RoutinesView: View {
                         RoutineExampleList { editing = RoutineEditorRequest(botId: first, draft: $0.input(botId: first)) }
                     }
                 } else {
-                    RoutineLayoutChoice(layout: $layout)
+                    SegmentedChoice(String(localized: "View"), selection: $layout, options: RoutineLayout.allCases) { $0.title }.fixedSize()
                     if layout == .week { RoutineWeekView(botId: botId) { showing = RoutineRef(id: $0) } } else { VStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { idx, routine in
                             if idx > 0 { RowDivider(inset: 56) }

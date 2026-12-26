@@ -95,23 +95,12 @@ struct VoiceNameRow: View {
     /// "" = the first one the server has.
     var value: String
     var save: (String) -> Void
-    @State private var text = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         RowDivider()
         SettingsRow(title: title) {
             if choices.isEmpty {
-                TextField(title, text: $text, prompt: Text("Automatic"))
-                    .textFieldStyle(.plain).font(.acornCallout).multilineTextAlignment(.trailing).autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .focused($focused)
-                    .onSubmit(submit)
-                    .onChange(of: focused) { _, on in if !on { submit() } }
-                    .frame(maxWidth: textScaled(220))
-                    .accessibilityLabel(title)
+                VoiceNameField(title: title, none: String(localized: "Automatic"), value: value, save: save)
             } else {
                 PopUpPicker(title, selection: Binding(get: { value }, set: { save($0) })) {
                     Text("Automatic").tag("")
@@ -120,7 +109,31 @@ struct VoiceNameRow: View {
                 }
             }
         }
-        .onChange(of: value, initial: true) { _, v in text = v }
+    }
+}
+
+/// A name that is typed at the end of a settings row, saved when the field is left.
+struct VoiceNameField: View {
+    var title: String
+    /// What an empty field means.
+    var none: String
+    var value: String
+    var save: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(none))
+            .textFieldStyle(.plain).font(.acornCallout).multilineTextAlignment(.trailing).autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .focused($focused)
+            .onSubmit(submit)
+            .onChange(of: focused) { _, on in if !on { submit() } }
+            .frame(maxWidth: textScaled(220))
+            .accessibilityLabel(title)
+            .onChange(of: value, initial: true) { _, v in text = v }
     }
 
     private func submit() {
@@ -135,9 +148,14 @@ struct VoiceTestRow: View {
     /// Another choice makes the last result old.
     var settings: VoiceSettings
     @Environment(AcornStore.self) private var store
-    @State private var trial: VoiceTrial?
-    @State private var running = false
-    @State private var error: AcornError?
+    @State private var trial = Trial.none
+    @State private var work: Task<Void, Never>?
+
+    private enum Trial {
+        case none, running, done(VoiceTrial), failed(AcornError)
+    }
+
+    private var isRunning: Bool { if case .running = trial { true } else { false } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -145,48 +163,48 @@ struct VoiceTestRow: View {
             SettingsRow(title: String(localized: "Test"), subtitle: result) {
                 Button("Test") { run() }
                     .buttonStyle(.acornSecondary(small: true))
-                    .disabled(running)
-                    .overlay { if running { ProgressView().controlSize(.small) } }
-                    .accessibilityLabel(running ? "Testing" : "Test hearing and speaking")
+                    .disabled(isRunning)
+                    .overlay { if isRunning { ProgressView().controlSize(.small) } }
+                    .accessibilityLabel(isRunning ? "Testing" : "Test hearing and speaking")
                     .accessibilityIdentifier("settings.voice.test")
             }
-            ForEach(problems, id: \.message) { e in
+            if let problem {
                 RowDivider()
-                ErrorMessageView(e).padding(Space.s)
+                ErrorMessageView(problem).padding(Space.s)
             }
         }
-        .onChange(of: settings) { trial = nil; error = nil }
+        .onChange(of: settings) { work?.cancel(); trial = .none }
     }
 
     private var result: String {
-        guard let trial, trial.speaking.ok else { return String(localized: "Speaks a sentence and writes it down again.") }
-        let spoke = String(localized: "Spoke in \(Self.time(trial.speaking.seconds)).")
-        guard trial.listening.ok else { return spoke }
-        return spoke + " " + String(localized: "Heard “\(trial.heard ?? "")” in \(Self.time(trial.listening.seconds)).")
+        guard case .done(let t) = trial, t.speaking.ok else { return String(localized: "Speaks a sentence and writes it down again.") }
+        let spoke = String(localized: "Spoke in \(DurationWords.short(t.speaking.seconds)).")
+        guard t.listening.ok else { return spoke }
+        return spoke + " " + String(localized: "Heard “\(t.heard ?? "")” in \(DurationWords.short(t.listening.seconds)).")
     }
 
-    private var problems: [AcornError] {
-        if let error { return [error] }
-        guard let trial else { return [] }
-        // Without a sentence there was nothing to hear: one problem, not two.
-        let failed = trial.speaking.ok ? trial.listening : trial.speaking
-        return failed.ok ? [] : [AcornError(code: "voice_test", message: failed.message ?? String(localized: "The test did not work."), hint: failed.hint)]
+    private var problem: AcornError? {
+        switch trial {
+        case .none, .running: return nil
+        case .failed(let error): return error
+        case .done(let t):
+            // Without a sentence there was nothing to hear: one problem, not two.
+            let half = t.speaking.ok ? t.listening : t.speaking
+            return half.ok ? nil : AcornError(code: "voice_test", message: half.message ?? String(localized: "The test did not work."), hint: half.hint)
+        }
     }
-
-    static func time(_ seconds: Double) -> String { String(format: "%.1f s", seconds) }
 
     private func run() {
-        running = true
-        error = nil
-        Task {
-            defer { running = false }
+        trial = .running
+        work = Task {
             do {
                 let t = try await store.api.testVoice()
-                trial = t
+                // Another choice was made meanwhile: this says nothing about it.
+                guard !Task.isCancelled else { return }
+                trial = .done(t)
                 if let audio = t.audio, t.speaking.ok { SpeechCenter.shared.play(audio) }
             } catch {
-                trial = nil
-                self.error = AcornError.from(error)
+                if !Task.isCancelled { trial = .failed(AcornError.from(error)) }
             }
         }
     }

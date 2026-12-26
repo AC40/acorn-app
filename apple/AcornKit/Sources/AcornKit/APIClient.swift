@@ -36,7 +36,8 @@ public struct APIClient: Sendable {
 
     // MARK: Core
 
-    public func makeRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String = "application/json") throws -> URLRequest {
+    public func makeRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String = "application/json",
+                            timeout: TimeInterval = 30) throws -> URLRequest {
         guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw AcornError(code: "network_bad_url", message: String(localized: "That isn't a valid server address."))
         }
@@ -46,7 +47,7 @@ public struct APIClient: Sendable {
         guard let url = comps.url else { throw AcornError(code: "network_bad_url", message: String(localized: "That isn't a valid server address.")) }
         var req = URLRequest(url: url)
         req.httpMethod = method.rawValue
-        req.timeoutInterval = 30
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
@@ -70,9 +71,19 @@ public struct APIClient: Sendable {
         return data
     }
 
-    public func request<T: Decodable>(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil, as: T.Type = T.self) async throws -> T {
+    public func request<T: Decodable>(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil, timeout: TimeInterval = 30,
+                                      as: T.Type = T.self) async throws -> T {
         let bodyData = try body.map { try AcornJSON.encoder.encode($0) }
-        let data = try await raw(makeRequest(method, path, query: query, body: bodyData))
+        return try await Self.read(raw(makeRequest(method, path, query: query, body: bodyData, timeout: timeout)))
+    }
+
+    /// The same with a body that is no JSON: a sound, a zip.
+    func request<T: Decodable>(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], data: Data, contentType: String, timeout: TimeInterval) async throws -> T {
+        try await Self.read(raw(makeRequest(method, path, query: query, body: data, contentType: contentType, timeout: timeout)))
+    }
+
+    /// Reads the body of an answer.
+    static func read<T: Decodable>(_ data: Data) throws -> T {
         do {
             return try AcornJSON.decoder.decode(T.self, from: data.isEmpty ? Data("{}".utf8) : data)
         } catch {
@@ -236,10 +247,7 @@ extension APIClient {
     public func upload(fileName: String, mimeType: String, data: Data) async throws -> AttachmentRef {
         let boundary = "acorn-\(UUID().uuidString)"
         let body = MultipartFile.head(name: fileName, mimeType: mimeType, boundary: boundary) + data + MultipartFile.end(boundary: boundary)
-        var req = try makeRequest(.post, "/api/uploads", body: body, contentType: "multipart/form-data; boundary=\(boundary)")
-        req.timeoutInterval = 300
-        let out = try await raw(req)
-        do { return try AcornJSON.decoder.decode(AttachmentRef.self, from: out) } catch { throw AcornError.from(error) }
+        return try await request(.post, "/api/uploads", data: body, contentType: "multipart/form-data; boundary=\(boundary)", timeout: 300)
     }
 
     // Agents and providers
@@ -409,7 +417,9 @@ extension APIClient {
     public func createConnection(_ input: ConnectionInput) async throws -> Connection { try await request(.post, "/api/connections", body: input) }
     public func updateConnection(_ id: String, _ input: ConnectionInput) async throws -> Connection { try await request(.patch, "/api/connections/\(Self.esc(id))", body: input) }
     public func deleteConnection(_ id: String) async throws { try await send(.delete, "/api/connections/\(Self.esc(id))") }
-    public func testConnection(_ id: String) async throws -> Connection { try await request(.post, "/api/connections/\(Self.esc(id))/test", body: Empty()) }
+    /// The server starts the program of the connection, which may be downloaded
+    /// first, and gives it three minutes.
+    public func testConnection(_ id: String) async throws -> Connection { try await request(.post, "/api/connections/\(Self.esc(id))/test", body: Empty(), timeout: 200) }
     /// Starts a browser sign-in. `redirect` asks the server to send the browser to
     /// `acorn://oauth-done?connection=<id>` after a sign-in on the server's own page, so the
     /// sign-in sheet closes by itself. `loopback` is this app's own return address
@@ -430,9 +440,14 @@ extension APIClient {
     public func connectionCatalog() async throws -> [ConnectionTemplate] { try await request(.get, "/api/connection-catalog") }
 
     // Channels (Telegram, Slack, email)
+
+    /// The server tries a new sign-in with the messenger or the mail server
+    /// before it answers, and gives them up to two minutes.
+    private static let channelTimeout: TimeInterval = 130
+
     public func channels() async throws -> [Channel] { try await request(.get, "/api/channels") }
-    public func createChannel(_ input: ChannelInput) async throws -> Channel { try await request(.post, "/api/channels", body: input) }
-    public func updateChannel(_ id: String, _ input: ChannelInput) async throws -> Channel { try await request(.patch, "/api/channels/\(Self.esc(id))", body: input) }
+    public func createChannel(_ input: ChannelInput) async throws -> Channel { try await request(.post, "/api/channels", body: input, timeout: Self.channelTimeout) }
+    public func updateChannel(_ id: String, _ input: ChannelInput) async throws -> Channel { try await request(.patch, "/api/channels/\(Self.esc(id))", body: input, timeout: Self.channelTimeout) }
     public func deleteChannel(_ id: String) async throws { try await send(.delete, "/api/channels/\(Self.esc(id))") }
     /// Telegram, Slack: a new one-time link code.
     public func newChannelLink(_ id: String) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/link", body: Empty()) }
@@ -440,9 +455,9 @@ extension APIClient {
         try await request(.delete, "/api/channels/\(Self.esc(id))/chats/\(Self.esc(chatId))")
     }
     /// "Send test" (Telegram, Slack) or "Check now" (email).
-    public func testChannel(_ id: String) async throws -> ChannelTestResult { try await request(.post, "/api/channels/\(Self.esc(id))/test", body: Empty()) }
+    public func testChannel(_ id: String) async throws -> ChannelTestResult { try await request(.post, "/api/channels/\(Self.esc(id))/test", body: Empty(), timeout: Self.channelTimeout) }
     /// Email: sign in again with a new Zoho grant code.
-    public func channelSignIn(_ id: String, _ input: EmailInput) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/signin", body: input) }
+    public func channelSignIn(_ id: String, _ input: EmailInput) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/signin", body: input, timeout: Self.channelTimeout) }
 
     // Skills and agent commands
     public func skills() async throws -> [Skill] {
@@ -595,11 +610,9 @@ extension APIClient {
     /// Turns a recording into text on the server.
     public func transcribe(fileName: String, data: Data) async throws -> String {
         struct Out: Decodable { var text: String }
-        var req = try makeRequest(.post, "/api/voice/transcribe", query: [URLQueryItem(name: "name", value: fileName)], body: data,
-                                  contentType: "application/octet-stream")
-        req.timeoutInterval = 300
-        let out = try await raw(req)
-        do { return try AcornJSON.decoder.decode(Out.self, from: out).text } catch { throw AcornError.from(error) }
+        let out: Out = try await request(.post, "/api/voice/transcribe", query: [URLQueryItem(name: "name", value: fileName)], data: data,
+                                         contentType: "application/octet-stream", timeout: 300)
+        return out.text
     }
 
     /// Makes sound (mp3 or wav) of a piece of text with the bot's voice, or

@@ -62,7 +62,6 @@ struct JSONValueDecoder: Decoder {
             guard let data = Data(base64Encoded: try string()) else { throw corrupted("Encountered Data is not valid Base64.") }
             return data as! T
         }
-        if type == Decimal.self { return Decimal(try number(Double.self)) as! T }
         return try T(from: self)
     }
 

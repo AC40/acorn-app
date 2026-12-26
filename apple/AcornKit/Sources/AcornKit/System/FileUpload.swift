@@ -55,7 +55,7 @@ extension APIClient {
         let data: Data, response: HTTPURLResponse
         do { (data, response) = try await files.upload(addressed(req), file: body, progress: progress) } catch { throw AcornError.from(error) }
         guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
-        do { return try AcornJSON.decoder.decode(AttachmentRef.self, from: data) } catch { throw AcornError.from(error) }
+        return try Self.read(data)
     }
 }
 

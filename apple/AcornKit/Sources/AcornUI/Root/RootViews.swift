@@ -59,7 +59,9 @@ public struct AcornRootView: View {
     private func main(_ store: AcornStore) -> some View {
         Group {
             #if os(macOS)
-            MacMainView()
+            // Another server is another app window: a kept page has the store it was
+            // made with, and a page that loaded something once would keep showing it.
+            MacMainView().id(ObjectIdentifier(store))
             #else
             VStack(spacing: 0) {
                 DemoBar()
@@ -67,6 +69,8 @@ public struct AcornRootView: View {
             }
             #endif
         }
+        // Not on a view that is made anew for each server: these see the bots of
+        // one server give way to those of the next.
         .onChange(of: store.bots.map(\.id)) { old, new in app.botsChanged(from: old, to: new) }
         .onChange(of: store.groups.map(\.id)) { _, new in app.groupsChanged(to: new) }
         .onChange(of: store.streamState) { old, new in ConnectionBanner.announcement(from: old, to: new).map(Speak.now) }

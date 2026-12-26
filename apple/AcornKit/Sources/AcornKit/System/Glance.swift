@@ -200,7 +200,7 @@ extension Glance {
                   },
                   routines: routines.map { r in
                       GlanceRoutine(id: r.id, name: r.name, botId: r.botId, botName: byId[r.botId]?.name ?? "", avatar: byId[r.botId]?.avatar,
-                                    nextRunAt: r.enabled ? r.nextRunAt : nil, schedule: r.humanSchedule, isRunning: r.running, isOn: r.enabled)
+                                    nextRunAt: r.enabled ? r.nextRunAt : nil, schedule: r.scheduleText, isRunning: r.running, isOn: r.enabled)
                   }.sorted { ($0.nextRunAt ?? .distantFuture, $0.name) < ($1.nextRunAt ?? .distantFuture, $1.name) })
     }
 

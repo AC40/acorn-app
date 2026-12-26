@@ -147,7 +147,7 @@ struct CommandToCopy: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
             Text(command).font(.acornMono).foregroundStyle(AcornColor.ink).textSelection(.enabled)
-            Button("Copy") { Clipboard.copy(command); Haptics.success() }.buttonStyle(.acornSecondary(small: true))
+            CopyButton(text: command, title: String(localized: "Copy")).buttonStyle(.acornSecondary(small: true))
                 .accessibilityLabel("Copy the command")
         }
     }

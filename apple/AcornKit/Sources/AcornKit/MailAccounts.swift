@@ -187,16 +187,19 @@ public struct MailAdded: Codable, Hashable, Sendable {
 extension APIClient {
     public func mail() async throws -> MailOverview { try await request(.get, "/api/mail") }
 
+    /// The server gives the mail server up to 90 seconds.
+    private static let serviceTimeout: TimeInterval = 100
+
     public func mailLookup(address: String) async throws -> MailLookup {
-        try await request(.post, "/api/mail/lookup", body: ["address": address])
+        try await request(.post, "/api/mail/lookup", body: ["address": address], timeout: Self.serviceTimeout)
     }
 
     public func addMailAccount(_ input: MailAccountInput) async throws -> MailAccount {
-        try await request(.post, "/api/mail/accounts", body: input)
+        try await request(.post, "/api/mail/accounts", body: input, timeout: Self.serviceTimeout)
     }
 
     public func updateMailAccount(_ id: String, _ input: MailAccountInput) async throws -> MailAccount {
-        try await request(.patch, "/api/mail/accounts/\(Self.esc(id))", body: input)
+        try await request(.patch, "/api/mail/accounts/\(Self.esc(id))", body: input, timeout: Self.serviceTimeout)
     }
 
     public func deleteMailAccount(_ id: String) async throws -> MailOverview {
@@ -204,7 +207,7 @@ extension APIClient {
     }
 
     public func checkMailAccount(_ id: String) async throws -> MailAccount {
-        try await request(.post, "/api/mail/accounts/\(Self.esc(id))/check", body: Empty())
+        try await request(.post, "/api/mail/accounts/\(Self.esc(id))/check", body: Empty(), timeout: Self.serviceTimeout)
     }
 
     public func setMailSettings(keepDays: Int? = nil, microsoftClientId: String? = nil, microsoftTenant: String? = nil) async throws -> MailOverview {
@@ -223,7 +226,7 @@ extension APIClient {
 }
 
 extension AcornStore {
-    public func refreshMail() async throws { mail = try await api.mail() }
+    public func refreshMail() async throws { try await readList({ try await self.api.mail() }) { self.mail = $0 } }
 
     func take(_ o: MailOverview) {
         let changed = Set(o.accounts.map(\.id)) != Set(mail?.accounts.map(\.id) ?? [])

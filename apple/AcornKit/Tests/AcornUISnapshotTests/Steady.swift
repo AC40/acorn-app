@@ -4,7 +4,13 @@ import AcornFixtures
 import AcornKit
 import AppKit
 import SwiftUI
+import Testing
 @testable import AcornUI
+
+extension Trait where Self == ConditionTrait {
+    /// For what changes the theme and the settings of the whole program.
+    nonisolated static var alone: Self { .enabled(if: Steady.isAlone, "Needs a program of its own: apple/Tools/test.sh") }
+}
 
 /// A stage where a view looks the same on every run: old fixed times, no
 /// motion, one pixel per point, sRGB, and settings that no other test and no
@@ -14,7 +20,7 @@ import SwiftUI
 enum Steady {
     /// This program runs one suite and nothing else (`ACORN_ALONE`, set by
     /// test.sh and pictures.sh), so the theme and the settings may change.
-    static var isAlone: Bool { ProcessInfo.processInfo.environment["ACORN_ALONE"] == "1" }
+    nonisolated static var isAlone: Bool { ProcessInfo.processInfo.environment["ACORN_ALONE"] == "1" }
 
     /// The fixtures two years earlier. All their times are then so long ago
     /// that a screen writes a date with its year, and never "3 h ago".
@@ -22,7 +28,7 @@ enum Steady {
         var fresh = false
 
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            // The fixtures have no answer for this one, and the page would show an error.
+            // The accepted picture of the rules was drawn with this waiting time.
             if let url = request.url, url.path == "/api/approval-settings" {
                 return (Data(#"{"waitSeconds":86400}"#.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }

@@ -76,7 +76,7 @@ xcodebuild test -project Acorn.xcodeproj -scheme Acorn-iOS -destination 'platfor
 
 A control drawn smaller than 44 points gets `.fingerSized()` in its label (the button styles have it), a menu `.fingerMenu()`, and the box around a text field `.typesWhenTapped()`. They change nothing on the Mac.
 
-Each check has a short list of known exceptions with a reason. The list may only get shorter: an exception that is no longer needed fails, too.
+The checks of `AcornKit` have short lists of known exceptions with a reason. A list may only get shorter: an exception that is no longer needed fails, too. `AccessibilityUITests` has no exceptions.
 
 ## UI Conventions
 

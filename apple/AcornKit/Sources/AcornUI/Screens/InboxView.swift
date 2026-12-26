@@ -10,12 +10,9 @@ public struct InboxView: View {
     @State private var replies: [String: String] = [:]
     @State private var shownStacks = Self.pageSize
 
-    /// How many notes are built. The first frame has those that can be on
-    /// screen; the others follow, twice as many with each step.
-    @State private var built = Self.firstBuilt
+    @State private var build = InboxBuild()
 
     private static let pageSize = 40
-    private static let firstBuilt = 8
 
     public init() {}
 
@@ -41,9 +38,9 @@ public struct InboxView: View {
                 }
                 if !approvals.isEmpty { needsYou(approvals) }
                 WaitingShares()
-                if !digest.new.isEmpty { newNotes(Array(digest.new.prefix(built))) }
-                if !digest.earlier.isEmpty, built > digest.new.count { earlierNotes(digest.earlier, limit: built - digest.new.count) }
-                if built >= wanted { SnoozedNotes(replies: $replies) }
+                if !digest.new.isEmpty { newNotes(Array(digest.new.prefix(build.count))) }
+                if !digest.earlier.isEmpty, build.count > digest.new.count { earlierNotes(digest.earlier, limit: build.count - digest.new.count) }
+                if build.count >= wanted { SnoozedNotes(replies: $replies) }
             }
             .animation(Motion.standard, value: approvals.map(\.id))
             .animation(Motion.standard, value: digest.new.map(\.id))
@@ -53,10 +50,11 @@ public struct InboxView: View {
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
         .task(id: wanted) {
-            while built < wanted, !Task.isCancelled {
+            repeat {
                 try? await Task.sleep(for: .milliseconds(16))
-                built *= 2
-            }
+                guard !Task.isCancelled else { return }
+                build.grow(to: wanted)
+            } while build.count < wanted
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AcornColor.page)
@@ -145,6 +143,20 @@ public struct InboxView: View {
     private func sectionTitle(_ title: String) -> some View {
         Text(title).acornSectionLabel().accessibilityAddTraits(.isHeader)
             .padding(.horizontal, PageMetrics.labelInset)
+    }
+}
+
+/// How many notes are built. The first frame has those that can be on screen;
+/// the others follow, twice as many with each step. Once all are there it is
+/// over: a note that comes later must not take one away, or what is being
+/// typed in it is lost.
+struct InboxBuild {
+    private(set) var count = 8
+
+    mutating func grow(to wanted: Int) {
+        if count < wanted { count *= 2 }
+        // With no notes yet, the first ones that load still come in steps.
+        if wanted > 0, count >= wanted { count = .max }
     }
 }
 

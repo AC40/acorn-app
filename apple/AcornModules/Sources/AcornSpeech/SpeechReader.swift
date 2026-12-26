@@ -12,9 +12,9 @@ public struct SpeechVoice: Sendable {
         public var data: Data
         /// The name of the voice, for the user.
         public var name: String?
-        /// Whose voice it is.
+        /// Whose voice it is, for example "ElevenLabs".
         public var maker: String
-        public init(data: Data, name: String?, maker: String = "ElevenLabs") {
+        public init(data: Data, name: String?, maker: String) {
             self.data = data
             self.name = name
             self.maker = maker
@@ -282,7 +282,7 @@ public final class SpeechReader {
 
     private nonisolated static func words(_ error: any Error) -> String {
         let s = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.isEmpty ? String(localized: "ElevenLabs did not answer.") : s.hasSuffix(".") ? s : s + "."
+        return s.isEmpty ? String(localized: "The voice service did not answer.") : s.hasSuffix(".") ? s : s + "."
     }
 
     private func fail(_ error: any Error) {

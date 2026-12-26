@@ -320,11 +320,7 @@ public struct GroupEditor: View {
         return HStack(spacing: 10) {
             Button { toggle(bot.id) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 18))
-                        .foregroundStyle(on ? AcornColor.accent : AcornColor.inkTertiary)
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 20)
+                    SelectionMark(on: on).frame(width: 20)
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 26, height: 26)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(bot.name).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)

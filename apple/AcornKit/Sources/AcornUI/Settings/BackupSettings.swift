@@ -590,10 +590,10 @@ struct BackupDownloadSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var protects = true
-    @State private var password = ""
-    @State private var again = ""
+    @State private var password = NewPassword()
 
-    private var ready: Bool { !protects || (password.count >= 8 && password == again) }
+    private var ready: Bool { !protects || password.isReady }
+    private var problem: String? { protects ? password.problem : nil }
 
     var body: some View {
         SheetScaffold(String(localized: "Download Backup"), size: CGSize(width: 480, height: 420), confirm: SheetConfirm(String(localized: "Download"), disabled: !ready, action: start)) {
@@ -601,11 +601,10 @@ struct BackupDownloadSheet: View {
                 Section {
                     Toggle("Protect it with a password", isOn: $protects.animation(Motion.standard)).tint(AcornColor.moss)
                     if protects {
-                        SecureField("Password", text: $password).textContentType(.newPassword).accessibilityIdentifier("backup.password")
-                        SecureField("Again", text: $again).textContentType(.newPassword).accessibilityIdentifier("backup.password.again")
+                        NewPasswordFields(password: $password, identifier: "backup.password")
                     }
                 } footer: {
-                    Text(note).foregroundStyle(protects && !hint.isEmpty ? AcornColor.rust : AcornColor.inkSecondary)
+                    Text(note).foregroundStyle(problem == nil ? AcornColor.inkSecondary : AcornColor.rust)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -613,19 +612,13 @@ struct BackupDownloadSheet: View {
         }
     }
 
-    private var hint: String {
-        if !password.isEmpty, password.count < 8 { return String(localized: "Use at least 8 characters.") }
-        if !again.isEmpty, again != password { return String(localized: "The two passwords are not the same.") }
-        return ""
-    }
-
     private var note: String {
         if !protects { return String(localized: "The file holds your secrets, sign-ins and chats. Anyone who gets it can read them.") }
-        return hint.isEmpty ? String(localized: "The file holds your secrets, sign-ins and chats. Nobody can open it without the password, and nobody can find the password again: keep it safe.") : hint
+        return problem ?? String(localized: "The file holds your secrets, sign-ins and chats. Nobody can open it without the password, and nobody can find the password again: keep it safe.")
     }
 
     private func start() {
-        let password = protects ? password : ""
+        let password = protects ? password.text : ""
         #if os(macOS)
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Acorn \((backup.manifest?.createdAt ?? backup.createdAt).formatted(.iso8601.year().month().day())).acornbackup"

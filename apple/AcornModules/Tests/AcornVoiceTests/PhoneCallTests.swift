@@ -43,7 +43,7 @@ struct PhoneCallTests {
     private final class Heard { var log: [String] = [] }
     private let heard = Heard()
 
-    private func call(patience: Duration = .seconds(60)) -> PhoneCall { PhoneCall(system: system, sound: sound, patience: patience) }
+    private func call(patience: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(60)) }) -> PhoneCall { PhoneCall(system: system, sound: sound, patience: patience) }
 
     private func start(_ c: PhoneCall, isMuted: Bool = false) async -> Bool {
         await c.start(name: "Nova", isMuted: isMuted) { [heard] change in
@@ -164,12 +164,21 @@ struct PhoneCallTests {
         #expect(system.log.last == "failed")
     }
 
-    @Test func withoutSoundTheAppGoesOnAlone() async throws {
-        let c = call(patience: .milliseconds(10))
+    @Test func withoutSoundTheAppGoesOnAlone() async {
+        let c = call(patience: {})
         #expect(await start(c))
         c.connected()
-        for _ in 0..<200 where c.isActive { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(heard.log == ["left"] && system.log.last == "failed" && sound.log.last == "own")
+        await c.waiting?.value
+        #expect(!c.isActive && heard.log == ["left"] && system.log.last == "failed" && sound.log.last == "own")
+    }
+
+    @Test func withSoundItStaysAPhoneCall() async {
+        let c = call(patience: {})
+        #expect(await start(c))
+        c.connected()
+        system.onEvent?(.soundOn)
+        await c.waiting?.value
+        #expect(c.phase == .talking && heard.log == ["sound"])
     }
 
     @Test func theSessionFollowsThePhone() {

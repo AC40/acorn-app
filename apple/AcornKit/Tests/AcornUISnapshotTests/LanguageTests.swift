@@ -25,26 +25,21 @@ struct LanguageTests {
     }
 
     /// apple/Tools/texts.py checks more than this; here it stops a build on the Mac.
-    @Test(arguments: ["Localizable", "InfoPlist", "AppShortcuts"]) func germanIsComplete(_ name: String) throws {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<4 { root.deleteLastPathComponent() }
-        let file = root.appendingPathComponent("Apps/Texts/\(name).xcstrings")
-        // On a device the sources are not there.
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
+    @Test(.readsTheSource, arguments: ["Localizable", "InfoPlist", "AppShortcuts"]) func germanIsComplete(_ name: String) throws {
+        let file = SourceFiles.apple.appendingPathComponent("Apps/Texts/\(name).xcstrings")
         let missing = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: file)).strings.filter { $0.value.localizations?["de"] == nil }.keys
         #expect(missing.isEmpty, "No German: \(missing.sorted().prefix(20).joined(separator: "; "))")
     }
 
     /// `String(localized: name)` reads the whole file of texts each time: a menu took 0.3 s.
-    @Test func aNameIsLookedUpTheFastWay() throws {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<3 { root.deleteLastPathComponent() }
-        let sources = root.appendingPathComponent("Sources")
-        guard let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil) else { return }
-        for case let file as URL in files where file.pathExtension == "swift" && file.lastPathComponent != "AppLanguage.swift" {
-            let slow = try String(contentsOf: file, encoding: .utf8).matches(of: /String\(localized: *[a-z$][^)]*\)/).map { String($0.0) }
-            #expect(slow.isEmpty, "\(file.lastPathComponent): \(slow.joined(separator: ", ")). Write name.text (LocalizedStringResource.text)")
+    @Test(.readsTheSource) func aNameIsLookedUpTheFastWay() throws {
+        for file in try SourceFiles.swift(in: "AcornKit/Sources") where !file.name.hasSuffix("/AppLanguage.swift") {
+            let slow = file.text.matches(of: /String\(localized: *[a-z$][^)]*\)/).map { String($0.0) }
+            #expect(slow.isEmpty, "\(file.name): \(slow.joined(separator: ", ")). Write name.text (LocalizedStringResource.text)")
         }
+    }
+
+    @Test func theFastWayGivesTheSameWords() {
         #expect(AppAction.newBot.name.text == String(localized: AppAction.newBot.name))
         #expect(LocalizedStringResource("Memory (RAM)", defaultValue: "Memory").text == "Memory")
         #expect(("\(3) files" as LocalizedStringResource).text == "3 files")

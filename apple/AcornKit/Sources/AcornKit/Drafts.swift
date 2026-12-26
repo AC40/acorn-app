@@ -92,7 +92,7 @@ public struct MessageDraft: Codable, Hashable, Sendable {
 @MainActor
 final class OpenDrafts {
     private(set) var drafts: [String: MessageDraft] = [:]
-    private let url: URL?
+    private var url: URL?
     private var saving: Task<Void, Never>?
 
     init(url: URL?) {
@@ -121,5 +121,11 @@ final class OpenDrafts {
         guard let url, let data = try? AcornJSON.encoder.encode(drafts) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+    }
+
+    /// Writes the drafts a last time, and nothing after it.
+    func stop() {
+        save()
+        url = nil
     }
 }

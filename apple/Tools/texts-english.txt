@@ -103,7 +103,6 @@ AcornKit/AcornKit/ThreadStore.swift: You
 AcornKit/AcornKit/ToolTitle.swift: ToolSearch
 AcornKit/AcornKit/ToolTitle.swift: TodoWrite
 AcornKit/AcornUI/Bots/BotFileViews.swift: Bot.%@
-AcornKit/AcornUI/Bots/BotFileViews.swift: Inbox
 AcornKit/AcornUI/Design/AppIcons.swift: AppIcon-%@
 AcornKit/AcornUI/Design/Theme.swift: HighContrast
 AcornKit/AcornUI/Markdown/DrawingViews.swift: (() => { const b…
@@ -149,7 +148,6 @@ Apps/Widgets/AcornWidgets.swift: Juniper
 Apps/Widgets/AcornWidgets.swift: Otto
 Apps/Widgets/AcornWidgets.swift: brew upgrade
 AcornKit/AcornKit/System/PhoneInstaller.swift: PRODUCT_BUNDLE_IDENTIFIER…
-AcornKit/AcornKit/Upkeep.swift: Acorn %@.acornbackup
 AcornKit/AcornUI/Settings/BackupSettings.swift: Acorn %@.acornbackup
 AcornModules/AcornComputer/ComputerSafety.swift: %@ failed: %@
 AcornKit/AcornKit/Starters.swift: chief of staff
@@ -167,4 +165,3 @@ AcornKit/AcornKit/Models/Bot.swift: Waiting for your answer
 
 AcornKit/AcornKit/BrainNames.swift: Claude Agent
 AcornKit/AcornKit/BrainNames.swift: Gemini CLI
-AcornKit/AcornKit/BrainNames.swift: Own Server

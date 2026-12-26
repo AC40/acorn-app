@@ -34,11 +34,11 @@ extension APIClient {
     /// file is the chat, in the place of the Markdown.
     public func exportChatZip(thread: String, _ options: ChatExportOptions, pdf: URL? = nil, to file: URL) async throws {
         let path = "/api/threads/\(Self.esc(thread))/export"
-        var req = if let pdf {
+        let req = if let pdf {
             try makeRequest(.post, path, query: options.query, body: Data(contentsOf: pdf, options: .mappedIfSafe), contentType: "application/pdf")
         } else {
             try makeRequest(.get, path, query: options.query + [.init(name: "files", value: "true")])
         }
-        try await download(&req, to: file)
+        try await download(req) { _ in file }
     }
 }

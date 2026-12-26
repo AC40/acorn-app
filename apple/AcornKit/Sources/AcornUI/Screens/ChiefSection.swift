@@ -308,8 +308,8 @@ struct WorkDraft: Identifiable, Equatable {
     }
 
     var input: WorkInput {
-        WorkInput(what: what.trimmingCharacters(in: .whitespacesAndNewlines), who: who.trimmingCharacters(in: .whitespacesAndNewlines), owner: owner,
-                  note: note.trimmingCharacters(in: .whitespacesAndNewlines), due: WorkInput.due(hasDue ? due : nil, dayOnly: !hasTime))
+        WorkInput(what: what.trimmed, who: who.trimmed, owner: owner,
+                  note: note.trimmed, due: WorkInput.due(hasDue ? due : nil, dayOnly: !hasTime))
     }
 }
 
@@ -363,7 +363,7 @@ struct WorkSheet: View {
 struct ToldFeedbackRow: View {
     var botId: String
     var toldId: String
-    /// nil: read it from the store.
+    /// What was tapped before, for when the store does not know it.
     var chosen: ToldFeedback?
     @Environment(AcornStore.self) private var store
     /// What the user has just tapped, until the server has answered.

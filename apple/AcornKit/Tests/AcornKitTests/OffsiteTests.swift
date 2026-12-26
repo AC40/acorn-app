@@ -9,7 +9,7 @@ struct OffsiteTests {
     static func overview(_ offsite: String) -> String {
         #"{"backups":[],"settings":{"every":"daily","time":"03:30","weekday":0,"keep":7,"maxBytes":1},"nextAt":null,"disk":null,"used":0,"job":{"kind":"copy","step":"x","progress":0,"startedAt":null,"canCancel":true},"last":null,"lastRestore":null\#(offsite)}"#
     }
-    static let status = #","offsite":{"on":true,"kind":"sftp","folder":"acorn","keep":14,"host":"nas.local","port":2222,"user":"backup","signIn":"key","endpoint":"","region":"","bucket":"","accessKey":"","hasPassword":true,"hasLogin":false,"publicKey":"ssh-ed25519 AAAA acorn-backups","hostKey":"SHA256:abc","state":"failed","code":"unreachable","message":"No answer.","hint":"Is it on?","lastOkAt":"2026-12-22T03:30:00Z","lastTryAt":null}"#
+    static let status = #","offsite":{"on":true,"kind":"sftp","folder":"acorn","keep":14,"host":"nas.local","port":2222,"user":"backup","signIn":"key","endpoint":"","region":"","bucket":"","accessKey":"","hasPassword":true,"hasLogin":false,"publicKey":"ssh-ed25519 AAAA acorn-backups","hostKey":"SHA256:abc","state":"failed","code":"unreachable","message":"No answer.","hint":"Is it on?","lastOkAt":"2026-12-22T03:30:00Z"}"#
 
     func read(_ json: String) throws -> BackupOverview { try AcornJSON.decoder.decode(BackupOverview.self, from: Data(json.utf8)) }
 

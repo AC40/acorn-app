@@ -1,3 +1,4 @@
+import AcornFixtures
 import Foundation
 import Testing
 @testable import AcornKit
@@ -5,18 +6,7 @@ import Testing
 @Suite("What a device may do")
 @MainActor
 struct DeviceRightsTests {
-    /// Answers with one text and keeps what was asked.
-    private nonisolated final class Answers: HTTPTransport, @unchecked Sendable {
-        let body: String, status: Int
-        nonisolated(unsafe) var requests: [URLRequest] = []
-        init(_ body: String, status: Int = 200) { self.body = body; self.status = status }
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            requests.append(request)
-            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
-    private func store(_ t: any HTTPTransport = Answers("[]")) -> AcornStore {
+    private func store(_ t: any HTTPTransport = ScriptedServer()) -> AcornStore {
         let id = UUID().uuidString
         return AcornStore(account: ServerAccount(serverURL: URL(string: "http://\(id).test")!, token: "t", deviceId: "d", serverName: "s"), transport: t)
     }
@@ -62,19 +52,23 @@ struct DeviceRightsTests {
     /// Server 0.3.0 does not know rights: each of its codes is for everything.
     @Test func aLimitedCodeIsNeverAFullOne() async throws {
         let code = #"{"code":"123456","expiresAt":"2026-07-01T10:00:00Z""#
-        let old = Answers(code + "}")
+        let old = ScriptedServer(), new = ScriptedServer()
+        old.on("POST /api/devices/pairing-code", 200, code + "}")
+        new.on("POST /api/devices/pairing-code", 200, code + #","rights":"chat"}"#)
         await #expect(throws: AcornError.olderServer) { try await store(old).api.createPairingCode(rights: .chat) }
         #expect(try await store(old).api.createPairingCode(rights: .all).code == "123456")
-        let new = Answers(code + #","rights":"chat"}"#)
         #expect(try await store(new).api.createPairingCode(rights: .chat).rights == .chat)
-        let sent = try #require(new.requests.first?.httpBody.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: String] })
+        let sent = try #require(try new.bodies.first.flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: String] })
         #expect(sent == ["rights": "chat"])
     }
 
     /// Lists it may not see are no fault to show.
     @Test func whatItMayNotSeeIsQuiet() async {
-        let s = store(Answers(#"{"error":{"code":"device_limited","message":"This device may not do that."}}"#, status: 403))
+        let server = ScriptedServer()
+        server.on("GET /api/approval-rules", 403, #"{"error":{"code":"device_limited","message":"This device may not do that."}}"#)
+        let s = store(server)
         await s.loadRules()
+        #expect(server.calls.contains("GET /api/approval-rules"))
         #expect(s.lastError == nil)
     }
 

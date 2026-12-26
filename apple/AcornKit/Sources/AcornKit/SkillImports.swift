@@ -118,22 +118,15 @@ extension APIClient {
     /// The server downloads a whole repository for this.
     private static let importTimeout: TimeInterval = 150
 
-    private func skillImport(_ path: String, body: Data, contentType: String = "application/json") async throws -> SkillImport {
-        var request = try makeRequest(.post, path, body: body, contentType: contentType)
-        request.timeoutInterval = Self.importTimeout
-        let data = try await raw(request)
-        do { return try AcornJSON.decoder.decode(SkillImport.self, from: data) } catch { throw AcornError.from(error) }
-    }
-
     public func openSkillImport(url: String) async throws -> SkillImport {
-        try await skillImport("/api/skill-imports", body: AcornJSON.encoder.encode(["url": url]))
+        try await request(.post, "/api/skill-imports", body: ["url": url], timeout: Self.importTimeout)
     }
     public func openSkillImport(zip: Data) async throws -> SkillImport {
-        try await skillImport("/api/skill-imports", body: zip, contentType: "application/zip")
+        try await request(.post, "/api/skill-imports", data: zip, contentType: "application/zip", timeout: Self.importTimeout)
     }
     /// Fetches a skill again from where it came from. Installs nothing.
     public func checkSkillUpdate(_ name: String) async throws -> SkillImport {
-        try await skillImport("/api/skills/\(Self.esc(name))/check-update", body: Data("{}".utf8))
+        try await request(.post, "/api/skills/\(Self.esc(name))/check-update", body: Empty(), timeout: Self.importTimeout)
     }
     public func skillImportFile(_ id: String, skill: String, path: String) async throws -> SkillFileText {
         try await request(.get, "/api/skill-imports/\(Self.esc(id))/file", query: [.init(name: "skill", value: skill), .init(name: "path", value: path)])
@@ -156,13 +149,13 @@ public enum FolderZip {
 
     /// Zips a folder; a zip is read as it is. Not on the main thread.
     public static func data(of url: URL) throws -> Data {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard (try url.resourceValues(forKeys: [.isDirectoryKey])).isDirectory == true else {
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= maxBytes else { throw tooLarge }
-            return try Data(contentsOf: url)
+        try PickedFile.access(url) { url in
+            let isFolder = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            return isFolder ? try zipped(url) : try PickedFile.data(of: url, atMost: maxBytes, tooLarge: tooLarge)
         }
+    }
+
+    private static func zipped(_ url: URL) throws -> Data {
         // Somebody can pick their whole home folder: look before packing.
         var files = 0, bytes = 0
         let all = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey])

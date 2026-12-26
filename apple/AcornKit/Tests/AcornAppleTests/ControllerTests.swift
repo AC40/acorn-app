@@ -152,21 +152,30 @@ import AppleFixtures
         #expect(await cal.events(from: .distantPast, to: .distantFuture).map(\.title) == ["Swim"])
     }
 
-    @Test func hugeCalendar() async throws {
+    /// The first six pages of a year with so many events: their ids, what comes after them, and the time of the fastest page.
+    private func sixPages(of count: Int) async throws -> (ids: [String], next: String, fastest: Duration) {
         let start = time("2026-01-01T00:00", berlin)
         var s = AppleSources()
-        s.calendar = MemoryCalendar([], (0..<20000).map { .init(EventRecord(id: "E\($0)", title: "Event \($0)", start: start + Double($0 / 4) * 900, end: start + Double($0 / 4) * 900 + 900)) }, zone: berlin)
-        let c = await controller(s), began = ContinuousClock.now
-        var seen: [String] = [], cursor: JSONValue = ""
+        s.calendar = MemoryCalendar([], (0..<count).map { .init(EventRecord(id: "E\($0)", title: "Event \($0)", start: start + Double($0 / 4) * 900, end: start + Double($0 / 4) * 900 + 900)) }, zone: berlin)
+        let c = await controller(s)
+        var seen: [String] = [], cursor: JSONValue = "", fastest = Duration.seconds(3600)
         for _ in 0..<6 {
+            let began = ContinuousClock.now
             let r = try await ask(c, "calendar_events", range("2026-01-01", "2026-12-31", berlin, ["cursor": cursor, "query": "event"]))
+            fastest = min(fastest, ContinuousClock.now - began)
             guard case .array(let items)? = r["items"] else { break }
             seen += items.compactMap { $0["id"]?.stringValue }
             cursor = r["next"] ?? ""
         }
-        #expect(seen.count == 1200 && Set(seen).count == 1200 && cursor.stringValue?.isEmpty == false)
-        // Generous, because other test programs run beside this one.
-        #expect((ContinuousClock.now - began) / 6 < .seconds(12), "a page must come well within the server's 25 s")
+        return (seen, cursor.stringValue ?? "", fastest)
+    }
+
+    @Test func aPageOfAHugeCalendarCostsNoMoreForEachEvent() async throws {
+        let small = try await sixPages(of: 2_000), huge = try await sixPages(of: 20_000)
+        #expect(huge.fastest < .seconds(25), "the server waits no longer for a page")
+        #expect(huge.ids.count == 1200 && Set(huge.ids).count == 1200 && !huge.next.isEmpty)
+        // 10 times the events. A step that looks at every other event takes 100 times as long.
+        #expect(huge.fastest < small.fastest * 30, "\(small.fastest) for 2,000 events, \(huge.fastest) for 20,000")
     }
 
     @Test func edgesOfARange() async throws {

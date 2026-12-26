@@ -6,7 +6,7 @@ import SwiftUI
 struct BotVoiceGroup: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
-    @State private var voices: [VoiceOption] = []
+    @State private var loadedVoices: ProviderVoices?
     @State private var loadError: AcornError?
     @State private var error: AcornError?
     @State private var loaded = false
@@ -18,11 +18,16 @@ struct BotVoiceGroup: View {
     private var maker: String { VoiceProvider.inSentence(speaker) }
     /// The chosen voice, when the provider that speaks has it.
     private var voiceId: String { voice.id(for: speaker) ?? "" }
+    /// Nil until those of the provider that speaks are here.
+    private var offered: ProviderVoices? { loadedVoices?.provider == speaker ? loadedVoices : nil }
+    private var voices: [VoiceOption] { offered?.list ?? [] }
 
     var body: some View {
         SettingsGroup(String(localized: "Voice"), footer: String(localized: "How \(bot.name) sounds in calls and when you read an answer aloud. Without \(maker), the voice of the device reads.")) {
             SettingsRow(title: maker.capitalizedFirst, subtitle: subtitle) {
-                if hasKey {
+                if hasKey, offered?.needsName == true {
+                    VoiceNameField(title: String(localized: "Voice in calls and for reading aloud"), none: same, value: voiceId) { pick($0) }
+                } else if hasKey {
                     HStack(spacing: Space.s) {
                         if let v = chosen { SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: speaker, store: store) } }
                         PopUpPicker(String(localized: "Voice in calls and for reading aloud"), selection: Binding(get: { voiceId }, set: { pick($0) })) {
@@ -46,12 +51,13 @@ struct BotVoiceGroup: View {
             }
             if let e = error ?? loadError {
                 RowDivider()
-                ErrorMessageView(e) { error = nil; Task { await load() } }.padding(Space.s)
+                ErrorMessageView(e) { error = nil; Task { await loadInfo(); await loadVoices() } }.padding(Space.s)
             }
             SampleProblem(center: center)
             BotOwnNote(what: .voice, bot: bot)
         }
-        .task { await load() }
+        .task { await loadInfo() }
+        .task(id: hasKey ? speaker : nil) { await loadVoices() }
         .onDisappear { center.stopSample() }
     }
 
@@ -70,21 +76,27 @@ struct BotVoiceGroup: View {
         return voice.systemName.map { String(localized: "\($0) is not on this device, so another one reads") } ?? String(localized: "This voice is not on this device, so another one reads")
     }
 
-    private func load() async {
+    private func loadInfo() async {
         await center.loadInfo(store)
         loaded = true
-        guard hasKey, voices.isEmpty else { return }
-        do { voices = try await store.api.voices(of: speaker); loadError = nil } catch { loadError = AcornError.from(error) }
+    }
+
+    private func loadVoices() async {
+        loadError = nil
+        guard hasKey, offered == nil else { return }
+        let provider = speaker
+        do {
+            let voices = try await ProviderVoices.load(of: provider, from: store.api)
+            // Another one speaks meanwhile: its own voices are on their way.
+            if provider == speaker { loadedVoices = voices }
+        } catch {
+            if provider == speaker, !Task.isCancelled { loadError = AcornError.from(error) }
+        }
     }
 
     private func pick(_ id: String) {
-        var v = voice
         let option = voices.first { $0.id == id }
-        v.id = id.isEmpty ? nil : id
-        v.name = option?.name
-        // Without a provider it is a voice of ElevenLabs, as older apps save it.
-        v.provider = id.isEmpty || speaker == VoiceProvider.elevenLabs ? nil : speaker
-        save(v)
+        save(voice.choosing(id, named: option?.name, of: speaker))
         if let option, option.previewUrl != nil { center.stopSample(); center.sample(option, of: speaker, store: store) }
     }
 

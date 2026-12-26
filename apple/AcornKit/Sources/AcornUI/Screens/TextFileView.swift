@@ -107,11 +107,7 @@ struct TextFileView: View {
     }
 
     private var place: String {
-        let owner: String
-        switch file.root {
-        case .shared: owner = String(localized: "Shared")
-        case .bot(let id): owner = String(localized: "\(store.bot(id)?.name ?? String(localized: "Bot"))'s files")
-        }
+        let owner = file.root == .shared ? file.root.title(store) : String(localized: "\(file.root.title(store))'s files")
         let folder = (String(file.path.drop { $0 == "/" }) as NSString).deletingLastPathComponent
         return folder.isEmpty ? owner : "\(owner) · \(folder)"
     }
@@ -267,10 +263,9 @@ struct TextFileView: View {
     private func quickLook() {
         Task {
             do {
-                preview = try FileExport.temporaryFile(try await store.api.fileContent(root: file.root, path: file.path), name: file.name)
+                preview = try await FilePreviewLoader.load(entry: FileEntry(name: file.name, path: file.path), root: file.root, api: store.api)
                 error = nil
-            }
-            catch { self.error = AcornError.from(error) }
+            } catch { self.error = AcornError.from(error) }
         }
     }
 }

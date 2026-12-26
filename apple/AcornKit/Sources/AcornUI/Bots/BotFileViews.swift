@@ -255,19 +255,19 @@ struct ImportBotSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var offer: BotImport?
     @State private var yes = BotInstall(name: "")
-    @State private var opening = false
+    @State private var opening: Task<Void, Never>?
     @State private var choosing = false
     @State private var targeted = false
     @State private var installing = false
     @State private var error: AcornError?
 
     var body: some View {
-        SheetScaffold(String(localized: "Import a Bot"), size: CGSize(width: 620, height: 680),
+        SheetScaffold(String(localized: "Import a Bot"), size: CGSize(width: 620, height: 680), cancelDisabled: installing,
                       confirm: offer.map { _ in SheetConfirm(installing ? String(localized: "Adding…") : String(localized: "Add Bot"), disabled: installing || yes.brain == nil || yes.name.trimmed.isEmpty, action: install) }) {
             Group {
                 if let offer {
                     BotFileReview(offer: offer, yes: $yes, error: error)
-                } else if opening {
+                } else if opening != nil {
                     SkeletonRows(count: 6, avatar: true).padding(20).frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     chooser
@@ -279,6 +279,7 @@ struct ImportBotSheet: View {
         .task { if offer == nil, let url = pick.url { open(url) } }
         .interactiveDismissDisabled(installing)
         .onDisappear {
+            opening?.cancel()
             // Not wanted: the server need not keep it. After an import it is gone already.
             guard let id = offer?.id else { return }
             Task { [api = store.api] in try? await api.closeBotFile(id) }
@@ -308,19 +309,35 @@ struct ImportBotSheet: View {
     }
 
     private func open(_ url: URL) {
-        opening = true
         error = nil
-        Task {
+        opening = Task {
             do {
                 let data = try await Task.detached { try BotFile.data(of: url) }.value
-                show(try await store.api.openBotFile(data))
+                let found = try await Self.offer(in: data, api: store.api)
                 #if os(iOS)
-                // AirDrop and other apps leave a copy with Acorn.
-                if url.pathComponents.contains("Inbox") { try? FileManager.default.removeItem(at: url) }
+                if Self.isCopyForAcorn(url) { try? FileManager.default.removeItem(at: url) }
                 #endif
+                guard let found else { return }
+                show(found)
             } catch { self.error = AcornError.from(error) }
-            opening = false
+            opening = nil
         }
+    }
+
+    /// Nil when the sheet was closed meanwhile. The question goes on to its
+    /// end then: only the answer has the id to tell the server that nobody
+    /// wants this file.
+    static func offer(in data: Data, api: APIClient) async throws -> BotImport? {
+        let found = try await Task { try await api.openBotFile(data) }.value
+        guard Task.isCancelled else { return found }
+        await Task { try? await api.closeBotFile(found.id) }.value
+        return nil
+    }
+
+    /// AirDrop and other apps leave a copy in this one folder of Acorn. A
+    /// folder of the user can have the same name.
+    static func isCopyForAcorn(_ url: URL, documents: URL = .documentsDirectory) -> Bool {
+        url.deletingLastPathComponent().resolvingSymlinksInPath().path == documents.appending(path: "Inbox").resolvingSymlinksInPath().path
     }
 
     private func show(_ found: BotImport) {
@@ -389,7 +406,7 @@ struct BotFileReview: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $reading) { r in
-            SkillFileSheet(file: r.file) { try await store.api.skillImportFile(offer.skills?.id ?? "", skill: r.skill, path: r.file.path) }
+            SkillFileSheet(file: r.file) { try await store.api.skillImportFile(r.importId, skill: r.skill, path: r.file.path) }
         }
         .sheet(item: $page) { p in
             SkillFileSheet(file: SkillFile(path: p.title, size: p.size)) { SkillFileText(text: try await store.api.botFilePage(offer.id, name: p.name)) }
@@ -479,7 +496,7 @@ struct BotFileReview: View {
                 Text("Skills").acornSectionLabel()
                 Text("A skill you add can be used by all your bots.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 ForEach(found.skills) { s in
-                    ImportSkillCard(skill: s, chosen: $yes.skills.has(s.name)) { reading = SkillReading(skill: s.name, file: $0) }
+                    ImportSkillCard(skill: s, chosen: $yes.skills.has(s.name)) { reading = SkillReading(importId: found.id, skill: s.name, file: $0) }
                 }
                 ForEach(found.problems, id: \.self) { CautionNote(text: String(localized: "\($0.folder) cannot be installed: \($0.reason).")) }
             }

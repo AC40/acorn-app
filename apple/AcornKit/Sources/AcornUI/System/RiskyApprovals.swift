@@ -9,13 +9,7 @@ extension AppLock {
     /// Turning it off needs the owner, else it would protect nothing.
     public func setConfirmsRisky(_ on: Bool) async throws(ChangeError) {
         guard on != settings.confirmsRisky, !isAsking else { return }
-        guard kind != .none || !on else { throw .noPasscode }
-        switch await ask(on ? String(localized: "Ask before high-risk requests are allowed") : String(localized: "Stop asking before high-risk requests are allowed")) {
-        case .passed: break
-        // Without a code nobody could ever answer.
-        case .unavailable: if on { throw .noPasscode }
-        case .cancelled, .failed: throw .notConfirmed
-        }
+        try await confirmChange(on: on, on ? String(localized: "Ask before high-risk requests are allowed") : String(localized: "Stop asking before high-risk requests are allowed"))
         change { $0.confirmsRisky = on }
     }
 
@@ -78,9 +72,7 @@ struct RiskyApprovalSetting: View {
         problem = nil
         Task {
             do throws(AppLock.ChangeError) { try await lock.setConfirmsRisky(on) } catch {
-                withAnimation(Motion.standard) {
-                    problem = error == .noPasscode ? String(localized: "Set up a \(AuthKind.code.insideSentence) for this \(AuthKind.device) first.") : String(localized: "Nothing changed: Acorn could not check that it is you.")
-                }
+                withAnimation(Motion.standard) { problem = error.words }
             }
             busy = false
         }

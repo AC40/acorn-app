@@ -288,9 +288,13 @@ struct SkillEditor: View {
 
     private func open(_ file: URL) {
         run {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            // The file dialog goes by the type, which another ending can have, too.
+            guard SkillPick(file) != nil else {
+                throw AcornError(code: "not_a_skill", message: String(localized: "“\(file.lastPathComponent)” is not a skill."), hint: String(localized: "Choose a zip, a folder, or a SKILL.md."))
+            }
             if file.pathExtension.lowercased() == "md" {
-                let scoped = file.startAccessingSecurityScopedResource()
-                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
                 content = try String(contentsOf: file, encoding: .utf8)
                 mode = .paste
                 return

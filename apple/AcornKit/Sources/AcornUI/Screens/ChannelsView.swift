@@ -80,7 +80,6 @@ public struct ChannelsView: View {
         .task {
             await store.refreshChannels()
             await store.refreshSecrets()
-            try? await store.refreshMail()
         }
         .sheet(isPresented: $addingTelegram) { TelegramSetupSheet() }
         .sheet(isPresented: $addingSlack) { SlackSetupSheet() }
@@ -142,11 +141,11 @@ struct ChannelCard: View {
                             .accessibilityIdentifier("channels.enabled")
                     }
                     if c.kind == .telegram, let t = c.telegram {
-                        TelegramCardRows(channel: c, info: t)
+                        ChatChannelRows(channel: c, info: t)
                     } else if c.kind == .email, let e = c.email {
                         EmailCardRows(channel: c, info: e)
                     } else if c.kind == .slack, let s = c.slack {
-                        SlackCardRows(channel: c, info: s)
+                        ChatChannelRows(channel: c, info: s)
                     }
                     RowDivider()
                     actions(c)
@@ -263,56 +262,6 @@ struct ChannelCard: View {
     }
 }
 
-// MARK: - Telegram rows
-
-struct TelegramCardRows: View {
-    var channel: Channel
-    var info: TelegramInfo
-    @Environment(AcornStore.self) private var store
-    @State private var error: AcornError?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !info.chats.isEmpty {
-                RowDivider()
-                ForEach(Array(info.chats.enumerated()), id: \.element.id) { idx, chat in
-                    if idx > 0 { RowDivider(inset: 52) }
-                    SettingsRow(icon: "person.crop.circle", iconTint: AcornColor.sky, title: chat.name.isEmpty ? String(localized: "Chat \(chat.id)") : chat.name,
-                                subtitle: chat.linkedAt.map { String(localized: "Linked \($0.formatted(.relative(presentation: .named)))")}) {
-                        Button("Unlink") { unlink(chat) }.buttonStyle(.acornSecondary(small: true))
-                    }
-                }
-            }
-            RowDivider()
-            TelegramLinkArea(channel: channel, info: info)
-            if let error { ErrorMessageView(error).padding(Space.m) }
-            RowDivider()
-            toggle(String(localized: "Send notifications to Telegram"), String(localized: "Bot notifications and routine results, while no Acorn app is online."), \.sendNotifications) { TelegramInput(sendNotifications: $0) }
-            RowDivider()
-            toggle(String(localized: "Send approvals to Telegram"), String(localized: "Also for work you started in the app. Approvals for messages from Telegram always go there."), \.sendApprovals) { TelegramInput(sendApprovals: $0) }
-            RowDivider()
-            toggle(String(localized: "Send answers from the app"), String(localized: "Also the bot's answers to what you write in the app."), \.mirrorAll) { TelegramInput(mirrorAll: $0) }
-            RowDivider()
-            toggle(String(localized: "Notifications from all bots"), String(localized: "Not only from \(store.bot(channel.botId)?.name ?? String(localized: "this bot"))."), \.notifyAllBots) { TelegramInput(notifyAllBots: $0) }
-        }
-    }
-
-    func toggle(_ title: String, _ subtitle: String, _ key: KeyPath<TelegramInfo, Bool>, input: @escaping (Bool) -> TelegramInput) -> some View {
-        SettingsRow(title: title, subtitle: subtitle) {
-            Toggle(title, isOn: Binding(get: { info[keyPath: key] }, set: { v in
-                Task {
-                    do { try await store.saveChannel(id: channel.id, ChannelInput(telegram: input(v))) } catch { self.error = AcornError.from(error) }
-                }
-            }))
-            .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-        }
-    }
-
-    func unlink(_ chat: LinkedChat) {
-        Task { do { try await store.unlinkChannelChat(channel.id, chatId: chat.id) } catch { self.error = AcornError.from(error) } }
-    }
-}
-
 // MARK: - Email rows
 
 struct EmailCardRows: View {
@@ -333,6 +282,7 @@ struct EmailCardRows: View {
             RowDivider()
             SettingsRow(title: String(localized: "Move bot mail to \(info.folder)"), subtitle: info.move ? String(localized: "Mail for the bot leaves \(info.watchFolder) at once. Other mail is never touched.") : String(localized: "Mail stays where it is.")) {
                 Toggle("Move bot mail", isOn: Binding(get: { info.move }, set: { v in
+                    error = nil
                     Task {
                         do { try await store.saveChannel(id: channel.id, ChannelInput(email: EmailInput(move: v))) } catch { self.error = AcornError.from(error) }
                     }
@@ -435,15 +385,15 @@ struct EmailSetupSheet: View {
 
     static func list(_ s: String) -> [String] {
         s.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == " " || $0 == ";" })
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { String($0).trimmed }.filter { !$0.isEmpty }
     }
 
     var canSave: Bool {
-        guard !saving, !botId.isEmpty, !clientId.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        guard !saving, !botId.isEmpty, !clientId.trimmed.isEmpty else { return false }
         if !matchAll && Self.list(botAddresses).isEmpty { return false }
         if isNew {
             if secretFromVault ? clientSecretName.isEmpty : clientSecret.isEmpty { return false }
-            if grantCode.trimmingCharacters(in: .whitespaces).isEmpty { return false }
+            if grantCode.trimmed.isEmpty { return false }
         }
         return true
     }
@@ -481,7 +431,7 @@ struct EmailSetupSheet: View {
                         Text("In the Zoho API Console, add a Self Client and copy its client ID and secret. Under Generate Code, enter the scopes below, choose 10 minutes, and paste the code here within those 10 minutes.")
                         HStack(spacing: 6) {
                             Text(ZohoDataCenter.scopes).font(.acornMono).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                            Button("Copy") { Clipboard.copy(ZohoDataCenter.scopes); Haptics.success() }
+                            CopyButton(text: ZohoDataCenter.scopes, title: String(localized: "Copy"))
                                 .buttonStyle(.acornSecondary(small: true))
                         }
                         if let dataCenter { Link("Open the Zoho API Console", destination: dataCenter.consoleURL) }
@@ -545,17 +495,16 @@ struct EmailSetupSheet: View {
 
     func save() {
         saving = true
-        let trimmed = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines) }
-        var input = EmailInput(provider: "zoho", dataCenter: dataCenter?.rawValue, accountAddress: trimmed(accountAddress).isEmpty ? nil : trimmed(accountAddress),
+        var input = EmailInput(provider: "zoho", dataCenter: dataCenter?.rawValue, accountAddress: accountAddress.trimmed.nonEmpty,
                                botAddresses: Self.list(botAddresses), matchAll: matchAll,
-                               watchFolder: trimmed(watchFolder).isEmpty ? "Inbox" : trimmed(watchFolder), folder: trimmed(folder).isEmpty ? "Acorn" : trimmed(folder),
-                               move: move, pollSeconds: pollSeconds, allowedSenders: Self.list(allowedSenders), clientId: trimmed(clientId))
+                               watchFolder: watchFolder.trimmed.nonEmpty ?? "Inbox", folder: folder.trimmed.nonEmpty ?? "Acorn",
+                               move: move, pollSeconds: pollSeconds, allowedSenders: Self.list(allowedSenders), clientId: clientId.trimmed)
         if secretFromVault {
             input.clientSecretSecret = clientSecretName
         } else if !clientSecret.isEmpty {
-            input.clientSecret = trimmed(clientSecret)
+            input.clientSecret = clientSecret.trimmed
         }
-        if !trimmed(grantCode).isEmpty { input.grantCode = trimmed(grantCode) }
+        input.grantCode = grantCode.trimmed.nonEmpty
         Task {
             do {
                 if let c = channel {
@@ -585,7 +534,7 @@ struct ZohoSignInSheet: View {
 
     var body: some View {
         SheetScaffold(String(localized: "Sign In Again"), size: CGSize(width: 500, height: 380),
-                      confirm: SheetConfirm(String(localized: "Sign in"), disabled: saving || grantCode.trimmingCharacters(in: .whitespaces).isEmpty, action: signIn)) {
+                      confirm: SheetConfirm(String(localized: "Sign in"), disabled: saving || grantCode.trimmed.isEmpty, action: signIn)) {
             Form {
                 Section {
                     SecureField("Code", text: $grantCode, prompt: Text("1000.…"))
@@ -606,7 +555,7 @@ struct ZohoSignInSheet: View {
         saving = true
         Task {
             do {
-                try await store.channelSignIn(channel.id, EmailInput(grantCode: grantCode.trimmingCharacters(in: .whitespacesAndNewlines)))
+                try await store.channelSignIn(channel.id, EmailInput(grantCode: grantCode.trimmed))
                 grantCode = ""
                 Haptics.success()
                 dismiss()

@@ -15,6 +15,9 @@ public struct RuleEndChoice: Codable, Hashable, Identifiable, Sendable {
 
     /// The rule counts until it is deleted.
     public static let always = "always"
+    public static let hour = "hour"
+    /// Until midnight where the user is.
+    public static let today = "today"
     /// Until the background task, or the answer in a chat, is done.
     public static let task = "task"
 }

@@ -28,6 +28,7 @@ source and fail with the name of the part to use. All paths are in
 | A quiet control on any ground | `AcornColor.control` (a veil, not a fixed colour) |
 | Colours in a list with a selected row | `Color.inRow(selected:)`, or the row is dark on the Mac's accent colour |
 | A scale with a few steps (effort) | `LevelSlider` (`Thread/BrainPicker.swift`). It leaves out names that would overlap |
+| The circle of a row that can be chosen | `SelectionMark` |
 | Switches | `.toggleStyle(.switch).tint(AcornColor.moss)` |
 | Motion | `Design/Motion.swift` |
 | A thing bots use, in a list | `AccessRow` (picture, name, state, bots); its picture alone: `AccessIcon` |

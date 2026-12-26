@@ -31,10 +31,12 @@ enum ApprovalWords {
 
     private static func always(_ req: ApprovalRequest) -> String {
         switch req.ruleEnd {
-        case nil: return String(localized: "Always allowed")
-        case "hour": return String(localized: "Allowed for 1 hour")
-        case "today": return String(localized: "Allowed for today")
-        default: return String(localized: "Allowed until this is done")
+        case nil, RuleEndChoice.always: return String(localized: "Always allowed")
+        case RuleEndChoice.hour: return String(localized: "Allowed for 1 hour")
+        case RuleEndChoice.today: return String(localized: "Allowed for today")
+        case RuleEndChoice.task: return String(localized: "Allowed until this is done")
+        // An end that only a newer server knows.
+        default: return String(localized: "Allowed")
         }
     }
 

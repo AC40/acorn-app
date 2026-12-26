@@ -4,6 +4,17 @@ import Testing
 import AcornFixtures
 @testable import AcornKit
 
+@Suite("Forms of the channels")
+struct ChannelFormTests {
+    @Test func aBotGetsAnAddressBesideTheUsers() {
+        #expect(MailChannelSheet.suggestion(for: "anna@example.com") == "anna+bot@example.com")
+    }
+
+    @Test func aTokenOfSlackHasItsBeginningAndMore() {
+        #expect(!SlackSetupSheet.fits("xoxb-", "xoxb-") && SlackSetupSheet.fits(" xoxb-1 ", "xoxb-") && !SlackSetupSheet.fits("xapp-1", "xoxb-"))
+    }
+}
+
 /// The pages for the ways to reach bots: ntfy, channels, connections.
 @MainActor
 @Suite("Reach", .serialized, .pictures)
@@ -33,6 +44,7 @@ struct ReachSnapshots {
     @Test func mailChannelSheet() async throws {
         let app = await Stage.app()
         let p = Snapshot.platform
+        app.store?.mail = try AcornJSON.decoder.decode(MailOverview.self, from: Data(#"{"accounts":[]}"#.utf8))
         await Snapshot.record("\(p)-mail-channel-no-account", size: Stage.sheet, schemes: .light, settle: 0.8) {
             MailChannelSheet(channel: nil) {}.environment(app).environment(app.store!)
         }
@@ -40,7 +52,6 @@ struct ReachSnapshots {
         await Snapshot.record("\(p)-mail-channel", size: Stage.sheet, settle: 0.8) {
             MailChannelSheet(channel: nil) {}.environment(app).environment(app.store!)
         }
-        #expect(MailChannelSheet.suggestion(for: "anna@example.com") == "anna+bot@example.com")
     }
 
     static let slack = #"[{"id":"s1","kind":"slack","name":"Acme","botId":"bot_pip","enabled":true,"status":{"state":"needs_link","message":"Send the code to the app in Slack to link your account."},"slack":{"team":"Acme","botName":"pip","user":null,"openUrl":"https://slack.com/app_redirect?app=A1&team=T1","linkCode":"k3m9xq7rtw2h","linkExpiresAt":"2099-03-04T09:30:00Z","sendNotifications":true},"createdAt":"2026-03-04T09:00:00Z","updatedAt":"2026-03-04T09:00:00Z"},{"id":"s2","kind":"slack","name":"Harbor Studio","botId":"bot_pip","enabled":true,"status":{"state":"connected"},"slack":{"team":"Harbor Studio","botName":"pip","user":{"id":"U1","name":"Harbor Studio","linkedAt":"2026-03-04T09:00:00Z"},"openUrl":null,"sendNotifications":true},"createdAt":"2026-03-04T09:00:00Z","updatedAt":"2026-03-04T09:00:00Z"}]"#
@@ -48,7 +59,6 @@ struct ReachSnapshots {
     @Test func slackChannel() async throws {
         let app = await Stage.app(), store = app.store!
         store.channels = try AcornJSON.decoder.decode([Channel].self, from: Data(Self.slack.utf8))
-        #expect(!SlackSetupSheet.fits("xoxb-", "xoxb-") && SlackSetupSheet.fits(" xoxb-1 ", "xoxb-") && !SlackSetupSheet.fits("xapp-1", "xoxb-"))
         let p = Snapshot.platform
         for (name, id) in [("link", "s1"), ("linked", "s2")] {
             await Snapshot.record("\(p)-slack-card-\(name)", size: CGSize(width: 400, height: 760), settle: 0.8) {
@@ -59,7 +69,7 @@ struct ReachSnapshots {
             }
         }
         await Snapshot.record("\(p)-slack-sheet", size: CGSize(width: Stage.sheet.width, height: 1100), settle: 0.8) {
-            SlackSetupSheet(manifest: SlackManifest(manifest: "{}", createUrl: "https://api.slack.com/apps")).environment(app).environment(store)
+            SlackSetupSheet().environment(app).environment(store)
         }
     }
 

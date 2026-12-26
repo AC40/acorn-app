@@ -5,10 +5,9 @@ import Testing
 struct SpendingTests {
     @Test func reads() throws {
         let s = try AcornJSON.decoder.decode(Spending.self, from: Data(#"""
-        {"limitUsd":null,"spentUsd":12.5,"resetsAt":"2027-01-01T00:00:00Z","bots":[{"botId":"a","limitUsd":10,"spentUsd":12.5,"usesFallback":true},{"botId":"b","limitUsd":null,"spentUsd":0.1}]}
+        {"limitUsd":null,"spentUsd":12.5,"resetsAt":"2027-01-01T00:00:00Z","bots":[{"botId":"a","limitUsd":10,"spentUsd":12.5},{"botId":"b","limitUsd":null,"spentUsd":0.1}]}
         """#.utf8))
         #expect(s.limitUsd == nil && s.spentUsd == 12.5 && s.resetsAt != nil)
-        #expect(s.bot("a")?.usesFallback == true && s.bot("b")?.usesFallback == false)
         #expect(s.stops("a") && !s.stops("b") && !s.stops("c"))
         #expect(Spending(limitUsd: 12, spentUsd: 12).stops("c"))
     }
@@ -19,7 +18,7 @@ struct SpendingTests {
         #expect(try json(.init(botId: "a", limitUsd: 5)).contains(#""botId":"a""#))
     }
 
-    @Test(arguments: [("25", 25), ("$1,200", 1200), ("1.200", 1200), ("12,50", 12.5), ("0.5", 0.5), ("1,234.56", 1234.56), (" 40 ", 40)] as [(String, Double)])
+    @Test(arguments: [("25", 25), ("$1,200", 1200), ("1.200", 1200), ("12,50", 12.5), ("0.5", 0.5), ("1,234.56", 1234.56), ("0.125", 0.125), (".125", 0.125), ("12.3456", 12.3456), ("$123,456", 123_456), (" 40 ", 40)] as [(String, Double)])
     func amounts(_ text: String, _ want: Double) {
         #expect(Spending.amount(text) == want)
     }

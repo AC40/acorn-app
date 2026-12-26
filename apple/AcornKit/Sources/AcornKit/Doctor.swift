@@ -35,16 +35,26 @@ public struct ServerCheck: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension APIClient {
-    private struct Checks: Codable, Sendable { var checks: [ServerCheck] }
+    private struct Checks: Codable, Sendable {
+        @Lenient var checks: [ServerCheck]
+
+        /// The server always checks something: an empty list must not read as "all is well".
+        var read: [ServerCheck] {
+            get throws {
+                if checks.isEmpty { throw AcornError.from(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "No checks"))) } // stays English
+                return checks
+            }
+        }
+    }
 
     public func checkServer() async throws -> [ServerCheck] {
         let c: Checks = try await request(.get, "/api/doctor")
-        return c.checks
+        return try c.read
     }
 
     /// Mends one problem and checks again.
     public func fixServer(_ id: String) async throws -> [ServerCheck] {
         let c: Checks = try await request(.post, "/api/doctor/\(Self.esc(id))/fix", body: Empty())
-        return c.checks
+        return try c.read
     }
 }

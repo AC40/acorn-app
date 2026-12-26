@@ -8,7 +8,7 @@ import Foundation
 /// answer takes as long as over a good phone connection, and what a real
 /// server says by the live connection comes through `onEvent`.
 nonisolated final class BenchHome: HTTPTransport, @unchecked Sendable {
-    static let latency = Double(ProcessInfo.processInfo.environment["BENCH_LATENCY_MS"] ?? "") ?? 40
+    static let latency = Double(BenchSettings.value("BENCH_LATENCY_MS") ?? "") ?? 40
     static let botCount = 40
 
     /// The last line of a thread, to know its end when it is on screen.

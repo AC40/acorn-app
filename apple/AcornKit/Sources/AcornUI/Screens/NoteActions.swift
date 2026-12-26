@@ -39,7 +39,7 @@ struct SnoozedNotes: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, Space.xs)
+                .padding(.horizontal, PageMetrics.labelInset)
                 .accessibilityLabel(open ? "Snoozed, \(stacks.count), open" : "Snoozed, \(stacks.count), folded")
                 .accessibilityIdentifier("inbox.snoozed")
                 if open {

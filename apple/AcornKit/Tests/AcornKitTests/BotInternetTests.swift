@@ -128,8 +128,7 @@ struct BotInternetTests {
         #expect(AddSitesSheet.sites(" a.org, b.org\nhttps://c.org/x ;") == ["a.org", "b.org", "https://c.org/x"])
     }
 
-    /// The button in a notification says "Allow Once", and this yes stays.
-    @Test func aWebsiteIsAllowedOnTheCard() throws {
+    @Test func onlyARequestForAWebsiteNamesOne() throws {
         var a = Fixtures.decode([ApprovalRequest].self, "approvals")[0]
         #expect(a.site == nil)
         a.kind = .site

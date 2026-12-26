@@ -122,20 +122,13 @@ struct MarkdownView: View {
 @MainActor
 final class MarkdownCache {
     static let shared = MarkdownCache()
-    private var blocks: [String: [MarkdownBlock]] = [:]
-    private var inline: [String: AttributedString] = [:]
-    private var order: [String] = []
+    private var blocks = TextCache<[MarkdownBlock]>(sure: 300)
+    private var inline = TextCache<AttributedString>(sure: 1500)
 
     func blocks(for text: String) -> [MarkdownBlock] {
         if let b = blocks[text] { return b }
         let b = MarkdownParser.parse(text)
         blocks[text] = b
-        order.append(text)
-        if order.count > 400 {
-            let drop = order.prefix(100)
-            for key in drop { blocks[key] = nil }
-            order.removeFirst(100)
-        }
         return b
     }
 
@@ -163,7 +156,6 @@ final class MarkdownCache {
                 i = next
             }
         }
-        if inline.count > 2000 { inline.removeAll() }
         inline[text] = a
         return a
     }
@@ -565,7 +557,7 @@ enum CodeHighlighter {
 
     /// Colours and fonts are the theme's, at the size chosen.
     private struct Key: Hashable { var code: String; var language: String; var theme: AcornTheme; var scale: CGFloat }
-    @MainActor private static var made: [Key: AttributedString] = [:]
+    @MainActor private static var made = RecentCache<Key, AttributedString>(sure: 150)
 
     /// Text, a log or a language that is not known stays as it is: the
     /// apostrophe of a "don't" would start a string there.
@@ -575,8 +567,6 @@ enum CodeHighlighter {
         let key = Key(code: code, language: language, theme: .current, scale: textScaled(100))
         if let done = made[key] { return done }
         let done = colour(code, language: language)
-        // A block that is being written is a new one with each word.
-        if made.count > 200 { made.removeAll() }
         made[key] = done
         return done
     }

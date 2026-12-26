@@ -53,9 +53,7 @@ extension AcornStore {
     /// the other with the switches (`setAccess`), and on top of what the bot
     /// has then: a yes on a card adds to the list too.
     public func setInternet(_ choice: InternetAccess? = nil, adding: [String] = [], removing: String? = nil, bot id: String) async throws {
-        let before = accessChange
-        let change = Task {
-            _ = try? await before?.value
+        try await afterOtherAccess { [self] in
             guard let now = bot(id)?.permissions, let mode = choice ?? now.internet else { return }
             // A server without the choice knows only the switch of the web tools. It would
             // open every website for a list, and leave the commands open for "Off".
@@ -63,7 +61,5 @@ extension AcornStore {
             let list = ((now.sites ?? []) + adding).filter { $0 != removing }
             _ = try await updateBot(id, BotPatch(permissions: now.with(internet: mode, sites: list)))
         }
-        accessChange = change
-        try await change.value
     }
 }

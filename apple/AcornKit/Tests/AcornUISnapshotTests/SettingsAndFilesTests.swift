@@ -572,18 +572,14 @@ struct SettingsScrollTests {
         host.layoutSubtreeIfNeeded()
         func find(_ v: NSView) -> NSScrollView? { v as? NSScrollView ?? v.subviews.lazy.compactMap(find).first }
         let scroll = try #require(find(host))
-        func top(is y: ClosedRange<CGFloat>) async -> Bool {
-            for _ in 0..<100 where !y.contains(scroll.documentVisibleRect.minY) {
-                try? await Task.sleep(for: .milliseconds(20))
-                host.layoutSubtreeIfNeeded()
-            }
-            return y.contains(scroll.documentVisibleRect.minY)
-        }
         try await Task.sleep(for: .seconds(1.5))
         #expect(scroll.documentVisibleRect.minY < 1)
         page.rows = ["Space", "Late"]
         // The row at 3000 stands in the middle of 400 points.
-        #expect(await top(is: 2780...2880), "\(scroll.documentVisibleRect)")
+        try await until("the row is in the middle") {
+            host.layoutSubtreeIfNeeded()
+            return (2780...2880).contains(scroll.documentVisibleRect.minY)
+        }
     }
 
     /// A server with a chief of staff, and one that is away until `isUp`.
@@ -614,14 +610,6 @@ struct SettingsScrollTests {
         return window
     }
 
-    private func soon(_ window: NSWindow, _ isTrue: () -> Bool) async -> Bool {
-        for _ in 0..<250 where !isTrue() {
-            try? await Task.sleep(for: .milliseconds(20))
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
-        return isTrue()
-    }
-
     /// A row in a bot's settings is found as one in the app's settings is.
     @Test func aHitInABotsSettingsScrollsToItsRow() async throws {
         let store = AcornStore(account: Fixtures.account, transport: Server())
@@ -634,7 +622,10 @@ struct SettingsScrollTests {
         let window = show(BotSettingsView(botId: asked.botId, section: asked.section).environment(app).environment(store).environment(\.macWindowSize, size), size)
         defer { window.close() }
         func moved(_ v: NSView) -> Bool { ((v as? NSScrollView)?.documentVisibleRect.minY ?? 0) > 100 || v.subviews.contains(where: moved) }
-        #expect(await soon(window) { window.contentView.map(moved) == true }, "the page stays at its top")
+        try await until("the page has left its top") {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window.contentView.map(moved) == true
+        }
         #expect(app.botSettings?.spot == nil, "taken once, so the page does not jump again")
     }
 
@@ -647,7 +638,10 @@ struct SettingsScrollTests {
         #expect(store.backups == nil)
         server.isUp = true
         await store.startDemo() // says "connected", as the live connection does
-        #expect(await soon(window) { store.backups != nil }, "it still shows the error")
+        try await until("the backups are there in place of the error") {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return store.backups != nil
+        }
     }
 }
 #endif

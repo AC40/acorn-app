@@ -77,6 +77,9 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var place: Place
     /// Other words for it, that are not in the title.
     var words: String
+    /// It stands on a page that every device has, but only a device that may do
+    /// everything has it there.
+    var needsEverything = false
     public var id: String { "\(place)" + title }
 
     public var symbol: String {
@@ -118,6 +121,11 @@ public enum SettingsCatalog {
         }
         func group(_ s: SettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
             add(title, .settings(.init(s, group: title.text)), words)
+        }
+        func needingEverything(_ entries: () -> Void) {
+            let first = list.count
+            entries()
+            for i in first..<list.count { list[i].needsEverything = true }
         }
 
         page(.overview, "features status summary what is on off all bots problems start")
@@ -215,13 +223,15 @@ public enum SettingsCatalog {
         group(.agents, "API keys", "anthropic openai openrouter google key token provider pay local ollama endpoint")
         group(.agents, "When a brain can’t work", "fallback backup limit rate limit error retry other model")
 
-        page(.rules, "approvals permissions rules allow deny always ask security safety")
-        row(.rules, "Safety check", "A second model looks at risky actions", "guard security review automatic approval protect")
-        row(.rules, "Safety check", "Be strict after text from others", "prompt injection email web security protect")
-        row(.rules, "Safety check", "Model of the check", "guard security review brain")
-        row(.rules, nil, "Decided without you", "log history automatic approvals audit list")
-        group(.rules, "Rules", "always allow never deny ask commands policy end hour today temporary suggested suggestions")
-        row(.rules, "Waiting", "A card waits", "approval timeout expire how long minutes hours")
+        needingEverything {
+            page(.rules, "approvals permissions rules allow deny always ask security safety")
+            row(.rules, "Safety check", "A second model looks at risky actions", "guard security review automatic approval protect")
+            row(.rules, "Safety check", "Be strict after text from others", "prompt injection email web security protect")
+            row(.rules, "Safety check", "Model of the check", "guard security review brain")
+            row(.rules, nil, "Decided without you", "log history automatic approvals audit list")
+            group(.rules, "Rules", "always allow never deny ask commands policy end hour today temporary suggested suggestions")
+            row(.rules, "Waiting", "A card waits", "approval timeout expire how long minutes hours")
+        }
         row(.rules, nil, RiskyApprovalSetting.mark, "face id touch id fingerprint password passcode code confirm owner risky approval this device", shown: "Face ID for high-risk requests")
 
         page(.connections, "mcp servers tools integrations plugins apps github linear notion mail apple")
@@ -265,15 +275,19 @@ public enum SettingsCatalog {
         page(.server, "connection host address devices url network")
         group(.server, "Server", "version host uptime address url status")
         group(.server, "Addresses", "second address home network tailscale public internet url host ip switch away")
-        group(.server, "Server update", "new version upgrade install newest release acorn update")
-        group(.server, "Check Server", "doctor diagnose problem health broken test repair fix node sandbox")
-        group(.server, "Diagnostics", "save log support report bug debug verbose detailed error")
-        row(.server, "Diagnostics", "Save diagnostics", "log support report bug fault text file")
-        row(.server, "Diagnostics", "Detailed log", "debug verbose requests")
-        group(.server, "Pair another device", "qr code iphone add phone connect new login code")
-        row(.server, "Pair another device", "It may", "rights permissions limit chat only approve everything read restrict family shared device", shown: "What a new device may do")
+        needingEverything {
+            group(.server, "Server update", "new version upgrade install newest release acorn update")
+            group(.server, "Check Server", "doctor diagnose problem health broken test repair fix node sandbox")
+            group(.server, "Diagnostics", "save log support report bug debug verbose detailed error")
+            row(.server, "Diagnostics", "Save diagnostics", "log support report bug fault text file")
+            row(.server, "Diagnostics", "Detailed log", "debug verbose requests")
+            group(.server, "Pair another device", "qr code iphone add phone connect new login code")
+            row(.server, "Pair another device", "It may", "rights permissions limit chat only approve everything read restrict family shared device", shown: "What a new device may do")
+        }
         group(.server, "Devices", "remove sign out phone mac paired sessions security rights limit chat only")
-        row(.server, "Devices you don’t use", "Sign out devices not used for", "idle old expire inactive automatic lost 30 90 days")
+        needingEverything {
+            row(.server, "Devices you don’t use", "Sign out devices not used for", "idle old expire inactive automatic lost 30 90 days")
+        }
         row(.server, nil, "Add Another Server…", "second connect account switch")
         row(.server, nil, "Sign Out…", "log out disconnect leave forget")
 
@@ -313,7 +327,9 @@ public enum SettingsCatalog {
             row(.about, "New versions", "Update", "upgrade new version release download", shown: "Update Acorn")
             row(.about, "New versions", "Look every day", "automatic update check version", shown: "Look for new versions")
         }
-        row(.about, "Model prices", "New prices every day", "cost usage list models.dev context window internet privacy", shown: "Look for new model prices")
+        needingEverything {
+            row(.about, "Model prices", "New prices every day", "cost usage list models.dev context window internet privacy", shown: "Look for new model prices")
+        }
 
         func bot(_ s: BotSettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
             add(title, .bot(s), words)

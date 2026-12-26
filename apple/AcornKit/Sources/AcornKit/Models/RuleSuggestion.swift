@@ -15,9 +15,7 @@ public struct RuleSuggestion: Codable, Hashable, Identifiable, Sendable {
 extension AcornStore {
     /// A yes makes the rule, a no counts for good.
     public func answer(suggestion id: String, accept: Bool) async throws {
-        do {
-            try await api.answerSuggestion(id, accept: accept)
-            if accept { await loadRules() } else { declinedSuggestions.insert(id) }
-        } catch { throw AcornError.from(error) }
+        try await api.answerSuggestion(id, accept: accept)
+        if accept { await loadRules() } else { declinedSuggestions.insert(id) }
     }
 }

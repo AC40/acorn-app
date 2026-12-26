@@ -56,6 +56,27 @@ struct WhatsNewTests {
         defaults.removePersistentDomain(forName: "whats-new-first")
     }
 
+    @Test func afterAnUpdateTheNotesComeOnceAtTheFirstQuietMoment() async {
+        let defaults = UserDefaults(suiteName: "whats-new-update")!
+        defaults.removePersistentDomain(forName: "whats-new-update")
+        defaults.set("0.3.0", forKey: WhatsNew.key)
+        let app = await Stage.app()
+        var asked = 0
+        func offer() async {
+            await app.offerWhatsNew(Self.notes, version: "0.4.0", defaults: defaults, pause: .milliseconds(1)) {
+                asked += 1
+                #expect(!app.showsWhatsNew)
+                return asked == 2
+            }
+        }
+        await offer()
+        #expect(app.showsWhatsNew && asked == 2 && defaults.string(forKey: WhatsNew.key) == "0.4.0")
+        app.showsWhatsNew = false
+        await offer()
+        #expect(!app.showsWhatsNew && asked == 2, "Once for each version")
+        defaults.removePersistentDomain(forName: "whats-new-update")
+    }
+
     @Test func itWaitsWhileSomethingIsOpen() async {
         let defaults = UserDefaults(suiteName: "whats-new-busy")!
         defaults.removePersistentDomain(forName: "whats-new-busy")

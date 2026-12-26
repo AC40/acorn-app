@@ -19,6 +19,8 @@ struct MailChannelSheet: View {
     @State private var folder = "Acorn"
     @State private var saving = false
     @State private var error: AcornError?
+    /// Why the mail accounts could not be read.
+    @State private var loadError: AcornError?
 
     private var isNew: Bool { channel == nil }
     private var accounts: [MailAccount] { store.mail?.accounts ?? [] }
@@ -26,7 +28,7 @@ struct MailChannelSheet: View {
 
     private var canSave: Bool {
         guard !saving, !botId.isEmpty, account != nil else { return false }
-        return wholeFolder ? !trimmed(watchFolder).isEmpty : !EmailSetupSheet.list(botAddresses).isEmpty
+        return wholeFolder ? !watchFolder.trimmed.isEmpty : !EmailSetupSheet.list(botAddresses).isEmpty
     }
 
     /// "anna+bot@example.com": most mail services deliver it to anna@example.com.
@@ -38,7 +40,17 @@ struct MailChannelSheet: View {
     var body: some View {
         SheetScaffold(isNew ? String(localized: "Add Email") : String(localized: "Edit Email"), size: CGSize(width: 560, height: 640),
                       confirm: accounts.isEmpty ? nil : SheetConfirm(isNew ? String(localized: "Connect") : String(localized: "Save"), disabled: !canSave, action: save)) {
-            if accounts.isEmpty {
+            if store.mail == nil {
+                VStack(alignment: .leading, spacing: Space.l) {
+                    if let loadError {
+                        ErrorMessageView(loadError) { Task { await loadAccounts() } }
+                        if isNew { zohoButton }
+                    } else {
+                        SkeletonRows(count: 3, avatar: false)
+                    }
+                }
+                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if accounts.isEmpty {
                 EmptyStateView(symbol: "envelope", title: String(localized: "No mail account yet"),
                                message: String(localized: "First add your mailbox in Connections. Then a bot can get mail through it.")) {
                     VStack(spacing: Space.s) {
@@ -50,7 +62,12 @@ struct MailChannelSheet: View {
                 form
             }
         }
-        .onAppear(perform: load)
+        .onAppear(perform: fill)
+        .task { if store.mail == nil { await loadAccounts() } }
+        // The accounts can come after the sheet.
+        .onChange(of: accounts.first?.id, initial: true) { _, first in
+            if isNew, accountId.isEmpty, let first { accountId = first }
+        }
     }
 
     private var zohoButton: some View {
@@ -98,9 +115,14 @@ struct MailChannelSheet: View {
         .disabled(saving)
     }
 
-    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func loadAccounts() async {
+        loadError = nil
+        do { try await store.refreshMail() } catch {
+            if !Task.isCancelled { loadError = AcornError.from(error) }
+        }
+    }
 
-    private func load() {
+    private func fill() {
         if let c = channel, let e = c.email {
             botId = c.botId
             accountId = e.mailAccountId ?? ""
@@ -112,14 +134,13 @@ struct MailChannelSheet: View {
             folder = e.folder
         } else if botId.isEmpty {
             botId = store.bots.first?.id ?? ""
-            accountId = accounts.first?.id ?? ""
         }
     }
 
     private func save() {
         saving = true
         var input = EmailInput(provider: EmailInput.account, botAddresses: EmailSetupSheet.list(botAddresses), matchAll: wholeFolder,
-                               watchFolder: trimmed(watchFolder), folder: trimmed(folder), move: move, allowedSenders: EmailSetupSheet.list(allowedSenders))
+                               watchFolder: watchFolder.trimmed, folder: folder.trimmed, move: move, allowedSenders: EmailSetupSheet.list(allowedSenders))
         input.mailAccountId = accountId
         Task {
             do {

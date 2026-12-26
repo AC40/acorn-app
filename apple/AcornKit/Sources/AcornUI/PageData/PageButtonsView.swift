@@ -70,7 +70,7 @@ struct PageButtonsView: View {
         if let p = a.problem { return (Self.sentence(p), "exclamationmark.triangle", AcornColor.amber) }
         guard let r = a.run else { return nil }
         let detail = r.detail.map { $0.isEmpty ? "" : " " + $0 } ?? ""
-        let when = r.finishedAt.map { " · " + PageTime.short($0) } ?? ""
+        let when = r.finishedAt.map { " · " + $0.ago() } ?? ""
         return switch r.state {
         case .running: (String(localized: "Running…") + detail, "ellipsis", AcornColor.inkSecondary)
         case .done: ((detail.isEmpty ? String(localized: "Done") : String(detail.dropFirst())) + when, "checkmark.circle", AcornColor.moss)

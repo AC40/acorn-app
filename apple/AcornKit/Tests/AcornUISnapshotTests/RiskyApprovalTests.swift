@@ -29,11 +29,11 @@ struct RiskyApprovalTests {
         #expect(await code { try await store.decide(risky, .allowOnce) } == "cancelled" && auth.asked == 1)
         #expect(await code { try await store.decide(risky, .allowAlways) } == "cancelled" && auth.asked == 2)
         #expect(await code { try await store.overrule(risky.id) } == "cancelled" && auth.asked == 3)
-        _ = await code { try await store.decide(risky, .deny) }
-        _ = await code { try await store.decide(risky, .denyAlways) }
+        #expect(await code { try await store.decide(risky, .deny) } == nil)
+        #expect(await code { try await store.decide(risky, .denyAlways) } == nil)
         var calm = risky
         calm.risk = .medium
-        _ = await code { try await store.decide(calm, .allowOnce) }
+        #expect(await code { try await store.decide(calm, .allowOnce) } == nil)
         #expect(auth.asked == 3)
         // The device lost its code: nothing gets through, and the reason is said.
         auth.result = .unavailable
@@ -44,7 +44,7 @@ struct RiskyApprovalTests {
     @Test func allowAllAsksOnce() async throws {
         let (app, hub, auth, risky) = make()
         try await app.store!.confirmOwner(for: [risky, risky])
-        _ = await code { try await app.store!.decide(risky, .allowOnce, confirmed: true) }
+        #expect(await code { try await app.store!.decide(risky, .allowOnce, confirmed: true) } == nil)
         #expect(auth.asked == 1)
         withExtendedLifetime(hub) {}
     }

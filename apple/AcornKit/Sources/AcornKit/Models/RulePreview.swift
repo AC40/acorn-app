@@ -46,13 +46,13 @@ public struct PastRequest: Codable, Hashable, Identifiable, Sendable {
     public var what: String { preview?.nonEmptyLine ?? (summary.isEmpty ? title : summary) }
     public var isCommand: Bool { kind == "execute" && preview?.nonEmptyLine != nil }
 
-    /// "You were asked · allowed".
+    /// "Asked you · allowed".
     public var outcome: String {
         let end: String = switch state {
-        case .allowed: "allowed"
-        case .denied: "denied"
+        case .allowed: String(localized: "allowed")
+        case .denied: String(localized: "denied")
         case .expired: String(localized: "no answer")
-        case .cancelled: "cancelled"
+        case .cancelled: String(localized: "canceled")
         case .pending: String(localized: "still open")
         }
         return (asked ? String(localized: "Asked you") : String(localized: "Did not ask")) + " · " + end

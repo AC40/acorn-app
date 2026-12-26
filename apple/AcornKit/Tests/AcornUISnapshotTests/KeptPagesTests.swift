@@ -59,22 +59,22 @@ struct KeptPagesTests {
         }
     }
 
-    private func open(_ log: Log) async -> NSWindow {
+    private func open(_ log: Log) -> NSWindow {
         _ = NSApplication.shared
         let store = Fixtures.store()
         let w = NSWindow(contentRect: NSRect(x: -32000, y: -32000, width: 1000, height: 600), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: Window(log: log).environment(store).environment(AppModel(store: store)))
         w.orderBack(nil)
-        await settle()
         return w
     }
 
+    /// Time for something that should not happen to happen.
     private func settle() async { try? await Task.sleep(for: .milliseconds(400)) }
 
-    /// What happened, once all of it has: the other tests can keep the Mac busy for seconds.
-    private func words(of log: Log, _ count: Int) async -> Set<String> {
-        for _ in 0..<150 where log.words.count < count { try? await Task.sleep(for: .milliseconds(100)) }
+    /// What happened, once all of it has, and nothing after it.
+    private func words(of log: Log, _ count: Int) async throws -> Set<String> {
+        try await until("\(count) things happened") { log.words.count >= count }
         await settle()
         return Set(log.take())
     }
@@ -85,64 +85,71 @@ struct KeptPagesTests {
 
     @Test func comesBackAsItWasLeft() async throws {
         let log = Log()
-        let w = await open(log)
-        #expect(await words(of: log, 2) == ["a appears", "a visit 0 "])
+        let w = open(log)
+        #expect(try await words(of: log, 2) == ["a appears", "a visit 0 "])
         log.page = "b"
-        #expect(await words(of: log, 3) == ["a left", "b appears", "b visit 0 "])
+        #expect(try await words(of: log, 3) == ["a left", "b appears", "b visit 0 "])
         log.page = "a"
         // With the text it had: it was not started from nothing.
-        #expect(await words(of: log, 4) == ["b left", "a appears", "a back", "a visit 1 draft"])
+        #expect(try await words(of: log, 4) == ["b left", "a appears", "a back", "a visit 1 draft"])
         let shown = hosts(in: try #require(w.contentView))
         #expect(shown.count == 1)
         #expect(shown.first?.frame == shown.first?.superview?.bounds)
         w.close()
     }
 
-    @Test func showsWhatChangedMeanwhile() async {
+    @Test func showsWhatChangedMeanwhile() async throws {
         let log = Log()
-        let w = await open(log)
-        _ = await words(of: log, 2)
+        let w = open(log)
+        _ = try await words(of: log, 2)
         log.page = "b"
-        _ = await words(of: log, 3)
-        for _ in 0..<5 { log.number += 1; try? await Task.sleep(for: .milliseconds(20)) }
-        for _ in 0..<100 where log.shown["b"] != 5 { try? await Task.sleep(for: .milliseconds(100)) }
+        _ = try await words(of: log, 3)
+        for _ in 0..<5 {
+            log.number += 1
+            try await until("b shows \(log.number)") { log.shown["b"] == log.number }
+        }
         // Nothing is done for a page that nobody sees.
         #expect(log.shown == ["a": 0, "b": 5])
         _ = log.take()
         log.page = "a"
-        _ = await words(of: log, 4)
+        _ = try await words(of: log, 4)
         #expect(log.shown["a"] == 5)
         w.close()
     }
 
     /// Nobody looks at a page that is only built: it asks nothing of the server.
-    @Test func aPageBuiltAheadWaits() async {
+    @Test func aPageBuiltAheadWaits() async throws {
         let log = Log()
-        let w = await open(log)
-        _ = await words(of: log, 2)
+        let w = open(log)
+        _ = try await words(of: log, 2)
         log.ahead = "b"
+        try await until("b is built") { log.words.contains("b appears") }
         await settle()
         log.ahead = nil
-        #expect(await words(of: log, 1) == ["b appears"])
+        #expect(try await words(of: log, 1) == ["b appears"])
         log.page = "b"
-        #expect(await words(of: log, 4) == ["a left", "b appears", "b back", "b visit 0 "])
+        #expect(try await words(of: log, 4) == ["a left", "b appears", "b back", "b visit 0 "])
         w.close()
     }
 
     /// A new window size reaches a page when it comes back.
     @Test func takesTheSizeOfTheWindow() async throws {
         let log = Log()
-        let w = await open(log)
-        log.page = "b"
-        await settle()
+        let w = open(log)
+        _ = try await words(of: log, 2)
+        // Both have the details beside them: page a opens and closes them, and
+        // that alone gives every page its size again.
+        for page in ["b", "c"] {
+            log.page = page
+            _ = try await words(of: log, 3)
+        }
         w.setContentSize(NSSize(width: 1200, height: 700))
-        await settle()
-        log.page = "a"
-        await settle()
-        let content = try #require(w.contentView)
-        let shown = try #require(hosts(in: content).first)
-        #expect(shown.frame == shown.superview?.bounds)
-        #expect(shown.frame.height > 600)
+        log.page = "b"
+        #expect(try await words(of: log, 4).contains("b back"))
+        let shown = hosts(in: try #require(w.contentView))
+        #expect(shown.count == 1)
+        #expect(shown.first?.frame == shown.first?.superview?.bounds)
+        #expect((shown.first?.frame.height ?? 0) > 600)
         w.close()
     }
 }

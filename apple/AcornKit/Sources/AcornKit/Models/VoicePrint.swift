@@ -15,10 +15,8 @@ public struct VoicePrint: Codable, Hashable, Sendable {
 public extension APIClient {
     /// Makes the voice print of a recording (WAV) and replaces an older one.
     func teachVoice(_ sound: Data) async throws -> VoicePrint {
-        var req = try makeRequest(.post, "/api/voice/print", body: sound, contentType: "audio/wav")
-        req.timeoutInterval = 330 // the first time the server downloads 28 MB
-        let out = try await raw(req)
-        do { return try AcornJSON.decoder.decode(VoicePrint.self, from: out) } catch { throw AcornError.from(error) }
+        // The first time the server downloads 28 MB.
+        try await request(.post, "/api/voice/print", data: sound, contentType: "audio/wav", timeout: 330)
     }
 
     func forgetVoice() async throws { try await send(.delete, "/api/voice/print") }

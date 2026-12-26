@@ -107,10 +107,19 @@ extension AcornStore {
     /// Polls a login flow (in case events are missed) until it finishes.
     public func followLogin(_ id: String) async {
         while !Task.isCancelled {
-            if let flow = try? await api.loginFlow(id) {
+            do {
+                let flow = try await api.loginFlow(id)
                 loginFlows[id] = flow
                 if flow.state.isFinished {
                     if flow.state == .succeeded { await refreshAgents() }
+                    return
+                }
+            } catch {
+                let e = AcornError.from(error)
+                // A server that started again has forgotten the sign-in: it can no longer be finished.
+                if !Task.isCancelled, !e.canWait {
+                    loginFlows[id]?.state = .failed
+                    loginFlows[id]?.message = e.message
                     return
                 }
             }

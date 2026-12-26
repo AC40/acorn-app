@@ -21,7 +21,7 @@ settings:
     # The team that signs. To build Acorn yourself, put your own here.
     DEVELOPMENT_TEAM: 6JVD287K7S
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.4.0"
+    MARKETING_VERSION: "0.4.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
@@ -213,6 +213,9 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [acornbot]
               public.mime-type: application/vnd.acorn.bot+zip
+          - UTTypeIdentifier: app.acorn.files # rows of the Files page, while they are dragged
+            UTTypeDescription: Acorn Files
+            UTTypeConformsTo: [public.data]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Acorn Bot
             LSItemContentTypes: [app.acorn.bot]

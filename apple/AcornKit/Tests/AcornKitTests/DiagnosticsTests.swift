@@ -5,30 +5,23 @@ import Testing
 
 @Suite("Diagnostics")
 struct DiagnosticsTests {
-    private struct Canned: HTTPTransport {
-        var status = 200
-        var body = ""
-        var error: URLError?
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            if let error { throw error }
-            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
     private let app = FeedbackReport.About(version: "0.4.0 (530)", system: "macOS 26.1", device: "Mac", server: "0.4.0")
-    private func text(_ net: Canned) async -> String {
-        Diagnostics.text(app: app, server: await APIClient(baseURL: Fixtures.serverURL, token: "t", transport: net).diagnostics(), unread: [])
+    /// The whole text, when the server is made to answer the one question as told.
+    private func text(_ answer: (ScriptedServer, String) -> Void) async -> String {
+        let server = ScriptedServer()
+        answer(server, "GET /api/diagnostics")
+        return Diagnostics.text(app: app, server: await APIClient(baseURL: Fixtures.serverURL, token: "t", transport: server).diagnostics(), unread: [])
     }
 
     @Test func thePartOfTheAppStandsFirst() async {
-        #expect(await text(Canned(body: #"{"text":"Server\n  Acorn 0.4.0\n"}"#)) == "App\n  Acorn 0.4.0 (530), macOS 26.1, Mac, server 0.4.0\n  the server answers\n\nServer\n  Acorn 0.4.0\n")
+        #expect(await text { $0.on($1, 200, #"{"text":"Server\n  Acorn 0.4.0\n"}"#) } == "App\n  Acorn 0.4.0 (530), macOS 26.1, Mac, server 0.4.0\n  the server answers\n\nServer\n  Acorn 0.4.0\n")
     }
 
     /// A server that is broken is the reason for the report: the app still writes its part.
     @Test func aServerWithoutAnAnswerIsTold() async {
-        #expect(await text(Canned(status: 404)).hasSuffix("sent no diagnostics (not_found)\n"))
-        #expect(await text(Canned(status: 503)).hasSuffix("sent no diagnostics (unavailable)\n"))
-        let away = await text(Canned(error: URLError(.cannotConnectToHost)))
+        #expect(await text { $0.on($1, 404, "") }.hasSuffix("sent no diagnostics (not_found)\n"))
+        #expect(await text { $0.on($1, 503, "") }.hasSuffix("sent no diagnostics (unavailable)\n"))
+        let away = await text { $0.on($1, fails: .cannotConnectToHost) }
         #expect(away.contains("sent no diagnostics (") && !away.contains(Fixtures.serverURL.host()!))
     }
 
@@ -37,9 +30,12 @@ struct DiagnosticsTests {
             == "App\n  Acorn 0.4.0 (530), macOS 26.1, Mac, server 0.4.0\n  the server answers\n  not understood: Bot.status: unknown word\n\nServer\n")
     }
 
-    @Test func theLogLevelIsRead() async throws {
-        let api = APIClient(baseURL: Fixtures.serverURL, token: "t", transport: Canned(body: #"{"detailed":true}"#))
-        #expect(try await api.detailedLog())
+    @Test func theLogLevelIsReadAndSet() async throws {
+        let server = ScriptedServer(), api = APIClient(baseURL: Fixtures.serverURL, token: "t", transport: server)
+        server.on("GET /api/log", 200, #"{"detailed":false}"#)
+        server.on("PATCH /api/log", 200, #"{"detailed":true}"#)
+        #expect(try await !api.detailedLog())
         #expect(try await api.setDetailedLog(true))
+        #expect(server.bodies.map { String(decoding: $0, as: UTF8.self) } == [#"{"detailed":true}"#])
     }
 }

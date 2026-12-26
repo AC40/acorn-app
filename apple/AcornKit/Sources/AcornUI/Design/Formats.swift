@@ -13,6 +13,18 @@ extension Date {
         return formatted(s > 330 * 86400 ? day.year() : day)
     }
 
+    /// "just now", "5 min ago", "2 h ago", "yesterday", then a date: in a sentence or alone.
+    func ago(now: Date = .now) -> String {
+        let s = now.timeIntervalSince(self)
+        if s < 60 { return String(localized: "just now") }
+        if s < 3600 { return String(localized: "\(Int(s / 60)) min ago") }
+        if s < 86400 { return String(localized: "\(Int(s / 3600)) h ago") }
+        let calendar = Calendar.current
+        if let day = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(self, inSameDayAs: day) { return String(localized: "yesterday") }
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return formatted(calendar.isDate(self, equalTo: now, toGranularity: .year) ? day : day.year())
+    }
+
     /// "Today", "Yesterday", "Thursday 17 December": the heading of a day.
     var dayName: String {
         if Calendar.current.isDateInToday(self) { return String(localized: "Today") }

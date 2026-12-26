@@ -123,9 +123,9 @@ public struct PageView: View {
         var parts: [String] = []
         if let bot { parts.append(bot.name.isolated) }
         if let at = data?.data.changedAt, at > p.updatedAt {
-            parts.append(String(localized: "Updated \(PageTime.short(at))"))
+            parts.append(String(localized: "Updated \(at.ago())"))
         } else {
-            parts.append(p.updatedBy == "user" ? String(localized: "Restored \(PageTime.short(p.updatedAt))") : String(localized: "Updated \(PageTime.short(p.updatedAt))"))
+            parts.append(p.updatedBy == "user" ? String(localized: "Restored \(p.updatedAt.ago())") : String(localized: "Updated \(p.updatedAt.ago())"))
         }
         parts.append(String(localized: "version \(p.version)"))
         return parts.joined(separator: " · ")
@@ -164,11 +164,7 @@ public struct PageView: View {
         .disabled(page == nil)
         .accessibilityLabel("Page actions")
         .help("Export, delete")
-        .confirmationDialog("Delete this page?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Page", role: .destructive) { delete() }
-        } message: {
-            Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
-        }
+        .asksToDelete(page: page?.title ?? "", isPresented: $confirmDelete, delete: delete)
     }
 
     private var exportTitle: String {
@@ -414,7 +410,7 @@ struct PageHistorySheet: View {
     }
 
     private func detail(_ v: PageVersion) -> String {
-        var parts = [PageTime.short(v.createdAt)]
+        var parts = [v.createdAt.ago()]
         if let from = v.restoredFrom { parts.append(String(localized: "restored from version \(from)")) } else if v.source == "update" { parts.append(String(localized: "changed in part")) }
         parts.append(ByteCountFormatter.string(fromByteCount: Int64(v.size), countStyle: .file))
         return parts.joined(separator: " · ")

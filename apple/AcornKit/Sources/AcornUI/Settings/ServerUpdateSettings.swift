@@ -39,9 +39,10 @@ struct ServerUpdateGroup: View {
 
     private var offered: String? { status?.offered(deviceFound: status.flatMap { found.newer(than: $0.version) }) }
 
-    /// On the button that asks: there the iPhone shows the question.
+    /// On the button that asks: there the iPhone shows the question. After an
+    /// update that failed only its own version may be known.
     private var question: Question {
-        Question(asks: $asks, version: offered ?? "", busy: status?.busy ?? []) { idle in run { try await store.api.updateServer(whenIdle: idle) } }
+        Question(asks: $asks, version: offered ?? status?.to ?? "", busy: status?.busy ?? []) { idle in run { try await store.api.updateServer(whenIdle: idle) } }
     }
 
     private struct Question: ViewModifier {

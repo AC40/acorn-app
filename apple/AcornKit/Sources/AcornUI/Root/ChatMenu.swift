@@ -189,9 +189,7 @@ struct SnoozeSheet: View {
             }
             .formStyle(.grouped)
         }
-        #if os(iOS)
         .acornPartSheet([.fraction(0.62), .large])
-        #endif
     }
 
     private func pick(_ date: Date) {
@@ -228,9 +226,7 @@ struct DuplicateBotSheet: View {
             .formStyle(.grouped)
         }
         .onAppear { if name.isEmpty, let bot { name = String(localized: "\(bot.name) copy") } }
-        #if os(iOS)
         .acornPartSheet()
-        #endif
     }
 
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -123,13 +123,8 @@ public struct PagesLibraryView: View {
 
     private func row(_ p: Page) -> some View {
         link(p)
-            .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: $deleting.holds(p),
-                                titleVisibility: .visible, presenting: deleting) { p in
-                Button("Delete Page", role: .destructive) {
-                    Task { do { try await store.deletePage(p.id) } catch { store.report(error) } }
-                }
-            } message: { _ in
-                Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
+            .asksToDelete(page: p.title, isPresented: $deleting.holds(p)) {
+                Task { do { try await store.deletePage(p.id) } catch { store.report(error) } }
             }
     }
 
@@ -162,7 +157,7 @@ struct PageRow: View {
             SymbolTile(page.format == .html ? "macwindow" : "doc.richtext", tint: AcornColor.sky)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.title).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
-                Text([bot?.name.isolated, String(localized: "Updated \(PageTime.short(page.updatedAt))")].compactMap { $0 }.joined(separator: " · "))
+                Text([bot?.name.isolated, String(localized: "Updated \(page.updatedAt.ago())")].compactMap { $0 }.joined(separator: " · "))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
                 if !page.excerpt.isEmpty {
                     Text(page.excerpt.replacingOccurrences(of: "\n", with: " · "))

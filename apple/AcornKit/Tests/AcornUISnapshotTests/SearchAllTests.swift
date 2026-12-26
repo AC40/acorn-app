@@ -132,11 +132,13 @@ struct SearchAllTests {
     }
 
     /// Each key press looks through all names again.
-    @Test func aThousandPagesAreFast() {
-        let index = NameIndex((0..<1000).map { ("Weekly report number \($0) about sales in the north", "weekly-report-\($0)") })
-        let clock = ContinuousClock()
-        let time = clock.measure { for q in ["s", "sa", "sal", "sale", "sales", "sales n", "sales no", "sales nor", "sales nort", "sales north"] { _ = index.find(q) } }
-        // Ten key presses. In a debug build on a busy Mac; in the app it is far less.
-        #expect(time < .milliseconds(1000))
+    @Test func eachKeyPressCostsNoMoreForEachName() {
+        let names = (0..<1000).map { ("Weekly report number \($0) about sales in the north", "weekly-report-\($0)") }
+        let few = NameIndex(Array(names.prefix(125))), many = NameIndex(names)
+        func type(in index: NameIndex) { for q in ["s", "sa", "sal", "sale", "sales", "sales n", "sales no", "sales nor", "sales nort", "sales north"] { _ = index.find(q) } }
+        #expect(many.find("sales north").count > 1)
+        let short = fastest { type(in: few) }, long = fastest { type(in: many) }
+        // 8 times the names. A step that looks at every other name takes 64 times as long.
+        #expect(long < short * 24, "\(short) for 125 names, \(long) for 1000")
     }
 }

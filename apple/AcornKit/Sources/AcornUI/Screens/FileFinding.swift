@@ -126,15 +126,17 @@ enum FileKind: String, CaseIterable, Sendable {
 extension String {
     /// The ending of a file's name: "pdf".
     var fileExtension: String { (self as NSString).pathExtension.lowercased() }
+    /// Of a path in Files: "/reports" for "/reports/2026", "/" at the top.
+    var folderAbove: String {
+        let f = (self as NSString).deletingLastPathComponent
+        return f.isEmpty ? "/" : f
+    }
 }
 
 extension FileEntry {
     var fileExtension: String { name.fileExtension }
     /// The folder it is in: "/reports/2026".
-    var folder: String {
-        let f = (path as NSString).deletingLastPathComponent
-        return f.isEmpty ? "/" : f
-    }
+    var folder: String { path.folderAbove }
 }
 
 /// The search field with the filter and the order next to it.

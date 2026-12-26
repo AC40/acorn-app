@@ -30,14 +30,16 @@ struct FaultTests {
 
     /// The made-up server, with one path that is down, or answers late.
     nonisolated final class Uneven: HTTPTransport, @unchecked Sendable {
-        let path: String, isDown: Bool, refuses: Bool
+        let path: String, isDown: Bool, refuses: Bool, says: String?
         private let asked = AsyncStream<Void>.makeStream(), open = AsyncStream<Void>.makeStream()
-        init(_ path: String, isDown: Bool = false, refuses: Bool = false) { (self.path, self.isDown, self.refuses) = (path, isDown, refuses) }
+        init(_ path: String, isDown: Bool = false, refuses: Bool = false, says: String? = nil) { (self.path, self.isDown, self.refuses, self.says) = (path, isDown, refuses, says) }
 
         func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
             guard r.url!.path == path else { return try await FixtureTransport().send(r) }
             if isDown { throw URLError(.timedOut) }
-            let answer = refuses ? (Data(), HTTPURLResponse(url: r.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!) : try await FixtureTransport().send(r)
+            let answer = if refuses || says != nil {
+                (Data((says ?? "").utf8), HTTPURLResponse(url: r.url!, statusCode: refuses ? 409 : 200, httpVersion: nil, headerFields: nil)!)
+            } else { try await FixtureTransport().send(r) }
             asked.continuation.yield()
             for await _ in open.stream { break }
             return answer
@@ -80,12 +82,7 @@ struct FaultTests {
 
     /// Something else answers at the address: the chats of the last time stay.
     @Test func anAddressWithoutAcornIsAnError() async {
-        struct NothingHere: HTTPTransport {
-            func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-                (Data(), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
-            }
-        }
-        let store = AcornStore(account: Fixtures.account, transport: NothingHere())
+        let store = AcornStore(account: Fixtures.account, transport: ScriptedServer())
         var kept = 0
         store.onRefreshed = { kept += 1 }
         await store.refreshAll()
@@ -94,19 +91,16 @@ struct FaultTests {
     }
 
     /// A server that does not know one address, in its own words.
-    nonisolated private struct Without: HTTPTransport {
-        let path: String
-        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            guard r.url!.path == path else { return try await FixtureTransport().send(r) }
-            let body = #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#
-            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
-        }
+    private func server(without path: String) -> ScriptedServer {
+        let s = ScriptedServer(otherwise: FixtureTransport())
+        s.on("GET " + path, 404, #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#)
+        return s
     }
 
     /// It is said once, and all else is there.
     @Test(arguments: ["chat-list", "tasks", "skills", "pages", "groups", "apple", "turn-settings"])
     func aListTheServerDoesNotKnowIsAnError(_ list: String) async {
-        let store = AcornStore(account: Fixtures.account, transport: Without(path: "/api/" + list))
+        let store = AcornStore(account: Fixtures.account, transport: server(without: "/api/" + list))
         await store.refreshAll()
         #expect(store.lastError == .olderServer)
         #expect(store.hasLoaded && !store.bots.isEmpty && !store.approvals.isEmpty)
@@ -115,7 +109,7 @@ struct FaultTests {
 
     /// Server 0.2.0. The app asks for this by itself at every start, so nobody hears of it.
     @Test func aServerWithoutTheFeaturesListHasEveryFeature() async {
-        let store = AcornStore(account: Fixtures.account, transport: Without(path: "/api/features"))
+        let store = AcornStore(account: Fixtures.account, transport: server(without: "/api/features"))
         store.featureStates = nil
         await store.refreshAll()
         #expect(store.lastError == nil, "\(store.lastError?.message ?? "")")
@@ -133,7 +127,7 @@ struct FaultTests {
     /// A meeting stays in the list when the server does not know the address.
     @Test func whatTheServerDoesNotKnowIsNotGone() async throws {
         let meeting = MeetingFixtures.meeting("mtg_kitchen")
-        let meetings = AcornStore(account: Fixtures.account, transport: Without(path: "/api/meetings/" + meeting.id)).meetings
+        let meetings = AcornStore(account: Fixtures.account, transport: server(without: "/api/meetings/" + meeting.id)).meetings
         meetings.apply(.meetingUpdated(meeting))
         await #expect(throws: AcornError.olderServer) { try await meetings.open(meeting.id) }
         #expect(meetings.meetings.map(\.id) == [meeting.id])

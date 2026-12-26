@@ -18,11 +18,8 @@ struct SlackSetupSheet: View {
     @State private var manifestError: AcornError?
     @State private var createdId: String?
 
-    /// Pictures: the manifest is there, or the channel is made.
-    init(manifest: SlackManifest? = nil, createdId: String? = nil) {
-        _manifest = State(initialValue: manifest)
-        _createdId = State(initialValue: createdId)
-    }
+    /// Pictures: the channel is made.
+    init(createdId: String? = nil) { _createdId = State(initialValue: createdId) }
 
     var created: Channel? { createdId.flatMap { id in store.channels.first { $0.id == id } } }
     var usesVault: Bool { fromVault && !store.secrets.isEmpty }
@@ -31,8 +28,7 @@ struct SlackSetupSheet: View {
                                                 : Self.fits(botToken, "xoxb-") && Self.fits(appToken, "xapp-"))
     }
 
-    static func trimmed(_ token: String) -> String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
-    static func fits(_ token: String, _ start: String) -> Bool { trimmed(token).hasPrefix(start) && trimmed(token).count > start.count }
+    static func fits(_ token: String, _ start: String) -> Bool { token.trimmed.hasPrefix(start) && token.trimmed.count > start.count }
 
     var body: some View {
         SheetScaffold(String(localized: "Add Slack"), size: CGSize(width: 540, height: 680), cancelTitle: created == nil ? String(localized: "Cancel") : nil,
@@ -115,7 +111,7 @@ struct SlackSetupSheet: View {
         SecureField(title, text: token, prompt: Text(start + "…"))
             .autocorrectionDisabled()
             .accessibilityIdentifier("slack." + start)
-        if !Self.trimmed(token.wrappedValue).isEmpty, !Self.fits(token.wrappedValue, start) {
+        if !token.wrappedValue.trimmed.isEmpty, !Self.fits(token.wrappedValue, start) {
             Label("That is not this token. It starts with \(start)", systemImage: "exclamationmark.triangle")
                 .font(.acornCaption).foregroundStyle(AcornColor.rust)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +129,7 @@ struct SlackSetupSheet: View {
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
                     step("The app is connected to \(s.team). One step is left: link your own Slack account. The bot answers only you, so nobody else in the workspace can use it.")
-                    SlackLinkArea(channel: c, info: s).acornGroup()
+                    ChatLinkArea(channel: c, info: s).acornGroup()
                     if let message = c.status.message, c.status.state == .error {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .font(.acornCaption).foregroundStyle(AcornColor.rust)
@@ -151,18 +147,23 @@ struct SlackSetupSheet: View {
 
     private func loadManifest() async {
         guard !botId.isEmpty, created == nil else { return }
+        // The one there is belongs to another bot: its name would go into Slack.
+        manifest = nil
+        manifestError = nil
+        let asked = botId
         do {
-            manifest = try await store.api.slackManifest(botId: botId)
-            manifestError = nil
+            let answer = try await store.api.slackManifest(botId: asked)
+            // The user may have chosen another bot meanwhile, also after Try Again.
+            if asked == botId { manifest = answer }
         } catch {
-            if !Task.isCancelled { manifestError = AcornError.from(error) }
+            if !Task.isCancelled, asked == botId { manifestError = AcornError.from(error) }
         }
     }
 
     func connect() {
         guard canConnect else { return }
         let input = usesVault ? SlackInput(botTokenSecret: botSecret, appTokenSecret: appSecret)
-                              : SlackInput(botToken: Self.trimmed(botToken), appToken: Self.trimmed(appToken))
+                              : SlackInput(botToken: botToken.trimmed, appToken: appToken.trimmed)
         saving = true
         Task {
             do {
@@ -177,40 +178,15 @@ struct SlackSetupSheet: View {
     }
 }
 
-/// The one-time code that links a Slack account, or a button for a new one
-/// when there is none or when it has run out.
-struct SlackLinkArea: View {
-    var channel: Channel
-    var info: SlackInfo
-    @Environment(AcornStore.self) private var store
+/// The one-time code that links a Slack account.
+struct SlackLinkView: View {
+    var code: String
+    var expiresAt: Date?
+    var openUrl: String?
     @Environment(\.openURL) private var openURL
-    @State private var ranOut = false
-    @State private var busy = false
-    @State private var error: AcornError?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let code = info.linkCode, !ranOut {
-                codeView("link " + code).transition(.reveal)
-            } else {
-                SettingsRow(title: ranOut ? String(localized: "The code has run out") : info.user == nil ? String(localized: "No Slack account is linked") : String(localized: "Link another account"),
-                            subtitle: ranOut ? String(localized: "A code works for 30 minutes and only once.") : info.user == nil ? String(localized: "The bot answers only the linked account.") : String(localized: "It takes the place of the one that is linked now.")) {
-                    Button("New Code") { newCode() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
-                }
-            }
-            if let error { ErrorMessageView(error).groupRow(vertical: Space.m) }
-        }
-        .animation(Motion.expand, value: info.linkCode)
-        .task(id: info.linkExpiresAt) {
-            ranOut = false
-            guard let end = info.linkExpiresAt else { return }
-            let left = end.timeIntervalSinceNow
-            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
-            if !Task.isCancelled { ranOut = true }
-        }
-    }
-
-    private func codeView(_ message: String) -> some View {
+        let message = "link " + code
         VStack(alignment: .leading, spacing: 6) {
             Text("Send this message to the app in Slack")
                 .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
@@ -218,7 +194,7 @@ struct SlackLinkArea: View {
             Text(message).font(.acornMono).foregroundStyle(AcornColor.sky).textSelection(.enabled)
             FlowLayout(spacing: Space.s) {
                 CopyButton(text: message, title: String(localized: "Copy Message")).buttonStyle(.acornPrimary(small: true))
-                if let url = info.openUrl.flatMap(URL.init(string:)) {
+                if let url = openUrl.flatMap(URL.init(string:)) {
                     Button("Open in Slack") { openURL(url) }.buttonStyle(.acornSecondary(small: true))
                 }
             }
@@ -233,61 +209,7 @@ struct SlackLinkArea: View {
 
     private var hint: String {
         var s = String(localized: "The app is in Slack under Apps.")
-        if let end = info.linkExpiresAt { s += " " + String(localized: "The code works until \(end.formatted(date: .omitted, time: .shortened)), and only once.") }
+        if let expiresAt { s += " " + String(localized: "The code works until \(expiresAt.formatted(date: .omitted, time: .shortened)), and only once.") }
         return s
-    }
-
-    private func newCode() {
-        busy = true
-        Task {
-            do { try await store.newChannelLink(channel.id); error = nil } catch { self.error = AcornError.from(error) }
-            busy = false
-        }
-    }
-}
-
-/// The rows of a Slack channel in its card.
-struct SlackCardRows: View {
-    var channel: Channel
-    var info: SlackInfo
-    @Environment(AcornStore.self) private var store
-    @State private var error: AcornError?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let user = info.user {
-                RowDivider()
-                SettingsRow(icon: "person.crop.circle", iconTint: AcornColor.plum, title: String(localized: "Your Slack account"),
-                            subtitle: user.linkedAt.map { String(localized: "Linked \($0.formatted(.relative(presentation: .named)))")}) {
-                    Button("Unlink") { unlink(user) }.buttonStyle(.acornSecondary(small: true))
-                }
-            }
-            RowDivider()
-            SlackLinkArea(channel: channel, info: info)
-            if let error { ErrorMessageView(error).groupRow(vertical: Space.m) }
-            RowDivider()
-            toggle(String(localized: "Send notifications to Slack"), String(localized: "Bot notifications and routine results, while no Acorn app is online."), \.sendNotifications) { SlackInput(sendNotifications: $0) }
-            RowDivider()
-            toggle(String(localized: "Send approvals to Slack"), String(localized: "Also for work you started in the app. Approvals for messages from Slack always go there."), \.sendApprovals) { SlackInput(sendApprovals: $0) }
-            RowDivider()
-            toggle(String(localized: "Send answers from the app"), String(localized: "Also the bot's answers to what you write in the app."), \.mirrorAll) { SlackInput(mirrorAll: $0) }
-            RowDivider()
-            toggle(String(localized: "Notifications from all bots"), String(localized: "Not only from \(store.bot(channel.botId)?.name ?? String(localized: "this bot"))."), \.notifyAllBots) { SlackInput(notifyAllBots: $0) }
-        }
-    }
-
-    private func toggle(_ title: String, _ subtitle: String, _ key: KeyPath<SlackInfo, Bool>, input: @escaping (Bool) -> SlackInput) -> some View {
-        SettingsRow(title: title, subtitle: subtitle) {
-            Toggle(title, isOn: Binding(get: { info[keyPath: key] }, set: { v in
-                Task {
-                    do { try await store.saveChannel(id: channel.id, ChannelInput(slack: input(v))) } catch { self.error = AcornError.from(error) }
-                }
-            }))
-            .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-        }
-    }
-
-    private func unlink(_ user: LinkedChat) {
-        Task { do { try await store.unlinkChannelChat(channel.id, chatId: user.id) } catch { self.error = AcornError.from(error) } }
     }
 }

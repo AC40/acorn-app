@@ -22,15 +22,6 @@ struct SignInTests {
         }
     }
 
-    nonisolated struct Pairs: HTTPTransport {
-        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            guard r.url!.path == "/api/pair" else { return try await FixtureTransport().send(r) }
-            let info = String(decoding: try Fixtures.data("info"), as: UTF8.self)
-            let json = #"{"token":"new","device":{"id":"dev_new","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z"},"server":\#(info)}"#
-            return (Data(json.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
     @Test func aPairLinkFillsTheWayIn() {
         let app = AppModel(credentials: InMemoryCredentialStore([]), transport: FixtureTransport())
         #expect(app.isOnboarding)
@@ -82,7 +73,9 @@ struct SignInTests {
     @Test func unsentMessagesFollowTheNewSignIn() async throws {
         let server = URL(string: "http://\(UUID().uuidString.lowercased()).example:7777")!
         let old = ServerAccount(serverURL: server, token: "old", deviceId: "dev_old", serverName: "box")
-        let app = AppModel(credentials: InMemoryCredentialStore([old]), transport: Pairs())
+        let pairs = ScriptedServer(otherwise: FixtureTransport()), info = String(decoding: Fixtures.data("info"), as: UTF8.self)
+        pairs.on("POST /api/pair", 200, #"{"token":"new","device":{"id":"dev_new","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z"},"server":\#(info)}"#)
+        let app = AppModel(credentials: InMemoryCredentialStore([old]), transport: pairs)
         let folder = try #require(SnapshotCache.outboxDirectory(for: old))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("bytes".utf8).write(to: folder.appendingPathComponent("kept.txt"))
@@ -114,7 +107,7 @@ struct SignInTests {
         var closed = 0, fails = true
         func save() async throws {
             saver.save(then: { closed += 1 }) { if fails { throw AcornError(code: "x", message: "No.") } }
-            while saver.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+            try await until("the save has ended") { !saver.isSaving }
         }
         try await save()
         #expect(closed == 0 && saver.error?.message == "No.")
@@ -228,10 +221,10 @@ struct AgentSignInTests {
         #expect(server.calls.last == "DELETE /api/login-flows/f1")
     }
 
-    @Test func alsoOneTheServerWasStillStarting() async {
+    @Test func alsoOneTheServerWasStillStarting() async throws {
         let server = Server(), store = AcornStore(account: Fixtures.account, transport: server), signIn = AgentSignIn()
         async let started: Void = signIn.start(agent, method: nil, store)
-        while server.calls.isEmpty { await Task.yield() }
+        try await until("the server was asked") { !server.calls.isEmpty }
         #expect(signIn.isStarting)
         await signIn.close(store)
         #expect(server.calls.count == 1)

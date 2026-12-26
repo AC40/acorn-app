@@ -94,7 +94,7 @@ struct ApprovalEmailView: View {
             field(String(localized: "To"), $to)
             field(String(localized: "Cc"), $cc)
             if !original.bcc.isEmpty { field(String(localized: "Bcc"), $bcc) }
-            field(String(localized: "Subject"), $subject)
+            field(String(localized: "Subject"), $subject, isAddress: false)
             TextEditor(text: $text)
                 .font(.acornCallout)
                 .scrollContentBackground(.hidden)
@@ -109,19 +109,18 @@ struct ApprovalEmailView: View {
         .onChange(of: [to, cc, bcc, subject, text]) { store() }
     }
 
-    private func field(_ label: String, _ value: Binding<String>) -> some View {
-        let isSubject = label == String(localized: "Subject")
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+    private func field(_ label: String, _ value: Binding<String>, isAddress: Bool = true) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).frame(width: textScaled(48), alignment: .leading)
             TextField(label, text: value).textFieldStyle(.plain).font(.acornCallout)
                 .labelsHidden()
                 .padding(.horizontal, 8).padding(.vertical, 5)
                 .acornSurface(AcornColor.surface, radius: Radius.s)
                 #if os(iOS)
-                .keyboardType(isSubject ? .default : .emailAddress)
-                .textInputAutocapitalization(isSubject ? .sentences : .never)
+                .keyboardType(isAddress ? .emailAddress : .default)
+                .textInputAutocapitalization(isAddress ? .never : .sentences)
                 #endif
-                .autocorrectionDisabled(!isSubject)
+                .autocorrectionDisabled(isAddress)
                 .accessibilityLabel(label)
         }
     }

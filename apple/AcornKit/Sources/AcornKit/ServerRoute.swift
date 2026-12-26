@@ -31,6 +31,17 @@ public struct ServerAddresses: Codable, Hashable, Sendable {
 
 extension ServerAccount {
     public var allAddresses: [URL] { (addresses ?? ServerAddresses()).all(with: serverURL) }
+
+    /// This new sign-in with the addresses the user has added and removed in
+    /// an old one. A server with several addresses must prove itself, so one
+    /// that cannot do that starts with the address it was paired at.
+    public func keepingAddresses(of old: ServerAccount, transport: any HTTPTransport) async -> ServerAccount {
+        guard let known = old.addresses, !(known.added.isEmpty && known.removed.isEmpty),
+              (try? await ServerRoute(account: self, transport: transport).prove(serverURL)) != nil else { return self }
+        var new = self
+        new.addresses = ServerAddresses(added: known.added, removed: known.removed.filter { $0 != serverURL }, proves: true)
+        return new
+    }
 }
 
 /// Finds the address of a server that answers now.
@@ -86,7 +97,10 @@ public final class ServerRoute: @unchecked Sendable {
     /// - proven: where the server has just proven itself.
     public func update(_ a: ServerAddresses, proven: URL? = nil) {
         lock.withLock {
+            let isOther = a.all(with: serverURL) != addresses.all(with: serverURL)
             addresses = a
+            // A search in the old list may still find an address that was removed.
+            if isOther, search != nil { forgetLocked() }
             if let proven { good = proven }
             if let good, !a.all(with: serverURL).contains(good) { forgetLocked() }
         }
@@ -194,6 +208,8 @@ public final class ServerRoute: @unchecked Sendable {
         case 200:
             guard let a = try? JSONDecoder().decode(Answer.self, from: data), Self.isProof(a.proof, token: token, nonce: nonce) else { throw Self.stranger }
         case 401:
+            // Only Acorn says that a device is signed out; a sign-in page in front of something else says 401, too.
+            guard (try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: data)) != nil else { throw Self.stranger }
             throw AcornError.answer(status: 401, body: data)
         case 500...:
             throw AcornError.answer(status: answer.statusCode, body: data)
@@ -208,7 +224,7 @@ public final class ServerRoute: @unchecked Sendable {
         return HMAC<SHA256>.isValidAuthenticationCode(code, authenticating: Data("acorn-server-proof-v1\n\(nonce)".utf8), using: SymmetricKey(data: Data(hash.utf8)))
     }
 
-    private static func origin(_ u: URL) -> String {
+    fileprivate static func origin(_ u: URL) -> String {
         let scheme = u.scheme?.lowercased() ?? ""
         return "\(scheme)://\(u.host()?.lowercased() ?? ""):\(u.port ?? (scheme == "https" ? 443 : 80))"
     }
@@ -225,14 +241,14 @@ extension APIClient {
     /// through here before it is sent, because it carries the token.
     public func addressed(_ r: URLRequest) async throws -> URLRequest {
         guard let route else { return r }
-        return Self.moved(r, from: baseURL, to: try await route.resolved())
+        return try Self.moved(r, from: baseURL, to: await route.resolved())
     }
 
     /// For a player that starts at once: only an address that is known already.
     public func addressedNow(_ r: URLRequest) throws -> URLRequest {
         guard let route else { return r }
         guard let to = route.current else { throw AcornError.from(URLError(.notConnectedToInternet)) }
-        return Self.moved(r, from: baseURL, to: to)
+        return try Self.moved(r, from: baseURL, to: to)
     }
 
     /// Runs one request, and looks for another address when nobody answers.
@@ -244,9 +260,13 @@ extension APIClient {
         }
     }
 
-    static func moved(_ r: URLRequest, from: URL, to: URL) -> URLRequest {
-        guard from != to, let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: false), let target = URLComponents(url: to, resolvingAgainstBaseURL: false),
-              c.host == from.host(), c.port == from.port else { return r }
+    /// Throws for a request to anybody else: it carries the token.
+    static func moved(_ r: URLRequest, from: URL, to: URL) throws -> URLRequest {
+        guard let url = r.url, ServerRoute.origin(url) == ServerRoute.origin(from),
+              var c = URLComponents(url: url, resolvingAgainstBaseURL: false), let target = URLComponents(url: to, resolvingAgainstBaseURL: false) else {
+            throw AcornError.from(URLError(.badURL))
+        }
+        guard from != to else { return r }
         let old = trimmed(from), new = trimmed(to)
         c.scheme = target.scheme
         c.host = target.host

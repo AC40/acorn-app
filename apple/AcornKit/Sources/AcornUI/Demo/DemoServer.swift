@@ -25,7 +25,8 @@ import Foundation
     private var approvals: [ApprovalRequest]
     private var items: [String: [Item]] = [:]
     private var said: [String: Int] = [:]
-    private var talks: [String: Task<Void, Never>] = [:]
+    /// What bots say, by thread: the one that speaks first, then those that wait for it.
+    private var talks: [String: [Task<Void, Never>]] = [:]
     private let calendar: Calendar = {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = .current
@@ -103,7 +104,7 @@ import Foundation
             guard let bot = bots.first(where: { $0.threadId == parts[2] }) else { break }
             return try AcornJSON.encoder.encode(message(sent, to: bot))
         case ("POST", "threads", 4) where parts[3] == "cancel":
-            talks[parts[2]]?.cancel()
+            talks[parts[2]]?.forEach { $0.cancel() }
             return Data()
         case ("POST", "threads", 4) where parts[3] == "read":
             if let i = bots.firstIndex(where: { $0.threadId == parts[2] }), bots[i].unreadCount > 0 {
@@ -180,9 +181,12 @@ import Foundation
 
     /// A bot writes, word by word, after what it is saying already.
     private func say(_ text: String, by bot: Bot) {
-        let before = talks[bot.threadId], pace = pace
-        talks[bot.threadId] = Task { [weak self] in
+        let before = talks[bot.threadId]?.last, pace = pace
+        talks[bot.threadId, default: []].append(Task { [weak self] in
             await before?.value
+            defer { self?.talks[bot.threadId]?.removeFirst() }
+            // Stopped while it waited.
+            if Task.isCancelled { return }
             self?.set(.working, bot.id)
             try? await Task.sleep(for: pace.think)
             guard let self, !Task.isCancelled else { self?.set(nil, bot.id); return }
@@ -200,7 +204,7 @@ import Foundation
             put(item, news: item.text)
             emit(.itemUpdated(item))
             set(nil, bot.id)
-        }
+        })
     }
 
     /// Nil: what the bot does when nobody asks it something.

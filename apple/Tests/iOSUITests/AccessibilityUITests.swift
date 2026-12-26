@@ -6,21 +6,6 @@ import XCTest
 /// demo, so no server is needed. Command: see "Accessibility" in apple/README.md.
 @MainActor
 final class AccessibilityUITests: XCTestCase {
-    struct Known: Hashable {
-        /// The start of the screen's name; empty for every screen.
-        var screen: String
-        var rule: AccessibilityRules.Rule
-        /// Words of the element's label; empty for one without a label.
-        var label: String
-        var why: String
-    }
-
-    /// Faults that stay for now. The list may only get shorter: an entry that
-    /// nothing needs any more fails, too.
-    static let known: [Known] = []
-
-    private var used: Set<Known> = []
-
     private func demo(_ arguments: [String] = [], welcome: (XCUIApplication) throws -> Void = { _ in }) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--uitest-reset"] + arguments
@@ -102,17 +87,7 @@ final class AccessibilityUITests: XCTestCase {
         // The last animation of a page ends.
         Thread.sleep(forTimeInterval: 0.8)
         for f in AccessibilityRules.faults(in: try elements(of: app), touch: touch, width: width, isSymbol: { UIImage(systemName: $0) != nil }) {
-            if let k = Self.known.first(where: { screen.hasPrefix($0.screen) && $0.rule == f.rule && ($0.label.isEmpty ? f.element.label.isEmpty : f.element.label.contains($0.label)) }) {
-                used.insert(k)
-            } else {
-                XCTFail("\(screen): \(f)")
-            }
-        }
-    }
-
-    private func endOfList(large: Bool) {
-        for k in Self.known where k.screen.hasPrefix("large ") == large && !used.contains(k) {
-            XCTFail("“\(k.screen) \(k.rule.rawValue) \(k.label)” is good now. Take it off the list `known`.")
+            XCTFail("\(screen): \(f)")
         }
     }
 
@@ -126,7 +101,6 @@ final class AccessibilityUITests: XCTestCase {
                 return true
             }
         }
-        endOfList(large: false)
     }
 
     /// The area that `fingerSized`, `fingerMenu` and `typesWhenTapped` promise is really there.
@@ -158,6 +132,5 @@ final class AccessibilityUITests: XCTestCase {
     func testTheLargestTextFits() throws {
         let app = try demo(["-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue]) { try check($0, "large welcome", touch: nil, width: $0.frame.width) }
         try visit(app) { screen in try check(app, "large " + screen, touch: nil, width: app.frame.width) }
-        endOfList(large: true)
     }
 }

@@ -256,6 +256,53 @@ struct AgentRow: View {
     }
 }
 
+/// What the app says about one kind of provider.
+struct ProviderWords {
+    struct Address {
+        var title: String
+        var example: String
+    }
+
+    var add = String(localized: "Add Key")
+    var missing = String(localized: "No key (secret)", defaultValue: "No key")
+    /// In a menu; it asks first.
+    var remove = String(localized: "Remove Key…")
+    var removeNow = String(localized: "Remove Key (secret)", defaultValue: "Remove Key")
+    var afterRemoval = String(localized: "Bots cannot use its models until you add it again.")
+    var broken = String(localized: "Key not working")
+    var keyExample = "sk-…"
+    /// It is reached at an address that the user enters.
+    var address: Address?
+}
+
+extension ProviderKind {
+    var words: ProviderWords {
+        switch self {
+        case .anthropic, .openai, .openrouter, .google, .elevenlabs: ProviderWords()
+        case .openaiCompatible:
+            ProviderWords(remove: String(localized: "Remove Endpoint…"), removeNow: String(localized: "Remove Endpoint"),
+                          address: .init(title: String(localized: "Base URL"), example: "http://localhost:11434/v1"))
+        case .voiceServer:
+            ProviderWords(add: String(localized: "Add"), missing: String(localized: "No address"), remove: String(localized: "Remove Server…"),
+                          removeNow: String(localized: "Remove Server"), afterRemoval: String(localized: "Calls cannot use it until you add it again."),
+                          broken: String(localized: "Not working"), keyExample: String(localized: "Only if it asks for one"),
+                          address: .init(title: String(localized: "Address"), example: "http://localhost:8000/v1"))
+        }
+    }
+}
+
+extension ProviderInfo {
+    /// What is saved, and what it gives: "sk-…4f2a · 12 models". Nil: nothing is saved.
+    var status: String? {
+        guard configured else { return nil }
+        // The user's speech server is known by its address, others by the key.
+        let saved = (kind == .voiceServer ? baseUrl : keyHint) ?? String(localized: "Key saved")
+        if isVoice { return saved + " · " + (lastError == nil ? String(localized: "Voice mode ready") : kind.words.broken) }
+        if lastError != nil { return saved }
+        return saved + " · " + (models.count == 1 ? String(localized: "1 model") : String(localized: "\(models.count) models"))
+    }
+}
+
 struct ProviderRow: View {
     var name: String
     var kind: ProviderKind
@@ -266,33 +313,27 @@ struct ProviderRow: View {
     @State private var error: AcornError?
 
     /// A custom endpoint goes away entirely; a built-in provider loses its key.
-    private var removeTitle: String { kind == .openaiCompatible ? String(localized: "Remove Endpoint…") : kind == .voiceServer ? String(localized: "Remove Server…") : String(localized: "Remove Key…") }
-    /// The user's speech server is known by its address, others by the key.
-    private var saved: String { (kind == .voiceServer ? provider?.baseUrl : provider?.keyHint) ?? String(localized: "Key saved") }
+    private var canRemove: Bool { provider.map { $0.configured || kind == .openaiCompatible } ?? false }
 
     var body: some View {
+        let words = kind.words
         Button(action: edit) {
             HStack(spacing: 12) {
                 BrainSourceIcon(brain: .api(provider?.id ?? kind.rawValue), size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                    if let p = provider, p.configured, p.lastError != nil, !p.isVoice {
-                        Text(saved).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                    } else if let p = provider, p.configured {
-                        Text("\(saved) · \(p.isVoice ? (p.lastError == nil ? String(localized: "Voice mode ready") : kind == .voiceServer ? String(localized: "Not working") : String(localized: "Key not working")) : p.models.count == 1 ? String(localized: "1 model") : String(localized: "\(p.models.count) models"))").font(.acornCaption).foregroundStyle(AcornColor.moss)
-                    } else {
-                        Text(kind == .voiceServer ? String(localized: "No address") : String(localized: "No key (secret)", defaultValue: "No key")).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                    }
+                    Text(provider?.status ?? words.missing).font(.acornCaption)
+                        .foregroundStyle(provider?.configured != true ? AcornColor.inkTertiary : provider?.lastError == nil ? AcornColor.moss : AcornColor.inkSecondary)
                     if let e = provider?.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
                 }
                 Spacer()
-                Text(provider?.configured == true ? "Change" : kind == .voiceServer ? "Add" : "Add Key").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
-                if let p = provider, p.configured || kind == .openaiCompatible {
+                Text(provider?.configured == true ? String(localized: "Change") : words.add).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
+                if canRemove {
                     Menu {
-                        Button(removeTitle, systemImage: "trash", role: .destructive) { confirmRemove = true }
+                        Button(words.remove, systemImage: "trash", role: .destructive) { confirmRemove = true }
                     } label: { Image(systemName: "ellipsis") }
                         .menuStyle(.button).buttonStyle(.acornIcon()).menuIndicator(.hidden).fixedSize().fingerMenu()
-                        .accessibilityLabel("More for \(p.name)")
+                        .accessibilityLabel("More for \(name)")
                 }
             }
             .groupRow(vertical: 10)
@@ -300,17 +341,17 @@ struct ProviderRow: View {
         }
         .buttonStyle(.acornRow)
         .contextMenu {
-            if let p = provider, p.configured || kind == .openaiCompatible {
-                Button(removeTitle, systemImage: "trash", role: .destructive) { confirmRemove = true }
+            if canRemove {
+                Button(words.remove, systemImage: "trash", role: .destructive) { confirmRemove = true }
             }
         }
-        .confirmationDialog(kind == .openaiCompatible || kind == .voiceServer ? "Remove \(name)?" : "Remove the \(name) key?", isPresented: $confirmRemove, titleVisibility: .visible) {
+        .confirmationDialog(words.address != nil ? "Remove \(name)?" : "Remove the \(name) key?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 guard let id = provider?.id else { return }
                 Task { do { try await store.deleteProvider(id) } catch { self.error = AcornError.from(error) } }
             }
         } message: {
-            Text(kind == .voiceServer ? "Calls cannot use it until you add it again." : "Bots cannot use its models until you add it again.")
+            Text(words.afterRemoval)
         }
         .overlay(alignment: .bottom) {
             if let error { ErrorMessageView(error).groupRow(vertical: 0).padding(.bottom, 4) }
@@ -330,17 +371,24 @@ struct ProviderKeySheet: View {
     @State private var name = ""
     @State private var saving = false
     @State private var error: AcornError?
-    private var hasAddress: Bool { kind == .openaiCompatible || kind == .voiceServer }
+    private var isComplete: Bool {
+        switch kind {
+        case .voiceServer: !baseUrl.isEmpty
+        case .openaiCompatible: true
+        case .anthropic, .openai, .openrouter, .google, .elevenlabs: !key.isEmpty || existing != nil
+        }
+    }
 
     var body: some View {
+        let words = kind.words
         SheetScaffold(existing?.name ?? (kind == .openaiCompatible ? String(localized: "Custom Endpoint") : BrainNames.prettify(id)),
-                      size: CGSize(width: 480, height: hasAddress ? 520 : 380),
-                      confirm: SheetConfirm(String(localized: "Save"), disabled: saving || (kind == .voiceServer ? baseUrl.isEmpty : key.isEmpty && existing == nil && kind != .openaiCompatible), action: save)) {
+                      size: CGSize(width: 480, height: words.address != nil ? 520 : 380),
+                      confirm: SheetConfirm(String(localized: "Save"), disabled: saving || !isComplete, action: save)) {
             Form {
-                if hasAddress {
+                if let address = words.address {
                     Section {
                         if kind == .openaiCompatible { TextField("Name", text: $name, prompt: Text("Local Ollama")) }
-                        TextField(kind == .voiceServer ? "Address" : "Base URL", text: $baseUrl, prompt: Text(kind == .voiceServer ? "http://localhost:8000/v1" : "http://localhost:11434/v1"))
+                        TextField(address.title, text: $baseUrl, prompt: Text(address.example))
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never).keyboardType(.URL)
@@ -348,7 +396,7 @@ struct ProviderKeySheet: View {
                     }
                 }
                 Section {
-                    SecureField("API key", text: $key, prompt: Text(existing?.keyHint.map { String(localized: "Leave empty to keep \($0)") } ?? (kind == .voiceServer ? String(localized: "Only if it asks for one") : "sk-…")))
+                    SecureField("API key", text: $key, prompt: Text(existing?.keyHint.map { String(localized: "Leave empty to keep \($0)") } ?? words.keyExample))
                         .font(.acornMono)
                 } footer: {
                     Text(help)
@@ -356,7 +404,7 @@ struct ProviderKeySheet: View {
                 if let error { Section { ErrorMessageView(error) } }
                 if existing != nil {
                     Section {
-                        Button(kind == .openaiCompatible ? String(localized: "Remove Endpoint") : kind == .voiceServer ? String(localized: "Remove Server") : String(localized: "Remove Key (secret)", defaultValue: "Remove Key"), role: .destructive) {
+                        Button(words.removeNow, role: .destructive) {
                             Task { do { try await store.deleteProvider(id); dismiss() } catch { self.error = AcornError.from(error) } }
                         }
                         .tint(AcornColor.rust)

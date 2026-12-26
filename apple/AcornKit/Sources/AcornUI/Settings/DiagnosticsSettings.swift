@@ -102,7 +102,7 @@ struct DiagnosticsSheet: View {
                     Text("This is all of it. Read it first: an error of another program can hold a word that Acorn does not know.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Copy") { Clipboard.copy(text); Haptics.success() }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Copy the diagnostics")
+                    CopyButton(text: text, title: String(localized: "Copy")).buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Copy the diagnostics")
                 }
                 if let error { ErrorMessageView(error) }
                 // Line by line: one text of this length is too tall to be drawn on an iPhone.

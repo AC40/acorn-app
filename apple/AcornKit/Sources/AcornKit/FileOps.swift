@@ -30,23 +30,9 @@ extension APIClient {
     }
 
     /// Files and folders as one zip, written to `file` (what is there is
-    /// replaced). It never is in memory as a whole.
+    /// replaced).
     public func downloadZip(root: FileRoot, paths: [String], to file: URL) async throws {
-        var req = try makeRequest(.get, "/api/files/zip", query: [.init(name: "root", value: root.queryValue)] + paths.map { .init(name: "path", value: $0) })
-        try await download(&req, to: file)
-    }
-
-    /// Writes the answer to a file, which replaces what is there.
-    func download(_ req: inout URLRequest, to file: URL) async throws {
-        try needsServer()
-        req.setValue("*/*", forHTTPHeaderField: "Accept")
-        req.timeoutInterval = 3600
-        do {
-            let (temp, response) = try await URLSession.shared.download(for: req)
-            defer { try? FileManager.default.removeItem(at: temp) }
-            try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
-            try? FileManager.default.removeItem(at: file)
-            try FileManager.default.moveItem(at: temp, to: file)
-        } catch { throw AcornError.from(error) }
+        let req = try makeRequest(.get, "/api/files/zip", query: [.init(name: "root", value: root.queryValue)] + paths.map { .init(name: "path", value: $0) })
+        try await download(req) { _ in file }
     }
 }

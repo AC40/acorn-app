@@ -12,9 +12,8 @@ extension APIClient {
     public func deleteBackup(_ id: String) async throws -> BackupOverview { try await request(.delete, "/api/backups/\(Self.esc(id))") }
     public func unlockBackup(_ id: String, password: String) async throws -> Backup {
         struct Body: Encodable { var password: String }
-        var req = try makeRequest(.post, "/api/backups/\(Self.esc(id))/unlock", body: AcornJSON.encoder.encode(Body(password: password)))
-        req.timeoutInterval = 3600 // the whole file is read
-        do { return try AcornJSON.decoder.decode(Backup.self, from: await raw(req)) } catch { throw AcornError.from(error) }
+        // The whole file is read.
+        return try await request(.post, "/api/backups/\(Self.esc(id))/unlock", body: Body(password: password), timeout: 3600)
     }
     /// Replaces everything on the server; the server makes a safety copy first.
     public func restoreBackup(_ id: String) async throws -> BackupOverview {
@@ -26,25 +25,14 @@ extension APIClient {
     /// Saves a backup in a file next to `folder`'s other files. With a
     /// password it is encrypted on the way. `size` is about what comes.
     public func downloadBackup(_ backup: Backup, password: String, to folder: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
-        try needsServer()
         struct Body: Encodable { var password: String }
-        var req = try makeRequest(.post, "/api/backups/\(Self.esc(backup.id))/download", body: AcornJSON.encoder.encode(Body(password: password)))
-        req.timeoutInterval = 3600
+        let req = try makeRequest(.post, "/api/backups/\(Self.esc(backup.id))/download", body: AcornJSON.encoder.encode(Body(password: password)))
         let size = Double(max(backup.size, 1))
         let watcher = DownloadWatcher { bytes in Task { @MainActor in progress(min(1, Double(bytes) / size)) } }
-        do {
-            let (temp, response) = try await URLSession.shared.download(for: addressed(req), delegate: watcher)
-            defer { try? FileManager.default.removeItem(at: temp) }
-            try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
-            let name = "Acorn \(backup.id).acornbackup"
-            let out = folder.appendingPathComponent(name)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: out)
-            try FileManager.default.moveItem(at: temp, to: out)
-            // It holds secrets: nobody else on this device reads it.
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: out.path)
-            return out
-        } catch { throw AcornError.from(error) }
+        let file = try await download(req, watcher: watcher) { _ in folder.appendingPathComponent("Acorn \(backup.id).acornbackup") }
+        // It holds secrets: nobody else on this device reads it.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        return file
     }
 
     /// Sends a backup file to the server; it is not put back yet.
@@ -57,7 +45,7 @@ extension APIClient {
         do {
             let (data, response) = try await files.upload(addressed(req), file: file) { part in Task { @MainActor in progress(part) } }
             guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
-            return try AcornJSON.decoder.decode(Backup.self, from: data)
+            return try Self.read(data)
         } catch { throw AcornError.from(error) }
     }
 
@@ -86,18 +74,6 @@ extension APIClient {
             .init(name: "root", value: root.queryValue), .init(name: "q", value: text), .init(name: "contents", value: contents ? "true" : "false"),
             .init(name: "path", value: path), .init(name: "limit", value: String(limit)),
         ])
-    }
-}
-
-/// Tells how many bytes of a download came. The async `download` does not
-/// call the delegate methods of a download, so this looks at its task.
-private final class DownloadWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let tell: @Sendable (Int64) -> Void
-    private var observation: NSKeyValueObservation?
-    init(_ tell: @escaping @Sendable (Int64) -> Void) { self.tell = tell }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        observation = task.observe(\.countOfBytesReceived) { [tell] task, _ in tell(task.countOfBytesReceived) }
     }
 }
 

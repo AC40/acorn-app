@@ -23,7 +23,6 @@ public struct RemoteCalendar: Codable, Hashable, Identifiable, Sendable {
     /// "#RRGGBB"
     public var color: String?
     public var readOnly: Bool?
-    public var shared: Bool?
 }
 
 public struct CalendarAccount: Codable, Hashable, Identifiable, Sendable {
@@ -93,14 +92,17 @@ public struct CalendarAccountInput: Codable, Hashable, Sendable {
 }
 
 extension APIClient {
+    /// The server asks the calendar service several times before it answers.
+    private static let serviceTimeout: TimeInterval = 90
+
     public func calendars() async throws -> CalendarOverview { try await request(.get, "/api/calendars") }
 
     public func addCalendarAccount(_ input: CalendarAccountInput) async throws -> CalendarAccount {
-        try await request(.post, "/api/calendars/accounts", body: input)
+        try await request(.post, "/api/calendars/accounts", body: input, timeout: Self.serviceTimeout)
     }
 
     public func updateCalendarAccount(_ id: String, _ input: CalendarAccountInput) async throws -> CalendarAccount {
-        try await request(.patch, "/api/calendars/accounts/\(Self.esc(id))", body: input)
+        try await request(.patch, "/api/calendars/accounts/\(Self.esc(id))", body: input, timeout: Self.serviceTimeout)
     }
 
     public func deleteCalendarAccount(_ id: String) async throws -> CalendarOverview {
@@ -108,12 +110,15 @@ extension APIClient {
     }
 
     public func checkCalendarAccount(_ id: String) async throws -> CalendarAccount {
-        try await request(.post, "/api/calendars/accounts/\(Self.esc(id))/check", body: Empty())
+        try await request(.post, "/api/calendars/accounts/\(Self.esc(id))/check", body: Empty(), timeout: Self.serviceTimeout)
     }
 }
 
 extension AcornStore {
     public func refreshCalendars() async { await refresh({ try await self.api.calendars() }) { self.calendarAccounts = $0 } }
+
+    /// For a page that cannot go on without them, and says why itself.
+    public func loadCalendars() async throws { try await readList({ try await self.api.calendars() }) { self.calendarAccounts = $0 } }
 
     private func take(_ a: CalendarAccount) {
         guard var o = calendarAccounts else { return }
@@ -131,7 +136,9 @@ extension AcornStore {
 
     /// Lets a bot use an account, or takes it away.
     func setCalendarAccount(_ id: String, bot: String, on: Bool) async throws {
-        guard let a = calendarAccounts?.account(id) else { return }
+        guard let a = calendarAccounts?.account(id) else {
+            throw AcornError(code: "not_found", message: String(localized: "Acorn doesn't have this calendar account."), hint: String(localized: "Open the calendar accounts again."))
+        }
         try await updateCalendarAccount(id, CalendarAccountInput(botIds: a.botIds.filter { $0 != bot } + (on ? [bot] : [])))
     }
 }

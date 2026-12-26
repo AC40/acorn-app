@@ -85,9 +85,7 @@ struct MailMicrosoftSheet: View {
     private static let page = URL(string: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade")!
 
     private var redirect: String { store.mail?.microsoft?.redirect ?? "http://localhost/oauth/callback" }
-    private var trimmed: String { clientId.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var trimmedTenant: String { tenant.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var changed: Bool { trimmed != (store.mail?.microsoft?.clientId ?? "") || trimmedTenant != (store.mail?.microsoft?.tenant ?? "") }
+    private var changed: Bool { clientId.trimmed != (store.mail?.microsoft?.clientId ?? "") || tenant.trimmed != (store.mail?.microsoft?.tenant ?? "") }
 
     var body: some View {
         SheetScaffold(String(localized: "Sign-in at Microsoft"), size: CGSize(width: 520, height: 560),
@@ -143,7 +141,7 @@ struct MailMicrosoftSheet: View {
         saving = true
         Task {
             do {
-                try await store.setMailSettings(microsoftClientId: trimmed, microsoftTenant: trimmedTenant)
+                try await store.setMailSettings(microsoftClientId: clientId.trimmed, microsoftTenant: tenant.trimmed)
                 Haptics.success()
                 dismiss()
             } catch {

@@ -177,9 +177,7 @@ struct Composer: View {
         .onChange(of: model.current) { model.keepDraft() }
         .onChange(of: model.edit?.item.id) { model.keepDraft() }
         .onAppear { model.takeDraft() }
-        #if os(macOS)
-        .onChange(of: isMain, initial: true) { takeKeys() }
-        #endif
+        .onChange(of: isMain, initial: true) { answerApp() }
         .onChange(of: focus.draft.editUnsent) { _, id in
             guard let id else { return }
             focus.draft.editUnsent = nil
@@ -214,9 +212,7 @@ struct Composer: View {
 
     /// The chat is on screen again.
     private func cameBack() {
-        #if os(macOS)
-        takeKeys()
-        #endif
+        answerApp()
         model.takeLastDraft()
         takeQuote()
         takeStart()
@@ -242,20 +238,20 @@ struct Composer: View {
         focus.draft.quote(q.quote)
     }
 
-    #if os(macOS)
-    /// Esc and ⌘Return pressed outside the field belong to the message field
-    /// that takes the commands: the chat's, or an open task's.
-    private func takeKeys() {
+    /// What the app asks the message field that takes its commands: the chat's,
+    /// or an open task's. On the Mac also Esc and ⌘Return pressed outside of it.
+    private func answerApp() {
         guard takesCommands else { return }
-        app.composerEscape = { [weak model] in model?.escape() ?? false }
         app.composerHasDraft = { [weak model] in model?.hasDraft ?? false }
+        #if os(macOS)
+        app.composerEscape = { [weak model] in model?.escape() ?? false }
         app.composerSendFromComment = { [weak model] in
             guard let model, model.focus.draft.isCommenting else { return false }
             model.send()
             return true
         }
+        #endif
     }
-    #endif
 
     /// Loading ahead, and what opens over the thread.
     private func dialogs(_ content: some View) -> some View {

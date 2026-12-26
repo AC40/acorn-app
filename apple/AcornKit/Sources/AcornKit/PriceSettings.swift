@@ -17,6 +17,6 @@ extension AcornStore {
     public func priceSettings() async throws -> PriceSettings { try await api.request(.get, "/api/usage/prices") }
 
     public func savePriceSettings(_ s: PriceSettings) async throws -> PriceSettings {
-        do { return try await api.request(.put, "/api/usage/prices", body: s) } catch { throw AcornError.from(error) }
+        try await api.request(.put, "/api/usage/prices", body: s)
     }
 }

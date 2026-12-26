@@ -86,7 +86,6 @@ public struct BotImport: Codable, Hashable, Identifiable, Sendable {
         public var id: String?
         /// The file names it. Not so: it is open to every bot here.
         @Lenient public var asked: Bool
-        @Lenient public var everyBot: Bool
     }
     public struct Page: Codable, Hashable, Identifiable, Sendable {
         public var name: String
@@ -144,12 +143,8 @@ public enum BotFile {
 
     /// Not on the main thread.
     public static func data(of url: URL) throws -> Data {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= maxBytes else {
-            throw AcornError(code: "too_large", message: String(localized: "This file is too large for a bot."), hint: String(localized: "Ask for a file with fewer skills or pages."))
-        }
-        return try Data(contentsOf: url)
+        try PickedFile.data(of: url, atMost: maxBytes, tooLarge: AcornError(code: "too_large", message: String(localized: "This file is too large for a bot."),
+                                                                            hint: String(localized: "Ask for a file with fewer skills or pages.")))
     }
 }
 
@@ -176,11 +171,8 @@ extension APIClient {
         try await raw(makeRequest(.post, "/api/bots/\(Self.esc(id))/share", body: AcornJSON.encoder.encode(choice)))
     }
     public func openBotFile(_ data: Data) async throws -> BotImport {
-        var request = try makeRequest(.post, "/api/bot-imports", body: data, contentType: "application/vnd.acorn.bot+zip")
         // 60 MB over a phone's connection.
-        request.timeoutInterval = 150
-        let answer = try await raw(request)
-        do { return try AcornJSON.decoder.decode(BotImport.self, from: answer) } catch { throw AcornError.from(error) }
+        try await request(.post, "/api/bot-imports", data: data, contentType: "application/vnd.acorn.bot+zip", timeout: 150)
     }
     public func botFilePage(_ id: String, name: String) async throws -> String {
         struct Text: Decodable { var text: String }

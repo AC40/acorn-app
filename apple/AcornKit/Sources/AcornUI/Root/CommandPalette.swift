@@ -195,6 +195,7 @@ struct CommandPalette: View {
                             } else if items.isEmpty {
                                 Text(emptyText).font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).padding(20)
                             }
+                            if let cut = search.groups.first(where: \.isCut) { SearchCutNote(count: cut.rows.count).padding(10) }
                             if search.isOffline { SearchOfflineNote().padding(10) }
                         }
                         .padding(6)

@@ -25,9 +25,6 @@ struct TalkToBotIntent: AppIntent {
 
     static var parameterSummary: some ParameterSummary { Summary("Talk to \(\.$target)") }
 
-    init() {}
-    init(_ bot: BotEntity) { target = bot }
-
     @MainActor func perform() async throws -> some IntentResult {
         ControlDoor.open?(.talk(bot: target.id))
         return .result()
@@ -43,9 +40,6 @@ struct WriteToBotIntent: AppIntent {
     @Parameter(title: "Bot", requestValueDialog: "Which bot?", optionsProvider: SingleBots()) var target: BotEntity
 
     static var parameterSummary: some ParameterSummary { Summary("Write to \(\.$target)") }
-
-    init() {}
-    init(_ bot: BotEntity) { target = bot }
 
     @MainActor func perform() async throws -> some IntentResult {
         ControlDoor.open?(.ask(bot: target.id))

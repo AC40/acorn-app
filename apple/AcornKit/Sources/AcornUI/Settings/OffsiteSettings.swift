@@ -157,34 +157,33 @@ struct OffsiteSetupSheet: View {
     @State private var region = ""
     @State private var bucket = ""
     @State private var accessKey = ""
-    @State private var password = ""
-    @State private var again = ""
+    @State private var password = NewPassword()
     @State private var changesPassword = false
     @State private var working = false
     @State private var works = false
+    @State private var leaving: Leaving?
     @State private var error: AcornError?
+
+    /// Steps that wait for a yes: they cost the sign-in of the place in use.
+    private struct Leaving {
+        var warning: String
+        var steps: () async throws -> Void
+    }
 
     /// As it is now on the server: the key and the fingerprint come with the steps.
     private var now: OffsiteStatus { store.backups?.offsite ?? status }
     private var asksPassword: Bool { !now.hasPassword || changesPassword }
-    /// A saved sign-in stays with the place it was typed in for.
-    private var samePlace: Bool {
-        now.kind == kind && now.host == trim(host) && now.port == Int(port) && now.user == trim(user) && now.accessKey == trim(accessKey) && endpointIsSame
-    }
-    private var endpointIsSame: Bool {
-        let e = trim(endpoint)
-        return now.endpoint == e || now.endpoint == "https://" + e
-    }
-    private var hasLogin: Bool { !login.isEmpty || (now.hasLogin && samePlace) }
+    private var hasSavedLogin: Bool { now.hasLogin && now.keepsLogin(with: place) }
+    private var hasLogin: Bool { !login.isEmpty || hasSavedLogin }
 
     private var ready: Bool {
-        guard !working, !asksPassword || (password.count >= 8 && password == again) else { return false }
+        guard !working, !asksPassword || password.isReady else { return false }
         return switch kind {
         case .sftp: hasServer && (signIn == .key ? now.publicKey != nil : hasLogin)
-        case .s3: !trim(endpoint).isEmpty && !trim(bucket).isEmpty && !trim(accessKey).isEmpty && hasLogin
+        case .s3: !endpoint.trimmed.isEmpty && !bucket.trimmed.isEmpty && !accessKey.trimmed.isEmpty && hasLogin
         }
     }
-    private var hasServer: Bool { !trim(host).isEmpty && !trim(user).isEmpty && Int(port) != nil }
+    private var hasServer: Bool { !host.trimmed.isEmpty && !user.trimmed.isEmpty && Int(port.trimmed) != nil }
 
     var body: some View {
         SheetScaffold(String(localized: "Copy to Another Place"), size: CGSize(width: 540, height: 620), cancelTitle: works ? nil : String(localized: "Cancel"),
@@ -193,12 +192,16 @@ struct OffsiteSetupSheet: View {
         }
         .interactiveDismissDisabled(working)
         .onAppear(perform: fill)
+        .alert("Leave \(now.place)?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), presenting: leaving) { l in
+            Button("Continue", role: .destructive) { work(l.steps) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.warning) }
     }
 
     private var form: some View {
         Form {
             Section {
-                SegmentedChoice(String(localized: "Kind"), selection: $kind, options: OffsiteStatus.Kind.allCases, showsTitle: true) { $0 == .sftp ? "SFTP" : "S3 storage" }
+                SegmentedChoice(String(localized: "Kind"), selection: $kind, options: OffsiteStatus.Kind.allCases, showsTitle: true) { $0 == .sftp ? "SFTP" : String(localized: "S3 storage") }
             } footer: {
                 Text(kind == .sftp ? "Any computer you reach over SSH: a NAS, another server, a storage box." : "Amazon S3 and storage that works like it, such as Backblaze B2, Cloudflare R2 or MinIO.")
                     .fixedSize(horizontal: false, vertical: true)
@@ -221,11 +224,11 @@ struct OffsiteSetupSheet: View {
         Section {
             SegmentedChoice(String(localized: "Sign in with"), selection: $signIn, options: OffsiteStatus.SignIn.allCases, showsTitle: true) { $0 == .password ? String(localized: "A password") : String(localized: "A key") }
             if signIn == .password {
-                SecureField("Password of the user", text: $login, prompt: Text(now.hasLogin && samePlace ? "Saved" : "Password")).accessibilityIdentifier("offsite.login")
+                SecureField("Password of the user", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Password")).accessibilityIdentifier("offsite.login")
             } else if let line = now.publicKey {
                 Text(line).font(.acornMono).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Public key of this server")
-                Button("Copy Key") { Clipboard.copy(line); Haptics.success() }.buttonStyle(.acornSecondary(small: true))
+                CopyButton(text: line, title: String(localized: "Copy Key")).buttonStyle(.acornSecondary(small: true))
             } else {
                 Button("Make a Key") { makeKey() }.buttonStyle(.acornSecondary(small: true)).disabled(!hasServer || working).accessibilityIdentifier("offsite.key")
             }
@@ -243,7 +246,7 @@ struct OffsiteSetupSheet: View {
             TextField("Bucket", text: $bucket, prompt: Text("my-backups")).codeEntry().accessibilityIdentifier("offsite.bucket")
             TextField("Folder", text: $folder, prompt: Text("acorn-backups")).codeEntry()
             TextField("Access key", text: $accessKey, prompt: Text("Key ID")).codeEntry()
-            SecureField("Secret key", text: $login, prompt: Text(now.hasLogin && samePlace ? "Saved" : "Secret key"))
+            SecureField("Secret key", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Secret key"))
         } header: { Text("Storage") } footer: {
             Text("The key needs to read, write, list and delete in this bucket. Use one that can do nothing else. Your storage provider may charge for space and traffic.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -253,27 +256,21 @@ struct OffsiteSetupSheet: View {
     private var lock: some View {
         Section {
             if asksPassword {
-                SecureField("Password", text: $password).textContentType(.newPassword).accessibilityIdentifier("offsite.password")
-                SecureField("Again", text: $again).textContentType(.newPassword).accessibilityIdentifier("offsite.password.again")
+                NewPasswordFields(password: $password, identifier: "offsite.password")
             } else {
                 LabeledContent("Password") {
                     Button("Change…") { withAnimation(Motion.standard) { changesPassword = true } }.buttonStyle(.acornSecondary(small: true))
                 }
             }
         } header: { Text("Lock the copies") } footer: {
-            Text(note).foregroundStyle(hint.isEmpty ? AcornColor.inkSecondary : AcornColor.rust).fixedSize(horizontal: false, vertical: true)
+            Text(note).foregroundStyle(passwordProblem == nil ? AcornColor.inkSecondary : AcornColor.rust).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var hint: String {
-        guard asksPassword else { return "" }
-        if !password.isEmpty, password.count < 8 { return String(localized: "Use at least 8 characters.") }
-        if !again.isEmpty, again != password { return String(localized: "The two passwords are not the same.") }
-        return ""
-    }
+    private var passwordProblem: String? { asksPassword ? password.problem : nil }
 
     private var note: String {
-        if !hint.isEmpty { return hint }
+        if let passwordProblem { return passwordProblem }
         if !asksPassword { return String(localized: "Older copies keep the password they were made with.") }
         return String(localized: "Write it down outside of this server. If the server is gone, you need it to open the copies, and nobody can find it again. To restore copies of an earlier server, enter the password you used there.")
     }
@@ -299,8 +296,6 @@ struct OffsiteSetupSheet: View {
         }
     }
 
-    private func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     private func fill() {
         kind = status.kind
         host = status.host
@@ -314,41 +309,44 @@ struct OffsiteSetupSheet: View {
         accessKey = status.accessKey
     }
 
-    private var patch: OffsitePatch {
+    /// What the form says about the place.
+    private var place: OffsitePatch {
         var p = OffsitePatch()
         p.kind = kind
-        p.folder = trim(folder)
+        p.folder = folder.trimmed
         if kind == .sftp {
-            p.host = trim(host)
-            p.port = Int(port)
-            p.user = trim(user)
+            p.host = host.trimmed
+            p.port = Int(port.trimmed)
+            p.user = user.trimmed
             p.signIn = signIn
         } else {
-            p.endpoint = trim(endpoint)
-            p.region = trim(region)
-            p.bucket = trim(bucket)
-            p.accessKey = trim(accessKey)
+            p.endpoint = endpoint.trimmed
+            p.region = region.trimmed
+            p.bucket = bucket.trimmed
+            p.accessKey = accessKey.trimmed
         }
         if !login.isEmpty, kind == .s3 || signIn == .password { p.login = login }
-        if asksPassword, !password.isEmpty { p.password = password }
         return p
     }
 
     private func makeKey() {
-        var p = patch
-        p.password = nil // typed in, perhaps not to the end
-        work { store.setBackups(try await store.api.saveOffsite(p)) }
+        let old = now
+        ask(old.losesLogin(with: old.keyPatch) ? String(localized: "To make a key, the server forgets the sign-in for \(old.place). The copies are off until the new place works or you enter the sign-in again.") : nil) { try await store.makeOffsiteKey(from: old, form: place) }
     }
 
     private func save() {
         guard ready else { return }
-        work {
-            store.setBackups(try await store.api.saveOffsite(patch))
-            store.setBackups(try await store.api.testOffsite())
-            store.setBackups(try await store.api.saveOffsite(OffsitePatch(on: true)))
+        let old = now
+        ask(old.losesLogin(with: place) ? String(localized: "The server forgets the sign-in for \(old.place). If the new place does not work, you have to enter it again.") : nil) {
+            try await store.moveOffsite(from: old, to: place, password: asksPassword ? password.text : nil)
             Haptics.success()
             withAnimation(Motion.page) { works = true }
         }
+    }
+
+    /// Does the steps, after a yes when they cost the saved sign-in.
+    private func ask(_ warning: String?, _ steps: @escaping () async throws -> Void) {
+        if let warning { leaving = Leaving(warning: warning, steps: steps) } else { work(steps) }
     }
 
     private func work(_ steps: @escaping () async throws -> Void) {
@@ -367,6 +365,9 @@ struct OffsiteCopiesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var copies: [OffsiteCopy]?
     @State private var error: AcornError?
+    /// The copy that the server is asked for.
+    @State private var getting: String?
+    @State private var failed: (name: String, error: AcornError)?
 
     init(copies: [OffsiteCopy]? = nil) { _copies = State(initialValue: copies) }
 
@@ -397,12 +398,15 @@ struct OffsiteCopiesSheet: View {
         .task { if copies == nil { await load() } }
     }
 
-    private func row(_ c: OffsiteCopy) -> some View {
+    @ViewBuilder private func row(_ c: OffsiteCopy) -> some View {
         SettingsRow(title: c.createdAt.formatted(date: .abbreviated, time: .shortened),
                     subtitle: BackupSettingsView.size(c.size) + (c.own ? "" : " · " + String(localized: "made by another server"))) {
-            Button("Get") { get(c) }.buttonStyle(.acornSecondary(small: true))
-                .accessibilityLabel("Get the copy of \(c.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            if getting == c.name { ProgressView().controlSize(.small) } else {
+                Button("Get") { get(c) }.buttonStyle(.acornSecondary(small: true)).disabled(getting != nil)
+                    .accessibilityLabel("Get the copy of \(c.createdAt.formatted(date: .abbreviated, time: .shortened))")
+            }
         }
+        if let failed, failed.name == c.name { ErrorMessageView(failed.error) { get(c) }.groupRow(vertical: Space.s) }
     }
 
     private func load() async {
@@ -411,11 +415,15 @@ struct OffsiteCopiesSheet: View {
     }
 
     private func get(_ c: OffsiteCopy) {
+        guard getting == nil else { return }
+        getting = c.name
+        failed = nil
         Task {
             do {
                 store.setBackups(try await store.api.fetchOffsite(c.name))
                 dismiss()
-            } catch { self.error = AcornError.from(error) }
+            } catch { failed = (c.name, AcornError.from(error)) }
+            getting = nil
         }
     }
 }

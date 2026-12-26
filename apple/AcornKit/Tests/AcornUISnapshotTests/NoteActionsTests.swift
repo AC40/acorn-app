@@ -51,7 +51,7 @@ import AcornKit
     @Test func aSnoozeThatStopsHalfwayOffersItsUndo() async throws {
         let app = app(refusing: "bad")
         app.snooze(SnoozeTarget(notes: ["a", "bad", "c"]), until: Date() + 3600)
-        while app.store?.lastError == nil { try Task.checkCancellation(); await Task.yield() }
+        try await until("the error is told") { app.store?.lastError != nil }
         #expect(app.undo?.text.hasPrefix("Note snoozed until ") == true)
     }
 
@@ -59,7 +59,7 @@ import AcornKit
     @Test func aMessageThatCannotBeFoundSaysWhy() async throws {
         let app = app(refusing: "itm_1")
         app.locate("itm_1", openedChat: "b1")
-        while app.store?.lastError == nil { try Task.checkCancellation(); await Task.yield() }
+        try await until("the error is told") { app.store?.lastError != nil }
         #expect(app.store?.lastError?.message == "No.")
     }
 }

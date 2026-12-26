@@ -5,26 +5,11 @@ import SwiftUI
 struct ServerAddressGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var adds = false
-    @State private var removing: URL?
 
     var body: some View {
         SettingsGroup(String(localized: "Addresses"), footer: String(localized: "Acorn uses the one that answered last and looks for another one when the network changes. It signs in only where your server has proven who it is.")) {
             ForEach(store.allAddresses, id: \.self) { url in
-                SettingsRow(icon: Self.symbol(url), title: Self.breaksAtDots(ServerAddress.display(url)), subtitle: place(url)) {
-                    HStack(spacing: Space.s) {
-                        if store.allAddresses.count > 1 {
-                            Button("Remove…") { removing = url }.buttonStyle(.acornSecondary(small: true))
-                                .accessibilityLabel("Remove \(ServerAddress.display(url))")
-                                .confirmationDialog("Remove \(removing.map(ServerAddress.display) ?? String(localized: "this address"))?", isPresented: Binding(get: { removing == url }, set: { if !$0, removing == url { removing = nil } }),
-                                                    titleVisibility: .visible, presenting: removing) { url in
-                                    Button("Remove", role: .destructive) { store.removeAddress(url) }
-                                } message: { _ in
-                                    Text("This device no longer uses it. You stay signed in, and you can add it again.")
-                                }
-                        }
-                    }
-                    .lineLimit(1).fixedSize()
-                }
+                AddressRow(url: url, isOnly: store.allAddresses.count == 1)
                 RowDivider(inset: 52)
             }
             Button("Add Address…") { adds = true }.buttonStyle(.acornSecondary(small: true)).groupRow(vertical: Space.m)
@@ -32,12 +17,6 @@ struct ServerAddressGroup: View {
         }
         .animation(Motion.standard, value: store.allAddresses)
         .sheet(isPresented: $adds) { AddAddressSheet() }
-    }
-
-    /// "In use" stands here and not beside the address: a phone has no room for both.
-    private func place(_ url: URL) -> String {
-        let place = Self.place(url)
-        return url == store.addressInUse && store.streamState == .connected ? place + " · " + String(localized: "In use") : place
     }
 
     static func isTailscale(_ url: URL) -> Bool {
@@ -56,6 +35,35 @@ struct ServerAddressGroup: View {
     }
 }
 
+private struct AddressRow: View {
+    var url: URL
+    /// The last one stays: without it the server is lost.
+    var isOnly: Bool
+    @Environment(AcornStore.self) private var store
+    @State private var asks = false
+
+    var body: some View {
+        let name = ServerAddress.display(url)
+        SettingsRow(icon: ServerAddressGroup.symbol(url), title: ServerAddressGroup.breaksAtDots(name), subtitle: place) {
+            if !isOnly {
+                Button("Remove…") { asks = true }.buttonStyle(.acornSecondary(small: true)).keepsOneLine()
+                    .accessibilityLabel("Remove \(name)")
+                    .confirmationDialog("Remove \(name)?", isPresented: $asks, titleVisibility: .visible) {
+                        Button("Remove", role: .destructive) { store.removeAddress(url) }
+                    } message: {
+                        Text("This device no longer uses it. You stay signed in, and you can add it again.")
+                    }
+            }
+        }
+    }
+
+    /// "In use" stands here and not beside the address: a phone has no room for both.
+    private var place: String {
+        let place = ServerAddressGroup.place(url)
+        return url == store.addressInUse && store.streamState == .connected ? place + " · " + String(localized: "In use") : place
+    }
+}
+
 struct AddAddressSheet: View {
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -70,7 +78,7 @@ struct AddAddressSheet: View {
 
     var body: some View {
         SheetScaffold(String(localized: "Add Address"), size: CGSize(width: 480, height: 360),
-                      confirm: SheetConfirm(working ? String(localized: "Checking…") : String(localized: "Add"), disabled: working || text.trimmingCharacters(in: .whitespaces).isEmpty, action: add)) {
+                      confirm: SheetConfirm(working ? String(localized: "Checking…") : String(localized: "Add"), disabled: working || text.trimmed.isEmpty, action: add)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let error { ErrorMessageView(error).transition(.reveal) }

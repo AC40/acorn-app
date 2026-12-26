@@ -39,10 +39,6 @@ extension AcornStore {
         case .computerCancel(let id):
             computerTasks[id]?.cancel()
             appleTasks[id]?.cancel()
-        case .mailUpdated(let o):
-            take(o)
-        case .calendarsUpdated(let o):
-            calendarAccounts = o
         case .chiefUpdated(let bot):
             chiefChanged(bot)
         case .features(let s):
@@ -63,7 +59,7 @@ extension AcornStore {
         case .botUpdated, .botDeleted, .botStatus, .botContext, .groupUpdated, .groupDeleted, .groupStatus,
              .routineUpdated, .routineDeleted, .routineRun, .taskUpdated, .taskDeleted, .notification, .notificationUpdated, .notificationDeleted,
              .chatListUpdated, .agentUpdated, .favoriteModelsUpdated, .connectionUpdated, .channelUpdated, .channelDeleted,
-             .appleUpdated, .pageUpdated, .pageDeleted: // see applyToLists
+             .appleUpdated, .mailUpdated, .calendarsUpdated, .pageUpdated, .pageDeleted: // see applyToLists
             break
         case .turnStarted, .unknown, .pageData, .pageAction: // page data: see PageDataStore
             break
@@ -141,6 +137,10 @@ extension AcornStore {
             if e.action == "deleted", let name = e.name { skills.removeAll { $0.name == name } }
         case .appleUpdated(let o):
             apple = o
+        case .mailUpdated(let o):
+            take(o)
+        case .calendarsUpdated(let o):
+            calendarAccounts = o
         case .pageUpdated(let p):
             upsertPage(p)
         case .pageDeleted(let e):

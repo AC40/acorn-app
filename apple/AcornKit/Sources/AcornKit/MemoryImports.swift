@@ -47,15 +47,8 @@ public enum MemoryImportText {
 
     /// The text of a file. Not on the main thread.
     public static func read(_ url: URL) throws -> String {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        // An address remembers the size of its file; the file may be another one by now.
-        var url = url
-        url.removeAllCachedResourceValues()
-        guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= maxBytes else {
-            throw AcornError(code: "too_large", message: String(localized: "This file is too long."), hint: String(localized: "Acorn needs only the memories, not all your chats. Choose the file with the memories, or copy them."))
-        }
-        let data = try Data(contentsOf: url)
+        let tooLarge = AcornError(code: "too_large", message: String(localized: "This file is too long."), hint: String(localized: "Acorn needs only the memories, not all your chats. Choose the file with the memories, or copy them."))
+        let data = try PickedFile.data(of: url, atMost: maxBytes, tooLarge: tooLarge)
         guard let text = String(data: data, encoding: .utf8) else {
             throw AcornError(code: "invalid_input", message: String(localized: "This file has no text that Acorn can read."), hint: String(localized: "Use a text, Markdown or JSON file."))
         }
@@ -76,10 +69,7 @@ extension APIClient {
     /// does it, in place of simple rules.
     public func readMemoryImport(_ text: String, bot: String?, sortBy: String? = nil) async throws -> MemoryImportList {
         struct Body: Encodable { var text: String; var botId: String?; var sortBy: String? }
-        var request = try makeRequest(.post, "/api/memory-imports", body: AcornJSON.encoder.encode(Body(text: text, botId: bot, sortBy: sortBy)))
-        request.timeoutInterval = sortBy == nil ? 60 : 270
-        let data = try await raw(request)
-        do { return try AcornJSON.decoder.decode(MemoryImportList.self, from: data) } catch { throw AcornError.from(error) }
+        return try await request(.post, "/api/memory-imports", body: Body(text: text, botId: bot, sortBy: sortBy), timeout: sortBy == nil ? 60 : 270)
     }
     public func saveMemoryImport(_ items: [MemoryImportItem], bot: String?) async throws -> [Memory] {
         struct Item: Encodable { var text: String; var kind: MemoryKind }

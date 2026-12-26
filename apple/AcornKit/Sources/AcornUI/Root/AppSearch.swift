@@ -40,7 +40,10 @@ final class AppSearch {
     struct Group: Identifiable {
         var kind: SearchKind
         var rows: [PaletteCommand]
+        /// "Show More" shows them.
         var hasMore: Bool
+        /// There are more than can be shown.
+        var isCut: Bool
         var id: SearchKind { kind }
         fileprivate var score = 0
     }
@@ -100,7 +103,7 @@ final class AppSearch {
             remote = Remote()
             isOffline = false
             error = nil
-            groups = only != nil ? [] : commands.map { [Group(kind: .top, rows: $0, hasMore: false)] } ?? []
+            groups = only != nil ? [] : commands.map { [Group(kind: .top, rows: $0, hasMore: false, isCut: false)] } ?? []
             return
         }
         if local == nil { local = Local(store) }
@@ -159,7 +162,8 @@ final class AppSearch {
         var here: [Group] = []
         func add(_ kind: SearchKind, _ rows: [PaletteCommand], more: Bool = false, score: Int) {
             guard only == nil || only == kind, !rows.isEmpty else { return }
-            here.append(Group(kind: kind, rows: Array(rows.prefix(limit)), hasMore: only == nil && (more || rows.count > limit), score: score))
+            let isLeft = more || rows.count > limit
+            here.append(Group(kind: kind, rows: Array(rows.prefix(limit)), hasMore: only == nil && isLeft, isCut: only != nil && isLeft, score: score))
         }
         if let commands, only == nil || only == .top {
             let found = CommandPalette.matching(q, in: commands)
@@ -235,6 +239,20 @@ final class AppSearch {
     }
 }
 
+extension AcornStore {
+    /// Bots and groups by their name, then by the role or the members. Equal
+    /// matches stay as they are in the list: the one that was active last first.
+    func chats(matching text: String) -> [ChatEntry] {
+        let all = chats
+        return NameIndex(all.map { entry in
+            switch entry {
+            case .bot(let b): (b.name, b.role)
+            case .group(let g): (g.name, members(of: g).map(\.name).joined(separator: " "))
+            }
+        }).find(text).map { all[$0.at] }
+    }
+}
+
 // MARK: - Opening what was found
 
 /// A skill opened from the search.
@@ -290,6 +308,7 @@ struct PhoneFound: View {
                         .accessibilityLabel("Show more \(group.kind.title.insideSentence)")
                         .modifier(PhoneFoundRow())
                 }
+                if group.isCut { SearchCutNote(count: group.rows.count).modifier(PhoneFoundRow()) }
             } header: {
                 Text(group.kind.title).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
             }
@@ -306,6 +325,16 @@ private struct PhoneFoundRow: ViewModifier {
     }
 }
 #endif
+
+/// Under the last hit when there are more than the list takes.
+struct SearchCutNote: View {
+    var count: Int
+    var body: some View {
+        Text("These are the first \(count). Type more to find the others.")
+            .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
 
 struct SearchOfflineNote: View {
     var body: some View {

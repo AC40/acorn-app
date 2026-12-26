@@ -175,7 +175,7 @@ struct EventAccountsGroup: View {
                     row(a)
                 }
             }
-            if let error { Text(error.message).font(.acornCaption).foregroundStyle(AcornColor.rust) }
+            if let error { ErrorMessageView(error) }
             Menu {
                 ForEach([EventApp.github, .linear], id: \.self) { kind in
                     Button(kind.addTitle, systemImage: kind.symbol) { connecting = kind }

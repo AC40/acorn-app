@@ -730,7 +730,8 @@ final class ComposerModel {
                 var refs: [AttachmentRef] = []
                 for f in d.files { refs.append(try await store.outbox.upload(f)) }
                 try await thread.editQueued(item.id, text: body, attachments: refs, mentions: tagged, replyTo: d.replyTo, quotes: d.quotes.map(\.quote))
-                if edit?.item.id == item.id { endEdit() }
+                // What was added while it was on its way is one more change to save.
+                if edit?.item.id == item.id, text == d.text, attached.list.map(\.id) == d.files.map(\.id) { endEdit() }
             } catch {
                 let e = AcornError.from(error)
                 if e.code == "not_queued", let edit, edit.item.id == item.id { return editCameTooLate(edit) }

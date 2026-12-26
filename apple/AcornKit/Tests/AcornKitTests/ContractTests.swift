@@ -30,7 +30,8 @@ struct ContractTests {
         "BotTask.timeoutMinutes", "BotTask.withChat", "Learned.over", "Memory.over", "MeetingCardData.joinAt", "MeetingCardData.notes", "MeetingSpeaker.named",
         "RoutineNoticeData.count", "RoutineRun.missed", "Told.actBy", "Told.reminder", "UserMessageData.call", "UserMessageData.others",
         "WorkItem.claim", "WorkItem.claimFrom", "WorkItem.claimState", "ApprovalRequest.noRule", "AutoDecision.noRule", "LimitWindow.windowMinutes",
-        "PageDataChange.undoOf",
+        "PageDataChange.undoOf", "BotImport.Need.everyBot", "BotSpending.usesFallback", "OffsiteStatus.lastTryAt", "RemoteCalendar.shared",
+        "SlackInfo.appTokenSecret", "SlackInfo.botTokenSecret",
     ]
 
     /// Events the server sends and the app does not use.
@@ -44,6 +45,19 @@ struct ContractTests {
         "RoutineInput.schedule", // only in the bot templates of a server up to 0.3.0
         "UserMessageData.local", // the app's own, for a message that waits to be sent
         "UserMessageData.side", // only in a side question that was moved into the chat
+    ]
+
+    /// Groups of words the app has no type for.
+    static let unusedWords: Set<String> = [
+        // What the server and its tools say to each other.
+        "Always", "Controls", "Deletes", "Hides", "Moves", "Person", "Reads", "Remembers", "RunsShell", "Sends", "Steers", "Works",
+        "MailSendingNow", "ReportAll",
+        // The app sends them, and never reads them.
+        "OpAdd",
+        // Fields on the list `unused`.
+        "ClaimAsked", "ClaimedDone", "SpeakerPerson",
+        // Read as plain text: the app shows it, or looks for some of the words and takes all others alike.
+        "ChangeCreate", "ChangedByChat", "DecidedByReviewer", "EndHour", "PurposeBrain", "TurnByUser", "TurnRunning", "WorkByChat",
     ]
 
     static func file(_ name: String) throws -> [String: JSONValue] {
@@ -207,8 +221,10 @@ struct ContractTests {
     /// (An unknown one turns into a default, so nothing else would show it.)
     @Test func words() throws {
         let words = try Self.file("words")
+        var left = Set(words.keys)
         func check<E: OpenEnum>(_ group: String, _ type: E.Type, except: Set<String> = []) {
             guard case .array(let list)? = words[group] else { Issue.record("the server has no group \(group)"); return }
+            left.remove(group)
             for case .string(let w) in list where !except.contains(w) {
                 #expect(E(rawValue: w) != nil, "\(E.self) does not know \"\(w)\" (\(group))")
             }
@@ -264,5 +280,16 @@ struct ContractTests {
         check("WatchURL", WatchKind.self)
         check("WorkOfUser", OpenWorkOwner.self)
         check("WorkOpen", OpenWorkState.self)
+        check("RightsAll", DeviceRights.self)
+        check("InternetAll", InternetAccess.self)
+        check("MailSendingUnknown", MailSending.self)
+        check("ProviderAnthropic", ProviderKind.self)
+        check("SourceTelegram", ChannelKind.self)
+        check("OpIs", EventFilterOp.self)
+        check("CreatedByUser", CreatedBy.self)
+        // One group of the server for the states of two things.
+        check("PartNone", MeetingTranscript.State.self, except: ["writing", "ready"])
+        check("PartNone", MeetingNotes.State.self, except: ["live", "working", "final"])
+        #expect(left == Self.unusedWords, "Compare a new group above, or put it on the list `unusedWords` with a reason")
     }
 }

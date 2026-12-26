@@ -1,3 +1,4 @@
+import AcornFixtures
 import Foundation
 import Testing
 @testable import AcornKit

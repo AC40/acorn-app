@@ -30,7 +30,10 @@ final class LinkPreviews {
             guard !title.isEmpty else { return }
             var icon: Image?
             if let path = p.icon, path.hasPrefix("/"), let data = try? await api.download(serverPath: path) { icon = Pictures.decode(data, maxPixel: 64)?.image }
-            if found.count > 600 { found.removeAll() }
+            if found.count > 600 {
+                found = [:]
+                asked = [] // or they would never be asked for again
+            }
             found[key] = Shown(title: title, site: p.site, icon: icon)
         } catch {
             switch AcornError.from(error).code {

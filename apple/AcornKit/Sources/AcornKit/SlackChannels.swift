@@ -7,8 +7,6 @@ public struct SlackInfo: Codable, Hashable, Sendable {
     /// The workspace.
     @Lenient public var team: String
     @Lenient public var botName: String
-    @Lenient public var botTokenSecret: String
-    @Lenient public var appTokenSecret: String
     /// The one Slack user the bot listens to.
     public var user: LinkedChat?
     /// Opens the chat with the app in Slack. Known after the first connection.

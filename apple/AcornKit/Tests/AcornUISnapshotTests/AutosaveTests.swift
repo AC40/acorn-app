@@ -55,11 +55,11 @@ struct AutosaveTests {
         let saver = Autosaver()
         var sent: [Int] = []
         for i in 1...4 { saver.save { try await Task.sleep(for: .milliseconds(20)); sent.append(i) } }
-        while saver.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the saves have ended") { !saver.isSaving }
         #expect(sent == [4])
         #expect(saver.hasSaved && saver.error == nil)
         saver.save { throw URLError(.notConnectedToInternet) }
-        while saver.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the saves have ended") { !saver.isSaving }
         #expect(saver.error != nil)
     }
 
@@ -72,9 +72,9 @@ struct AutosaveTests {
             firstRuns = true
             try await Task.sleep(for: .milliseconds(20))
         }
-        while !firstRuns { await Task.yield() }
+        try await until("the first save runs") { firstRuns }
         saver.save(onError: { told.append(($0 as? URLError)?.code ?? .unknown) }) { throw URLError(.notConnectedToInternet) }
-        while saver.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the saves have ended") { !saver.isSaving }
         #expect(told == [.notConnectedToInternet])
     }
 }

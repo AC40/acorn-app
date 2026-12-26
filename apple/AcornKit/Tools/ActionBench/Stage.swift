@@ -17,8 +17,6 @@ final class BenchWindow: NSWindow {
 
 enum Stage {
     static var window: NSWindow!
-    /// The view that gets the keys.
-    static var focus: String { window.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none" }
     private static var settings: NSWindow?
 
     static func prepare() {
@@ -79,6 +77,9 @@ enum Stage {
     }
     /// The end of a thread is on screen.
     static func showsEnd(of thread: String) -> Bool { shows(BenchHome.lastLine(thread)) }
+    /// This page has taken the place of a chat. The title of a window off
+    /// screen stays the first one, so the message field tells: only a chat has one.
+    static func shows(page _: String) -> Bool { message == nil }
     static var listIsShown: Bool { views(NSTableView.self).contains { $0.numberOfRows > 10 && $0.rows(in: $0.visibleRect).length > 5 } }
     static var settingsAreShown: Bool { settings.map { !views(NSTableView.self, in: $0).isEmpty || views(NSScrollView.self, in: $0).count > 1 } ?? false }
     static func closeSettings() { settings?.close(); settings = nil }
@@ -86,8 +87,12 @@ enum Stage {
     // MARK: Typing
 
     static var message: NSTextView? { views(NSTextView.self).first { $0.isEditable && !$0.isFieldEditor } }
+    /// How much stands in the message field.
+    static var typed: Int { message?.string.count ?? 0 }
+    /// The thread lies under the details beside it, and the field makes room for them.
+    static var messageWidth: CGFloat { message?.frame.width ?? 0 }
     static func type(_ s: String) {
-        guard let view = message else { return print("FAIL no message field") }
+        guard let view = message else { return Actions.fail("no message field") }
         if window.firstResponder !== view { window.makeFirstResponder(view) }
         view.insertText(s, replacementRange: view.selectedRange())
     }
@@ -102,9 +107,12 @@ enum Stage {
     /// Sending did it.
     static func clearMessage() {}
 
+    /// Fields of one line, such as the one to find in a chat.
+    static var textFields: Int { views(NSTextField.self).count { $0.isEditable } }
     static var searchField: NSTextField? { views(NSTextField.self).first { $0.isEditable && $0.superview != nil && $0.frame.width > 300 } }
+    static var searched: Int { (searchField?.currentEditor()?.string ?? searchField?.stringValue)?.count ?? 0 }
     static func typeInSearch(_ s: String) {
-        guard let f = searchField else { return print("FAIL no search field") }
+        guard let f = searchField else { return Actions.fail("no search field") }
         if f.currentEditor() == nil { window.makeFirstResponder(f) }
         (f.currentEditor() as? NSTextView)?.insertText(s, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
@@ -127,7 +135,6 @@ import UIKit
 
 enum Stage {
     static var window: UIWindow!
-    static var focus: String { "" }
 
     static func prepare() {}
 
@@ -154,14 +161,26 @@ enum Stage {
         return s.contentSize.height + s.adjustedContentInset.bottom - s.contentOffset.y - s.bounds.height < 60
     }
     static var listIsShown: Bool { views(UICollectionView.self).contains { $0.visibleCells.count > 5 } }
-    static var settingsAreShown: Bool { listIsShown }
+    /// The stacks of pages in the window; the one of a sheet comes last.
+    private static var stacks: [UINavigationController] {
+        func walk(_ c: UIViewController) -> [UINavigationController] {
+            ((c as? UINavigationController).map { [$0] } ?? []) + (c.children + [c.presentedViewController].compactMap { $0 }).flatMap(walk)
+        }
+        return (window.rootViewController.map(walk) ?? []).filter { $0.viewIfLoaded?.window != nil }
+    }
+    /// The page with this title is on show.
+    static func shows(page title: String) -> Bool { stacks.last?.topViewController?.navigationItem.title == title }
+    /// How many pages lie over each other.
+    static var depth: Int { stacks.last?.viewControllers.count ?? 0 }
     static func closeSettings() {}
 
     // MARK: Typing
 
     static var message: UITextView? { views(UITextView.self).first { $0.isEditable } }
+    /// How much stands in the message field.
+    static var typed: Int { message?.text.count ?? 0 }
     static func type(_ s: String) {
-        guard let view = message else { return print("FAIL no message field") }
+        guard let view = message else { return Actions.fail("no message field") }
         if !view.isFirstResponder { view.becomeFirstResponder() }
         view.insertText(s)
     }
@@ -172,9 +191,12 @@ enum Stage {
         view.replace(all, withText: "")
     }
 
+    /// Fields of one line, such as the one to find in a chat.
+    static var textFields: Int { views(UITextField.self).count }
     static var searchField: UISearchTextField? { views(UISearchTextField.self).first }
+    static var searched: Int { searchField?.text?.count ?? 0 }
     static func typeInSearch(_ s: String) {
-        guard let f = searchField else { return print("FAIL no search field") }
+        guard let f = searchField else { return Actions.fail("no search field") }
         f.insertText(s)
     }
 

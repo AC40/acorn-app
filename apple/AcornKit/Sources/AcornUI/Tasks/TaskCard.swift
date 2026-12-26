@@ -49,7 +49,7 @@ struct TaskCardView: View {
             .animation(Motion.standard, value: tasks.map(\.state))
         }
         .task(id: data.batchId) {
-            if tasks.count < data.taskIds.count && !deleted { await store.loadBatch(data.batchId) }
+            if tasks.count < data.taskIds.count && !deleted { try? await store.loadBatch(data.batchId) } // without an answer the card names them
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Background tasks")
@@ -69,12 +69,25 @@ struct TaskCardView: View {
     }
 }
 
+/// Why the tasks of a marker are not here.
+enum MissingTasks: Equatable {
+    case loading, failed(AcornError), deleted
+
+    /// Asks the server for them. It keeps no trace of a deleted task, so what it does not send is gone.
+    static func look(for data: TaskResultsData, in store: AcornStore) async -> Self {
+        if store.deletedTasks.isSuperset(of: data.taskIds) { return .deleted }
+        do { try await store.loadBatch(data.batchId) } catch { return .failed(AcornError.from(error)) }
+        return .deleted
+    }
+}
+
 /// The line in the chat where the bot reads results: it says why the bot
 /// speaks now. Opens to the list of the tasks.
 struct TaskResultsMarker: View {
     var data: TaskResultsData
     @Environment(AcornStore.self) private var store
     @State private var expanded = false
+    @State private var missing = MissingTasks.loading
 
     private var count: Int { data.done + data.failed + data.stopped }
 
@@ -109,9 +122,7 @@ struct TaskResultsMarker: View {
                         if i > 0 { RowDivider(inset: 44) }
                         TaskRow(task: task, lines: 2)
                     }
-                    if tasks.isEmpty {
-                        Text("These tasks were deleted.").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(12)
-                    }
+                    if tasks.isEmpty { placeholder.padding(12) }
                 }
                 .frame(maxWidth: 520)
                 .acornSurface(radius: Radius.l)
@@ -120,7 +131,21 @@ struct TaskResultsMarker: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
-        .task { if store.tasks(ids: data.taskIds).isEmpty { await store.loadBatch(data.batchId) } }
+        // Again when the last of them goes: the open list then says why it is empty.
+        .task(id: store.tasks(ids: data.taskIds).isEmpty) { if store.tasks(ids: data.taskIds).isEmpty { await load() } }
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        switch missing {
+        case .loading: ProgressView().controlSize(.small)
+        case .failed(let error): ErrorMessageView(error) { Task { await load() } }
+        case .deleted: Text("These tasks were deleted.").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+        }
+    }
+
+    private func load() async {
+        missing = .loading
+        missing = await MissingTasks.look(for: data, in: store)
     }
 }
 

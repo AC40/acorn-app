@@ -68,7 +68,7 @@ struct PageCardView: View {
     private var status: String {
         if deleted { return String(localized: "Deleted") }
         let when = (live?.updatedAt ?? item.updatedAt)
-        let ago = PageTime.short(when)
+        let ago = when.ago()
         if newerVersion { return String(localized: "Updated \(ago) · changed again later") }
         return data.action == "created" ? String(localized: "Created \(ago)") : String(localized: "Updated \(ago)")
     }
@@ -84,16 +84,14 @@ struct PageCardView: View {
     }
 }
 
-/// "just now", "5 min ago", "2 h ago", "yesterday", then a date.
-enum PageTime {
-    static func short(_ date: Date, now: Date = Date()) -> String {
-        let s = now.timeIntervalSince(date)
-        if s < 60 { return String(localized: "just now") }
-        if s < 3600 { return String(localized: "\(Int(s / 60)) min ago") }
-        if s < 86400 { return String(localized: "\(Int(s / 3600)) h ago") }
-        if Calendar.current.isDateInYesterday(date) { return String(localized: "yesterday") }
-        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
-        return date.formatted(Calendar.current.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
+extension View {
+    /// The question before a page is deleted.
+    func asksToDelete(page title: String, isPresented: Binding<Bool>, delete: @escaping () -> Void) -> some View {
+        self.confirmationDialog("Delete “\(title)”?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Delete Page", role: .destructive, action: delete)
+        } message: {
+            Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
+        }
     }
 }
 

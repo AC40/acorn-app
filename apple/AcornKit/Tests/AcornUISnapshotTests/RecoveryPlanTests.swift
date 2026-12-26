@@ -112,7 +112,7 @@ struct RecoveryPlanTests {
         app.askSide(pip)
         #expect(app.panel == .side(pip.id))
         app.compactSession(pip)
-        for _ in 0..<500 where store.lastError == nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await until("the server has refused") { store.lastError != nil }
         #expect(store.lastError?.message == "The disk is full." && app.notice == nil)
     }
 }

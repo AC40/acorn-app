@@ -171,7 +171,7 @@ public final class MeetingLines {
 public final class MeetingStore {
     @ObservationIgnored let api: APIClient
     /// Where meetings are kept for reading without a connection. Nil: nowhere.
-    @ObservationIgnored let directory: URL?
+    @ObservationIgnored private var directory: URL?
 
     /// All meetings read so far, the newest first.
     public private(set) var meetings: [Meeting] = []
@@ -706,6 +706,12 @@ public final class MeetingStore {
             l.isDirty = false
             write(l.cache, id: id + ".lines")
         }
+    }
+
+    /// Writes what is not written yet, and nothing after it.
+    func stop() {
+        if saving != nil { saveNow() }
+        directory = nil
     }
 
     private func restore() {

@@ -89,24 +89,13 @@
         }
       }
     },
-    "%@ Add it again in Routines." : {
+    "%@ Add what is missing again in Routines." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Füge sie unter „Routinen“ wieder hinzu."
-          }
-        }
-      }
-    },
-    "%@ ago" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vor %@"
+            "value" : "%@ Füge unter „Routinen“ wieder hinzu, was fehlt."
           }
         }
       }
@@ -5925,6 +5914,17 @@
         }
       }
     },
+    "Acorn could not go back to %@. Look at the place of the copies again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn konnte nicht zu %@ zurückkehren. Sieh dir den Ort der Kopien noch einmal an."
+          }
+        }
+      }
+    },
     "Acorn could not read this file." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6020,6 +6020,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acorn weiß nicht, welche Websites das Gehirn von %@ braucht. Füge sie hier hinzu, sonst kann %@ nicht antworten."
+          }
+        }
+      }
+    },
+    "Acorn doesn't have this calendar account." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn hat diesen Kalender-Account nicht."
           }
         }
       }
@@ -8281,6 +8292,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Erlaubt"
+          }
+        }
+      }
+    },
+    "allowed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "erlaubt"
           }
         }
       }
@@ -10815,6 +10837,23 @@
         }
       }
     },
+    "best (voice)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "beste"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "best"
+          }
+        }
+      }
+    },
     "Beta" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10822,6 +10861,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beta"
+          }
+        }
+      }
+    },
+    "better (voice)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "besser"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "better"
           }
         }
       }
@@ -12058,6 +12114,17 @@
         }
       }
     },
+    "canceled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abgebrochen"
+          }
+        }
+      }
+    },
     "Canceled, asked again" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13253,6 +13320,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wähle einen Namen für mehr. Eine neue Verbindung und ein neues Geheimnis sind zuerst für alle Bots offen, außer du wählst die Bots beim Hinzufügen."
+          }
+        }
+      }
+    },
+    "Choose a zip, a folder, or a SKILL.md." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle eine Zip-Datei, einen Ordner oder eine SKILL.md."
           }
         }
       }
@@ -15050,17 +15128,6 @@
         }
       }
     },
-    "Copy the message" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nachricht kopieren"
-          }
-        }
-      }
-    },
     "Copy the table" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16293,17 +16360,6 @@
         }
       }
     },
-    "Delete this page?" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Seite löschen?"
-          }
-        }
-      }
-    },
     "Delete “%@”?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16454,6 +16510,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abgelehnt"
+          }
+        }
+      }
+    },
+    "denied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abgelehnt"
           }
         }
       }
@@ -17965,17 +18032,6 @@
         }
       }
     },
-    "ElevenLabs did not answer." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ElevenLabs hat nicht geantwortet."
-          }
-        }
-      }
-    },
     "elevenlabs german english spoken" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18724,6 +18780,17 @@
         }
       }
     },
+    "event" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ereignis"
+          }
+        }
+      }
+    },
     "Events" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18753,17 +18820,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ereignisse kommen sofort"
-          }
-        }
-      }
-    },
-    "Every %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle %@"
           }
         }
       }
@@ -19149,6 +19205,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alles geht auf diesen Zeitpunkt zurück. Nachrichten, Dateien und Änderungen von danach sind nicht mehr da."
+          }
+        }
+      }
+    },
+    "Everything in the folders is deleted, too. This can't be undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch alles in den Ordnern wird gelöscht. Das kann nicht widerrufen werden."
           }
         }
       }
@@ -22173,28 +22240,6 @@
         }
       }
     },
-    "http://localhost:11434/v1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "http://localhost:11434/v1"
-          }
-        }
-      }
-    },
-    "http://localhost:8000/v1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "http://localhost:8000/v1"
-          }
-        }
-      }
-    },
     "https://acorn.example.com" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -25028,6 +25073,17 @@
         }
       }
     },
+    "Leave %@?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verlassen?"
+          }
+        }
+      }
+    },
     "Leave empty to accept mail from anyone" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -27008,17 +27064,6 @@
         }
       }
     },
-    "Mcp" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MCP"
-          }
-        }
-      }
-    },
     "mcp servers tools integrations" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28050,6 +28095,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nach oben"
+          }
+        }
+      }
+    },
+    "Moved %@ to %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ in %@ bewegt"
           }
         }
       }
@@ -33739,6 +33795,17 @@
         }
       }
     },
+    "Open the calendar accounts again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne die Kalender-Accounts noch einmal."
+          }
+        }
+      }
+    },
     "Open the link in Telegram and press Start" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -37838,6 +37905,17 @@
         }
       }
     },
+    "Renamed to “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „%@“ umbenannt"
+          }
+        }
+      }
+    },
     "Rename…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -38927,6 +39005,17 @@
         }
       }
     },
+    "S3 storage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "S3-Speicher"
+          }
+        }
+      }
+    },
     "Safety check" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -39572,6 +39661,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "zeitplan wochentag woche wann"
+          }
+        }
+      }
+    },
+    "scheduled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geplant"
           }
         }
       }
@@ -46166,6 +46266,17 @@
         }
       }
     },
+    "The copies to %@ are off until you enter its sign-in again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kopien nach %@ sind aus, bis du die Anmeldung dafür neu eingibst."
+          }
+        }
+      }
+    },
     "The copy gets the brain, instructions, permissions, rules and connections. Chat, files, routines and Apple data stay with %@." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47530,6 +47641,17 @@
         }
       }
     },
+    "The server forgets the sign-in for %@. If the new place does not work, you have to enter it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server vergisst die Anmeldung für %@. Wenn der neue Ort nicht funktioniert, musst du sie neu eingeben."
+          }
+        }
+      }
+    },
     "The server has %@ of memory and %lld processors. Tasks and side questions count to their bot." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47548,6 +47670,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Server hat kein Geheimnis für diese Adresse."
+          }
+        }
+      }
+    },
+    "The server has only the new sign-in for %@. If it is wrong, enter the right one." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat nur noch die neue Anmeldung für %@. Wenn sie falsch ist, gib die richtige ein."
           }
         }
       }
@@ -48097,7 +48230,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "dem obersten Ordner"
+            "value" : "den obersten Ordner"
           }
         }
       }
@@ -48230,6 +48363,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Stimme dieses Geräts hat keinen Ton gemacht."
+          }
+        }
+      }
+    },
+    "The voice service did not answer." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Sprachdienst antwortet nicht."
           }
         }
       }
@@ -48498,6 +48642,17 @@
         }
       }
     },
+    "These are the first %lld. Type more to find the others." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das sind die ersten %lld. Tippe weiter, um die anderen zu finden."
+          }
+        }
+      }
+    },
     "These requests do not carry the same risk." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -48758,17 +48913,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dieses %@ oder diese Version von Acorn kann Health nicht lesen."
-          }
-        }
-      }
-    },
-    "this address" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "diese Adresse"
           }
         }
       }
@@ -50079,6 +50223,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Damit er still zuhört, sag es dem Bot oder nutze im Anruf die Taste rechts."
+          }
+        }
+      }
+    },
+    "To make a key, the server forgets the sign-in for %@. The copies are off until the new place works or you enter the sign-in again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für einen Schlüssel vergisst der Server die Anmeldung für %@. Die Kopien sind aus, bis der neue Ort funktioniert oder du die Anmeldung neu eingibst."
           }
         }
       }
@@ -53280,6 +53435,17 @@
       }
     },
     "Webhook" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook"
+          }
+        }
+      }
+    },
+    "webhook" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -56768,6 +56934,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "„%@“ ist nicht mehr auf diesem Gerät."
+          }
+        }
+      }
+    },
+    "“%@” is not a skill." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist kein Skill."
           }
         }
       }

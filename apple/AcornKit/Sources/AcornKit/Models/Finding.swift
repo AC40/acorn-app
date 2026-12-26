@@ -26,12 +26,12 @@ public struct FileMatch: Decodable, Hashable, Identifiable, Sendable {
 }
 
 public struct FileMatches: Decodable, Sendable {
-    public var hits: [FileMatch]
+    @Lenient public var hits: [FileMatch]
     @Lenient public var truncated: Bool
 }
 
 public struct FoundMemories: Decodable, Sendable {
-    public var memories: [Memory]
+    @Lenient public var memories: [Memory]
     @Lenient public var hasMore: Bool
 }
 

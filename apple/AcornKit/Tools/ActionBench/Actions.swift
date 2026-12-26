@@ -23,29 +23,15 @@ enum Actions {
     static var app: AppModel!
     static var store: AcornStore!
     static var results: [(name: String, samples: [Sample])] = []
-    static let rounds = Int(setting("BENCH_ROUNDS") ?? "") ?? 7
-    static let only = (setting("BENCH_ONLY") ?? "").split(separator: ",").map(String.init)
+    static let rounds = Int(BenchSettings.value("BENCH_ROUNDS") ?? "") ?? 7
+    static let only = (BenchSettings.value("BENCH_ONLY") ?? "").split(separator: ",").map(String.init)
 
-    /// From the environment, or in a simulator from `bench-settings.txt` in the app's documents (NAME=value lines).
-    static func setting(_ name: String) -> String? {
-        if let value = ProcessInfo.processInfo.environment[name] { return value }
-        return file[name]
+    /// Lines that begin with FAIL. The run ends with an error when there are some.
+    private(set) static var failures = 0
+    static func fail(_ what: String) {
+        failures += 1
+        print("FAIL \(what)")
     }
-    private static let file: [String: String] = {
-        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("bench-settings.txt")
-        #if os(iOS)
-        let lines = (try? String(contentsOf: url, encoding: .utf8))?.split(separator: "\n") ?? []
-        #else
-        let lines: [Substring] = []
-        #endif
-        return Dictionary(lines.compactMap { l in l.firstIndex(of: "=").map { (String(l[..<$0]), String(l[l.index(after: $0)...])) } }, uniquingKeysWith: { $1 })
-    }()
-
-    /// What a number depends on, once for each value.
-    static func note(_ name: String, _ value: String) {
-        if noted.updateValue(value, forKey: name) != value { print("NOTE \(name): \(value)") }
-    }
-    private static var noted: [String: String] = [:]
 
     static func rest(_ ms: Double) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
@@ -59,7 +45,7 @@ enum Actions {
         act()
         Stage.frame()
         while !done() {
-            if now() - start > limit { print("FAIL \(name): not on screen after \(Int(limit)) ms"); return nil }
+            if now() - start > limit { fail("\(name): not on screen after \(Int(limit)) ms"); return nil }
             await rest(1)
             Stage.frame()
         }
@@ -68,11 +54,12 @@ enum Actions {
         return Sample(wait: wait, frame: frame, all: threadCPU() - cpu, block: dog.take().max() ?? 0)
     }
 
-    static func action(_ name: String, rounds: Int = rounds, before: (Int) async -> Void = { _ in }, _ act: (Int) -> Void, until done: (Int) -> Bool = { _ in true }) async {
+    /// `done` looks at the window, or at what the app holds and has just drawn.
+    static func action(_ name: String, rounds: Int = rounds, before: (Int) async -> Void = { _ in }, _ act: (Int) -> Void, until done: (Int) -> Bool) async {
         guard wants(name) else { return }
         // For a profiler: it starts to look here (Tools/action-profile.sh).
         print("BEGIN \(name)"); fflush(stdout)
-        if let ms = Double(setting("BENCH_PAUSE_MS") ?? "") { await rest(ms) }
+        if let ms = Double(BenchSettings.value("BENCH_PAUSE_MS") ?? "") { await rest(ms) }
         var samples: [Sample] = []
         for i in 0..<rounds {
             await before(i)
@@ -84,7 +71,7 @@ enum Actions {
     }
 
     static func report(_ name: String, _ s: [Sample]) {
-        guard !s.isEmpty else { return print("FAIL \(name): nothing measured") }
+        guard !s.isEmpty else { return fail("\(name): nothing measured") }
         func mid(_ key: KeyPath<Sample, Double>) -> Double { pct(s.map { $0[keyPath: key] }, 0.5) }
         print(String(format: "%-26@ wait %7.1f  frame %7.1f  all %7.1f  block %6.1f  n=%d", name as NSString, mid(\.wait), mid(\.frame), mid(\.all), mid(\.block), s.count))
     }
@@ -96,6 +83,11 @@ enum Actions {
         s.threadCacheDirectory = folder.appendingPathComponent("threads")
         s.outboxDirectory = folder.appendingPathComponent("outbox")
         return s
+    }
+
+    /// The key or the menu of an action.
+    static func press(_ action: AppAction) {
+        if !app.perform(action) { fail("\(action) cannot run") }
     }
 
     static func open(_ i: Int) { app.open(bot: BenchHome.botId(i)) }
@@ -154,17 +146,8 @@ enum Actions {
         await action("open a bot", rounds: 7, before: { _ in toList() }, { open($0 + 1) }, until: { isOpen($0 + 1) })
         for i in 0..<8 { await settled(i) }
         await action("open it again", before: { _ in toList() }, { open($0 + 1) }, until: { isOpen($0 + 1) })
-        if setting("BENCH_MORE") != nil {
-            // For the search of causes, not among the 24: the panel stays as it is.
-            await action("from chat to chat", before: { i in await settled(i % 2 + 1); await rest(300) }, { open(($0 + 1) % 2 + 1) }, until: { isOpen(($0 + 1) % 2 + 1) })
-            #if os(macOS)
-            app.showsSidePanel = false
-            await action("without the panel", before: { _ in toList() }, { open($0 % 6 + 1) }, until: { isOpen($0 % 6 + 1) })
-            app.showsSidePanel = true
-            #endif
-        }
         #if os(macOS)
-        await action("go back", before: { i in await settled(i + 1); await rest(400); toList(); await rest(800) }, { _ in _ = app.perform(.back) }, until: { isOpen($0 + 1) })
+        await action("go back", before: { i in await settled(i + 1); await rest(400); toList(); await rest(800) }, { _ in press(.back) }, until: { isOpen($0 + 1) })
         #else
         await action("go back", before: { await settled($0 + 1) }, { _ in app.phonePath = [] }, until: { _ in Stage.listIsShown })
         #endif
@@ -178,7 +161,8 @@ enum Actions {
         await settled(0)
         let bot = BenchHome.botId(0), t = thread(0)
 
-        await action("type a letter", rounds: 24, { _ in Stage.type("a") })
+        var letters = 0
+        await action("type a letter", rounds: 24, before: { _ in letters = Stage.typed }, { _ in Stage.type("a") }, until: { _ in Stage.typed > letters })
         var height: CGFloat = 0
         await action("send a message", before: { i in Stage.type(" hello \(i)"); await rest(300); height = Stage.threadHeight }, { i in
             if !Stage.pressReturn() {
@@ -209,17 +193,29 @@ enum Actions {
         await action("load older messages", rounds: 5, { _ in older = t.items.count; Task { try await t.loadOlder() } }, until: { _ in t.items.count > older })
         await settled(1); await settled(0)
 
-        await action("copy an answer", { _ in app.notice = nil; _ = app.perform(.copyAnswer) }, until: { _ in app.notice != nil })
-        await action("reply", rounds: 5, before: { await settled($0 + 1); note("focus", Stage.focus) }, { _ in _ = app.perform(.reply) })
+        await action("copy an answer", { _ in app.notice = nil; press(.copyAnswer) }, until: { _ in app.notice != nil })
+        // The message that is answered stands over the field, and takes room from the thread.
+        var bottom: CGFloat = 0
+        await action("reply", rounds: 5, before: { await settled($0 + 1); bottom = Stage.threadBottom }, { _ in press(.reply) }, until: { _ in Stage.threadBottom > bottom })
         await settled(0)
         await action("stop a bot", before: { i in status(0, BotStatus(state: .working, detail: "Reading", currentTurnId: "turn_\(i)")) }, { _ in
-            _ = app.perform(.stop)
+            press(.stop)
         }, until: { _ in store.bot(bot).map { !$0.status.state.isBusy || $0.status.detail?.hasPrefix("Stopping") == true } ?? false })
-        await action("find in a chat", { _ in _ = app.perform(.find) })
+        // Another chat each time: in the same one the field is open already.
+        var fields = 0
+        await action("find in a chat", before: { await settled($0 + 1); fields = Stage.textFields }, { _ in press(.find) }, until: { _ in Stage.textFields > fields })
+        await settled(0)
         #if os(macOS)
-        await action("show the details", { _ in _ = app.perform(.details) })
+        // They take their room from the chat, or give it back.
+        var width: CGFloat = 0
+        await action("show the details", before: { _ in width = Stage.messageWidth }, { _ in press(.details) }, until: { _ in Stage.messageWidth != width })
         #else
-        await action("show the details", before: { i in if i % 2 == 0 { await settled(i % 3 + 1) } }, { _ in _ = app.perform(.details) })
+        // A page over the chat; the second press closes it.
+        var depth = 0
+        await action("show the details", before: { i in
+            if i % 2 == 0 { await settled(i % 3 + 1) }
+            depth = Stage.depth
+        }, { _ in press(.details) }, until: { _ in Stage.depth != depth })
         #endif
     }
     static var older = 0
@@ -279,16 +275,17 @@ enum Actions {
             #endif
         }()
         await settled(3)
-        await action("open the inbox", before: { _ in toList(); await settled(3); app.phoneTab = .bots }, { _ in app.selection = .inbox; app.phoneTab = .inbox })
+        await action("open the inbox", before: { _ in toList(); await settled(3); app.phoneTab = .bots }, { _ in app.selection = .inbox; app.phoneTab = .inbox }, until: { _ in Stage.shows(page: "Inbox") })
         await action("open a note", before: { _ in app.selection = .inbox; app.phoneTab = .inbox; app.phonePath = [] }, { i in app.open(note: store.notifications[i]) }, until: { i in isOpen(i) })
         #if os(macOS)
-        await action("open search", before: { _ in app.showsCommandPalette = false }, { _ in _ = app.perform(.palette) }, until: { _ in Stage.searchField != nil })
-        if wants("search, a letter"), !app.showsCommandPalette { _ = app.perform(.palette) }
+        await action("open search", before: { _ in app.showsCommandPalette = false }, { _ in press(.palette) }, until: { _ in Stage.searchField != nil })
+        if wants("search, a letter"), !app.showsCommandPalette { press(.palette) }
         #else
         await action("open search", before: { _ in toList(); await rest(600); Stage.searchField?.resignFirstResponder(); await rest(600) },
                      { _ in Stage.searchField?.becomeFirstResponder() }, until: { _ in Stage.searchField?.isFirstResponder == true })
         #endif
-        await action("search, a letter", rounds: 4, { i in Stage.typeInSearch(String("rout".dropFirst(i).prefix(1))) })
+        var letters = 0
+        await action("search, a letter", rounds: 4, before: { _ in letters = Stage.searched }, { i in Stage.typeInSearch(String("rout".dropFirst(i).prefix(1))) }, until: { _ in Stage.searched > letters })
         #if os(macOS)
         app.showsCommandPalette = false
         #else
@@ -301,13 +298,13 @@ enum Actions {
         await action("pin a chat", { i in app.setPinned(BenchHome.botId(5 + i / 2), i % 2 == 0) }, until: { i in store.chatList.isPinned(BenchHome.botId(5 + i / 2)) == (i % 2 == 0) })
         await action("open files", before: { _ in await settled(3); app.filesTarget = nil }, { _ in
             if phone { app.filesTarget = FilesTarget(root: .shared, path: "/") } else { app.selection = .library(.files) }
-        })
+        }, until: { _ in Stage.shows(page: "Files") })
         app.filesTarget = nil
-        await action("open routines", before: { _ in await settled(3); app.phoneTab = .bots }, { _ in app.handle(url: URL(string: "acorn://routines")!) })
+        await action("open routines", before: { _ in await settled(3); app.phoneTab = .bots }, { _ in app.handle(url: URL(string: "acorn://routines")!) }, until: { _ in Stage.shows(page: "Routines") })
         #if os(macOS)
-        await action("open the settings", before: { _ in Stage.closeSettings() }, { _ in _ = app.perform(.settings) }, until: { _ in Stage.settingsAreShown })
+        await action("open the settings", before: { _ in Stage.closeSettings() }, { _ in press(.settings) }, until: { _ in Stage.settingsAreShown })
         #else
-        await action("open the settings", before: { _ in app.phoneTab = .bots }, { _ in app.phoneTab = .settings })
+        await action("open the settings", before: { _ in app.phoneTab = .bots }, { _ in app.phoneTab = .settings }, until: { _ in Stage.shows(page: "Settings") })
         #endif
         Stage.closeSettings()
     }
@@ -318,6 +315,6 @@ enum Actions {
             func mid(_ key: KeyPath<Sample, Double>) -> Double { (pct(r.samples.map { $0[keyPath: key] }, 0.5) * 10).rounded() / 10 }
             print("RESULT\t\(r.name)\t\(mid(\.wait))\t\(mid(\.frame))\t\(mid(\.all))\t\(mid(\.block))\t\(r.samples.count)")
         }
-        print("DONE \(results.count) actions, footprint \(Int(footprintMB())) MB")
+        print("DONE \(results.count) actions, footprint \(Int(footprintMB())) MB, \(failures) failures")
     }
 }

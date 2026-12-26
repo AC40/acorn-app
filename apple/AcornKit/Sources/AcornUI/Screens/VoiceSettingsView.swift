@@ -11,15 +11,19 @@ struct VoiceSettingsRows: View {
     var keyToken: String
 
     @State private var info: VoiceInfo?
-    @State private var voices: [VoiceOption] = []
-    /// Whose voices they are.
-    @State private var voicesOf = ""
+    @State private var loadedVoices: ProviderVoices?
+    /// The key or address they came with.
+    @State private var voicesToken = ""
     @State private var speed: Double = 1
     @State private var error: AcornError?
     @State private var attempt = 0
     @State private var editingWords = false
     @State private var addingKey = false
     private let center = SpeechCenter.shared
+
+    /// Those of another provider do not fit.
+    private var offered: ProviderVoices? { loadedVoices?.provider == info?.settings.speaks ? loadedVoices : nil }
+    private var voices: [VoiceOption] { offered?.list ?? [] }
 
     struct Language: Hashable {
         var code: String
@@ -87,18 +91,18 @@ struct VoiceSettingsRows: View {
 
     @ViewBuilder
     private func choices(_ info: VoiceInfo) -> some View {
-        let chosen = info.settings.voiceNow, ownServer = info.settings.speaks == VoiceProvider.ownServer
+        let chosen = info.settings.voiceNow
         if [info.settings.hears, info.settings.speaks].contains(VoiceProvider.ownServer) {
             VoiceServerModelRows(settings: info.settings, token: keyToken, save: save)
         }
-        if ownServer, voices.isEmpty {
+        if offered?.needsName ?? (info.settings.speaks == VoiceProvider.ownServer) {
             VoiceNameRow(title: String(localized: "Voice"), choices: [], value: chosen) { save(VoiceSettingsPatch(serverVoice: $0)) }
         } else {
             RowDivider()
             SettingsRow(title: String(localized: "Voice"), subtitle: voiceSubtitle(info.settings)) {
                 HStack(spacing: Space.s) {
                     if let v = voices.first(where: { $0.id == chosen }), v.previewUrl != nil || info.settings.speaks != VoiceProvider.elevenLabs {
-                        previewButton(v)
+                        SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: info.settings.speaks, store: store) }
                     }
                     PopUpPicker(String(localized: "Voice"), selection: Binding(get: { chosen },
                                                        set: { id in pickVoice(id) })) {
@@ -126,7 +130,7 @@ struct VoiceSettingsRows: View {
         }
         secondLanguageRow(info.settings)
         RowDivider()
-        SettingsRow(title: String(localized: "Speed"), subtitle: String(format: "%.2f×", speed)) {
+        SettingsRow(title: String(localized: "Speed"), subtitle: speed.formatted(.number.precision(.fractionLength(2)).locale(.appNumbers)) + "×") {
             Slider(value: $speed, in: 0.8...1.2, step: 0.05) { editing in
                 if !editing, abs(speed - info.settings.speed) > 0.001 { save(VoiceSettingsPatch(speed: speed)) }
             }
@@ -255,10 +259,6 @@ struct VoiceSettingsRows: View {
         return String(localized: "A fast model talks as your bot. The bot does the real work in the background.")
     }
 
-    private func previewButton(_ v: VoiceOption) -> some View {
-        SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: info?.settings.speaks, store: store) }
-    }
-
     private func voiceSubtitle(_ s: VoiceSettings) -> String? {
         voices.first { $0.id == s.voiceNow }.flatMap(\.words)
     }
@@ -281,15 +281,16 @@ struct VoiceSettingsRows: View {
             info = i
             center.set(i)
             speed = i.settings.speed
-            let of = keyToken + i.settings.speaks
-            if i.status.state != .needsKey, voices.isEmpty || voicesOf != of {
-                // Those of another provider do not fit.
-                if voicesOf != of { voices = [] }
+            if loadedVoices?.provider != i.settings.speaks || voicesToken != keyToken { loadedVoices = nil }
+            if i.status.state != .needsKey, loadedVoices == nil {
                 do {
-                    voices = try await store.api.voices(of: i.settings.speaks)
-                    voicesOf = of
+                    let voices = try await ProviderVoices.load(of: i.settings.speaks, from: store.api)
+                    // Another one was chosen meanwhile: its own voices may be here already.
+                    guard info?.settings.speaks == voices.provider else { return }
+                    loadedVoices = voices
+                    voicesToken = keyToken
                 } catch where i.settings.speaks == VoiceProvider.ownServer {
-                    // An own server may have no list: the row asks for the name of the voice then.
+                    // The row of its models says why it does not answer.
                 }
             }
             error = nil
@@ -303,7 +304,7 @@ struct VoiceSettingsRows: View {
         guard let v = voices.first(where: { $0.id == id }), let speaks = info?.settings.speaks else { return }
         save(VoiceSettingsPatch(voice: v, of: speaks))
         // A free recording plays at once; the button plays one that costs.
-        if v.previewUrl != nil, !center.isSampling("eleven." + v.id) { center.sample(v, store: store) }
+        if v.previewUrl != nil, !center.isSampling("eleven." + v.id) { center.sample(v, of: speaks, store: store) }
     }
 
     private func save(_ patch: VoiceSettingsPatch) {

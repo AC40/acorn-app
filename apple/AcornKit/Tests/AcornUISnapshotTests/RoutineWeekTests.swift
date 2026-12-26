@@ -24,14 +24,6 @@ struct RoutineWeekTests {
         return #"{"from":"2026-12-23T23:00:00Z","to":"2026-12-30T23:00:00Z","timezone":"Europe/Berlin","runs":[\#(runs.joined(separator: ","))],"bands":[\#(bands.joined(separator: ","))]}"#
     }
 
-    struct Server: HTTPTransport {
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            guard request.url!.path == "/api/routines/week" else { return try await FixtureTransport().send(request) }
-            let ids = Fixtures.decode([Routine].self, "routines").map(\.id)
-            return (Data(RoutineWeekTests.json(ids).utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
     @Test func daysLanesAndBands() throws {
         let week = try AcornJSON.decoder.decode(RoutineWeek.self, from: Data(Self.json(["a", "b", "c"]).utf8))
         let plan = RoutineWeekPlan(week)
@@ -60,7 +52,9 @@ struct RoutineWeekTests {
 @Suite("Pictures of the week of routines", .pictures)
 struct RoutineWeekPictures {
     @Test func pictures() async {
-        let store = AcornStore(account: Fixtures.account, transport: RoutineWeekTests.Server())
+        let server = ScriptedServer(otherwise: FixtureTransport())
+        server.on("GET /api/routines/week", 200, RoutineWeekTests.json(Fixtures.decode([Routine].self, "routines").map(\.id)))
+        let store = AcornStore(account: Fixtures.account, transport: server)
         await Fixtures.load(store, threadsFor: [])
         let app = AppModel(store: store)
         for (name, width) in [("wide", 760.0), ("narrow", 375.0)] {

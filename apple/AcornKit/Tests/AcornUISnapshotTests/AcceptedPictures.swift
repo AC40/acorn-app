@@ -146,8 +146,7 @@ struct AcceptedPictures {
         #expect((40...60).contains(count), "\(count) pictures")
     }
 
-    @Test func theAppLooksAsAccepted() async throws {
-        guard Steady.isAlone else { return }
+    @Test(.alone) func theAppLooksAsAccepted() async throws {
         let accepts = ProcessInfo.processInfo.environment["ACORN_PICTURES"] == "accept", files = FileManager.default
         defer { Steady.leave() }
         Steady.settle(theme: .acorn)

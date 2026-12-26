@@ -27,7 +27,7 @@ struct TelegramSetupSheet: View {
 
     var created: Channel? { createdId.flatMap { id in store.channels.first { $0.id == id } } }
     var usesVault: Bool { fromVault && !store.secrets.isEmpty }
-    var pasted: String { token.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var pasted: String { token.trimmed }
     /// Something is in the field, and it is no token.
     var looksWrong: Bool { !usesVault && !pasted.isEmpty && TelegramToken.find(in: pasted) == nil }
     var canConnect: Bool {
@@ -55,9 +55,9 @@ struct TelegramSetupSheet: View {
                     Text("Open @BotFather in Telegram, press Start and send /newbot. It asks for a name, and for a username that ends in \"bot\". Then it sends you a message with a token.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: Space.s) {
+                    FlowLayout(spacing: Space.s) {
                         Button("Open @BotFather") { openURL(Self.botFather) }.buttonStyle(.acornSecondary(small: true))
-                        Button("Copy /newbot") { Clipboard.copy("/newbot"); Haptics.success() }.buttonStyle(.acornSecondary(small: true))
+                        CopyButton(text: "/newbot", title: String(localized: "Copy /newbot")).buttonStyle(.acornSecondary(small: true))
                     }
                 }
             } header: { Text("1. Make a bot in Telegram") }
@@ -111,7 +111,7 @@ struct TelegramSetupSheet: View {
                     Text("@\(t.botUsername) is connected. One step is left: link your own Telegram chat. The bot answers only linked chats, so nobody else can use it.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    TelegramLinkArea(channel: c, info: t).acornSurface()
+                    ChatLinkArea(channel: c, info: t).acornSurface()
                     if let message = c.status.message, c.status.state == .error {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .font(.acornCaption).foregroundStyle(AcornColor.rust)
@@ -143,48 +143,6 @@ struct TelegramSetupSheet: View {
     }
 }
 
-/// The link of a channel: the open one, or a button for a new one when there
-/// is none or when it has run out.
-struct TelegramLinkArea: View {
-    var channel: Channel
-    var info: TelegramInfo
-    @Environment(AcornStore.self) private var store
-    @State private var ranOut = false
-    @State private var busy = false
-    @State private var error: AcornError?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let url = info.linkUrl, let code = info.linkCode, !ranOut {
-                TelegramLinkView(url: url, code: code, expiresAt: info.linkExpiresAt, waiting: info.chats.isEmpty)
-                    .transition(.reveal)
-            } else {
-                SettingsRow(title: ranOut ? String(localized: "The link has run out") : info.chats.isEmpty ? String(localized: "No chat is linked") : String(localized: "Link another chat"),
-                            subtitle: ranOut ? String(localized: "A link works for 30 minutes and only once.") : String(localized: "Only linked chats can talk to the bot.")) {
-                    Button("New Link") { newLink() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
-                }
-            }
-            if let error { ErrorMessageView(error).padding(Space.m) }
-        }
-        .animation(Motion.expand, value: info.linkCode)
-        .task(id: info.linkExpiresAt) {
-            ranOut = false
-            guard let end = info.linkExpiresAt else { return }
-            let left = end.timeIntervalSinceNow
-            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
-            if !Task.isCancelled { ranOut = true }
-        }
-    }
-
-    func newLink() {
-        busy = true
-        Task {
-            do { try await store.newChannelLink(channel.id); error = nil } catch { self.error = AcornError.from(error) }
-            busy = false
-        }
-    }
-}
-
 /// The one-time link that ties a Telegram chat to the channel.
 struct TelegramLinkView: View {
     var url: String
@@ -208,11 +166,11 @@ struct TelegramLinkView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(url).font(.acornMono).foregroundStyle(AcornColor.sky).textSelection(.enabled)
                     .lineLimit(1).truncationMode(.middle)
-                HStack(spacing: 8) {
+                FlowLayout(spacing: Space.s) {
                     if let u = URL(string: url) {
                         Button("Open in Telegram") { openURL(u) }.buttonStyle(.acornPrimary(small: true))
                     }
-                    Button("Copy Link") { Clipboard.copy(url); Haptics.success() }.buttonStyle(.acornSecondary(small: true))
+                    CopyButton(text: url, title: String(localized: "Copy Link")).buttonStyle(.acornSecondary(small: true))
                 }
                 .padding(.vertical, 2)
                 Text(hint)

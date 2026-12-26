@@ -146,9 +146,7 @@ public extension APIClient {
     /// Says a sentence and writes it down with the chosen providers. This
     /// can cost a fraction of a cent.
     func testVoice() async throws -> VoiceTrial {
-        var req = try makeRequest(.post, "/api/voice/test", body: Data("{}".utf8))
-        req.timeoutInterval = 150 // a model at home may load first
-        let out = try await raw(req)
-        do { return try AcornJSON.decoder.decode(VoiceTrial.self, from: out) } catch { throw AcornError.from(error) }
+        // A model at home may load first.
+        try await request(.post, "/api/voice/test", body: Empty(), timeout: 150)
     }
 }

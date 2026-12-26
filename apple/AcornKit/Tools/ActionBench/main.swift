@@ -6,6 +6,8 @@
 //   iPhone: apple/Tools/action-bench.sh phone <simulator>   (see there)
 //
 // Env: BENCH_ROUNDS (7), BENCH_ONLY ("open,approve": names with these words), BENCH_LATENCY_MS (40).
+// A simulator reads them from a file (BenchSettings.swift).
+// An action whose result does not come on screen prints FAIL, and the run ends with an error.
 // A frame here is layout and drawing on the main thread. Not in it: the work
 // of the window server, and the movement of a page that slides in.
 import SwiftUI
@@ -23,7 +25,7 @@ pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
 Task { @MainActor in
     await Actions.run()
     print(NSApp.isActive ? "NOTE the bench became active" : "PASS the user's app stayed in front")
-    exit(0)
+    exit(Actions.failures == 0 ? 0 : 1)
 }
 app.run()
 #else

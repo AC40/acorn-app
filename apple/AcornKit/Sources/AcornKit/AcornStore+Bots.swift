@@ -40,7 +40,7 @@ extension AcornStore {
             }
         }
         if let reason {
-            report(AcornError(code: "routine_missing", message: String(localized: "\(bot.name) is there, but without \(missing.allOf)."), hint: String(localized: "\(reason.message) Add it again in Routines.")))
+            report(AcornError(code: "routine_missing", message: String(localized: "\(bot.name) is there, but without \(missing.allOf)."), hint: String(localized: "\(reason.message) Add what is missing again in Routines.")))
         }
         return bot
     }

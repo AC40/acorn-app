@@ -167,7 +167,7 @@ struct AudioDevicesTests {
         a.choose(podsOut, .output)
         let player = SilentPlayer(duration: 30)
         let r = SpeechReader(devices: a, defaults: d) { _ in player }
-        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily") }))
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily", maker: "ElevenLabs") }))
         try await until { r.phase == .playing }
         #expect(player.device == "pods" && r.voiceName == "Lily · ElevenLabs" && r.note == nil)
         hw.state.outputs = [speaker]
@@ -185,7 +185,7 @@ struct AudioDevicesTests {
         let r = SpeechReader(devices: a, defaults: d) { _ in player }
         r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in
             for await _ in loaded.stream { break }
-            return .init(data: Data([1]), name: "Lily")
+            return .init(data: Data([1]), name: "Lily", maker: "ElevenLabs")
         }))
         #expect(r.phase == .loading)
         hw.state.outputs = [speaker]
@@ -202,7 +202,7 @@ struct AudioDevicesTests {
         let (a, hw, d) = make()
         hw.state.systemOutput = "pods"
         let r = SpeechReader(devices: a, defaults: d) { _ in SilentPlayer(duration: 30) }
-        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily") }))
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily", maker: "ElevenLabs") }))
         try await until { r.phase == .playing }
         hw.state.outputs = [speaker]
         #expect(r.phase == .paused)
@@ -219,7 +219,7 @@ struct AudioDevicesTests {
         let d = scratchDefaults(), phone = Phone(SpeechStandIn())
         phone.state.outputs = [speaker]
         let r = SpeechReader(devices: AudioDevices(hardware: phone, defaults: d), defaults: d) { _ in SilentPlayer(duration: 30) }
-        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily") }))
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily", maker: "ElevenLabs") }))
         try await until { r.phase == .playing }
         phone.route = podsOut
         #expect(r.phase == .playing)
@@ -242,7 +242,7 @@ struct SpeechReaderTests {
 
     @Test func readsAllPiecesAndEnds() async throws {
         let log = Log(), r = reader(log)
-        r.read((1...30).map { "This is sentence number \($0)." }.joined(separator: " "), item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: nil) }))
+        r.read((1...30).map { "This is sentence number \($0)." }.joined(separator: " "), item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: nil, maker: "OpenAI") }))
         #expect(r.phase == .loading && r.item == "m")
         try await until { r.phase == .idle }
         #expect(log.players.count > 1 && r.item == nil && r.problem == nil)
@@ -250,7 +250,7 @@ struct SpeechReaderTests {
 
     @Test func pauseSpeedAndStop() async throws {
         let log = Log(), r = reader(log, seconds: 20)
-        r.read("Hello.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: nil) }))
+        r.read("Hello.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: nil, maker: "OpenAI") }))
         try await until { r.phase == .playing }
         r.nextSpeed()
         #expect(r.speed == 1.25 && log.players[0].rate == 1.25)
@@ -416,7 +416,7 @@ func until(_ limit: Double = 30, _ cond: () -> Bool) async throws {
 struct VoiceRecorderTests {
     /// Gives out sound at once: a tone, or silence.
     final class Tone: DictationInput {
-        var volume: Float, stops = 0
+        var volume: Float, stops = 0, rate = 48000.0
         private var give: (@Sendable (AVAudioPCMBuffer) -> Void)?
         var fail: (@MainActor (any Error) -> Void)?
         init(volume: Float) { self.volume = volume }
@@ -424,11 +424,11 @@ struct VoiceRecorderTests {
         func restart() throws {}
         func stop() { stops += 1 }
         func play(seconds: Int) {
-            let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!, frames = Int(rate / 10)
             for _ in 0..<(seconds * 10) {
-                let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800)!
-                b.frameLength = 4800
-                for i in 0..<4800 { b.floatChannelData![0][i] = volume * sin(Float(i) * 0.05) }
+                let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames))!
+                b.frameLength = AVAudioFrameCount(frames)
+                for i in 0..<frames { b.floatChannelData![0][i] = volume * sin(Float(i) * 0.05) }
                 give?(b)
             }
         }
@@ -453,12 +453,30 @@ struct VoiceRecorderTests {
         #expect(abs(sound.count - 44 - 21 * 32000) < 3200)
     }
 
-    @Test func silenceDoesNotCount() async throws {
-        let r = recorder(), input = Tone(volume: 0)
-        await r.start(input)
+    @Test func silenceDoesNotCount() throws {
+        let tape = Tape(), input = Tone(volume: 0)
+        try input.start({ tape.hear($0) }, onFailure: { _ in })
         input.play(seconds: 30)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(r.seconds == 0 && r.phase == .recording)
+        #expect(tape.seconds == 0)
+        input.volume = 0.3
+        input.play(seconds: 2)
+        #expect(abs(tape.seconds - 2) < 0.2)
+    }
+
+    /// The headset goes: the next sound comes from another microphone.
+    @Test func anotherMicrophoneGoesOnTheSameTape() throws {
+        let tape = Tape(), input = Tone(volume: 0.3)
+        try input.start({ tape.hear($0) }, onFailure: { _ in })
+        input.play(seconds: 1)
+        input.rate = 16000
+        input.play(seconds: 1)
+        #expect(abs(tape.seconds - 2) < 0.2)
+    }
+
+    @Test func aCancelledRecordingLeavesNothing() async {
+        let r = recorder(), input = Tone(volume: 0.3)
+        await r.start(input)
+        input.play(seconds: 1)
         r.cancel()
         #expect(r.phase == .idle && r.sound == nil && input.stops == 1)
     }

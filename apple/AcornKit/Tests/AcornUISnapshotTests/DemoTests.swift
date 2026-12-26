@@ -106,7 +106,6 @@ struct DemoTests {
     }
 
     @Test func leavingLeavesNothing() async throws {
-        let kept = Set(UserDefaults.standard.dictionaryRepresentation().keys)
         let prefs = ChatListPrefs.load()
         let (app, store) = try await started()
         _ = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("a".utf8))
@@ -116,8 +115,9 @@ struct DemoTests {
         #expect(app.store == nil && !app.isDemo && !Demo.isOn && app.isOnboarding && app.onboarding.step == .connect)
         #expect(app.selection == .inbox && app.phonePath.isEmpty && app.chatPrefs == prefs)
         #expect(!FileManager.default.fileExists(atPath: store.outbox.directory.path))
-        let left = Set(UserDefaults.standard.dictionaryRepresentation().keys).subtracting(kept)
-        #expect(!left.contains { $0.contains("demo") || $0 == "activeAccount" }, "\(left)")
+        // Its account stands in no setting, neither as a name nor as a value.
+        let left = UserDefaults.standard.dictionaryRepresentation().map { "\($0.key): \($0.value)" }.filter { $0.contains(Demo.account.id) }
+        #expect(left.isEmpty, "\(left)")
         #expect(app.canLookAround && outside.requests.isEmpty)
     }
 

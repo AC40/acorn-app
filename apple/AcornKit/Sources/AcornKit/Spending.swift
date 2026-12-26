@@ -32,15 +32,13 @@ public struct Spending: Codable, Hashable, Sendable {
     public static func amount(_ text: String) -> Double? {
         var s = text.filter { !$0.isWhitespace && $0 != "$" }
         let isSeparator: (Character) -> Bool = { $0 == "." || $0 == "," }
-        // One or two digits after the last separator are cents, more are thousands.
-        let cents = s.lastIndex(where: isSeparator).map { s.distance(from: $0, to: s.endIndex) - 1 } ?? 0
+        // Three digits after the last separator are thousands, unless only
+        // zeros or nothing stand in front: "0.125" is a part of a dollar.
+        let digits = s.lastIndex(where: isSeparator).map { s.distance(from: $0, to: s.endIndex) - 1 } ?? 0
+        let isThousands = digits == 3 && !s.prefix { !isSeparator($0) }.allSatisfy { $0 == "0" }
         s.removeAll(where: isSeparator)
         guard !s.isEmpty, s.allSatisfy({ $0.isASCII && $0.isNumber }), let whole = Double(s) else { return nil }
-        let value = switch cents {
-        case 1: whole / 10
-        case 2: whole / 100
-        default: whole
-        }
+        let value = isThousands ? whole : whole / pow(10, Double(digits))
         return value >= 0.01 && value <= 1_000_000 ? value : nil
     }
 }
@@ -49,14 +47,11 @@ public struct BotSpending: Codable, Hashable, Sendable {
     public var botId: String
     public var limitUsd: Double?
     @Lenient public var spentUsd: Double
-    /// At its limit it goes on with the fallback brain, until the month ends.
-    @Lenient public var usesFallback: Bool
 
-    public init(botId: String, limitUsd: Double? = nil, spentUsd: Double = 0, usesFallback: Bool = false) {
+    public init(botId: String, limitUsd: Double? = nil, spentUsd: Double = 0) {
         self.botId = botId
         self.limitUsd = limitUsd
         self.spentUsd = spentUsd
-        self.usesFallback = usesFallback
     }
 }
 
@@ -95,11 +90,11 @@ extension AcornStore {
 
     /// The limit of a bot, or of all together (`bot` nil).
     public func setSpendingLimit(_ usd: Double?, bot: String? = nil) async throws {
-        do { spending = try await api.request(.patch, "/api/usage/spending", body: SpendingLimitPatch(botId: bot, limitUsd: usd)) } catch { throw AcornError.from(error) }
+        spending = try await api.request(.patch, "/api/usage/spending", body: SpendingLimitPatch(botId: bot, limitUsd: usd))
     }
 
     /// The bot goes on with its fallback brain at the limit, until the month ends.
     public func useFallbackAtLimit(bot: String) async throws {
-        do { spending = try await api.request(.patch, "/api/usage/spending", body: SpendingFallbackPatch(botId: bot)) } catch { throw AcornError.from(error) }
+        spending = try await api.request(.patch, "/api/usage/spending", body: SpendingFallbackPatch(botId: bot))
     }
 }

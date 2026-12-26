@@ -212,19 +212,33 @@ public final class AppLock {
 
     // MARK: Settings
 
-    public enum ChangeError: Error, Hashable { case noPasscode, notConfirmed }
+    public enum ChangeError: Error, Hashable {
+        case noPasscode, notConfirmed
+
+        @MainActor var words: String {
+            switch self {
+            case .noPasscode: String(localized: "Set up a \(AuthKind.code.insideSentence) for this \(AuthKind.device) first.")
+            case .notConfirmed: String(localized: "Nothing changed: Acorn could not check that it is you.")
+            }
+        }
+    }
+
+    /// Lets only the owner turn a protection on or off.
+    func confirmChange(on: Bool, _ reason: String) async throws(ChangeError) {
+        guard kind != .none || !on else { throw .noPasscode }
+        switch await ask(reason) {
+        case .passed: break
+        // Without a code nobody could ever answer: what is on can only be turned off.
+        case .unavailable: if on { throw .noPasscode }
+        case .cancelled, .failed: throw .notConfirmed
+        }
+    }
 
     /// Turning it on or off needs the owner: else anyone with the open phone
     /// could lock its owner out, or open it for later.
     public func setOn(_ on: Bool) async throws(ChangeError) {
         guard on != settings.isOn, !isAsking else { return }
-        guard kind != .none || !on else { throw .noPasscode }
-        let result = await ask(on ? String(localized: "Turn on the app lock") : String(localized: "Turn off the app lock"))
-        switch result {
-        case .passed: break
-        case .unavailable: if on { throw .noPasscode }
-        case .cancelled, .failed: throw .notConfirmed
-        }
+        try await confirmChange(on: on, on ? String(localized: "Turn on the app lock") : String(localized: "Turn off the app lock"))
         change { $0.isOn = on }
         if on { cameToFront() } else {
             timer?.cancel()

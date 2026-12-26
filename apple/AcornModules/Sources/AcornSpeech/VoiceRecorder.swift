@@ -147,9 +147,8 @@ final class Tape: @unchecked Sendable {
     private var samples = Data()
     private var loud: Double = 0
     private var loudest: Float = 0
-    private var converter: AVAudioConverter?
     private static let rate: Double = 16000
-    private let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Tape.rate, channels: 1, interleaved: true)
+    private var converter = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Tape.rate, channels: 1, interleaved: true).map(SoundConverter.init(to:))
 
     /// Seconds that were not silent. The server looks closer.
     var seconds: Double {
@@ -161,25 +160,8 @@ final class Tape: @unchecked Sendable {
     func hear(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         defer { lock.unlock() }
-        guard let format, buffer.frameLength > 0 else { return }
-        if converter?.inputFormat != buffer.format {
-            converter = AVAudioConverter(from: buffer.format, to: format)
-            converter?.primeMethod = .none
-        }
-        guard let converter else { return }
-        let size = AVAudioFrameCount((Double(buffer.frameLength) * format.sampleRate / buffer.format.sampleRate).rounded(.up)) + 16
-        guard let to = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size) else { return }
-        nonisolated(unsafe) var given = false
-        nonisolated(unsafe) let from = buffer
-        var failure: NSError?
-        converter.convert(to: to, error: &failure) { _, status in
-            if given { status.pointee = .noDataNow; return nil }
-            given = true
-            status.pointee = .haveData
-            return from
-        }
-        guard failure == nil, to.frameLength > 0, let data = to.int16ChannelData else { return }
-        let n = Int(to.frameLength)
+        guard let sound = converter?.convert(buffer), let data = sound.int16ChannelData else { return }
+        let n = Int(sound.frameLength)
         samples.append(UnsafeBufferPointer(start: data[0], count: n))
         var sum: Float = 0
         for i in 0..<n { let x = Float(data[0][i]) / 32768; sum += x * x }

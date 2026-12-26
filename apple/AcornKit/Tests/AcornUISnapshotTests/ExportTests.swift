@@ -41,26 +41,27 @@ struct ExportTests {
         for i in 0..<60 { #expect(text.contains("Message number \(i)."), "message \(i) is missing") }
     }
 
-    /// What scrolls on the screen draws nothing in a PDF.
-    @Test func paperHasTablesCodeAndFormulas() async throws {
+    /// What scrolls on the screen: a table, code with a long line, a wide table, a formula.
+    static let everything: String = {
         let wide = "| " + (1...9).map { "Head\($0)" }.joined(separator: " | ") + " |\n|" + String(repeating: "---|", count: 9) + "\n| " + (1...9).map { "cell\($0)" }.joined(separator: " | ") + " |"
-        let text = "Start\n\n| Fruit | Pieces |\n|---|---|\n| Cherry | 4711 |\n\n```sh\necho harbor " + (0..<30).map { "word\($0)" }.joined(separator: " ") + "\n```\n\n\(wide)\n\n$$\na^2 + b^2\n$$"
-        // Also a formula that a chat has drawn already.
+        return "Start\n\n| Fruit | Pieces |\n|---|---|\n| Cherry | 4711 |\n\n```sh\necho harbor " + (0..<30).map { "word\($0)" }.joined(separator: " ") + "\n```\n\n\(wide)\n\n$$\na^2 + b^2\n$$"
+    }()
+
+    /// `everything` on paper, also with a formula that a chat has drawn already.
+    static func paper() async throws -> PDFDocument {
         _ = await Drawings.shared.draw(.math("a^2 + b^2", block: true, size: MarkdownText.message.points * 1.06, color: AcornColor.ink.hex(dark: false)), Drawings.Look(.light))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-export-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: file) }
-        try await ChatPDF.write(text, to: file, paper: CGSize(width: 595, height: 842))
-        for pdf in [try #require(PDFDocument(url: file)), try #require(PDFDocument(data: try PagePDF.markdown(text)))] {
+        try await ChatPDF.write(everything, to: file, paper: CGSize(width: 595, height: 842))
+        return try #require(PDFDocument(data: Data(contentsOf: file)))
+    }
+
+    /// What scrolls on the screen draws nothing in a PDF.
+    @Test func paperHasTablesCodeAndFormulas() async throws {
+        for pdf in [try await Self.paper(), try #require(PDFDocument(data: try PagePDF.markdown(Self.everything)))] {
             let words = pdf.string ?? ""
             for w in ["Fruit", "Pieces", "Cherry", "4711", "echo harbor", "word0", "word29", "Head1", "Head9", "cell9"] { #expect(words.contains(w), "\(w) is missing") }
             #expect(!words.contains("Copy"), "a button is on the paper")
-        }
-        if let dir = ProcessInfo.processInfo.environment["ACORN_SNAPSHOT_DIR"], let pdf = PDFDocument(url: file), let page = pdf.page(at: 0) {
-            let picture = page.thumbnail(of: CGSize(width: 1190, height: 1684), for: .mediaBox)
-            #if os(macOS)
-            let rep = picture.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
-            try rep?.write(to: URL(filePath: dir).appending(path: "export-paper.png"))
-            #endif
         }
     }
 
@@ -76,12 +77,11 @@ struct ExportTests {
         #expect(ExportChatSheet.options(.all, first: now, last: now, thinking: false).query.isEmpty)
     }
 
-    @Test func onlyWhereTheServerCan() async {
+    @Test func theMenuOpensTheSheet() async {
         let app = await Stage.app()
         app.open(bot: "bot_pip")
         #expect(app.canPerform(.exportChat))
         #expect(app.perform(.exportChat, on: app.currentChat!) && app.exportingChat?.id == "bot_pip")
-        app.exportingChat = nil
     }
 }
 
@@ -92,5 +92,16 @@ struct ExportPictures {
         await Snapshot.record("\(Snapshot.platform)-export-chat", size: Stage.sheet) {
             ExportChatSheet(chat: .bot(app.store!.bots[0])).environment(app.store!)
         }
+    }
+
+    @Test func paper() async throws {
+        let page = try #require(try await ExportTests.paper().page(at: 0))
+        let picture = page.thumbnail(of: CGSize(width: 1190, height: 1684), for: .mediaBox)
+        #if os(macOS)
+        let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #else
+        let image = picture.cgImage
+        #endif
+        try Snapshot.save(try #require(image), as: "\(Snapshot.platform)-export-paper")
     }
 }

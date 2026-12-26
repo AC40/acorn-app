@@ -23,6 +23,18 @@ actor FakeDataServer: HTTPTransport {
     func set(delay: Duration = .zero, offline: Bool = false) { (self.delay, self.offline) = (delay, offline) }
     func set(actions: String) { self.actions = actions }
 
+    private var isHeld = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    /// Every request waits from now on, until `letGo`.
+    func hold() { isHeld = true }
+
+    func letGo() {
+        isHeld = false
+        held.forEach { $0.resume() }
+        held = []
+    }
+
     /// Somebody else (the bot) sets a cell; returns the event for it.
     func bot(_ table: String, _ row: String, _ column: String, _ value: JSONValue?) -> PageDataEvent {
         let t = tables.firstIndex { $0.name == table }!
@@ -47,6 +59,7 @@ actor FakeDataServer: HTTPTransport {
         let path = request.url!.path, method = request.httpMethod!
         paths.append(method + " " + path)
         if let b = request.httpBody { sent.append(String(decoding: b, as: UTF8.self)) }
+        if isHeld { await withCheckedContinuation { held.append($0) } }
         if delay != .zero { try await Task.sleep(for: delay) }
         if offline { throw URLError(.notConnectedToInternet) }
         let (data, status) = try answer(path.split(separator: "/").map(String.init), method, request.httpBody ?? Data())
@@ -382,7 +395,9 @@ struct PageDataTests {
         _ = await server.bot("deals", "r100000", "c_name", "One")
         let second = await server.bot("deals", "r100000", "c_name", "Two")
         let third = await server.bot("deals", "r100000", "c_name", "Three")
-        await server.set(delay: .milliseconds(20), offline: true)
+        await server.set(offline: true)
+        // The third change must come while the read is on its way, however slow the machine is.
+        await server.hold()
         let before = await server.paths.count
         // A table that asks a second time gets its answer, so that the test ends.
         let online = Task {
@@ -392,7 +407,11 @@ struct PageDataTests {
         store.apply(.pageData(second)) // a gap: the table is read again
         while await server.paths.count == before { try Task.checkCancellation(); await Task.yield() }
         store.apply(.pageData(third))
-        await t.reload()
+        var waits = false
+        let read = Task { waits = true; await t.reload() } // joins the read that is on its way
+        try await until("the test waits for the read") { waits }
+        await server.letGo()
+        await read.value
         #expect(await server.paths.count == before + 1 && t.error != nil)
         online.cancel()
         await online.value

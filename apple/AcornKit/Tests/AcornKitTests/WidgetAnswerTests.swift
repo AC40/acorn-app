@@ -14,7 +14,7 @@ private final class RequestServer: HTTPTransport, @unchecked Sendable {
     var decidedBy = "null"
     /// What `POST` answers: status and body.
     var onDecide: (Int, String) = (200, "{}")
-    var devices = #"[{"id":"other","rights":"all"},{"id":"d","rights":"approve"}]"#
+    var devices = #"[{"id":"other","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"all"},{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"approve"}]"#
     var offline = false
 
     init(_ fields: String = #""kind":"execute","risk":"medium","summary":"run a command","preview":"brew upgrade""#) { request = fields }
@@ -127,10 +127,10 @@ struct WidgetAnswerTests {
 
     @Test func aLimitedDeviceGetsNoButtons() async {
         let s = RequestServer()
-        s.devices = #"[{"id":"d","rights":"chat"}]"#
+        s.devices = #"[{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z","rights":"chat"}]"#
         #expect(await glance(s)?.mayApprove == false)
         // Server 0.3.0 has no rights: every device may do everything.
-        s.devices = #"[{"id":"d"}]"#
+        s.devices = #"[{"id":"d","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z"}]"#
         #expect(await glance(s)?.mayApprove == true)
         s.devices = "[]"
         #expect(await glance(s)?.mayApprove == false)

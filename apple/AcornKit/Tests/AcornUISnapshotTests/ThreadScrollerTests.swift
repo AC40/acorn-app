@@ -12,6 +12,7 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
     private var _asked: [String] = []
     private var _refuses = false
     private var _held: Set<String> = []
+    private var _waiting: Set<String> = []
 
     /// The threads whose older pages were asked for.
     var asked: [String] { lock.withLock { _asked } }
@@ -19,6 +20,8 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
         get { lock.withLock { _refuses } }
         set { lock.withLock { _refuses = newValue } }
     }
+    /// The threads that were asked for while they are held back.
+    var waiting: Set<String> { lock.withLock { _waiting } }
     func hold(_ thread: String) { lock.withLock { _ = _held.insert(thread) } }
     func release(_ thread: String) { lock.withLock { _ = _held.remove(thread) } }
 
@@ -34,6 +37,7 @@ nonisolated private final class PagesTransport: HTTPTransport, @unchecked Sendab
         func number(_ name: String) -> Int? { query.first { $0.name == name }?.value.flatMap(Int.init) }
         // An answer that comes although nobody waits for it any more: a sleep would end with the task.
         while lock.withLock({ _held.contains(thread) }) {
+            lock.withLock { _ = _waiting.insert(thread) }
             await withCheckedContinuation { go in DispatchQueue.global().asyncAfter(deadline: .now() + 0.005) { go.resume() } }
         }
         func respond(_ json: Any, _ status: Int = 200) throws -> (Data, HTTPURLResponse) {
@@ -113,6 +117,21 @@ struct ThreadScrollerTests {
         report()
     }
 
+    /// A jump that looks for its goal until it is let go.
+    private func search(_ goal: ThreadScroller.Goal?) async throws -> (jump: Task<Bool, any Error>, letGo: () -> Void) {
+        let (gate, open) = AsyncStream<Void>.makeStream(), scroller = scroller
+        var looks = false
+        let jump = Task {
+            try await scroller.travel {
+                looks = true
+                for await _ in gate {}
+                return goal
+            }
+        }
+        try await until("the jump looks for its goal") { looks }
+        return (jump, { open.finish() })
+    }
+
     private func write(_ thread: ThreadStore, seq: Int, by author: String = "bot") throws {
         let data = try JSONSerialization.data(withJSONObject: PagesTransport.item("t", seq, by: author))
         thread.upsert(try AcornJSON.decoder.decode(Item.self, from: data))
@@ -139,11 +158,11 @@ struct ThreadScrollerTests {
         await open(thread)
         layOut(extra: 20)
         wheel(by: -120)
-        #expect(scroller.mode == .reading)
+        #expect(scroller.mode == .reading && !scroller.isFarUp)
         let there = offset
         layOut(extra: 400)
         #expect(offset == there && scroller.mode == .reading)
-        #expect(!scroller.isFarUp || end - offset > 400)
+        #expect(scroller.isFarUp)
         // Down to the end again: it follows.
         wheel(by: end - offset)
         #expect(scroller.mode == .following)
@@ -210,16 +229,12 @@ struct ThreadScrollerTests {
     @Test func afterAJumpToNothingTheThreadIsAtItsNewEnd() async throws {
         let thread = thread()
         await open(thread)
-        let scroller = scroller
-        let first = Task { try await scroller.travel {
-            try await Task.sleep(for: .milliseconds(40))
-            return nil
-        } }
-        try await Task.sleep(for: .milliseconds(10))
+        let first = try await search(nil)
         layOut(extra: 600)
         #expect(offset < end)
         #expect(try await scroller.travel { nil } == false)
-        _ = try await first.value
+        first.letGo()
+        _ = try await first.jump.value
         #expect(scroller.mode == .following && offset == end)
     }
 
@@ -258,14 +273,11 @@ struct ThreadScrollerTests {
     @Test func theNewestJumpWins() async throws {
         let thread = thread()
         await open(thread)
-        let rows = scroller.rows, scroller = scroller
-        let first = Task { try await scroller.travel {
-            try await Task.sleep(for: .milliseconds(100))
-            return .row(40, in: rows, .start(0.1))
-        } }
-        try await Task.sleep(for: .milliseconds(20))
+        let rows = scroller.rows
+        let first = try await search(.row(40, in: rows, .start(0.1)))
         #expect(try await scroller.travel { .row(10, in: rows, .start(0.1)) })
-        _ = try await first.value
+        first.letGo()
+        _ = try await first.jump.value
         let y = try #require(scroller.room.offset(of: rows[10].id, .start(0.1)))
         #expect(abs(offset - y) < 1)
     }
@@ -273,15 +285,12 @@ struct ThreadScrollerTests {
     @Test func aFingerEndsAJump() async throws {
         let thread = thread()
         await open(thread)
-        let rows = scroller.rows, scroller = scroller, before = offset
-        let jump = Task { try await scroller.travel {
-            try await Task.sleep(for: .milliseconds(50))
-            return .row(5, in: rows, .start(0.1))
-        } }
-        try await Task.sleep(for: .milliseconds(10))
+        let before = offset
+        let search = try await search(.row(5, in: scroller.rows, .start(0.1)))
         scroller.touched(true)
         #expect(scroller.mode == .reading)
-        _ = try await jump.value
+        search.letGo()
+        _ = try await search.jump.value
         #expect(offset == before && scroller.mode == .reading)
     }
 
@@ -314,7 +323,7 @@ struct ThreadScrollerTests {
         let slow = thread("slow"), next = thread(), scroller = scroller
         server.hold("slow")
         let left = Task { await scroller.open(slow); await scroller.settle() }
-        try await Task.sleep(for: .milliseconds(20))
+        try await until("the first page is asked for") { server.waiting.contains("slow") }
         left.cancel()
         await open(next)
         wheel(by: -1_500)

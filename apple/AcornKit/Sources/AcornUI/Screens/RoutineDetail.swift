@@ -177,9 +177,9 @@ struct TriggerStatusView: View {
         .padding(.vertical, 2)
     }
 
-    private static func facts(watch trigger: RoutineTrigger) -> [String] {
+    static func facts(watch trigger: RoutineTrigger) -> [String] {
         var parts: [String] = []
-        if let w = trigger.watch { parts.append(String(localized: "Every \(TriggerFields.minutes(w.everySeconds / 60))")) }
+        if let w = trigger.watch { parts.append(ScheduleText.describe(.every(seconds: w.everySeconds))) }
         parts.append(trigger.state?.lastCheckAt.map { String(localized: "checked \($0.formatted(.relative(presentation: .named)))") } ?? String(localized: "not checked yet"))
         if let at = trigger.state?.lastChangeAt { parts.append(String(localized: "last change \(at.formatted(.relative(presentation: .named)))")) }
         return parts
@@ -391,12 +391,7 @@ struct RunRow: View {
     }
 
     @ViewBuilder private var status: some View {
-        switch run.status {
-        case .running: ProgressView().controlSize(.mini)
-        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss)
-        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(AcornColor.rust)
-        case .skipped: Image(systemName: "forward.end.circle").foregroundStyle(AcornColor.inkTertiary)
-        }
+        if run.status == .running { ProgressView().controlSize(.mini) } else { RunMark(status: run.status) }
     }
 
     /// What started it: "Scheduled for 8:00", "Webhook · push · JSON, 2 KB",
@@ -410,15 +405,15 @@ struct RunRow: View {
                     : at.formatted(date: .abbreviated, time: .shortened)
                 parts = [String(localized: "scheduled for \(time)")]
             } else {
-                parts = ["scheduled"]
+                parts = [String(localized: "scheduled")]
             }
-        case .webhook: parts = ["webhook"]
+        case .webhook: parts = [String(localized: "webhook")]
         case .watch: parts = [String(localized: "change found")]
         case .event: parts = []
         case .manual: parts = [String(localized: "run by hand")]
         }
         if let d = run.detail, !d.isEmpty { parts.append(d) }
-        return parts.isEmpty ? "event" : parts.joined(separator: " · ")
+        return parts.isEmpty ? String(localized: "event") : parts.joined(separator: " · ")
     }
 
     var timing: String {
@@ -439,6 +434,20 @@ struct RunRow: View {
         Task {
             do { try await store.stopRun(run); error = nil; Haptics.success() } catch { self.error = AcornError.from(error) }
             stopping = false
+        }
+    }
+}
+
+/// How a run went, as a small symbol.
+struct RunMark: View {
+    var status: RunStatus
+
+    var body: some View {
+        switch status {
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss)
+        case .error: Image(systemName: "xmark.octagon.fill").foregroundStyle(AcornColor.rust)
+        case .skipped: Image(systemName: "forward.end.circle").foregroundStyle(AcornColor.inkTertiary)
+        case .running: Image(systemName: "circle.dotted").foregroundStyle(AcornColor.accent)
         }
     }
 }

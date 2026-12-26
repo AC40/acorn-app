@@ -50,37 +50,6 @@ extension AppModel {
         demoRecorder = nil
         Demo.isOn = false
     }
-
-    /// Nothing of the demo is open or can be gone back to.
-    private func forgetPlaces() {
-        meetingPlayer.stop()
-        selection = .inbox
-        history = NavHistory()
-        panel = nil
-        botSettings = nil
-        showsNewBot = false
-        showsNewGroup = false
-        showsCommandPalette = false
-        routineSheet = nil
-        meetingSheet = nil
-        meetingTarget = nil
-        snoozing = nil
-        exportingChat = nil
-        renamingChat = nil
-        confirmingDelete = nil
-        jumpTarget = nil
-        filesTarget = nil
-        composerQuote = nil
-        composerTypeAhead = ""
-        undo = nil
-        pageReturn = nil
-        phonePage = nil
-        phoneMeeting = nil
-        phonePath = []
-        phoneTab = .bots
-        phoneSettingsPath = []
-        phoneLibraryPath = NavigationPath()
-    }
 }
 
 /// The line that says this is not real, with the way out.

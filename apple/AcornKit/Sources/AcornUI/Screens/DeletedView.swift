@@ -18,8 +18,7 @@ struct DeletedView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
-                ErrorMessageView(error)
-                if store.deletedThings == nil { Button("Try Again") { Task { await load() } }.buttonStyle(.acornSecondary(small: true)) }
+                ErrorMessageView(error, retry: store.deletedThings == nil ? { Task { await load() } } : nil)
             }
             if let things = store.deletedThings {
                 if things.isEmpty {
@@ -114,6 +113,7 @@ struct DeletedView: View {
 
     private func purge(_ t: DeletedThing) {
         working.insert(t.rowId)
+        error = nil
         Task {
             do { try await store.purge(t) } catch { self.error = AcornError.from(error) }
             working.remove(t.rowId)

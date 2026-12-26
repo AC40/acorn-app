@@ -46,21 +46,26 @@ struct SheetScaffold<Content: View>: View {
     var size: CGSize
     var cancelTitle: String?
     var onCancel: (() -> Void)?
+    var cancelDisabled: Bool
     var confirm: SheetConfirm?
     var content: Content
     @Environment(\.dismiss) private var dismiss
 
     init(_ title: String, size: CGSize = CGSize(width: 520, height: 560), cancelTitle: String? = String(localized: "Cancel"),
-                onCancel: (() -> Void)? = nil, confirm: SheetConfirm? = nil, @ViewBuilder content: () -> Content) {
+                onCancel: (() -> Void)? = nil, cancelDisabled: Bool = false, confirm: SheetConfirm? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
         self.size = size
         self.cancelTitle = cancelTitle
         self.onCancel = onCancel
+        self.cancelDisabled = cancelDisabled
         self.confirm = confirm
         self.content = content()
     }
 
-    private func cancel() { if let onCancel { onCancel() } else { dismiss() } }
+    private func cancel() {
+        guard !cancelDisabled else { return } // esc comes here, too
+        if let onCancel { onCancel() } else { dismiss() }
+    }
 
     var body: some View {
         #if os(macOS)
@@ -78,7 +83,7 @@ struct SheetScaffold<Content: View>: View {
             HStack(spacing: 10) {
                 Spacer()
                 if let cancelTitle {
-                    Button(cancelTitle, action: cancel).buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction)
+                    Button(cancelTitle, action: cancel).buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction).disabled(cancelDisabled)
                 }
                 if let confirm {
                     Button(confirm.title, action: confirm.action).buttonStyle(.acornPrimary(small: true))
@@ -100,7 +105,7 @@ struct SheetScaffold<Content: View>: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     if let cancelTitle {
-                        ToolbarItem(placement: .cancellationAction) { Button(cancelTitle, action: cancel) }
+                        ToolbarItem(placement: .cancellationAction) { Button(cancelTitle, action: cancel).disabled(cancelDisabled) }
                     }
                     if let confirm {
                         ToolbarItem(placement: .confirmationAction) { Button(confirm.title, action: confirm.action).disabled(confirm.disabled) }

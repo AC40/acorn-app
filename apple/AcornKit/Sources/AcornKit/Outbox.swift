@@ -249,6 +249,7 @@ public final class Outbox {
         retry?.cancel()
         for t in runners.values { t.cancel() }
         runners = [:]
+        for t in uploads.values { t.cancel() }
     }
 
     // MARK: Sending
@@ -390,8 +391,9 @@ public final class Outbox {
     }
 
     /// A change of a message that is on disk already. When it fails, the
-    /// older copy still brings the whole message back.
-    private func save(_ m: OutgoingMessage) { try? write(m) }
+    /// older copy still brings the whole message back. Not after `stop()`: the
+    /// folder may be gone, or belong to a new sign-in.
+    private func save(_ m: OutgoingMessage) { if !stopped { try? write(m) } }
 
     private func load() {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []

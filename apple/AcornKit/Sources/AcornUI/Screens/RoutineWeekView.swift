@@ -1,9 +1,46 @@
 import SwiftUI
 
-/// The routines as a list or as a week.
-struct RoutineLayoutChoice: View {
-    @Binding var layout: RoutineLayout
-    var body: some View { SegmentedChoice(String(localized: "View"), selection: $layout, options: RoutineLayout.allCases) { $0.title }.fixedSize() }
+/// The week on the screen, and the one that was asked for.
+@MainActor @Observable
+final class RoutineWeekModel {
+    /// Weeks from this one.
+    struct Shown {
+        var week: RoutineWeek
+        var offset: Int
+    }
+
+    private(set) var shown: Shown?
+    /// Only while there is no week to show.
+    private(set) var error: AcornError?
+    private(set) var asked = 0
+    var isTurning: Bool { shown.map { $0.offset != asked } ?? false }
+
+    /// A page turn that fails goes back to the week that stands there: its
+    /// days are the ones that show.
+    func load(_ offset: Int, bot: String?, _ store: AcornStore) async {
+        asked = offset
+        do {
+            let week = try await store.api.routineWeek(bot: bot, start: offset == 0 ? nil : Self.start(offset, zone: shown?.week.zone ?? .current))
+            // Another week was asked for meanwhile.
+            guard asked == offset, !Task.isCancelled else { return }
+            shown = Shown(week: week, offset: offset)
+            error = nil
+        } catch {
+            guard asked == offset, !Task.isCancelled else { return }
+            if let shown {
+                asked = shown.offset
+                store.report(error)
+            } else { self.error = AcornError.from(error) }
+        }
+    }
+
+    /// The first day of a week, "2026-12-24".
+    static func start(_ offset: Int, zone: TimeZone, now: Date = Date()) -> String {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = zone
+        let p = c.dateComponents([.year, .month, .day], from: c.date(byAdding: .day, value: offset * 7, to: now) ?? now)
+        return String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
+    }
 }
 
 /// Seven days of routines: a grid of hours where there is room, else a list
@@ -12,18 +49,10 @@ struct RoutineWeekView: View {
     var botId: String?
     var open: (String) -> Void
     @Environment(AcornStore.self) private var store
-    @State private var week: RoutineWeek?
-    @State private var error: AcornError?
-    /// Weeks from this one.
-    @State private var offset = 0
+    @State private var model = RoutineWeekModel()
     @State private var width: CGFloat = 0
 
-    /// Asks again when a routine changed or ran.
-    private struct Key: Hashable {
-        var offset: Int
-        var routines: [String]
-    }
-
+    /// Changes when a routine changed or ran.
     private func state(_ r: Routine) -> String {
         "\(r.id) \(r.enabled) \(r.running) \(r.nextRunAt?.timeIntervalSince1970 ?? 0) \(r.lastRunAt?.timeIntervalSince1970 ?? 0)"
     }
@@ -32,11 +61,11 @@ struct RoutineWeekView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let week {
-                let plan = RoutineWeekPlan(week)
-                pager(plan)
+            if let shown = model.shown {
+                let week = shown.week, plan = RoutineWeekPlan(week)
+                pager(plan, shown.offset)
                 if plan.days.allSatisfy(\.isEmpty) {
-                    EmptyStateView(symbol: "calendar", title: String(localized: "Nothing in this week"), message: offset < 0 ? String(localized: "No routine ran in these days, or its runs are too long ago.") : String(localized: "No routine is due in these days."))
+                    EmptyStateView(symbol: "calendar", title: String(localized: "Nothing in this week"), message: shown.offset < 0 ? String(localized: "No routine ran in these days, or its runs are too long ago.") : String(localized: "No routine is due in these days."))
                         .frame(maxWidth: .infinity)
                 } else if width >= 560 {
                     RoutineWeekGrid(plan: plan, width: width, open: open)
@@ -46,8 +75,8 @@ struct RoutineWeekView: View {
                 if let note = note(week) {
                     Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
-            } else if let error {
-                ErrorMessageView(error) { Task { await load() } }
+            } else if let error = model.error {
+                ErrorMessageView(error) { turn(to: model.asked) }
             } else {
                 SkeletonRows(count: 6)
             }
@@ -56,21 +85,24 @@ struct RoutineWeekView: View {
         // page can get narrower than that, and the grid is told again.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: Key(offset: offset, routines: routines.map(state))) { await load() }
+        .task(id: routines.map(state)) { await model.load(model.asked, bot: botId, store) }
     }
 
-    private func pager(_ plan: RoutineWeekPlan) -> some View {
+    private func turn(to offset: Int) { Task { await model.load(offset, bot: botId, store) } }
+
+    private func pager(_ plan: RoutineWeekPlan, _ shown: Int) -> some View {
         HStack(spacing: 6) {
-            Button { offset -= 1 } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(.acornIcon(size: 24)).disabled(offset <= -8).help("Week before").accessibilityLabel("Week before")
+            Button { turn(to: model.asked - 1) } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(.acornIcon(size: 24)).disabled(model.asked <= -8).help("Week before").accessibilityLabel("Week before")
             if let a = plan.days.first?.date, let b = plan.days.last?.date {
                 Text("\(plan.text(a, .dateTime.day().month())) to \(plan.text(b, .dateTime.day().month()))")
                     .font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink).monospacedDigit()
                     .accessibilityAddTraits(.isHeader)
             }
-            Button { offset += 1 } label: { Image(systemName: "chevron.right") }
-                .buttonStyle(.acornIcon(size: 24)).disabled(offset >= 8).help("Next week").accessibilityLabel("Next week")
-            if offset != 0 { Button("Today") { offset = 0 }.buttonStyle(.acornLink(.acornCallout)).padding(.leading, 4) }
+            Button { turn(to: model.asked + 1) } label: { Image(systemName: "chevron.right") }
+                .buttonStyle(.acornIcon(size: 24)).disabled(model.asked >= 8).help("Next week").accessibilityLabel("Next week")
+            if shown != 0 { Button("Today") { turn(to: 0) }.buttonStyle(.acornLink(.acornCallout)).padding(.leading, 4) }
+            if model.isTurning { ProgressView().controlSize(.mini).padding(.leading, 4) }
             Spacer(minLength: 0)
         }
     }
@@ -84,50 +116,6 @@ struct RoutineWeekView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
-    private func load() async {
-        do {
-            var start: String?
-            if offset != 0 {
-                var c = Calendar(identifier: .gregorian)
-                c.timeZone = week?.zone ?? .current
-                let p = c.dateComponents([.year, .month, .day], from: c.date(byAdding: .day, value: offset * 7, to: Date()) ?? Date())
-                start = String(format: "%04d-%02d-%02d", p.year ?? 0, p.month ?? 0, p.day ?? 0)
-            }
-            let w = try await store.api.routineWeek(bot: botId, start: start)
-            guard !Task.isCancelled else { return }
-            week = w
-            error = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            // What is there stays while the server is away.
-            if week == nil { self.error = AcornError.from(error) } else { store.report(error) }
-        }
-    }
-}
-
-/// The state of a run, as a small symbol. Nothing for one that comes.
-private struct RunMark: View {
-    var status: RunStatus
-
-    var body: some View {
-        switch status {
-        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss)
-        case .error: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AcornColor.rust)
-        case .skipped: Image(systemName: "minus.circle").foregroundStyle(AcornColor.inkTertiary)
-        case .running: Image(systemName: "circle.dotted").foregroundStyle(AcornColor.accent)
-        }
-    }
-}
-
-extension RunStatus {
-    var weekWord: String {
-        switch self {
-        case .ok: String(localized: "Done")
-        case .error: String(localized: "Failed")
-        case .skipped: String(localized: "Skipped")
-        case .running: String(localized: "Running")
-        }
-    }
 }
 
 extension AcornStore {
@@ -310,8 +298,8 @@ private struct RoutineWeekGrid: View {
         }
         .buttonStyle(.plain)
         .offset(x: 2 + CGFloat(m.lane) * width, y: y(m.minute))
-        .help("\(plan.time(m.entry.at)) \(name)\(status.map { ", " + $0.weekWord.insideSentence } ?? "")")
-        .accessibilityLabel("\(name), \(plan.text(m.entry.at, .dateTime.weekday(.wide).hour().minute()))\(status.map { ", " + $0.weekWord } ?? "")")
+        .help("\(plan.time(m.entry.at)) \(name)\(status.map { ", " + $0.label.insideSentence } ?? "")")
+        .accessibilityLabel("\(name), \(plan.text(m.entry.at, .dateTime.weekday(.wide).hour().minute()))\(status.map { ", " + $0.label } ?? "")")
     }
 }
 
@@ -371,7 +359,7 @@ private struct RoutineWeekDays: View {
                     if let detail { Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).roomyLines(1) }
                 }
                 Spacer(minLength: 4)
-                if let status { RunMark(status: status).font(.system(size: 13)).accessibilityLabel(status.weekWord) }
+                if let status { RunMark(status: status).font(.system(size: 13)).accessibilityLabel(status.label) }
                 RowChevron()
             }
             .groupRow(vertical: 9)

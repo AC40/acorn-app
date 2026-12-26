@@ -5,6 +5,12 @@ import AcornFixtures
 
 @Suite("Search query")
 struct SearchQueryTests {
+    /// A newer server can have places for files that this app does not know.
+    @Test func filesInAnUnknownPlaceAreLeftOutOfTheHits() throws {
+        let found = try AcornJSON.decoder.decode(FileMatches.self, from: Data(#"{"hits":[{"root":"team:1","name":"a","path":"/a"},{"root":"shared","name":"b","path":"/b"}]}"#.utf8))
+        #expect(found.hits.map(\.entry.path) == ["/b"])
+    }
+
     @Test func readsLikeTheServer() {
         let q = SearchQuery(#"Deploy "new server" -failed a e-mail"#)
         #expect(q.words == ["deploy"])

@@ -18,6 +18,23 @@ nonisolated private final class WritesTransport: HTTPTransport, @unchecked Senda
     }
 }
 
+/// Takes a changed queued message only when it is told to.
+private actor SlowQueue: HTTPTransport {
+    private(set) var isAsked = false
+    private var waiting: CheckedContinuation<Item, Never>?
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard request.httpMethod == "PATCH" else { return try await FixtureTransport().send(request) }
+        let saved = await withCheckedContinuation { waiting = $0; isAsked = true }
+        return (try AcornJSON.encoder.encode(saved), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    func save(as item: Item) {
+        waiting?.resume(returning: item)
+        waiting = nil
+    }
+}
+
 /// What the message field does with keys, commands and drafts.
 @MainActor
 struct ComposerModelTests {
@@ -179,6 +196,28 @@ struct ComposerModelTests {
         #expect(m.handleKey(ComposerKey(name: .escape)))
         #expect(m.edit == nil)
         #expect(m.text == "my draft")
+    }
+
+    /// A slow server: what is typed after Return is not thrown away with the edit.
+    @Test(arguments: [true, false]) func whatIsTypedWhileAnEditIsSavedStays(typesOn: Bool) async throws {
+        let slow = SlowQueue()
+        let store = AcornStore(account: Fixtures.account, transport: slow)
+        await Fixtures.load(store, threadsFor: ["scout"])
+        let m = ComposerModel(.init(bot: try #require(store.bot("scout")), kind: .chat, hasVoiceMode: true, busyEnter: .queue, sendKey: .return, suggests: false),
+                              focus: ThreadFocus(), store: store, app: AppModel(store: store))
+        var waiting = try #require(m.thread.queued.last)
+        type(m, "my draft")
+        m.beginEdit(waiting)
+        type(m, "my change")
+        m.send()
+        try await until("the change is on its way") { await slow.isAsked }
+        if typesOn { type(m, "my change, and more") }
+        waiting.text = "my change"
+        waiting.seq = m.thread.lastSeq + 1
+        await slow.save(as: waiting)
+        try await until("the change is saved") { m.edit == nil || m.thread.queued.last?.seq == waiting.seq }
+        #expect((m.edit != nil) == typesOn)
+        #expect(m.text == (typesOn ? "my change, and more" : "my draft"))
     }
 
     /// The bot starts the message while the user changes it: nothing typed is lost.

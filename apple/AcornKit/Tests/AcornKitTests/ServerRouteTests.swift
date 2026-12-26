@@ -11,6 +11,8 @@ struct ServerRouteTests {
         /// Sends the question on to the real server.
         case redirects(to: URL)
         case slow(Duration)
+        /// Answers when the stream ends.
+        case held(AsyncStream<Void>)
     }
 
     /// A network of machines. It notes who was given the token.
@@ -53,6 +55,9 @@ struct ServerRouteTests {
             case .slow(let d):
                 try await Task.sleep(for: d)
                 return answer(200, right)
+            case .held(let until):
+                for await _ in until {}
+                return answer(200, right)
             }
         }
 
@@ -66,11 +71,12 @@ struct ServerRouteTests {
     static let home = URL(string: "http://192.168.1.20:7777")!, tail = URL(string: "http://100.101.2.3:7777")!, web = URL(string: "https://acorn.example.com")!
     let home = Self.home, tail = Self.tail, web = Self.web
 
-    func client(_ net: Net, _ a: ServerAddresses? = ServerAddresses(told: [Self.tail, Self.web], proves: true)) -> APIClient {
+    /// Where the first address answers or refuses at once, a long head start keeps the clock out of the test.
+    func client(_ net: Net, _ a: ServerAddresses? = ServerAddresses(told: [Self.tail, Self.web], proves: true), headStart: Duration = .seconds(60)) -> APIClient {
         var account = ServerAccount(serverURL: home, token: "acd_test", deviceId: "dev", serverName: "Oak")
         account.addresses = a
         let api = APIClient(account: account, transport: net)
-        api.route?.headStart = .milliseconds(60)
+        api.route?.headStart = headStart
         return api
     }
     func ask(_ api: APIClient) async throws -> String {
@@ -106,7 +112,7 @@ struct ServerRouteTests {
 
     @Test func theFirstAnswerWinsAndIsKept() async throws {
         let net = Net([home: .slow(.seconds(20)), tail: .slow(.milliseconds(200)), web: .mine])
-        let api = client(net)
+        let api = client(net, headStart: .milliseconds(60))
         async let a = ask(api), b = ask(api), c = ask(api)
         #expect(try await [a, b, c] == ["mine", "mine", "mine"])
         // One search for all three, and none for the next request.
@@ -138,6 +144,19 @@ struct ServerRouteTests {
         #expect(api.route?.current == home)
     }
 
+    /// The user takes an address away while the app is still looking there.
+    @Test func aRemovedAddressIsNotFoundAnyMore() async throws {
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        let net = Net([home: .held(gate), tail: .mine])
+        let api = client(net)
+        async let answer = ask(api)
+        try await until("the search") { net.questions.contains(home) }
+        api.route?.update(ServerAddresses(told: [tail], removed: [home], proves: true))
+        open.finish()
+        #expect(try await answer == "mine")
+        #expect(net.told == [tail])
+    }
+
     /// Pairing went to this address, so the token may go there before the first proof.
     @Test func beforeTheFirstProofThePairedAddressIsUsed() async throws {
         let net = Net([home: .provesNothing])
@@ -157,10 +176,11 @@ struct ServerRouteTests {
         do { _ = try await ask(client(Net([:]))); Issue.record("no error") } catch { #expect((error as? AcornError)?.isConnectivity == true) }
     }
 
-    @Test func requestsMoveWithTheirPathAndQuery() {
+    @Test func requestsMoveWithTheirPathAndQuery() throws {
         let r = URLRequest(url: URL(string: "http://a:7777/api/x%20y?q=1%2B2")!)
-        #expect(APIClient.moved(r, from: URL(string: "http://a:7777")!, to: URL(string: "https://b.example/acorn/")!).url?.absoluteString == "https://b.example/acorn/api/x%20y?q=1%2B2")
-        #expect(APIClient.moved(r, from: URL(string: "http://c:7777")!, to: web).url == r.url)
+        #expect(try APIClient.moved(r, from: URL(string: "http://a:7777")!, to: URL(string: "https://b.example/acorn/")!).url?.absoluteString == "https://b.example/acorn/api/x%20y?q=1%2B2")
+        // It carries the token, so it goes to nobody else.
+        #expect(throws: AcornError.self) { try APIClient.moved(r, from: URL(string: "http://c:7777")!, to: web) }
     }
 
     @Test func anOlderAppAndANewOneReadTheSameSignIn() throws {

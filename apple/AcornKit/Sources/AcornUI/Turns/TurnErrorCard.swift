@@ -255,17 +255,30 @@ enum LimitTime {
     /// "at 14:36", "tomorrow at 09:00", "on Thu 24 Dec at 09:00".
     static func at(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "at \(time)") }
-        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return String(localized: "tomorrow at \(time)") }
-        return String(localized: "on \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) at \(time)")
+        return switch day(of: date, now: now, calendar: calendar) {
+        case .today: String(localized: "at \(time)")
+        case .tomorrow: String(localized: "tomorrow at \(time)")
+        case .later(let day): String(localized: "on \(day) at \(time)")
+        }
     }
 
     /// "until 14:36", "until tomorrow at 09:00", "until Thu 24 Dec at 09:00".
     static func until(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "until \(time)") }
-        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return String(localized: "until tomorrow at \(time)") }
-        return String(localized: "until \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) at \(time)")
+        return switch day(of: date, now: now, calendar: calendar) {
+        case .today: String(localized: "until \(time)")
+        case .tomorrow: String(localized: "until tomorrow at \(time)")
+        case .later(let day): String(localized: "until \(day) at \(time)")
+        }
+    }
+
+    /// `later` with its name: "Thu 24 Dec".
+    private enum Day { case today, tomorrow, later(String) }
+
+    private static func day(of date: Date, now: Date, calendar: Calendar) -> Day {
+        if calendar.isDate(date, inSameDayAs: now) { return .today }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return .tomorrow }
+        return .later(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
     }
 
     /// "in 12 min", "in 2 h 5 min", "in 3 days".

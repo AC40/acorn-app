@@ -63,16 +63,16 @@ public final class PhoneCall {
 
     private let system: any PhoneCallSystem
     private let sound: any PhoneCallSound
-    /// How long a connected call waits for its sound.
-    private let patience: Duration
+    /// Ends when a connected call has waited long enough for its sound.
+    private let patience: @MainActor () async -> Void
     private var onChange: ((Change) -> Void)?
     private var id = UUID()
     private var isMuted = false
     private var isConnected = false
     private var hadSound = false
-    private var waiting: Task<Void, Never>?
+    private(set) var waiting: Task<Void, Never>?
 
-    init(system: any PhoneCallSystem, sound: any PhoneCallSound, patience: Duration = .seconds(5)) {
+    init(system: any PhoneCallSystem, sound: any PhoneCallSound, patience: @escaping @MainActor () async -> Void = { try? await Task.sleep(for: .seconds(5)) }) {
         self.system = system
         self.sound = sound
         self.patience = patience
@@ -123,7 +123,7 @@ public final class PhoneCall {
         if phase == .connecting { phase = .talking }
         system.connected(id)
         waiting = Task { [weak self, patience] in
-            try? await Task.sleep(for: patience)
+            await patience()
             if !Task.isCancelled { self?.leaveWithoutSound() }
         }
     }

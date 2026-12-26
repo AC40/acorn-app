@@ -152,12 +152,7 @@ struct AppLockSettingsForm: View {
         busy = true
         problem = nil
         Task {
-            do throws(AppLock.ChangeError) { try await work() } catch {
-                switch error {
-                case .noPasscode: problem = String(localized: "Set up a \(AuthKind.code.insideSentence) for this \(AuthKind.device) first.")
-                case .notConfirmed: problem = String(localized: "Nothing changed: Acorn could not check that it is you.")
-                }
-            }
+            do throws(AppLock.ChangeError) { try await work() } catch { problem = error.words }
             busy = false
         }
     }

@@ -100,7 +100,7 @@ struct PageEditingTests {
         await table.flush()
         manager.undo()
         manager.redo()
-        for _ in 0..<100 where await server.undone.count < 2 { try await Task.sleep(for: .milliseconds(20)) }
+        try await until("both are done") { await server.undone.count == 2 }
         #expect(await server.undone == ["ch1", "ch2"], "the redo takes back the undo")
     }
 

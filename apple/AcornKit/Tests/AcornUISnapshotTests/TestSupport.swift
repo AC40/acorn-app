@@ -22,12 +22,13 @@ func fastest(_ work: () -> Void) -> Duration {
 
 /// The Swift files of the repository, for tests that read the source.
 enum SourceFiles {
+    /// The folder `apple`.
+    static var apple: URL { (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() } }
+
     /// Every Swift file below a folder of `apple/`, by its path in that folder,
     /// with its texts as they stand in English (`withPlainTexts`).
     static func swift(in folder: String = "AcornKit/Sources/AcornUI") throws -> [(name: String, text: String)] {
-        var root = URL(fileURLWithPath: #filePath)
-        for _ in 0..<4 { root.deleteLastPathComponent() }
-        root.appendPathComponent(folder)
+        let root = apple.appendingPathComponent(folder)
         let all = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         let files = all.filter { $0.pathExtension == "swift" }
         try #require(!files.isEmpty, "No Swift files in \(root.path)")

@@ -64,7 +64,7 @@ struct ActionTests {
         let store = try #require(app.store)
         store.apply(.groupStatus(GroupStatusEvent(groupId: "g1", status: GroupStatus(state: .working, botId: "bot_pip"))))
         #expect(app.perform(.stop))
-        try await eventually { store.lastError != nil }
+        try await until("the refusal is told") { store.lastError != nil }
         #expect(store.lastError?.message == "The server is tired.")
     }
 
@@ -122,10 +122,4 @@ struct ActionTests {
         #expect(window.botSettings?.botId == "bot_scout" && app.botSettings == nil)
     }
     #endif
-
-    /// Waits for work that a key press started.
-    private func eventually(_ done: () -> Bool) async throws {
-        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(done())
-    }
 }
