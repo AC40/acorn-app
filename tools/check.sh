@@ -56,9 +56,10 @@ secrets() { # only what is in the repository: other files here can hold real key
   mkdir "$tmp/files"; git ls-files -z | while IFS= read -r -d '' f; do [ ! -f "$f" ] || printf '%s\0' "$f"; done | xargs -0 tar -cf - | tar -xf - -C "$tmp/files"
   (cd "$tmp/files" && "$t" dir . --no-banner --redact --verbose)
 }
-swift_tests() {
-  (cd apple/AcornKit && swift build --target AcornUI && swift test --disable-keychain) &&
-    (cd apple/AcornModules && swift test --disable-keychain)
+swift_tests() { # the small Macs of GitHub: all at once, tests of the screen wait for each other until they time out
+  local one=(); [ -z "${CI:-}" ] || one=(--no-parallel)
+  (cd apple/AcornKit && swift build --target AcornUI && swift test --disable-keychain ${one[@]+"${one[@]}"}) &&
+    (cd apple/AcornModules && swift test --disable-keychain ${one[@]+"${one[@]}"})
 }
 
 parts=()
@@ -76,8 +77,10 @@ done
 pids=()
 for p in "${parts[@]}"; do ("$p") > "$tmp/$p.log" 2>&1 & pids+=($!); done
 bad=0
+# The tests that failed, and why: the end of a long log can be without them.
+names() { grep -E -A 3 '^ *--- FAIL|^panic: |^FAIL	|^✘ Test .* recorded an issue' "$1" | grep -v ' INFO ' | head -n 60 | sed 's/^/  ! /' || true; }
 # Of a check that failed: what is not the line of a test that passed.
 for i in "${!parts[@]}"; do
-  if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; grep -vE '^(ok  |\?   |[◇✔➜] )' "$tmp/${parts[$i]}.log" | tail -n 200 | sed 's/^/    /'; fi
+  if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; names "$tmp/${parts[$i]}.log"; grep -vE '^(ok  |\?   |[◇✔➜] )' "$tmp/${parts[$i]}.log" | tail -n 200 | sed 's/^/    /'; fi
 done
 exit $bad

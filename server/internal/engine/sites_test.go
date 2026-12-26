@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
@@ -168,7 +169,10 @@ func TestSiteCardsHaveAnEnd(t *testing.T) {
 		for i := range 20 {
 			e.eng.SiteBlocked(b.ID, string(rune('a'+i))+".example", true)
 		}
-		synctest.Wait() // every call has made its card or none
+		// Every call has made its card or none. A write that finds the database
+		// taken sleeps and tries again, and to synctest.Wait that is an end, too.
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
 		ps, err := e.store.ApprovalRequests(e.ctx, "", 50)
 		if err != nil || len(ps) != 5 {
 			t.Errorf("%d cards (%v)", len(ps), err)
