@@ -326,7 +326,7 @@ public enum SettingsCatalog {
         }
         if mac {
             row(.about, "New versions", "Update", "upgrade new version release download", shown: "Update Acorn")
-            row(.about, "New versions", "Look every day", "automatic update check version", shown: "Look for new versions")
+            row(.about, "New versions", "Look for new versions", "automatic update check version every hour")
         }
         needingEverything {
             row(.about, "Model prices", "New prices every day", "cost usage list models.dev context window internet privacy", shown: "Look for new model prices")

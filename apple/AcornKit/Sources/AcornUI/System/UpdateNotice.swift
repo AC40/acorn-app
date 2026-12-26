@@ -153,12 +153,15 @@ final class UpdateNotice {
         }
     }
 
+    /// How many updates were started here. An answer to a question from before is old.
+    @ObservationIgnored private var starts = 0
+
     func read() async {
         guard let store, store.maySetUp, !Demo.isOn else { return }
         do {
-            let before = status?.state
+            let before = status?.state, asked = starts
             let new = try await store.api.serverUpdate()
-            guard self.store === store else { return }
+            guard self.store === store, asked == starts else { return }
             (status, isAway) = (new, false)
             guard before == .running, new.state != .running else { return }
             if new.state != .failed {
@@ -191,6 +194,7 @@ final class UpdateNotice {
         do {
             let new = try await store.api.updateServer(whenIdle: whenIdle)
             macFollows = offer.mac != nil && new.state == .running
+            starts += 1
             status = new
             nap?.cancel()
         } catch { problem = AcornError.from(error) }

@@ -44,8 +44,8 @@ struct AppUpdateGroup: View {
                     }
                 }
                 RowDivider(inset: 52)
-                SettingsRow(icon: "clock", title: String(localized: "Look every day"), subtitle: String(localized: "Asks the download page for its version number, and sends nothing about you.")) {
-                    Toggle("Look every day", isOn: $looks).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
+                SettingsRow(icon: "clock", title: String(localized: "Look for new versions"), subtitle: String(localized: "Every hour. Asks the download page for its version number, and sends nothing about you.")) {
+                    Toggle("Look for new versions", isOn: $looks).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 }
             }
             if let error = update.error { ErrorMessageView(error) }

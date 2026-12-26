@@ -121,8 +121,9 @@ be able to read them too. Secrets are never asked for or taken there.
 
 ## Updates
 
-Once a day the app asks GitHub for the number of the newest version. You can turn
-that off in **Settings › About**. The server asks when you press
+The Mac app asks GitHub for the number of the newest version every hour, and the
+iPhone app when you open it, at most every 15 minutes. You can turn that off on the
+Mac in **Settings › About**. The server asks when you press
 **Look Now** or **Update** in **Settings › Server & Devices**, when you run
 `acorn update`, and every six hours while **Update automatically** is on.
 

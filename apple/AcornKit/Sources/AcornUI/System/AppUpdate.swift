@@ -6,7 +6,7 @@ import AppKit
 import Security
 #endif
 
-/// Looks once a day for a new version of Acorn. The Mac app installs it itself;
+/// Looks every hour for a new version of Acorn. The Mac app installs it itself;
 /// `UpdateNotice` tells the user and updates the server first.
 @MainActor @Observable
 public final class AppUpdate {
@@ -49,18 +49,30 @@ public final class AppUpdate {
     public func start() {
         guard clock == nil else { return }
         clock = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
+            try? await Task.sleep(for: .seconds(15))
             while !Task.isCancelled {
                 await self?.lookIfDue()
-                try? await Task.sleep(for: .seconds(86_400))
+                // A Mac that just woke up may not have the network yet.
+                try? await Task.sleep(for: .seconds(60))
+                await self?.lookIfDue()
+                try? await Task.sleep(for: .seconds(Self.every))
             }
         }
     }
 
+    /// On the iPhone the time after which a look counts as old when the app comes back.
+    #if os(iOS)
+    static let every: TimeInterval = 900
+    #else
+    static let every: TimeInterval = 3_600
+    #endif
+
+    static func isDue(looked: Date?, now: Date) -> Bool { looked.map { now.timeIntervalSince($0) >= every } ?? true }
+
     /// iOS stops the clock of an app that is not on the screen, so it also looks
     /// when it comes back.
     public func lookIfDue(now: Date = .now) async {
-        guard Self.isOn, !Demo.isOn, looked.map({ now.timeIntervalSince($0) > 86_000 }) ?? true else { return }
+        guard Self.isOn, !Demo.isOn, Self.isDue(looked: looked, now: now) else { return }
         await look(quiet: true)
     }
 

@@ -10111,17 +10111,6 @@
         }
       }
     },
-    "Asks the download page for its version number, and sends nothing about you." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fragt die Download-Seite nach ihrer Versionsnummer und sendet nichts über dich."
-          }
-        }
-      }
-    },
     "At" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10452,13 +10441,13 @@
         }
       }
     },
-    "automatic update check version" : {
+    "automatic update check version every hour" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "automatisch update prüfen version"
+            "value" : "automatisch update aktualisierung prüfen suchen version jede stunde"
           }
         }
       }
@@ -19132,6 +19121,17 @@
         }
       }
     },
+    "Every hour. Asks the download page for its version number, and sends nothing about you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Stunde. Fragt die Download-Seite nach ihrer Versionsnummer und sendet nichts über dich."
+          }
+        }
+      }
+    },
     "Every key, and the one that works in all apps." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26213,17 +26213,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "aussehen design stil anzeige oberfläche farbe"
-          }
-        }
-      }
-    },
-    "Look every day" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jeden Tag suchen"
           }
         }
       }

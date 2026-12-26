@@ -61,7 +61,9 @@ struct UpdateNoticeTests {
     }
 
     private func wait(_ what: String, _ until: () -> Bool) async throws {
-        for _ in 0..<2000 where !until() { try await Task.sleep(for: .milliseconds(2)) }
+        // Long, because all tests run at the same time: a busy computer is slow, not wrong.
+        let end = ContinuousClock.now + .seconds(60)
+        while !until(), .now < end { try await Task.sleep(for: .milliseconds(2)) }
         try #require(until(), "\(what)")
     }
 
@@ -107,6 +109,41 @@ struct UpdateNoticeTests {
         try await wait("the page") { server.calls.contains("GET /api/update") }
         await notice.update()
         #expect(installs.count == 0 && server.calls.contains("POST /api/update"))
+    }
+
+    /// Its first question is answered only when the test says so.
+    private final class SlowFirstAnswer: HTTPTransport, @unchecked Sendable {
+        let server: ScriptedServer
+        private let lock = NSLock()
+        private var asked = false, open = false
+        init(_ server: ScriptedServer) { self.server = server }
+        var isAsked: Bool { lock.withLock { asked } }
+        func release() { lock.withLock { open = true } }
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let answer = try await server.send(request)
+            let isFirst = lock.withLock { defer { asked = true }; return !asked }
+            while isFirst, !lock.withLock({ open }) { try await Task.sleep(for: .milliseconds(2)) }
+            return answer
+        }
+    }
+
+    @Test func anAnswerFromBeforeThePressChangesNothing() async throws {
+        let server = ScriptedServer(), slow = SlowFirstAnswer(server)
+        server.on("GET /api/update", 200, Self.json()) // the watch, held back
+        server.on("GET /api/update", 200, Self.json()) // the press asks itself
+        server.on("GET /api/update", 200, Self.json(#""state":"running","to":"0.4.2""#))
+        server.on("POST /api/update", 202, Self.json(#""state":"running","to":"0.4.2""#))
+        let (notice, _, _) = try rig(server, installs: Installed())
+        let store = AcornStore(account: Fixtures.account, transport: slow)
+        let watch = Task { await notice.watch(store) }
+        defer { watch.cancel() }
+        try await wait("the first question") { slow.isAsked }
+        await notice.update()
+        #expect(notice.status?.state == .running)
+        var seen: Set<ServerUpdate.State> = []
+        slow.release()
+        for _ in 0..<100 { if let s = notice.status?.state { seen.insert(s) }; try await Task.sleep(for: .milliseconds(2)) }
+        #expect(seen == [.running])
     }
 
     @Test func laterKeepsTheMacAsItIs() async throws {

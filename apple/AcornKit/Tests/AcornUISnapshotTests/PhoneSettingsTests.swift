@@ -61,6 +61,9 @@ struct PhoneSettingsTests {
         #expect(AppUpdate(latest: "0.2.0").newer(than: "0.2.0") == nil)
         #expect(AppUpdate(latest: "0.2.0").newer(than: "0.2.0-dev") == nil)
         #expect(AppUpdate().newer(than: "0.2.0") == nil)
+        let now = Date.now
+        #expect(AppUpdate.isDue(looked: nil, now: now) && AppUpdate.isDue(looked: now - AppUpdate.every, now: now))
+        #expect(!AppUpdate.isDue(looked: now - 60, now: now))
     }
 
     @Test func aPastedLinkFillsBothFields() async throws {
