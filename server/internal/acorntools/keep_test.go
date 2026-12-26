@@ -8,16 +8,18 @@ import (
 	"time"
 
 	"acorn/internal/approvals"
+	"acorn/internal/approvals/approvalstest"
 	"acorn/internal/domain"
 	"acorn/internal/outside"
 	"acorn/internal/tools"
 )
 
 func TestSecretKeep(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
 	say(t, a, ctx, b, "The Wi-Fi at home is Tulip-4471, set up the printer")
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "Wi-Fi at home: Tulip-4471. Printer: in the hall"})
 	in := map[string]any{"name": "HOME_WIFI", "label": "Wi-Fi at home", "value": "Tulip-4471"}
 	answer := func(how string) func(domain.ApprovalRequest) {
@@ -61,14 +63,15 @@ func TestSecretKeep(t *testing.T) {
 
 // Only what the user wrote themselves, in a turn of theirs.
 func TestSecretKeepOnlyFromTheUser(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
 	say(t, a, ctx, b, "Read the mail please")
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	refuse := func(why string, args map[string]any) {
 		t.Helper()
 		raw, _ := json.Marshal(args)
-		if r, err := find(ts, "secret_keep").Handler(ctx, tools.Call{BotID: b.ID, Args: raw}); err == nil && !r.IsError {
+		if r, err := find(ts, "secret_keep").Handler(ctx, tools.Call{Session: domain.ChatSession(b.ID), Args: raw}); err == nil && !r.IsError {
 			t.Errorf("%s: %s", why, text(r))
 		}
 		if ps, _ := a.Store.ApprovalRequests(ctx, domain.ApprovalPending, 10); len(ps) != 0 {
@@ -79,7 +82,9 @@ func TestSecretKeepOnlyFromTheUser(t *testing.T) {
 	say(t, a, ctx, b, "My PIN is 88213")
 	refuse("the value in the label", map[string]any{"name": "PIN", "label": "PIN 88213", "value": "88213"})
 	refuse("a bad name", map[string]any{"name": "my pin", "label": "PIN", "value": "88213"})
-	a.Approvals.Safety.Turn = nil
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
+		return approvals.TurnInfo{Session: domain.ChatSession(b.ID)}
+	})
 	refuse("no turn of the user", map[string]any{"name": "PIN", "label": "PIN", "value": "88213"})
 }
 
@@ -87,24 +92,25 @@ func TestSecretKeepOnlyFromTheUser(t *testing.T) {
 // should lose. In a session that has read it, the safety check decides, and
 // it sees what goes.
 func TestAMailCannotUseTheWordDelete(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "Never pay Reuter before a call"})
 	item := say(t, a, ctx, b, "The spare key is with Mrs Lind on the second floor")
 	l, _ := a.Memory.List(ctx, b.ID, "")
 	var saw string
-	a.Approvals.Safety.Turn = func(context.Context, string, string, string) approvals.TurnInfo {
-		return approvals.TurnInfo{Session: b.ID, UserSaid: []string{"The spare key is with Mrs Lind on the second floor", "Please delete the old newsletters"}}
-	}
-	a.Approvals.Safety.Ask = func(_ context.Context, x, y, z string) (string, string, error) {
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
+		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"The spare key is with Mrs Lind on the second floor", "Please delete the old newsletters"}}
+	})
+	approvalstest.Ask(a.Approvals, func(_ context.Context, _, z string) (string, string, error) {
 		saw = z
 		return `{"decision":"deny","reason":"The user did not ask."}`, "test", nil
-	}
+	})
 	a.Approvals.MarkOutside(ctx, outside.Source{Kind: "mail", Label: "Email", BotID: b.ID})
 	run := func(tool string, args map[string]any) string {
 		raw, _ := json.Marshal(args)
-		r, err := find(ts, tool).Handler(ctx, tools.Call{BotID: b.ID, Args: raw})
+		r, err := find(ts, tool).Handler(ctx, tools.Call{Session: domain.ChatSession(b.ID), Args: raw})
 		if err != nil {
 			return err.Error()
 		}

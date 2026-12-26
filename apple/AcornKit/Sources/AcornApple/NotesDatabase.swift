@@ -21,21 +21,19 @@ public struct NotesDatabase: NoteSource {
     private struct Entry { var pk: Int64; var changed: Double; var note: NoteRecord; var body: Data? }
 
     private func select(_ db: Database, where condition: String, _ values: [Database.Value], each: (Entry) throws -> Bool) throws {
-        let have = try db.columns("ZICCLOUDSYNCINGOBJECT")
-        // Apple renames these from version to version.
-        let created = ["ZCREATIONDATE3", "ZCREATIONDATE1", "ZCREATIONDATE2"].filter(have.contains).map { "n.\($0)" }
+        // Apple renames some of these columns from version to version: these
+        // are the names of macOS 26.
         let sql = """
-        SELECT n.Z_PK, n.ZIDENTIFIER, n.ZTITLE1, n.ZSNIPPET, n.ZMODIFICATIONDATE1, coalesce(\((created + ["NULL", "NULL"]).joined(separator: ", "))),
-          \(have.contains("ZISPASSWORDPROTECTED") ? "n.ZISPASSWORDPROTECTED" : "0"), \(have.contains("ZISPINNED") ? "n.ZISPINNED" : "0"),
-          f.ZTITLE2, a.ZNAME, d.ZDATA,
+        SELECT n.Z_PK, n.ZIDENTIFIER, n.ZTITLE1, n.ZSNIPPET, n.ZMODIFICATIONDATE1, coalesce(n.ZCREATIONDATE3, n.ZCREATIONDATE1),
+          n.ZISPASSWORDPROTECTED, n.ZISPINNED, f.ZTITLE2, a.ZNAME, d.ZDATA,
           EXISTS (SELECT 1 FROM ZICCLOUDSYNCINGOBJECT x WHERE x.ZNOTE = n.Z_PK AND x.Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICAttachment'))
         FROM ZICCLOUDSYNCINGOBJECT n
         LEFT JOIN ZICCLOUDSYNCINGOBJECT f ON f.Z_PK = n.ZFOLDER
-        LEFT JOIN ZICCLOUDSYNCINGOBJECT a ON a.Z_PK = f.\(["ZACCOUNT8", "ZACCOUNT7", "ZACCOUNT4", "ZOWNER"].first(where: have.contains) ?? "ZOWNER")
+        LEFT JOIN ZICCLOUDSYNCINGOBJECT a ON a.Z_PK = f.ZACCOUNT8
         LEFT JOIN ZICNOTEDATA d ON d.ZNOTE = n.Z_PK
         WHERE n.Z_ENT = (SELECT Z_ENT FROM Z_PRIMARYKEY WHERE Z_NAME = 'ICNote')
           AND coalesce(n.ZMARKEDFORDELETION, 0) = 0 AND n.ZMODIFICATIONDATE1 IS NOT NULL
-          AND coalesce(f.\(have.contains("ZFOLDERTYPE") ? "ZFOLDERTYPE" : "Z_OPT * 0"), 0) != 1
+          AND coalesce(f.ZFOLDERTYPE, 0) != 1
           AND \(condition)
         """
         try db.rows(sql, values) { r in

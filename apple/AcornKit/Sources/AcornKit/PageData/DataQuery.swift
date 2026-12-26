@@ -24,11 +24,18 @@ public enum DataOperator: String, CaseIterable, Hashable, Sendable {
     /// In words, for a column of this type.
     public func label(_ type: PageColumnType) -> String {
         switch self {
-        case .less: type == .date ? "before" : "less than"
-        case .atMost: type == .date ? "on or before" : "at most"
-        case .more: type == .date ? "after" : "more than"
-        case .atLeast: type == .date ? "on or after" : "at least"
-        default: rawValue
+        case .less: type == .date ? String(localized: "before") : String(localized: "less than")
+        case .atMost: type == .date ? String(localized: "on or before") : String(localized: "at most")
+        case .more: type == .date ? String(localized: "after") : String(localized: "more than")
+        case .atLeast: type == .date ? String(localized: "on or after") : String(localized: "at least")
+        case .is: String(localized: "is")
+        case .isNot: String(localized: "is not")
+        case .contains: String(localized: "contains")
+        case .notContains: String(localized: "does not contain")
+        case .empty: String(localized: "is empty")
+        case .notEmpty: String(localized: "is not empty")
+        case .checked: String(localized: "is checked")
+        case .notChecked: String(localized: "is not checked")
         }
     }
 
@@ -62,7 +69,7 @@ public struct DataFilter: Hashable, Sendable {
             column.type == .date ? DataCells.date(v, now: .now)
                 : column.type == .number ? Double(v).map { DataCells.number($0, unit: column.unit) } ?? v : v
         }
-        return "\(column.name) \(op.label(column.type)) \(v.joined(separator: " or "))"
+        return "\(column.name) \(op.label(column.type)) \(v.count > 1 ? v.anyOf : v.joined())"
     }
 
     public func matches(_ row: PageDataRow) -> Bool {
@@ -130,15 +137,15 @@ public enum DataQuery {
     static func missing(_ columns: [PageColumn], _ ref: String) -> DataProblem {
         let want = DataCells.fold(ref)
         if let gone = columns.first(where: { $0.deleted && (DataCells.fold($0.name) == want || $0.id == ref) }) {
-            return DataProblem("The column “\(gone.name)” was deleted.")
+            return DataProblem(String(localized: "The column “\(gone.name)” was deleted."))
         }
-        return DataProblem("There is no column “\(ref)”.")
+        return DataProblem(String(localized: "There is no column “\(ref)”."))
     }
 
     // Longer words come first, so "is not" is not read as "is".
     private static let words: [(String, DataOperator)] = [
-        ("does not contain", .notContains), ("is not checked", .notChecked), ("is not empty", .notEmpty), ("on or before", .atMost),
-        ("on or after", .atLeast), ("is checked", .checked), ("is empty", .empty), ("contains", .contains), ("is not", .isNot),
+        ("does not contain", .notContains), ("is not checked", .notChecked), ("is not empty", .notEmpty), ("on or before", .atMost),  // stays English
+        ("on or after", .atLeast), ("is checked", .checked), ("is empty", .empty), ("contains", .contains), ("is not", .isNot),  // stays English
         ("before", .less), ("after", .more), (">=", .atLeast), ("<=", .atMost), ("!=", .isNot), (">", .more), ("<", .less), ("=", .is), ("is", .is),
     ]
 
@@ -159,11 +166,11 @@ public enum DataQuery {
                 return try filter(column, op, value, line, today)
             }
         }
-        throw DataProblem("The filter “\(line)” is not understood.")
+        throw DataProblem(String(localized: "The filter “\(line)” is not understood."))
     }
 
     private static func filter(_ c: PageColumn, _ op: DataOperator, _ value: String, _ line: String, _ today: Date) throws(DataProblem) -> DataFilter {
-        let bad = DataProblem("The filter “\(line)” is not understood.")
+        let bad = DataProblem(String(localized: "The filter “\(line)” is not understood."))
         guard op.needsValue else {
             if !value.isEmpty { throw bad }
             return DataFilter(column: c, op: op)
@@ -173,7 +180,8 @@ public enum DataQuery {
         for part in op == .is || op == .isNot ? value.components(separatedBy: "|") : [value] {
             var p = part.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
             if c.type == .date {
-                if let day = relativeDay(p, today) { p = day } else if DataCells.parseDate(p) == nil { throw bad }
+                guard let day = relativeDay(p, today) ?? DataCells.storedDate(p) else { throw bad }
+                p = day
             }
             if op.compares, c.type != .date, c.type != .number || Double(p) == nil { throw bad }
             values.append(p)

@@ -10,8 +10,8 @@ extension LocalNotifier {
 
     static var callCategory: UNNotificationCategory {
         UNNotificationCategory(identifier: callNotice, actions: [
-            UNNotificationAction(identifier: takeNotesAction, title: "Take Notes", options: []),
-            UNNotificationAction(identifier: notNowAction, title: "Not Now", options: []),
+            UNNotificationAction(identifier: takeNotesAction, title: String(localized: "Take Notes"), options: []),
+            UNNotificationAction(identifier: notNowAction, title: String(localized: "Not Now"), options: []),
         ], intentIdentifiers: [], options: [])
     }
 
@@ -26,8 +26,8 @@ extension LocalNotifier {
         center.removeDeliveredNotifications(withIdentifiers: [Self.callNotice])
         guard let call, prefs.enabled, !isActive, app?.recordings.isRecording == false else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Call in \(call.app)"
-        content.body = "Take notes of it on this Mac?"
+        content.title = String(localized: "Call in \(call.app)")
+        content.body = String(localized: "Take notes of it on this Mac?")
         content.categoryIdentifier = Self.callNotice
         content.userInfo = ["link": "acorn://meetings"]
         center.add(UNNotificationRequest(identifier: Self.callNotice, content: content, trigger: nil))
@@ -35,6 +35,6 @@ extension LocalNotifier {
 
     func answerCall(take: Bool) {
         guard let app, let call = app.recordings.recorder?.call else { return }
-        if take { Task { _ = await app.startRecording(.mac, app: call) } } else { app.recordings.recorder?.dismissCall() }
+        if take { Task { await app.takeNotes(of: call) } } else { app.recordings.recorder?.dismissCall() }
     }
 }

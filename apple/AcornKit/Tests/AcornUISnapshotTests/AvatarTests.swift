@@ -26,7 +26,10 @@ struct AvatarTests {
         #expect(Avatar(colors: [], seed: 0, shape: "dragon").figure == .fox)
         #expect(String(data: try JSONEncoder().encode(new), encoding: .utf8)!.contains("whale"))
     }
+}
 
+@Suite("Avatar pictures", .pictures)
+struct AvatarPictures {
     @Test func pictures() async {
         await Snapshot.record("avatar-editor", size: CGSize(width: 420, height: 440)) {
             EditorHost(size: 132).padding(20)

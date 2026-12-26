@@ -1,31 +1,59 @@
 package voice
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"sort"
 	"strings"
 	"time"
+
+	"acorn/internal/domain"
+	"acorn/internal/httpx"
+	"acorn/internal/store"
 )
 
-// elevenLabsURL can be changed by tests, and by ACORN_ELEVENLABS_URL (the
-// address the voice worker uses, which ends in /v1).
-var elevenLabsURL = elevenLabsAddress(os.Getenv("ACORN_ELEVENLABS_URL"))
-
-func elevenLabsAddress(env string) string {
-	if env == "" {
-		return "https://api.elevenlabs.io"
-	}
-	return strings.TrimSuffix(strings.TrimRight(env, "/"), "/v1")
+// elevenLabs is the user's ElevenLabs account.
+type elevenLabs struct {
+	store *store.Store
+	url   string // without the /v1 at the end
 }
 
-var httpClient = &http.Client{Timeout: 2 * time.Minute}
+// newElevenLabs returns the account whose key is in st. An empty url means
+// ACORN_ELEVENLABS_URL (the address the voice worker uses, which ends in
+// /v1), else the real one.
+func newElevenLabs(st *store.Store, url string) *elevenLabs {
+	if url = cmp.Or(url, os.Getenv("ACORN_ELEVENLABS_URL")); url == "" {
+		url = "https://api.elevenlabs.io"
+	}
+	return &elevenLabs{store: st, url: strings.TrimSuffix(strings.TrimRight(url, "/"), "/v1")}
+}
+
+// key returns the key ("" when there is none or it is off).
+func (e *elevenLabs) key(ctx context.Context) (string, error) {
+	p, err := e.store.Provider(ctx, domain.ProviderElevenLabs)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil || !p.Enabled {
+		return "", err
+	}
+	return e.store.ProviderKey(ctx, domain.ProviderElevenLabs)
+}
+
+// needKey is key with an error for the user when there is none.
+func (e *elevenLabs) needKey(ctx context.Context) (string, error) {
+	key, err := e.key(ctx)
+	if err == nil && key == "" {
+		err = httpx.Err(409, codeNeedsKey, "There is no ElevenLabs key.", "Add it in Settings › Voice.")
+	}
+	return key, err
+}
 
 // Voice is an ElevenLabs voice for the picker.
 type Voice struct {
@@ -37,20 +65,20 @@ type Voice struct {
 	Labels      map[string]string `json:"labels"`
 }
 
-func (s *Service) elevenLabs(ctx context.Context, method, path string, body io.Reader, contentType string) ([]byte, error) {
-	key, err := s.key(ctx)
+// ask sends one request with the user's key.
+func (e *elevenLabs) ask(ctx context.Context, limit time.Duration, method, path string, body io.Reader, contentType string) ([]byte, error) {
+	key, err := e.needKey(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if key == "" {
-		return nil, &Error{409, "voice_needs_key", "Voice mode needs an ElevenLabs key.", "Add it in Settings › Voice."}
-	}
-	return askElevenLabs(ctx, httpClient, key, method, path, body, contentType)
+	return e.askWith(ctx, key, limit, method, path, body, contentType)
 }
 
-// askElevenLabs sends one request and turns a refusal into words.
-func askElevenLabs(ctx context.Context, client *http.Client, key, method, path string, body io.Reader, contentType string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, elevenLabsURL+path, body)
+// askWith sends one request and turns a refusal into words.
+func (e *elevenLabs) askWith(ctx context.Context, key string, limit time.Duration, method, path string, body io.Reader, contentType string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, method, e.url+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -58,12 +86,18 @@ func askElevenLabs(ctx context.Context, client *http.Client, key, method, path s
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	res, err := client.Do(req)
+	unreachable := func(err error) error {
+		return httpx.Err(502, "elevenlabs_unreachable", "ElevenLabs could not be reached.", err.Error())
+	}
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, &Error{502, "elevenlabs_unreachable", "ElevenLabs could not be reached.", err.Error()}
+		return nil, unreachable(err)
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
+	if err != nil {
+		return nil, unreachable(err)
+	}
 	if res.StatusCode != 200 {
 		var e struct {
 			Detail struct {
@@ -86,7 +120,7 @@ func askElevenLabs(ctx context.Context, client *http.Client, key, method, path s
 		} else if res.StatusCode == http.StatusUnauthorized && hint == "" {
 			code, hint = "elevenlabs_key", "Check the ElevenLabs key in Settings › Voice."
 		}
-		return nil, &Error{502, code, msg, hint}
+		return nil, httpx.Err(502, code, msg, hint)
 	}
 	return raw, nil
 }
@@ -100,7 +134,7 @@ func (s *Service) Voices(ctx context.Context) ([]Voice, error) {
 		if token != "" {
 			path += "&next_page_token=" + token
 		}
-		raw, err := s.elevenLabs(ctx, "GET", path, nil, "")
+		raw, err := s.eleven.ask(ctx, shortCall, "GET", path, nil, "")
 		if err != nil {
 			return nil, err
 		}
@@ -147,51 +181,4 @@ func (s *Service) Voices(ctx context.Context) ([]Voice, error) {
 		out = []Voice{}
 	}
 	return out, nil
-}
-
-// Transcribe turns a recording into text with ElevenLabs Scribe (voice
-// memos sent in voice mode).
-func (s *Service) Transcribe(ctx context.Context, name string, audio io.Reader) (string, error) {
-	set, err := s.Settings(ctx)
-	if err != nil {
-		return "", err
-	}
-	var body bytes.Buffer
-	mw := multipart.NewWriter(&body)
-	_ = mw.WriteField("model_id", "scribe_v1")
-	_ = mw.WriteField("tag_audio_events", "false")
-	if l := set.only(); l != "" {
-		_ = mw.WriteField("language_code", l)
-	}
-	fw, err := mw.CreateFormFile("file", name)
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(fw, io.LimitReader(audio, 100<<20)); err != nil {
-		return "", err
-	}
-	_ = mw.Close()
-	raw, err := s.elevenLabs(ctx, "POST", "/v1/speech-to-text", &body, mw.FormDataContentType())
-	if err != nil {
-		return "", err
-	}
-	var res struct {
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return "", err
-	}
-	terms, err := s.Terms(ctx)
-	if err != nil {
-		return "", err
-	}
-	return Correct(strings.TrimSpace(res.Text), terms), nil
-}
-
-// SetElevenLabsURL points the service at a stand-in (tests, the voice lab)
-// and returns how to undo it.
-func SetElevenLabsURL(u string) func() {
-	old := elevenLabsURL
-	elevenLabsURL = u
-	return func() { elevenLabsURL = old }
 }

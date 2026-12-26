@@ -1,5 +1,8 @@
 """The datasets. `S` is seed.py: its helpers write one thing each."""
 import json
+from types import SimpleNamespace
+
+MN, H, D = 60, 3600, 86400
 
 
 def fill(S):
@@ -16,7 +19,6 @@ def base_brains(S):
 
 # --- demo: kind data ------------------------------------------------------------
 def demo(S):
-    H, D = S.HOUR, S.DAY
     base_brains(S)
     pip = S.Bot("Pip", "Personal assistant", "Keep answers short.", ago=120)
     scout = S.Bot("Scout", "Research", "Look things up.", ago=H)
@@ -69,7 +71,6 @@ def empty(S):
 
 # --- one of each thing: every count is 1 ------------------------------------------------
 def one(S):
-    H, D = S.HOUR, S.DAY
     m = S.model
     S.brains([S.agent("claude-acp", "Claude Agent", "Anthropic's agent", [m("claude-opus-5-5", "Opus 5.5")])], [S.provider("elevenlabs", "ElevenLabs", "elevenlabs", purpose="voice")])
     jo = S.Bot("Jo", "", "", ago=61)
@@ -84,7 +85,7 @@ def one(S):
     S.approval(jo, "List files", preview="ls", ago=61, expires=61)
     jo.status("waiting_approval", "List files", queueLength=1, beside=[{"routineId": "x", "routineName": "R", "runId": "r", "turnId": "t"}], )
     S.overlay["context"] = {jo.id: {"usedTokens": 1, "windowTokens": 1000000, "at": S.iso(60)}}
-    S.routine(jo, "R", "Check.", [("interval", {}, {}, 0)] and [("schedule", {"type": "interval", "everySeconds": 3600})], runs=[(H, 1, "ok", "schedule", None, None)], progress={"runCount": 1, "reportCount": 1, "missedRuns": {"count": 1, "first": S.iso(D), "last": S.iso(D)}}, options={"maxRuns": 1})
+    S.routine(jo, "R", "Check.", [("schedule", {"type": "interval", "everySeconds": 3600})], runs=[(H, 1, "ok", "schedule", None, None)], progress={"runCount": 1, "reportCount": 1, "missedRuns": {"count": 1, "first": S.iso(D), "last": S.iso(D)}}, options={"maxRuns": 1})
     S.note(jo, "1", "1", 61); S.memory(jo, "1", "core", "user", True)
     S.connection("X", url="https://x.example.com", tools=[("a", "A", True, False)], bots=[jo]); S.secret("X", "X", bots=[jo], uses=1, used_ago=61)
     S.rule(jo, {"kind": "read"}, "allow", "", 1); S.decision(jo, "Read a", 61, outside=["1 page"])
@@ -112,7 +113,7 @@ LAST = "Keller Ortiz Lindqvist Weber Moretti Hale Novak Okafor Petit Rossi Sato 
 
 
 def huge(S):
-    H, D, R = S.HOUR, S.DAY, S.R
+    H, D = S.HOUR, S.DAY
     models = [S.model(f"vendor-{i % 40}/model-{i}", f"Model {i} {['Mini', 'Large', 'Thinking', 'Vision'][i % 4]}") for i in range(420)]
     S.brains([S.agent(f"agent-{i}", f"Agent {i}", "A coding agent", [S.model("m", "M")], installed=i < 6, ready=i < 6, featured=i < 4) for i in range(45)], [S.provider("openrouter", "OpenRouter", "openrouter", models=models)])
     bots = [S.Bot(f"{FIRST[i % 26]} {LAST[i % 16]}", "Assistant", "Help.", ago=i * 1800 + 60) for i in range(120)]
@@ -164,14 +165,14 @@ def huge(S):
 def office(S):
     base_brains(S)
     names = ["Ada", "Benno", "Clara", "Aleksandra Wiśniewska-Kowalczyk", "Emil", "Farida", "Jo", "Hugo", "Ines", "Jonas"]
-    bots = [S.Bot(n, "Assistant", "Help.", ago=60 + i * S.HOUR) for i, n in enumerate(names)]
+    bots = [S.Bot(n, "Assistant", "Help.", ago=60 + i * H) for i, n in enumerate(names)]
     for b in bots: b.says("Ready.", b.ago); b.read(); b.status()
     services = "GitHub Linear Notion Slack Figma Sentry Stripe Vercel Cloudflare Postgres Airtable HubSpot Zendesk Calendly".split() + ["Northwind Industries Holdings Internal Wiki"]
     for i, n in enumerate(services):
         S.connection(n, ["ok", "ok", "ok", "needs_auth", "error"][i % 5], url=f"https://{i}.example.com/mcp", tools=[(f"tool_{k}", "Does it", True, False) for k in range(3 + i)], bots=None if i % 3 == 0 else bots[i % 7: i % 7 + 3], error="Timed out" if i % 5 == 4 else None)
     for i in range(80):
         who = services[i % 15]
-        S.secret(f"{who.upper().replace(' ', '_')}_{['API_KEY', 'WEBHOOK_SECRET', 'PASSWORD', 'TOKEN', 'STAGING_KEY', 'DATABASE_URL'][i // 15]}", f"{who} {['API key', 'webhook secret', 'password', 'token', 'staging key', 'database'][i // 15]}", bots=None if i % 4 == 0 else [bots[(i * 3 + k) % 10] for k in range(i % 5)], uses=i * 7, used_ago=i * S.HOUR)
+        S.secret(f"{who.upper().replace(' ', '_')}_{['API_KEY', 'WEBHOOK_SECRET', 'PASSWORD', 'TOKEN', 'STAGING_KEY', 'DATABASE_URL'][i // 15]}", f"{who} {['API key', 'webhook secret', 'password', 'token', 'staging key', 'database'][i // 15]}", bots=None if i % 4 == 0 else [bots[(i * 3 + k) % 10] for k in range(i % 5)], uses=i * 7, used_ago=i * H)
     S.overlay["/api/usage/limits"] = {"providers": []}
     S.mail([S.account("team@example.com", "Team", bots[:4]), S.account("sales@example.com", "Sales", bots[2:3])]); S.voice(); S.meetings_setup(bots[0])
     S.apple([S.apple_device("MacBook")], {bots[0]: list(S.KINDS), bots[3]: ["calendar", "mail"]})
@@ -240,25 +241,36 @@ $$\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi} \\approx \\sum_{n=0}^{
 ![Panorama](https://example.com/missing/panorama-4000x200.jpg)
 """
 
+CMD = "find /home/sam/projects/northwind/services -type f -name '*.java' -not -path '*/node_modules/*' -print0 | xargs -0 grep -l 'NotificationSettingsServiceImplementation' | sort -u | head -n 1284 && ./gradlew :notification-settings:test --tests 'com.example.northwind.*' --info"
+PEOPLE = ("You", "Aleksandra Wiśniewska-Kowalczyk", "نور الهدى عبد الرحمن", "Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement)", "Đặng Thị Ngọc Hân", "J", "Speaker 7", *(f"Guest {i} from the Kraków office" for i in range(9)))
+TITLE = "Quarterly business review with Northwind Industries Holdings: renewals, notification settings and data protection impact assessment"
 
-def worst(S):
-    H, D, MN = S.HOUR, S.DAY, S.MIN
-    m, o, PARA = S.model, S.overlay, S.PARA
+
+def mail_input(S):
+    return {"from": "sam@example.com", "to": [S.LONG_MAIL, "a@b.co", "first.last+billing-notifications@example.com", "ops@sub.department.region.example.co.uk"] * 4, "cc": [S.LONG_MAIL], "subject": "Re: AW: Fwd: Re: Vertragsverlängerung und Datenschutzfolgenabschätzung (bitte bis Freitag!!) " + S.GERMAN, "text": S.PARA * 8}
+
+
+def worst_brains(S):
+    """The brains: long names, errors, one that installs."""
+    PARA = S.PARA
     efforts = ("low", "medium", "high", "xhigh", "max", "extended-thinking")
     S.brains([
-        S.agent("claude-acp", "Claude Agent", "ACP wrapper for Anthropic's Claude, with your subscription, an API key, or a cloud provider such as Amazon Bedrock or Google Vertex AI", [m("claude-opus-5-5", "Opus 5.5 (1M context, default, recommended)", PARA, efforts=efforts), m("claude-sonnet-5-5", "S", None, None, ())]),
+        S.agent("claude-acp", "Claude Agent", "ACP wrapper for Anthropic's Claude, with your subscription, an API key, or a cloud provider such as Amazon Bedrock or Google Vertex AI", [S.model("claude-opus-5-5", "Opus 5.5 (1M context, default, recommended)", PARA, efforts=efforts), S.model("claude-sonnet-5-5", "S", None, None, ())]),
         S.agent("copilot", "GitHub Copilot Language Server for Enterprise Managed Users", PARA, [], auth="required", ready=False, version="1.284.0-preview.20261224+9f8e7d6c5b4a",
-                error=f"Error: spawn /home/sam/.acorn/agents/copilot/node_modules/@github/copilot-language-server/native/linux-x64/copilot-language-server ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:286:19)",
+                error="Error: spawn /home/sam/.acorn/agents/copilot/node_modules/@github/copilot-language-server/native/linux-x64/copilot-language-server ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:286:19)",
                 methods=[("a", "Sign in with your organization's single sign-on (SAML)", PARA), ("b", "Token", "")]),
         S.agent("q", "Q", "", [], installed=False, ready=False, featured=False, installing=True, version="0")],
-        [S.provider("openrouter", "OpenRouter", "openrouter", models=[m(S.LONGBRAIN["model"], "Nous: Hermes 4 Llama 3.3 405B Instruct Extended Thinking (free)", PARA, 131072, efforts)]),
+        [S.provider("openrouter", "OpenRouter", "openrouter", models=[S.model(S.LONGBRAIN["model"], "Nous: Hermes 4 Llama 3.3 405B Instruct Extended Thinking (free)", PARA, 131072, efforts)]),
          S.provider("northwind", "Northwind Industries Holdings internal inference gateway (Frankfurt)", "openai_compatible", base="https://inference-gateway.eu-central-1.northwind-industries-holdings.example.com:8443/openai/deployments/v1",
                     error="401 Unauthorized: {\"error\":{\"message\":\"Incorrect API key provided: sk-…a1b2. You can find your API key at https://platform.example.com/account/api-keys.\"}}"),
          S.provider("openai", "OpenAI", "openai", False), S.provider("elevenlabs", "ElevenLabs", "elevenlabs", purpose="voice", error="quota_exceeded: This request exceeds your quota of 10000. You have 0 credits remaining.")])
 
-    # People, most recent first: each row breaks something else.
+
+def worst_people(S):
+    """People, most recent first: each row breaks something else."""
+    PARA = S.PARA
     alex = S.Bot("Aleksandra Wiśniewska-Kowalczyk", "Senior Product Design Engineer, Platform Infrastructure", (PARA + "\n\n") * 14, S.LONGBRAIN, handle="aleksandra-wisniewska-kowalczyk1",
-                 perms={"manageBots": True, "useComputer": True}, ago=30, fallback={"mode": "own", "brain": S.CLAUDE} if False else {"mode": "default"})
+                 perms={"manageBots": True, "useComputer": True}, ago=30, fallback={"mode": "default"})
     jo = S.Bot("Jo", "", "", ago=70)
     nur = S.Bot("نور الهدى عبد الرحمن", "مديرة المشاريع والعقود الدولية", "اكتبي باختصار.", ago=130)
     ger = S.Bot("Benachrichtigungseinstellungen", "Datenschutzfolgenabschätzungsbeauftragte", "Kurz.", ago=200)
@@ -270,9 +282,13 @@ def worst(S):
     j = S.Bot("J", "J", "J", ago=340 * D)
     html = S.Bot("<b>Sam</b> &amp; Co. **AG**", "Line one\nLine two", "x", ago=3 * 365 * D)
     pics = S.Bot("  Sam   Lee ", "Photos", "x", ago=8 * MN)
-    bots = [alex, jo, nur, ger, pri, chris, wang, han, s1, s2, j, html, pics]
+    return SimpleNamespace(alex=alex, jo=jo, nur=nur, ger=ger, pri=pri, chris=chris, wang=wang, han=han, s1=s1, s2=s2, j=j, html=html, pics=pics)
 
-    # 1. Alex: text. ---------------------------------------------------------------
+
+def worst_alex(S, p):
+    """Alex: long and odd text."""
+    alex, jo, nur = p.alex, p.jo, p.nur
+    PARA = S.PARA
     a = alex
     a.me("ok", 9 * D)
     a.says("k", 9 * D)
@@ -293,20 +309,23 @@ def worst(S):
     a.item("assistant_message", "I will go through both now, starting with ", {}, 30, status="done")
     a.item("user_message", "Und bitte auch " + S.LONG_MAIL + " fragen, ob " + PARA, {"attachments": [], "voice": False, "clientId": None}, 20, {"type": "user", "id": None, "name": "You"}, "done")
     a.says("Aleksandra hier: **" + S.LONG_MAIL + "** hat geantwortet. " + PARA, 10)
-    db_unread = a.unread(7)
+    a.unread(7)
 
-    # 2. Jo: steps, plan, subagents, errors. ----------------------------------------
+
+def worst_jo(S, p):
+    """Jo: steps, a plan, subagents, errors."""
+    alex, jo = p.alex, p.jo
+    PARA = S.PARA
     t = "turn_1"
     jo.me("Räum das Repository auf.", 3 * H)
-    cmd = "find /home/sam/projects/northwind/services -type f -name '*.java' -not -path '*/node_modules/*' -print0 | xargs -0 grep -l 'NotificationSettingsServiceImplementation' | sort -u | head -n 1284 && ./gradlew :notification-settings:test --tests 'com.example.northwind.*' --info"
     jo.item("thinking", PARA * 5, {}, 3 * H, turn=t)
-    jo.tool(cmd, "execute", "failed", 3 * H, t, input={"command": cmd}, output="\n".join(f"/home/sam/projects/northwind/services/notification-settings/src/main/java/com/example/northwind/File{i}.java:{i}: error: cannot find symbol NotificationSettingsServiceImplementation" for i in range(200)))
+    jo.tool(CMD, "execute", "failed", 3 * H, t, input={"command": CMD}, output="\n".join(f"/home/sam/projects/northwind/services/notification-settings/src/main/java/com/example/northwind/File{i}.java:{i}: error: cannot find symbol NotificationSettingsServiceImplementation" for i in range(200)))
     jo.tool("Edit NotificationSettingsServiceImplementationTest.java", "edit", ago=3 * H, turn=t, diff={"path": "/home/sam/projects/northwind/services/notification-settings/src/main/java/com/example/northwind/NotificationSettingsServiceImplementationTest.java",
             "oldText": "\n".join(f"old line {i} " + "x" * (i * 7 % 160) for i in range(60)), "newText": "\n".join(f"new line {i} " + "y" * (i * 11 % 160) for i in range(75))})
     jo.tool("mcp__northwind_industries_holdings_internal_wiki__search_pages_by_label_and_owner", "mcp", ago=3 * H, turn=t, server="northwind-industries-holdings-internal-wiki", tool="search_pages_by_label_and_owner", input={"q": PARA, "deep": {"a": [1, 2, {"b": S.UUID}]}}, output="", checked=PARA)
     jo.tool("", "other", ago=3 * H, turn=t)
     jo.tool("Audit all 1,284 notification templates for missing translations", "think", "in_progress", 3 * H, t, item_status="done", agent={"id": "ag1", "name": "general-purpose-translation-auditor-for-notification-templates", "type": "general-purpose", "state": "failed", "prompt": PARA * 2, "result": PARA * 3,
-            "steps": [{"id": str(i), "title": cmd if i % 5 == 0 else f"Read template_{i}.html", "kind": "read", "status": "completed" if i % 4 else "failed"} for i in range(30)], "stepCount": 1284})
+            "steps": [{"id": str(i), "title": CMD if i % 5 == 0 else f"Read template_{i}.html", "kind": "read", "status": "completed" if i % 4 else "failed"} for i in range(30)], "stepCount": 1284})
     jo.item("plan", None, {"entries": [{"content": x, "status": s, "priority": "high"} for x, s in [(PARA, "completed"), ("x", "in_progress"), (S.LONG_URL, "pending"), (S.GERMAN * 2, "pending")] + [(f"Step {i}", "pending") for i in range(14)]]}, 3 * H, turn=t)
     jo.item("handoff", "Switched from Nous: Hermes 4 Llama 3.3 405B Instruct Extended Thinking (free) to Claude Agent, because the plan is used up", {"fromBrain": S.LONGBRAIN, "toBrain": S.CLAUDE, "mode": "fallback", "cause": "limit", "until": S.iso(-4 * D), "paid": True}, 2 * H)
     jo.item("compaction", PARA * 6, {"reason": "context_limit", "before": 1284000, "after": 48200}, 2 * H)
@@ -316,19 +335,23 @@ def worst(S):
     jo.item("bot_message", "ok", {"fromBotId": jo.id, "toBotId": alex.id, "direction": "out", "expectsReply": False, "replyToItemId": None, "peerItemId": None}, 2 * H)
     jo.summary(2 * H, 4_622_400_000, 1284, (128_400_000, 1_284_000), t, S.LONGBRAIN)
     for cause, st, src, extra in [("limit", "waiting", ("agent", "claude-acp", "Claude Agent"), {"resetsAt": S.iso(-9 * D), "resumeAt": S.iso(-9 * D)}), ("signed_out", "open", ("agent", "copilot", "GitHub Copilot Language Server for Enterprise Managed Users"), {}),
-                                  ("interrupted", "open", ("agent", "claude-acp", "Claude Agent"), {"ran": 1284, "actions": [cmd, "Send email to " + S.LONG_MAIL, S.GERMAN], "unclear": [cmd, "Book a table for four"]}), ("key", "open", ("provider", "northwind", "Northwind Industries Holdings internal inference gateway (Frankfurt)"), {})]:
+                                  ("interrupted", "open", ("agent", "claude-acp", "Claude Agent"), {"ran": 1284, "actions": [CMD, "Send email to " + S.LONG_MAIL, S.GERMAN], "unclear": [CMD, "Book a table for four"]}), ("key", "open", ("provider", "northwind", "Northwind Industries Holdings internal inference gateway (Frankfurt)"), {})]:
         jo.item("error", 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization\'s rate limit of 1,284,000 input tokens per minute (org: ' + S.UUID + ')"}}' if cause == "limit" else "The brain gave no answer: " + S.LONG_URL,
                 {"code": "turn_failed", "hint": PARA, "recovery": {"cause": cause, "state": st, "canRetry": True, "brain": S.LONGBRAIN, "source": dict(zip(("kind", "id", "name"), src)), "turns": [t], "ran": 0, **extra}}, H, status="error")
     jo.read(); jo.status("error", "The brain gave no answer: " + S.LONG_URL)
 
-    # 3. Nur (right to left): cards. ----------------------------------------------------
+
+def worst_nur(S, p):
+    """Nur (right to left): cards."""
+    alex, jo, nur, ger, chris = p.alex, p.jo, p.nur, p.ger, p.chris
+    PARA = S.PARA
     n = nur
     n.me("مرحبا، هل يمكنك مراجعة العقد (نسخة 12) قبل يوم الجمعة؟", 3 * H)
     n.says("نعم. راجعت العقد، ولدي **ثلاث ملاحظات**:\n\n1. البند 4.2 غير واضح\n2. التاريخ `2026-12-31`\n3. البريد " + S.LONG_MAIL + "\n\n| البند | الحالة |\n|---|---|\n| 4.2 | مفتوح |", 3 * H)
     n.item("sign_in", None, {"connectionId": "c", "connectionName": "Northwind Industries Holdings Internal Wiki & Document Management", "state": "waiting", "paused": True, "routineId": "r", "routineName": "Every weekday morning: check renewals, contracts and invoices"}, 2 * H, status="queued")
     n.item("routine_suggestion", None, {"routine": {"botId": n.id, "name": "Check the output of a very long command every 10 minutes and tell me about each change", "prompt": PARA * 3, "enabled": True, "notify": "on_findings",
-           "triggers": [{"id": "t", "type": "watch", "paused": False, "humanText": "x", "createdAt": S.iso(), "state": {}, "watch": {"source": {"kind": "command", "command": cmd}, "everySeconds": 600, "postNoChanges": False}}]},
-           "whenText": f"When the output of “{cmd}” changes", "reason": PARA, "state": "open"}, 2 * H)
+           "triggers": [{"id": "t", "type": "watch", "paused": False, "humanText": "x", "createdAt": S.iso(), "state": {}, "watch": {"source": {"kind": "command", "command": CMD}, "everySeconds": 600, "postNoChanges": False}}]},
+           "whenText": f"When the output of “{CMD}” changes", "reason": PARA, "state": "open"}, 2 * H)
     n.item("routine_notice", "“Every weekday morning: check renewals, contracts and invoices” missed 1284 runs while the server was off.", {"routineId": "r", "routineName": "Every weekday morning: check renewals, contracts and invoices", "event": "missed", "count": 1284, "reason": PARA}, 2 * H)
     n.item("routine_run", PARA * 3, {"routineId": "r", "routineName": "Every weekday morning: check renewals, contracts and invoices", "scheduledFor": S.iso(2 * H), "trigger": "webhook", "detail": "pull_request_review_comment.created · JSON, 128.4 KB", "context": json.dumps({"a": S.LONG_URL}, indent=1) * 30, "beside": True}, 2 * H, {"type": "routine", "id": "r", "name": "Every weekday morning"})
     pid = S.page(n, "vertraege", "Vertragsverlängerungen und Datenschutzfolgenabschätzungen für alle Kunden der Northwind Industries Holdings, einschließlich der Tochtergesellschaften in Polen, Vietnam und den Vereinigten Arabischen Emiraten"[:200], MD_TEXT + "\n\n" + MD_TABLE + "\n" + CODE, versions=47, ago=100)
@@ -336,31 +359,37 @@ def worst(S):
     n.item("page", "Weg", {"pageId": "gone", "name": "weg", "title": "A page that was deleted later", "format": "html", "version": 1, "action": "created", "excerpt": ""}, 100)
     bid = S.new("bat_")
     ids = [S.task(n, title, st, PARA, bid, worker, kind, ago=2 * H, dur=dur, result=PARA * 4 if st == "done" else None, error=PARA if st == "failed" else None, activity=act, steps=steps)[0] for title, st, worker, kind, dur, act, steps in [
-        ("Compare the notification settings of all 1,284 customers with the signed contracts and list every difference", "running", alex, "agent", 300, cmd, 1284), (cmd, "failed", n, "command", 5, "", 0),
+        ("Compare the notification settings of all 1,284 customers with the signed contracts and list every difference", "running", alex, "agent", 300, CMD, 1284), (CMD, "failed", n, "command", 5, "", 0),
         ("x", "waiting", chris, "agent", 1, "Waiting for your answer", 1), (S.GERMAN * 2, "queued", ger, "agent", 0, "", 0), ("راجع العقد", "done", n, "agent", 7000, "", 12), ("Stopped one", "stopped", jo, "agent", 60, "", 2)]]
     S.tasks_card(n, bid, ids, 2 * H)
     n.item("task_results", "2 tasks ended: 1 done, 1 failed, 1 stopped", {"batchId": bid, "taskIds": ids, "done": 1, "failed": 1, "stopped": 1}, 90)
     n.says("تم.", 80); n.unread(3)
-    n.status("working", cmd, doing="reading", queueLength=1284, currentTurnId="t", beside=[{"routineId": "r", "routineName": "Every weekday morning: check renewals, contracts and invoices", "runId": "x", "turnId": "y", "waiting": True}] * 3)
+    n.status("working", CMD, doing="reading", queueLength=1284, currentTurnId="t", beside=[{"routineId": "r", "routineName": "Every weekday morning: check renewals, contracts and invoices", "runId": "x", "turnId": "y", "waiting": True}] * 3)
 
-    # 4. Chris: approvals, every kind and state. ------------------------------------------
-    c = chris
+
+def worst_chris(S, p):
+    """Chris: approvals, every kind and state."""
+    c = p.chris
+    PARA = S.PARA
     c.me("Mach alles fertig und verschick es.", H)
     S.approval(c, "Delete 1,284 files", "delete", "denied", 55 * MN, "high", "rm -rf /home/sam/projects/northwind", decided_by="Safety check", reason=PARA, review={"decision": "deny", "reason": PARA, "model": S.LONGBRAIN["model"], "ms": 14999}, outside=["the page " + S.LONG_URL, "a mail from " + S.LONG_MAIL], summary="delete the folder " + "/home/sam/projects/northwind/services/notification-settings")
-    S.approval(c, "Run a command", "execute", "allowed", 54 * MN, decided_by="Aleksandra’s MacBook Pro (16-inch, 2024) – work", preview=cmd, answer="Ja, aber " + PARA)
+    S.approval(c, "Run a command", "execute", "allowed", 54 * MN, decided_by="Aleksandra’s MacBook Pro (16-inch, 2024) – work", preview=CMD, answer="Ja, aber " + PARA)
     S.approval(c, "x", state="expired", ago=53 * MN)
-    mail_input = {"from": "sam@example.com", "to": [S.LONG_MAIL, "a@b.co", "first.last+billing-notifications@example.com", "ops@sub.department.region.example.co.uk"] * 4, "cc": [S.LONG_MAIL], "subject": "Re: AW: Fwd: Re: Vertragsverlängerung und Datenschutzfolgenabschätzung (bitte bis Freitag!!) " + S.GERMAN, "text": PARA * 8}
-    S.approval(c, "Send email to 16 people", "apple", ago=40, risk="high", input=mail_input, server="acorn", tool="mailbox_send", preview="To: " + S.LONG_MAIL + "\n" + PARA * 8, summary="send an email to " + S.LONG_MAIL + " and 15 others", reason=PARA, editable="email",
+    S.approval(c, "Send email to 16 people", "apple", ago=40, risk="high", input=mail_input(S), server="acorn", tool="mailbox_send", preview="To: " + S.LONG_MAIL + "\n" + PARA * 8, summary="send an email to " + S.LONG_MAIL + " and 15 others", reason=PARA, editable="email",
                because={"kind": "rule", "text": "Your rule “" + PARA + "” asks.", "ruleId": "x"}, warnings=[{"kind": "sends", "text": "This leaves your server and cannot be taken back."}, {"kind": "irreversible", "text": PARA}, {"kind": "costs", "text": "$1,284.00"}],
                ruleChoices=[{"id": "1", "title": "Always send mail to " + S.LONG_MAIL, "detail": PARA, "match": {}}, {"id": "2", "title": "Always send any mail", "match": {}, "wide": True, "allBots": True}], outside=["a mail from " + S.LONG_MAIL])
-    S.approval(c, cmd, "execute", ago=35, risk="medium", preview=cmd + "\n" + "\n".join(f"line {i}" for i in range(80)), input={"command": cmd}, summary="run “" + cmd + "”", reason="ok", because={"kind": "preset", "text": "Careful bots ask before each command.", "preset": "careful"}, review={"decision": "ask", "reason": PARA, "model": "m", "ms": 1})
+    S.approval(c, CMD, "execute", ago=35, risk="medium", preview=CMD + "\n" + "\n".join(f"line {i}" for i in range(80)), input={"command": CMD}, summary="run “" + CMD + "”", reason="ok", because={"kind": "preset", "text": "Careful bots ask before each command.", "preset": "careful"}, review={"decision": "ask", "reason": PARA, "model": "m", "ms": 1})
     q = lambda i, text, opts, mult: {"id": f"q{i}", "text": text, "options": [{"id": f"o{k}", "name": x, "kind": "answer"} for k, x in enumerate(opts)], "multiple": mult}
     S.approval(c, "Welche Kunden soll ich zuerst anschreiben?", "question", ago=33, risk="low", options=[], questions=[q(1, PARA, [S.GERMAN * 2, "J", PARA, "نعم", S.LONG_URL], True), q(2, "?", [f"Option {i}" for i in range(12)], False), q(3, "Noch etwas?", [], False)])
     S.approval(c, "Secret needed", "secret_request", ago=32, options=[], secretRequest={"name": "NORTHWIND_INDUSTRIES_HOLDINGS_INTERNAL_WIKI_PERSONAL_TOKEN_READ", "label": "Northwind Industries Holdings internal wiki personal access token (read only)", "url": S.LONG_URL, "replaces": True}, reason=PARA)
     S.approval(c, "Change the bot Benachrichtigungseinstellungen", "acorn", ago=31, server="acorn", tool="bot_update", summary="change the bot Benachrichtigungseinstellungen", changes=[{"label": "Instructions", "before": PARA * 3, "after": PARA * 4}, {"label": "Name", "before": "J", "after": S.GERMAN}, {"label": "Role", "before": "", "after": "x"}])
     c.unread(4); c.status("waiting_approval", "Send email to " + S.LONG_MAIL)
 
-    # 5. Sam Lee: pictures and files. ----------------------------------------------------
+
+def worst_pics(S, p):
+    """Sam Lee: pictures and files."""
+    pics = p.pics
+    PARA = S.PARA
     wide, tall, clear, tiny = S.upload("panorama_4000x200.png", S.photo(2000, 100), "image/png"), S.upload(S.FILE_HEIC.replace(".HEIC", ".png"), S.photo(100, 2000), "image/png"), S.upload("logo-dark-on-transparent.png", S.logo_on_clear(), "image/png"), S.upload("1.png", S.photo(1, 1), "image/png")
     lost = S.upload("deleted-later.png", S.photo(40, 40), "image/png")
     S.db.execute("UPDATE uploads SET path=? WHERE id=?", (S.DATA + "/uploads/gone.png", lost["id"]))
@@ -373,22 +402,29 @@ def worst(S):
     pics.item("files", None, {"files": [src(clear)]}, 9 * MN); pics.item("files", None, {"files": [src(tall)]}, 9 * MN); pics.item("files", None, {"files": [src(lost)]}, 8 * MN)
     pics.unread(4); pics.status("offline", "GitHub Copilot Language Server for Enterprise Managed Users is not signed in")
 
-    # 6. Priya: outside messages, calls, a chat with only small things. ----------------------
+
+def worst_priya(S, p):
+    """Priya: outside messages, calls, a chat with only small things."""
+    pri, chris = p.pri, p.chris
+    PARA = S.PARA
     pri.me("Hallo", 40 * MN, source={"kind": "telegram", "channelId": "x", "ref": "1", "from": "Aleksandra Wiśniewska-Kowalczyk"})
-    pri.me(PARA * 4, 39 * MN, source={"kind": "email", "channelId": "x", "from": "Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement)", "fromAddress": S.LONG_MAIL, "to": ", ".join([S.LONG_MAIL] * 6), "cc": S.LONG_MAIL, "subject": mail_input["subject"], "date": S.iso(3 * 365 * D)})
+    pri.me(PARA * 4, 39 * MN, source={"kind": "email", "channelId": "x", "from": "Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement)", "fromAddress": S.LONG_MAIL, "to": ", ".join([S.LONG_MAIL] * 6), "cc": S.LONG_MAIL, "subject": mail_input(S)["subject"], "date": S.iso(3 * 365 * D)})
     pri.me("", 38 * MN, source={"kind": "email", "channelId": "x", "from": "", "fromAddress": "a@b.co", "to": "x@example.com", "subject": ""})
     for i in range(4): pri.item("user_message", "Ja", {"attachments": [], "voice": True, "clientId": None, "call": "c1"}, 30 * MN - i, {"type": "user", "id": None, "name": "You"}); pri.says("Mhm.", 30 * MN - i, voice=True, call="c1", interrupted=bool(i % 2))
     segs = [("s1", 0, 4, "Ja."), ("s2", 5, 60, PARA * 5), ("s3", 66, 2, "نعم، أوافق على ذلك."), ("s4", 70, 3, S.LONG_MAIL), ("s2", 75, 1, "Mm-hm."), ("s5", 80, 9, "Đặng Thị Ngọc Hân xin chào."), ("s1", 3700, 9, "After an hour of silence.")] + [("s2" if i % 2 else "s1", 3720 + i * 9, 8, PARA[: 60 + i * 9]) for i in range(20)]
-    people = ("You", "Aleksandra Wiśniewska-Kowalczyk", "نور الهدى عبد الرحمن", "Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement)", "Đặng Thị Ngọc Hân", "J", "Speaker 7", *(f"Guest {i} from the Kraków office" for i in range(9)))
-    title = "Quarterly business review with Northwind Industries Holdings: renewals, notification settings and data protection impact assessment"
-    S.meeting(pri, title, ago=28 * H, minutes=247, people=people, segments=segs, card=True, url="https://teams.example.com/l/meetup-join/19%3ameeting_" + S.UUID, platform="teams", notes={"state": "ready", "summary": PARA * 3, "markdown": MD_TEXT + "\n" + MD_TABLE,
-              "actions": [{"id": "a1", "text": PARA, "owner": people[3], "due": "as soon as legal has answered, at the latest before the end of the first quarter", "done": False, "mine": True}, {"id": "a2", "text": "x", "owner": "", "due": "", "done": True, "given": True}, {"id": "a3", "text": S.LONG_URL, "owner": S.GERMAN, "due": "31.12.", "done": False}],
+    S.meeting(pri, TITLE, ago=28 * H, minutes=247, people=PEOPLE, segments=segs, card=True, url="https://teams.example.com/l/meetup-join/19%3ameeting_" + S.UUID, platform="teams", notes={"state": "ready", "summary": PARA * 3, "markdown": MD_TEXT + "\n" + MD_TABLE,
+              "actions": [{"id": "a1", "text": PARA, "owner": PEOPLE[3], "due": "as soon as legal has answered, at the latest before the end of the first quarter", "done": False, "mine": True}, {"id": "a2", "text": "x", "owner": "", "due": "", "done": True, "given": True}, {"id": "a3", "text": S.LONG_URL, "owner": S.GERMAN, "due": "31.12.", "done": False}],
               "chapters": [{"atMs": i * 900000, "title": t_} for i, t_ in enumerate(["Hello", PARA, S.GERMAN * 2, "x"] + [f"Part {i}" for i in range(12)])]})
     S.meeting(pri, "Talk that nobody let the bot into, although the invitation was sent three times to everybody", "failed", 2 * H, 0, platform="zoom", card=True, detail="Nobody let the bot in", problem={"code": "not_let_in", "message": "Nobody let the bot in, and " + PARA, "hint": "Tell the host that a notetaker comes, then try again. In Settings › Meetings you can make it wait longer.", "canRetry": True})
     S.meeting(pri, "Lärm", "waiting", 60, 0, platform="webex", detail="Waiting to be let in by " + S.LONG_MAIL); S.meeting(pri, "", "done", 9 * D, 0.2, source="file", platform="", people=("Speaker 1",))
-    S.meeting(chris, "Huddle", "cancelled", D, 0, platform="other", detail="You took the bot out before it was in"); S.meeting(chris, title, "scheduled", -20 * D, 0, platform="cal", detail="Joins one minute before", joinAt=S.iso(-20 * D))
+    S.meeting(chris, "Huddle", "cancelled", D, 0, platform="other", detail="You took the bot out before it was in"); S.meeting(chris, TITLE, "scheduled", -20 * D, 0, platform="cal", detail="Joins one minute before", joinAt=S.iso(-20 * D))
     pri.says("🎉", 5 * MN); pri.read(); pri.status("thinking", None, queueLength=1)
 
+
+def worst_others(S, p):
+    """The other bots, each with one odd message, and their live state."""
+    alex, jo, nur, ger, wang, han, s1, s2, j, html = p.alex, p.jo, p.nur, p.ger, p.wang, p.han, p.s1, p.s2, p.j, p.html
+    bots = [*vars(p).values()]
     ger.says(S.GERMAN * 3, 200); ger.unread(1); ger.status("working", "Benachrichtigungseinstellungendatenbankmigration", doing="writing")
     wang.says("请在星期五之前确认预算，因为财务部门需要两个工作日来处理付款，而且供应商已经催了三次，我们不能再拖延了。", 3 * H); wang.unread(105); wang.status()
     han.says("Đã gửi tài liệu cho phòng kế toán, vui lòng kiểm tra lại số liệu ở bảng thứ hai.", 26 * H); han.read(); han.status()
@@ -396,10 +432,15 @@ def worst(S):
     j.me("j", 340 * D); j.read(); j.status()
     html.says("<script>alert(1)</script> &amp; **bold** [link](javascript:alert(1))", 3 * 365 * D); html.read(); html.status()
     for b in bots: S.db.execute("UPDATE bots SET last_activity_at=? WHERE id=?", (S.ms(b.ago), b.id))
-    o["context"] = {alex.id: {"usedTokens": 1_284_000, "windowTokens": 1_000_000, "at": S.iso(60)}, jo.id: {"usedTokens": 0, "windowTokens": 0, "at": S.iso(60)}, nur.id: {"usedTokens": 995_000, "windowTokens": 1_000_000, "at": S.iso(60)}}
-    o["fallbackNow"] = {alex.id: {"brain": S.LONGBRAIN, "cause": "limit", "until": S.iso(-9 * D)}}
+    S.overlay["context"] = {alex.id: {"usedTokens": 1_284_000, "windowTokens": 1_000_000, "at": S.iso(60)}, jo.id: {"usedTokens": 0, "windowTokens": 0, "at": S.iso(60)}, nur.id: {"usedTokens": 995_000, "windowTokens": 1_000_000, "at": S.iso(60)}}
+    S.overlay["fallbackNow"] = {alex.id: {"brain": S.LONGBRAIN, "cause": "limit", "until": S.iso(-9 * D)}}
 
-    # Groups, sections. ------------------------------------------------------------------
+
+def worst_chat_list(S, p):
+    """Groups, sections, pins."""
+    alex, jo, nur, ger, chris, wang, han, s1, s2, j, html = p.alex, p.jo, p.nur, p.ger, p.chris, p.wang, p.han, p.s1, p.s2, p.j, p.html
+    bots = [*vars(p).values()]
+    PARA = S.PARA
     g = S.api("POST", "/groups", {"name": "Vertragsverlängerungen, Datenschutzfolgenabschätzungen und Benachrichtigungen"[:80], "memberIds": [b.id for b in bots[:10]], "maxAnswers": 10})
     seq = 0
     for b, text in [(None, "@everyone was ist der Stand?"), (alex, PARA), (jo, "ok"), (nur, "نعم"), (chris, S.LONG_MAIL), (ger, S.GERMAN * 2), (alex, "Und **noch** etwas: " + PARA)]:
@@ -412,71 +453,122 @@ def worst(S):
     S.api("PUT", "/chat-list/pins", {"ids": [alex.id, jo.id]})
     S.api("PATCH", f"/chat-list/chats/{html.id}", {"muted": True}); S.api("PATCH", f"/chat-list/chats/{j.id}", {"snoozedUntil": S.iso(-20 * D)[:19] + "Z"})
 
-    # Inbox. ---------------------------------------------------------------------------
+
+def worst_inbox(S, p):
+    """The inbox: long titles, no text, two directions of writing."""
+    alex, jo, nur, ger, chris, wang, html = p.alex, p.jo, p.nur, p.ger, p.chris, p.wang, p.html
+    PARA = S.PARA
     S.note(alex, "Vertragsverlängerung für Northwind Industries Holdings: drei offene Punkte, eine Frist am Freitag und eine Rückfrage", PARA * 4, 5)
     S.note(jo, "x", "", 90); S.note(nur, "العقد جاهز", "راجعت العقد، ولدي ثلاث ملاحظات قبل التوقيع.", 300); S.note(ger, S.GERMAN * 2, S.LONG_URL, H); S.note(None, "The disk of your server is almost full", "Only 1.2 GB of 500 GB are free. " + PARA, 2 * H)
     S.note(chris, "**Bold** <b>x</b> &amp;", "| a | b |\n|---|---|\n| 1 | 2 |\n\n# Heading\n\n- item", 26 * H, True); S.note(wang, "预算", "x", 40 * D, True); S.note(html, "1970", "x", S.NOW.timestamp(), True); S.note(alex, "Snoozed", "x", D, snoozed_until=S.ms(-20 * D))
 
-    # Routines. -------------------------------------------------------------------------
-    alltrig = [S.cron("*/7 6-22/3 1,15 */2 1-5", "America/Argentina/ComodRivadavia"), ("webhook", {}, {}, 0), ("watch", {"source": {"kind": "command", "command": cmd, "contains": S.GERMAN}, "everySeconds": 300, "postNoChanges": True}, {"lastError": PARA, "failures": 5, "pausedReason": "The check failed 5 times: " + PARA}, 1),
+
+def worst_routines(S, p):
+    """Routines with every kind of start and end."""
+    alex, jo, nur, ger = p.alex, p.jo, p.nur, p.ger
+    PARA = S.PARA
+    alltrig = [S.cron("*/7 6-22/3 1,15 */2 1-5", "America/Argentina/ComodRivadavia"), ("webhook", {}, {}, 0), ("watch", {"source": {"kind": "command", "command": CMD, "contains": S.GERMAN}, "everySeconds": 300, "postNoChanges": True}, {"lastError": PARA, "failures": 5, "pausedReason": "The check failed 5 times: " + PARA}, 1),
                ("watch", {"source": {"kind": "url", "url": S.LONG_URL, "selector": "main > article.release-notes:nth-of-type(1) li[data-state='open']"}, "everySeconds": 86400}, {"lastCheckAt": S.iso(60)}), ("event", {"source": "github", "events": ["issues.opened"], "repos": ["northwind-industries-holdings/notification-settings-service-implementation"], "filters": [{"field": "title", "op": "contains", "values": [S.GERMAN, PARA]}]}), ("schedule", {"type": "once", "at": S.iso(-400 * D)}, {"nextRunAt": S.iso(-400 * D)})]
     runs = [(60, None, "running", "manual", None, None), (H, 40, "error", "webhook", "pull_request_review_comment.created · JSON, 128.4 KB", PARA), (D, 90000, "ok", "watch", "1284 lines added, 1 line removed", None), (9 * D, 1, "skipped", "schedule", None, "The last run had not started yet: the bot was still busy."), (400 * D, 2, "ok", "schedule", None, None)]
     rid = S.routine(alex, "Every weekday morning: check renewals, contracts and invoices, and tell me about each change", PARA * 8, alltrig, last="error", next_in=20, runs=runs, options={"brain": S.LONGBRAIN, "beside": True, "maxRuns": 10000, "endsAt": S.iso(-500 * D)}, progress={"runCount": 1284, "missedRuns": {"count": 1284, "first": S.iso(90 * D), "last": S.iso(60)}, "reportCount": 10})
     for i in range(4): S.put("routine_reports", id=S.new("rep_"), routine_id=rid, run_id="x", text=PARA * (1 + 2 * (i % 2)), created_at=S.ms(i * D))
     S.routine(jo, "x", "x", [], last=None, next_in=None); S.routine(nur, "مراجعة العقود", "راجعي العقود.", [S.cron("0 8 * * 0-4", "Asia/Dubai")], enabled=False, by="bot", progress={"endedAt": S.iso(D), "endedReason": "runs"}); S.routine(ger, S.GERMAN * 2, S.LONG_URL, [("schedule", {"type": "interval", "everySeconds": 4622400})], last="skipped", next_in=4622400)
 
-    # What the bots know and may do. ---------------------------------------------------------------
+
+def worst_knowledge(S, p):
+    """What the bots know and may do."""
+    alex, jo, nur, chris = p.alex, p.jo, p.nur, p.chris
+    bots = [*vars(p).values()]
+    PARA = S.PARA
     old = S.memory(alex, PARA * 14, "core", "user", True)
-    S.memory(alex, S.LONG_URL, "fact", "outside", said_by="a mail from Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement) <" + S.LONG_MAIL + ">", over_id=old, past=PARA * 2); S.memory(alex, "x"); S.memory(alex, "نور تفضل البريد الإلكتروني.", "core"); S.memory(alex, S.GERMAN * 4, "episode", "auto"); S.memory(None, "**Bold** <b>shared</b> &amp;\n\nwith lines", "core", "user", True)
+    S.memory(alex, S.LONG_URL, "fact", "outside", said_by="a mail from Bartholomew Fitzgerald (Northwind Industries Holdings, Procurement) <" + S.LONG_MAIL + ">", over_id=old, past=S.J([["", "", PARA * 2]])); S.memory(alex, "x"); S.memory(alex, "نور تفضل البريد الإلكتروني.", "core"); S.memory(alex, S.GERMAN * 4, "episode"); S.memory(None, "**Bold** <b>shared</b> &amp;\n\nwith lines", "core", "user", True)
     for i in range(12): S.memory(alex, f"{i}. " + PARA * 8, "core", "bot", ago=i * D)
     tools = [("search_pages_by_label_and_owner_with_pagination_and_archived_results", PARA, None, None), ("x", "", False, True)] + [(f"tool_{i}", "Does it", True, False) for i in range(60)]
-    wiki = S.connection("Northwind Industries Holdings Internal Wiki & Document Management", "error", url="https://mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com/v1/sse?workspace=" + S.UUID, tools=tools, error="dial tcp: lookup mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com on 127.0.0.53:53: no such host " + PARA, bots=bots, headers=[{"name": "X-Northwind-Workspace-Identifier", "value": S.UUID}])
+    S.connection("Northwind Industries Holdings Internal Wiki & Document Management", "error", url="https://mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com/v1/sse?workspace=" + S.UUID, tools=tools, error="dial tcp: lookup mcp.internal-wiki.eu-central-1.northwind-industries-holdings.example.com on 127.0.0.53:53: no such host " + PARA, bots=bots, headers=[{"name": "X-Northwind-Workspace-Identifier", "value": S.UUID}])
     S.connection("X", "ok", "none", command="/usr/local/lib/node_modules/@northwind-industries-holdings/notification-settings-mcp-server/bin/run", args=["--workspace", S.UUID, "--config", "/home/sam/.config/northwind/notification settings/config.production.json"], bots=[]); S.connection("GitHub", "needs_auth", url="https://api.example.com/mcp", tools=tools[2:3]); S.connection("GitHub", "unknown", url="https://api2.example.com/mcp")
     S.secret("NORTHWIND_INDUSTRIES_HOLDINGS_INTERNAL_WIKI_PERSONAL_TOKEN_READ", "Northwind Industries Holdings internal wiki personal access token (read only)", PARA, bots, 128400, 60); S.secret("X", "x", bots=[])
-    S.rule(None, {"kind": "execute", "pattern": cmd, "exact": True}, "allow", PARA, 1284000); S.rule(alex, {"server": "northwind-industries-holdings-internal-wiki", "tool": tools[0][0]}, "deny", "", 0); S.rule(jo, {"kind": "read"}, "ask", "x", 1)
-    S.decision(alex, cmd, 60, preview=cmd, reason=PARA, outside=["the page " + S.LONG_URL, "a mail from " + S.LONG_MAIL, "x"], risk="high"); S.decision(chris, "x", H, "rule", "deny", overruled=1); S.decision(nur, "Send " + S.GERMAN, 40 * D, "preset", reason="")
+    S.rule(None, {"kind": "execute", "pattern": CMD, "exact": True}, "allow", PARA, 1284000); S.rule(alex, {"server": "northwind-industries-holdings-internal-wiki", "tool": tools[0][0]}, "deny", "", 0); S.rule(jo, {"kind": "read"}, "ask", "x", 1)
+    S.decision(alex, CMD, 60, preview=CMD, reason=PARA, outside=["the page " + S.LONG_URL, "a mail from " + S.LONG_MAIL, "x"], risk="high"); S.decision(chris, "x", H, "rule", "deny", overruled=1); S.decision(nur, "Send " + S.GERMAN, 40 * D, "preset", reason="")
     S.api("POST", "/skills", {"content": f"---\nname: {'notification-settings-and-data-protection-impact-assessments-de'[:64]}\ndescription: {(PARA * 5)[:1000]}\n---\n{MD_TEXT}\n"}); S.api("POST", "/skills", {"content": "---\nname: x\ndescription: x\n---\nx\n"})
     S.api("POST", "/voice/terms", {"term": "Aleksandra Wiśniewska-Kowalczyk", "say": "Alek-SAN-dra Vish-NYEV-ska Ko-VAL-chik", "heard": ["Alexandra Vishnevska Kovalchik", "Alexander wish new ska"]}, ok=False)
     S.api("PATCH", f"/bots/{alex.id}", {"instructions": PARA}); S.api("PATCH", f"/bots/{alex.id}", {"instructions": (PARA + "\n\n") * 14})
 
-    # Chief of staff. ------------------------------------------------------------------------
+
+def worst_chief(S, p):
+    """What the chief of staff keeps."""
+    alex, nur = p.alex, p.nur
+    PARA = S.PARA
     S.api("PUT", f"/chief/{alex.id}", {"on": True, "budget": 10}, ok=False)
-    S.work(alex, PARA, "other", people[3], -40 * D, note_=PARA * 2, source="a mail from " + S.LONG_MAIL, claim="Bartholomew says it is done", claim_from=S.LONG_MAIL, claim_state="done"); S.work(alex, "x", due=30); S.work(alex, S.GERMAN * 2, "bot", "J", 400 * D, True); S.work(alex, "راجعي العقد", "user", nur.name); S.work(alex, "Old one", state="done", closed=PARA)
+    S.work(alex, PARA, "other", PEOPLE[3], -40 * D, note_=PARA * 2, mail_from=S.LONG_MAIL, claim="Bartholomew says it is done", claim_mail=S.LONG_MAIL, claim_state="done"); S.work(alex, "x", due=30); S.work(alex, S.GERMAN * 2, "bot", "J", 400 * D, True); S.work(alex, "راجعي العقد", "user", nur.name); S.work(alex, "Old one", state="done", closed=PARA)
     for st, r in (("sent", ""), ("held", PARA), ("brief", "x")): S.put("told", id=S.new("tld_"), bot_id=alex.id, title="Northwind Industries Holdings: " + S.GERMAN * 2, text=PARA * 2, why_now=PARA, work_id="", state=st, reason=r, reminder=0, item_id="", at=S.ms(H))
     S.put("lessons", id=S.new("les_"), bot_id=alex.id, kind="note", text=PARA * 2, created_at=S.ms(D))
 
-    # Pages with data. ----------------------------------------------------------------------------
+
+def worst_pages(S, p):
+    """Pages with data."""
+    alex, jo, ger = p.alex, p.jo, p.ger
+    PARA = S.PARA
     blocks = "\n".join(f"```acorn\n{b}\n```\n" for b in ("view: table\ndata: deals", "view: board\ndata: deals\ngroup: Status der Vertragsverlängerung", "view: list\ndata: deals", "view: calendar\ndata: deals\ndate: Fällig", "view: chart\ndata: deals\nchart: bar\nx: Kunde\ny: Umsatz", "view: chart\ndata: deals\nchart: pie\nx: Kunde\ny: Umsatz", "view: table\ndata: leer", "view: table\ndata: gibtesnicht",
               "button: Die Benachrichtigungseinstellungen aller Kunden jetzt neu berechnen und mir das Ergebnis schicken\nmessage: " + PARA[:150] + "\nstyle: primary\nbutton: x\nroutine: gibt es nicht"))
     dp = S.page(alex, "deals", "Deals", "# Deals\n\n" + blocks, ago=8)
     opt = [{"id": "o1", "name": "Wartet auf die Datenschutzfolgenabschätzung", "color": "yellow"}, {"id": "o2", "name": "x", "color": "red"}, {"id": "o3", "name": "نشط", "color": "green"}] + [{"id": f"p{i}", "name": f"Phase {i}", "color": "gray"} for i in range(9)]
     S.collection(dp, alex, "deals", "Deals", [("c1", "Kunde", "text"), ("c2", "Status der Vertragsverlängerung", "choice", {"options": opt}), ("c3", "Umsatz", "number", {"unit": "€"}), ("c4", "Fällig", "date"), ("c5", "Erledigt", "checkbox"), ("c6", "Ansprechpartner", "person"), ("c7", "Link", "link"), ("c8", "Benachrichtigungseinstellungen und Datenschutzfolgenabschätz."[:60], "text")], [
-        {"c1": "Northwind Industries Holdings", "c2": "o1", "c3": 12345678.9, "c4": S.iso(-3 * D)[:10], "c5": True, "c6": people[3], "c7": S.LONG_URL, "c8": PARA * 6}, {"c1": "J", "c3": -42.5}, {"c1": "", "c2": "o2", "c3": 0.1 + 0.2, "c4": "1970-01-01"},
+        {"c1": "Northwind Industries Holdings", "c2": "o1", "c3": 12345678.9, "c4": S.iso(-3 * D)[:10], "c5": True, "c6": PEOPLE[3], "c7": S.LONG_URL, "c8": PARA * 6}, {"c1": "J", "c3": -42.5}, {"c1": "", "c2": "o2", "c3": 0.1 + 0.2, "c4": "1970-01-01"},
         {"c1": "نور الهدى عبد الرحمن", "c2": "o3", "c3": 0, "c4": S.iso(-3 * D)[:10] + "T23:30", "c6": "J"}, {"c1": S.GERMAN * 2, "c2": "o1", "c3": 1e15, "c4": S.iso(-3 * D)[:10], "c7": "x"}, {"c1": "Line one\nLine two", "c3": 1284, "c4": S.iso(-3 * D)[:10]}, {}])
     S.collection(dp, alex, "leer", "Leer", [("c1", "Kunde", "text")], [])
     S.page(jo, "x", "x", "", ago=3 * 365 * D); S.page(ger, "html", S.GERMAN * 2, "<h1>Hallo</h1><table style='width:1800px'><tr><td>" + PARA + "</td><td>" + S.LONG_URL + "</td></tr></table>", "html", 40 * D)
 
-    # Files. ---------------------------------------------------------------------------------------
+
+def worst_files(S, p):
+    """Files with names that break a row."""
+    alex = p.alex
+    PARA = S.PARA
     for f in (S.FILE_PDF, S.FILE_PDF2, S.FILE_HEIC, "x", ".env.production.local", "عقد نور النهائي.pdf", "预算.xlsx", "<b>bold</b> & co.md"): S.write("shared/" + f, b"x\n", 40 * D)
     S.write("shared/" + "/".join([S.GERMAN, "Northwind Industries Holdings", "Q3 2026 (final)", "old", "really old", "x"]) + "/deep.txt", "x", D); S.write("shared/minified.js", "var a=" + ("x+" * 40000) + "1;"); S.write("shared/panorama.png", S.photo(2000, 100)); S.write("shared/tall.png", S.photo(100, 2000)); S.write("shared/logo.png", S.logo_on_clear())
     S.write("shared/table.csv", "a;b\n" + (PARA + ";" + S.LONG_URL + "\n") * 30); S.write(f"bots/{alex.handle}/home/bild.png", b"not a png"); S.write("shared/empty.txt", b""); S.write("shared/long.md", MD_TEXT + MD_TABLE + CODE)
 
-    # Usage, devices, mail, the rest. ------------------------------------------------------------------
+
+def worst_rest(S, p):
+    """Usage, devices, mail, the rest."""
+    alex, jo, nur, ger = p.alex, p.jo, p.nur, p.ger
+    bots = [*vars(p).values()]
+    PARA = S.PARA
     S.usage(alex, alex.name, 31, S.LONGBRAIN["model"], 128_000_000, 128.4, 4, "Every weekday morning: check renewals, contracts and invoices", "api", "", "openrouter"); S.usage(jo, "Jo", 1, "m", 1, 0.00004, 1); S.usage(nur, nur.name, 9, "claude-opus-5-5", 40000, None); S.usage(None, "A bot that was deleted and had a long name", 20, "gpt-5.2-codex", 900000, 1.5); S.usage(ger, ger.name, 3, "claude-opus-5-5", 5000, 0.2)
-    o["/api/usage/limits"] = {"providers": [
+    S.overlay["/api/usage/limits"] = {"providers": [
         S.limits("claude-acp", "Claude Agent", plan="Max 20× (Organization: Northwind Industries Holdings)", windows=[S.window("s", "Session", 142.4), S.window("w", "Week", 99.96, 6 * D, 10080, "weekly"), S.window("o", "Opus and Sonnet with extended thinking, week", 0.3, 20 * D, 10080, "weekly"), S.window("z", "x", -3, None)]),
         S.limits("copilot", "GitHub Copilot Language Server for Enterprise Managed Users", "error", error="401 Unauthorized: " + S.LONG_URL, hint=PARA), S.limits("openrouter", "OpenRouter", kind="api", balances=[{"currency": "USD", "remaining": -42.5, "limit": 12345678.9, "used": 12345721.4, "label": "Credits of the organization"}, {"currency": "JPY", "remaining": 1284000, "limit": None, "used": None, "label": ""}], spend=12345678.9), S.limits("q", "Q", "not_reported")]}
     S.device("Aleksandra’s MacBook Pro (16-inch, 2024) – work, Kraków office, third floor", "macos", 0, {"enabled": True, "screen": True, "accessibility": False, "shell": True, "appleScript": False, "displayName": "x"}); S.device("x", "ios", 340 * D); S.device("iPhone", "ios", 60); S.device("iPhone", "ios", 40 * D); S.device("", "cli", 3 * D)
     S.mail([S.account(S.LONG_MAIL, "Northwind Industries Holdings, Procurement and Renewals", bots, "sign_in", "The server refused the password three times: " + PARA, "password", "blocked"), S.account("a@b.co", "", [], "syncing", done=1284, total=128400), S.account("first.last+billing-notifications@example.com", "x", [jo], "offline", "dial tcp: lookup imap.example.com: no such host", sending="off"), S.account("sam@example.com", "Sam", [alex], "ok")])
-    S.voice("error", "The voice worker stopped 5 times in a row: " + PARA, "Look at " + S.LONG_URL, "Installing livekit-agents[elevenlabs,openai,silero,turn-detector]==1.8.2 into /home/sam/.acorn/voice/venv", "Christopher Alexander Montgomery III (professional clone, May 2026, less breath)")
+    S.voice("error", "The voice worker stopped 5 times in a row: " + PARA, "Look at " + S.LONG_URL, "Installing livekit-agents[elevenlabs,openai,silero,turn-detector]==1.8.2 into /home/sam/.acorn/voice/venv",
+            [("Christopher Alexander Montgomery III (professional clone, May 2026, less breath)", "Warm"), ("Christopher Alexander Montgomery III (professional clone, May 2026, less breath)", PARA)])
     feeds = [{"id": "f1", "kind": "feed", "name": "Familie, Schule, Verein und Benachrichtigungseinstellungen", "readAt": S.iso(9 * D), "problem": "The address answers 404: " + S.LONG_URL}, {"id": "f2", "kind": "feed", "name": "x"}]
     S.meetings_setup(alex, {"state": "error", "message": "The joiner does not answer: " + PARA, "hint": "docker ps -a --filter label=app.acorn.joiner=" + S.UUID, "url": "https://attendee.eu-central-1.northwind-industries-holdings.example.com:8443", "step": "Getting the program", "progress": 1.42, "version": "1.284.0-preview"}, feeds, {"connected": True, "problem": PARA}, (1_284_000_000_000, 1284), {"state": "needs_key", "message": PARA}, joinName="Aleksandra Wiśniewska-Kowalczyk · notetaker of Northwind Industries Holdings", notesStyle=PARA * 4, announce=PARA)
-    o["/api/meetings/upcoming"] = {"events": [S.event(alex, title, 20, 600, "teams", people, plan="send", auto=True), S.event(jo, "x", 40 * MN, 1, "", (), "", canJoin=False, why="Bots can't join Cal.com Video. " + PARA), S.event(nur, S.GERMAN * 2, 30 * H, 45, "zoom", [S.LONG_MAIL] * 30, S.GERMAN)], "sources": [{"id": "d", "kind": "device", "name": "Aleksandra’s MacBook Pro (16-inch, 2024) – work", "readAt": S.iso(20 * D), "problem": PARA}] + feeds}
+    S.overlay["/api/meetings/upcoming"] = {"events": [S.event(alex, TITLE, 20, 600, "teams", PEOPLE, plan="send", auto=True), S.event(jo, "x", 40 * MN, 1, "", (), "", canJoin=False, why="Bots can't join Cal.com Video. " + PARA), S.event(nur, S.GERMAN * 2, 30 * H, 45, "zoom", [S.LONG_MAIL] * 30, S.GERMAN)], "sources": [{"id": "d", "kind": "device", "name": "Aleksandra’s MacBook Pro (16-inch, 2024) – work", "readAt": S.iso(20 * D), "problem": PARA}] + feeds}
     S.apple([S.apple_device("Aleksandra’s MacBook Pro (16-inch, 2024) – work, Kraków office", state="denied"), S.apple_device("x", "ios", False, 340 * D, "limited")], {alex: list(S.KINDS), nur: ["mail"]})
     S.disk(500 * 10**9, 1_200_000_000, "critical", [S.backup("auto", 9 * H, 128 * 10**9, "aleksandras-homeserver.eu-central-1.northwind-industries-holdings.example.com", 1284, 1284000), S.backup("uploaded", 400 * D, 12, locked=True), S.backup("safety", 60, 0, problem="It was made by a newer version of Acorn (0.9.0-preview.20261224). " + PARA)], "weekly",
            {"kind": "backup", "step": "Copying the files of Christopher Alexander Montgomery III", "progress": 0.004, "startedAt": S.iso(3 * H), "canCancel": True}, {"kind": "auto", "at": S.iso(9 * H), "ok": False, "message": "There was no room: " + PARA, "skipped": ["bots/" + alex.handle + "/home/" + S.FILE_PDF] * 6}, {"agents": 128 * 10**9, "database": 1, "uploads": 40 * 10**9, "backups": 300 * 10**9, "a-kind-from-a-newer-server": 9 * 10**9}, 60)
-    o["/api/channels"] = [S.channel("telegram", "Telegram @northwind_industries_holdings_bot", alex, "error", "409 Conflict: terminated by other getUpdates request; " + PARA, telegram={"botUsername": "northwind_industries_holdings_bot", "chats": [{"id": "1", "name": x, "linkedAt": S.iso(D)} for x in (people[1], "J", nur.name, S.GERMAN * 2)], "linkUrl": "https://t.me/northwind_industries_holdings_bot?start=K7Q2M9XD", "linkCode": "K7Q2M9XD", "linkExpiresAt": S.iso(-20)}),
+    S.overlay["/api/channels"] = [S.channel("telegram", "Telegram @northwind_industries_holdings_bot", alex, "error", "409 Conflict: terminated by other getUpdates request; " + PARA, telegram={"botUsername": "northwind_industries_holdings_bot", "chats": [{"id": "1", "name": x, "linkedAt": S.iso(D)} for x in (PEOPLE[1], "J", nur.name, S.GERMAN * 2)], "linkUrl": "https://t.me/northwind_industries_holdings_bot?start=K7Q2M9XD", "linkCode": "K7Q2M9XD", "linkExpiresAt": S.iso(-20)}),
                           S.channel("email", S.LONG_MAIL, nur, "needs_signin", "Sign in again: Zoho no longer accepts the stored sign-in.", email={"accountAddress": S.LONG_MAIL, "botAddresses": [S.LONG_MAIL, "a@b.co"] * 4, "fromNote": PARA, "delivered": 128400, "skipped": 1284, "lastSkippedFrom": S.LONG_MAIL, "watchFolder": "Posteingang/Kunden/Northwind Industries Holdings/" + S.GERMAN, "allowedSenders": [S.LONG_MAIL] * 5}), S.channel("telegram", "", jo, "off", enabled=False, telegram={})]
     # Deleted things last: a bot, a routine, a memory with a long text.
     gone = S.Bot("Christopher Alexander Montgomery III (alt)", PARA[:200], ago=D); S.api("DELETE", f"/bots/{gone.id}")
     S.db.execute("UPDATE memories SET deleted_at=? WHERE id IN (SELECT id FROM memories WHERE content LIKE '3. %')", (S.ms(29.5 * D),))
+
+
+def worst(S):
+    worst_brains(S)
+    p = worst_people(S)
+    worst_alex(S, p)
+    worst_jo(S, p)
+    worst_nur(S, p)
+    worst_chris(S, p)
+    worst_pics(S, p)
+    worst_priya(S, p)
+    worst_others(S, p)
+    worst_chat_list(S, p)
+    worst_inbox(S, p)
+    worst_routines(S, p)
+    worst_knowledge(S, p)
+    worst_chief(S, p)
+    worst_pages(S, p)
+    worst_files(S, p)
+    worst_rest(S, p)

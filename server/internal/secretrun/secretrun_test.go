@@ -36,7 +36,7 @@ func fakeServer(t *testing.T) *httptest.Server {
 		json.NewEncoder(w).Encode(map[string]any{"values": vals})
 	})
 	mux.HandleFunc("GET /api/internal/secrets", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"secrets":[{"name":"DEMO_PASSWORD","label":"Demo"},{"name":"API_KEY"}]}`))
+		w.Write([]byte(`[{"name":"DEMO_PASSWORD","label":"Demo"},{"name":"API_KEY"}]`))
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -68,7 +68,6 @@ func TestRunScrubsOutputAndKeepsExitCode(t *testing.T) {
 	if !strings.Contains(out.String(), "pw=[secret:DEMO_PASSWORD]") || !strings.Contains(errb.String(), "key=[secret:API_KEY]") {
 		t.Fatalf("out %q err %q", out.String(), errb.String())
 	}
-	t.Logf("stdout: %q", out.String())
 }
 
 func TestRunErrors(t *testing.T) {
@@ -96,7 +95,7 @@ func TestRunErrors(t *testing.T) {
 
 func TestListAndParse(t *testing.T) {
 	srv := fakeServer(t)
-	list, err := ListSecrets(context.Background(), srv.URL, "bot-token")
+	list, err := (&Client{ServerURL: srv.URL, Token: "bot-token"}).List(context.Background())
 	if err != nil || len(list) != 2 || list[0].Name != "DEMO_PASSWORD" || list[0].Label != "Demo" {
 		t.Fatalf("list %v %v", list, err)
 	}

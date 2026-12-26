@@ -1,9 +1,10 @@
 #if os(macOS)
 import AppKit
 import Foundation
+import os
 
 /// Apps that Acorn asks to send or add something.
-public enum ScriptedApp: String, CaseIterable, Sendable {
+public enum ScriptedApp: String, Sendable {
     case mail = "com.apple.mail", messages = "com.apple.MobileSMS", notes = "com.apple.Notes"
     var name: String {
         switch self {
@@ -31,11 +32,16 @@ public struct OSAScript: ScriptRunner {
         p.arguments = ["-e", script, "--"] + arguments
         let out = Pipe(), err = Pipe()
         (p.standardOutput, p.standardError, p.standardInput) = (out, err, FileHandle.nullDevice)
+        // A sent mail cannot be taken back: after a cancel nothing may start.
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
         return try await withTaskCancellationHandler {
             let (text, problem) = try await withCheckedThrowingContinuation { (c: CheckedContinuation<(Data, Data), any Error>) in
                 DispatchQueue.global(qos: .userInitiated).async {
                     c.resume(with: Result {
-                        try p.run()
+                        try cancelled.withLock {
+                            if $0 { throw CancellationError() }
+                            try p.run()
+                        }
                         // Both are short; reading ends when the process does.
                         let text = try out.fileHandleForReading.readToEnd() ?? Data(), problem = try err.fileHandleForReading.readToEnd() ?? Data()
                         p.waitUntilExit()
@@ -47,7 +53,10 @@ public struct OSAScript: ScriptRunner {
             guard p.terminationStatus == 0 else { throw Self.error(String(decoding: problem, as: UTF8.self), app: app) }
             return String(decoding: text, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         } onCancel: {
-            if p.isRunning { p.terminate() }
+            cancelled.withLock {
+                $0 = true
+                if p.isRunning { p.terminate() }
+            }
         }
     }
 

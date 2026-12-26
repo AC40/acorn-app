@@ -1,88 +1,21 @@
 package acorntools_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"acorn/internal/app"
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
 
-// during runs a tool, hands its card to answer, and returns the result.
-func during(t *testing.T, a *app.App, ctx context.Context, bot domain.Bot, tool string, args any, answer func(domain.ApprovalRequest)) tools.Result {
-	t.Helper()
-	ts, err := a.Tools.ToolsFor(ctx, bot.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tl := find(ts, tool)
-	if tl == nil {
-		t.Fatalf("no tool %s", tool)
-	}
-	raw, _ := json.Marshal(args)
-	type out struct {
-		r   tools.Result
-		err error
-	}
-	ch := make(chan out, 1)
-	go func() {
-		r, err := tl.Handler(ctx, tools.Call{BotID: bot.ID, Args: raw})
-		ch <- out{r, err}
-	}()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
-		select {
-		case o := <-ch:
-			t.Fatalf("%s did not ask: %q %v", tool, text(o.r), o.err)
-		default:
-		}
-		if ps, _ := a.Store.ApprovalRequests(ctx, domain.ApprovalPending, 10); len(ps) == 1 {
-			answer(ps[0])
-			o := <-ch
-			if o.err != nil {
-				t.Fatal(o.err)
-			}
-			return o.r
-		}
-	}
-	t.Fatalf("%s: no card", tool)
-	return tools.Result{}
-}
-
-func decide(t *testing.T, a *app.App, ctx context.Context, id string, in approvals.Answer) {
-	t.Helper()
-	if _, err := a.Approvals.DecideWith(ctx, id, in, "test"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func change(r domain.ApprovalRequest, label string) (c domain.ApprovalChange) {
-	for _, x := range r.Changes {
-		if x.Label == label {
-			c = x
-		}
-	}
-	return c
-}
-
-func careful(t *testing.T, a *app.App, ctx context.Context, name string) domain.Bot {
-	b := mkBot(t, a, ctx, name, domain.BotPermissions{ManageBots: true, Shell: true})
-	b, err := a.Bots.Update(ctx, b.ID, domain.BotInput{ApprovalPreset: domain.Ptr(domain.PresetCareful)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func TestCardShowsBeforeAndAfter(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
-	me := careful(t, a, ctx, "Boss")
+	me := mkBotWith(t, a, ctx, "Boss", domain.BotPermissions{ManageBots: true, Shell: true}, domain.PresetCareful)
 	other := mkBot(t, a, ctx, "Helper", domain.BotPermissions{})
 	if _, err := a.Bots.Update(ctx, other.ID, domain.BotInput{Role: domain.Ptr("Cook")}); err != nil {
 		t.Fatal(err)
@@ -168,9 +101,10 @@ func TestCardShowsBeforeAndAfter(t *testing.T) {
 }
 
 func TestPagesDoNotAskInBalanced(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Calm", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	call(t, ctx, find(ts, "page_write"), b.ID, map[string]any{"name": "p", "title": "P", "content": "x", "reason": "because"})
 	if p, err := a.Store.PageByName(ctx, b.ID, "p"); err != nil || domain.Deref(p.Content) != "x" {
 		t.Fatalf("%+v %v", p, err)
@@ -178,6 +112,7 @@ func TestPagesDoNotAskInBalanced(t *testing.T) {
 }
 
 func TestAskUserManyQuestionsAndFiles(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Asker", domain.BotPermissions{})
 	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
@@ -222,13 +157,14 @@ func TestAskUserManyQuestionsAndFiles(t *testing.T) {
 }
 
 func TestSecretRequestTool(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Needy", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	for _, bad := range []map[string]any{{"name": "gh token", "reason": "x"}, {"name": "A", "reason": "x", "url": "http://x.org"},
 		{"name": "A", "reason": "x", "url": "javascript:alert(1)"}, {"name": "A", "reason": "x", "url": "https://u:p@x.org"}} {
 		raw, _ := json.Marshal(bad)
-		if r, err := find(ts, "secret_request").Handler(ctx, tools.Call{BotID: b.ID, Args: raw}); err == nil && !r.IsError {
+		if r, err := find(ts, "secret_request").Handler(ctx, tools.Call{Session: domain.ChatSession(b.ID), Args: raw}); err == nil && !r.IsError {
 			t.Errorf("%v accepted", bad)
 		}
 	}
@@ -249,7 +185,7 @@ func TestSecretRequestTool(t *testing.T) {
 		t.Fatalf("%q", text(r))
 	}
 	c := mkBot(t, a, ctx, "Other", domain.BotPermissions{})
-	ts, _ = a.Tools.ToolsFor(ctx, c.ID)
+	ts, _ = a.BotTools.ToolsFor(ctx, c.ID)
 	if r := call(t, ctx, find(ts, "secret_request"), c.ID, map[string]any{"name": "GH_TOKEN", "reason": "x", "replace": true}); !strings.Contains(text(r), "may not use") {
 		t.Fatalf("%q", text(r))
 	}

@@ -6,6 +6,7 @@ import Observation
 /// connection loses nothing.
 @MainActor
 @Observable
+@dynamicMemberLookup
 public final class RecordingJob: Identifiable {
     public enum Phase: Hashable, Sendable {
         case recording
@@ -18,62 +19,41 @@ public final class RecordingJob: Identifiable {
         case failed(AcornError)
     }
 
-    public nonisolated let id: String
-    public let source: MeetingSource
-    /// The server it belongs to.
-    public let accountId: String
-    public internal(set) var title: String
-    public let botId: String?
-    /// The app of the call, as the user knows it.
-    public let app: String?
-    public let language: String?
-    public let startedAt: Date
-    /// Its id on the server, once the server knows it.
-    public internal(set) var meetingId: String?
-    public internal(set) var durationMs: Int
-    public internal(set) var endedAt: Date?
-    public internal(set) var phase: Phase
-    /// The copy of a file the user gave, in the desk's folder.
-    let file: String?
-    let contentType: String?
-
-    init(_ k: Kept, phase: Phase) {
-        id = k.id
-        source = k.source
-        accountId = k.accountId
-        title = k.title
-        botId = k.botId
-        app = k.app
-        language = k.language
-        startedAt = k.startedAt
-        meetingId = k.meetingId
-        durationMs = k.durationMs
-        endedAt = k.endedAt
-        file = k.file
-        contentType = k.contentType
-        self.phase = phase
-    }
-
-    struct Kept: Codable {
-        var id: String
-        var source: MeetingSource
-        var accountId: String
-        var title: String
-        var botId: String?
-        var app: String?
-        var language: String?
-        var startedAt: Date
-        var meetingId: String?
-        var durationMs = 0
-        var endedAt: Date?
+    /// What is on disk about it.
+    public struct Record: Codable, Sendable {
+        public var id: String
+        public var source: MeetingSource
+        /// The server it belongs to.
+        public var accountId: String
+        public var title: String
+        public var botId: String?
+        /// The app of the call, as the user knows it.
+        public var app: String?
+        public var language: String?
+        public var startedAt: Date
+        /// Its id on the server, once the server knows it.
+        public var meetingId: String?
+        public var durationMs = 0
+        public var endedAt: Date?
+        /// The copy of a file the user gave, in the desk's folder.
         var file: String?
         var contentType: String?
     }
 
-    var kept: Kept {
-        Kept(id: id, source: source, accountId: accountId, title: title, botId: botId, app: app, language: language, startedAt: startedAt, meetingId: meetingId,
-             durationMs: durationMs, endedAt: endedAt, file: file, contentType: contentType)
+    public nonisolated let id: String
+    public internal(set) var record: Record
+    public internal(set) var phase: Phase
+
+    init(_ record: Record, phase: Phase) {
+        id = record.id
+        self.record = record
+        self.phase = phase
     }
+
+    public subscript<Value>(dynamicMember path: KeyPath<Record, Value>) -> Value { record[keyPath: path] }
+
+    /// It runs, or was cut off and the user has not decided yet: nothing is sent.
+    var isOpen: Bool { phase == .recording || phase == .unfinished }
 }
 
 /// Records with this device's recorder and brings recordings to the server.
@@ -87,7 +67,7 @@ public final class RecordingDesk {
     public private(set) var jobs: [RecordingJob] = []
     /// The recording that runs now.
     public private(set) var current: RecordingJob?
-    /// Why the last recording did not start, or ended early. Until it is read.
+    /// Why the last recording did not start, ended early, or could not be written down. Until it is read.
     public var problem: AcornError?
     /// A recording reached the server; its meeting, to offer opening it.
     public private(set) var lastSent: String?
@@ -95,9 +75,10 @@ public final class RecordingDesk {
     @ObservationIgnored private weak var store: AcornStore?
     @ObservationIgnored private let directory: URL?
     @ObservationIgnored private var reader: Task<Void, Never>?
-    @ObservationIgnored private var senders: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var senders: [String: Task<Void, Never>] = [:] { didSet { keepAwake?(!senders.isEmpty) } }
     @ObservationIgnored private var outgoing: [String: RecordedSegment] = [:]
-    @ObservationIgnored private var pump: Task<Void, Never>?
+    /// Tells the server about the recording that runs.
+    @ObservationIgnored private var live: Task<Void, Never>?
     /// Waits between tries without a connection; short in tests.
     @ObservationIgnored var wait: @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .seconds(min(30, 1 << min($0, 5)))) }
     /// Keeps an iPhone app awake while a recording is sent (set by the app).
@@ -106,9 +87,7 @@ public final class RecordingDesk {
     /// - directory: where jobs and copies of files are kept; nil: only in memory (previews).
     public init(directory: URL?) {
         self.directory = directory
-        guard let directory, let data = try? Data(contentsOf: directory.appendingPathComponent("jobs.json")),
-              let kept = try? AcornJSON.decoder.decode([RecordingJob.Kept].self, from: data) else { return }
-        jobs = kept.map { RecordingJob($0, phase: $0.endedAt == nil ? .unfinished : .waiting) }
+        jobs = readRecords().map { RecordingJob($0, phase: $0.endedAt == nil ? .unfinished : .waiting) }
     }
 
     /// The server that is open now. What waits for it goes on.
@@ -117,7 +96,17 @@ public final class RecordingDesk {
         for t in senders.values { t.cancel() }
         senders = [:]
         adoptStored()
-        for job in jobs where job.phase != .recording && job.phase != .unfinished { send(job) }
+        tellServer()
+        for job in jobs where !job.isOpen { send(job) }
+    }
+
+    /// The device was paired again with the same server: what waits is for
+    /// the new sign-in.
+    public func hand(from old: String, to new: String) {
+        let mine = jobs.filter { $0.accountId == old }
+        guard old != new, !mine.isEmpty else { return }
+        for job in mine { job.record.accountId = new }
+        save()
     }
 
     #if DEBUG
@@ -145,7 +134,7 @@ public final class RecordingDesk {
         if let job = job(meeting: m.id), job.phase == .unfinished {
             // The app closed while it recorded; the server does not know that.
             m.state = .paused
-            m.detail = "Not saved yet"
+            m.detail = String(localized: "Not saved yet")
             m.durationMs = job.durationMs
             return m
         }
@@ -153,11 +142,11 @@ public final class RecordingDesk {
         switch recorder.state {
         case .paused:
             m.state = .paused
-            m.detail = "Paused"
+            m.detail = String(localized: "Paused")
             m.durationMs = Int(recorder.elapsed * 1000)
         case .recording:
             m.state = .live
-            m.detail = "Live"
+            m.detail = String(localized: "Live")
         default: break
         }
         return m
@@ -192,7 +181,8 @@ public final class RecordingDesk {
         }
         jobs.insert(job, at: 0)
         save()
-        startPump()
+        outgoing = [:]
+        tellServer()
         return job
     }
 
@@ -228,14 +218,13 @@ public final class RecordingDesk {
     public func discard(_ job: RecordingJob) {
         senders[job.id]?.cancel()
         senders[job.id] = nil
-        if senders.isEmpty { keepAwake?(false) }
         if let id = job.meetingId, let store, job.accountId == store.account.id { Task { try? await store.meetings.delete(id) } }
         remove(job)
     }
 
     /// Tries again now.
     public func retry(_ job: RecordingJob) {
-        guard job.phase != .recording, job.phase != .unfinished else { return }
+        guard !job.isOpen else { return }
         senders[job.id]?.cancel()
         senders[job.id] = nil
         send(job)
@@ -247,22 +236,29 @@ public final class RecordingDesk {
 
     /// Takes a copy of an audio file and sends it.
     @discardableResult
-    public func add(file: URL, title: String, contentType: String, durationMs: Int, recordedAt: Date?, botId: String? = nil) throws -> RecordingJob {
-        guard let store else { throw AcornError(code: "no_server", message: "No server is connected.") }
+    public func add(file: URL, title: String, contentType: String, durationMs: Int, recordedAt: Date?, botId: String? = nil) async throws -> RecordingJob {
+        guard let store else { throw AcornError(code: "no_server", message: String(localized: "No server is connected.")) }
         let id = UUID().uuidString.lowercased()
-        let folder = directory ?? FileManager.default.temporaryDirectory
-        let name = id + "." + (file.pathExtension.isEmpty ? "audio" : file.pathExtension)
+        let folder = folder
+        let name = id + "." + (file.pathExtension.isEmpty ? "audio" : file.pathExtension), copy = folder.appendingPathComponent(name)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(name))
+            // Not on the main thread: from another disk a long recording takes a while.
+            try await Task.detached {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: file, to: copy)
+            }.value
         } catch {
-            throw AcornError(code: "copy", message: "Acorn could not read this file.", hint: error.localizedDescription)
+            throw AcornError(code: "copy", message: String(localized: "Acorn could not read this file."), hint: error.localizedDescription)
         }
         let start = recordedAt ?? Date()
         let job = RecordingJob(.init(id: id, source: .file, accountId: store.account.id, title: title, botId: botId, startedAt: start, durationMs: durationMs,
                                      endedAt: start.addingTimeInterval(Double(durationMs) / 1000), file: name, contentType: contentType), phase: .waiting)
         jobs.insert(job, at: 0)
-        save()
+        do { try write() } catch {
+            jobs.removeAll { $0 === job }
+            try? FileManager.default.removeItem(at: copy)
+            throw Self.notWritten(error)
+        }
         send(job)
         return job
     }
@@ -281,10 +277,11 @@ public final class RecordingDesk {
                 case .segments(let id, let list) where id == self.current?.id: for s in list { self.outgoing[s.key] = s }
                 case .segments: break
                 case .finished(let f): self.closed(f)
+                case .failed(let id, let words): self.failed(id, words)
                 }
             }
         }
-        for job in jobs where job.phase != .recording && job.phase != .unfinished && senders[job.id] == nil { send(job) }
+        for job in jobs where !job.isOpen { send(job) }
     }
 
     /// What the recorder still has from before: a recording whose job was
@@ -299,55 +296,66 @@ public final class RecordingDesk {
         }
         for job in jobs where job.phase == .unfinished {
             guard let r = stored.first(where: { $0.id == job.id }) else { remove(job); continue }
-            job.durationMs = r.durationMs
+            job.record.durationMs = r.durationMs
         }
     }
 
     private func closed(_ f: FinishedRecording) {
         guard let job = jobs.first(where: { $0.id == f.meetingId }) else { return }
-        job.durationMs = f.durationMs
-        job.endedAt = f.endedAt
+        job.record.durationMs = f.durationMs
+        job.record.endedAt = f.endedAt
         job.phase = .waiting
-        if current === job {
-            current = nil
-            pump?.cancel()
-            pump = nil
-        }
+        end(job)
         save()
         send(job)
     }
 
-    /// Once a second: makes the meeting on the server, sends new lines, and
-    /// notices when the recorder stopped by itself.
-    private func startPump() {
-        pump?.cancel()
-        outgoing = [:]
-        pump = Task { [weak self] in
-            var round = 0
+    /// The recorder stopped by itself. What it has until then is sent.
+    /// (`start` itself says when a recording did not begin.)
+    private func failed(_ id: String, _ words: String) {
+        guard let recorder, let job = jobs.first(where: { $0.id == id }), job.phase == .recording else { return }
+        end(job)
+        problem = AcornError(code: "recorder", message: words)
+        guard recorder.stored.contains(where: { $0.id == id }) else { return discard(job) }
+        job.phase = .unfinished
+        finish(job)
+    }
+
+    /// It does not run any more.
+    private func end(_ job: RecordingJob) {
+        guard current === job else { return }
+        current = nil
+        live?.cancel()
+        live = nil
+    }
+
+    /// Makes the meeting of the running recording on its server, then sends new lines once a second.
+    private func tellServer() {
+        live?.cancel()
+        guard let store, let job = current, job.accountId == store.account.id else { return }
+        live = Task { [weak self] in
+            guard let id = await self?.meetingId(of: job, store) else { return }
             while !Task.isCancelled {
-                guard let self, let job = self.current else { return }
-                if case .failed(let words)? = self.recorder?.state {
-                    self.current = nil
-                    self.problem = AcornError(code: "recorder", message: words)
-                    if self.recorder?.stored.contains(where: { $0.id == job.id }) == true { job.phase = .unfinished; self.finish(job) } else { self.discard(job) }
-                    return
-                }
-                if let store = self.store, store.account.id == job.accountId {
-                    if job.meetingId == nil, round % 10 == 0 { _ = try? await self.makeMeeting(job, store) }
-                    if let id = job.meetingId, !self.outgoing.isEmpty {
-                        let batch = self.outgoing
-                        do {
-                            try await store.api.sendSegments(id, batch.values.sorted { $0.startMs < $1.startMs })
-                            for (k, s) in batch where self.outgoing[k] == s { self.outgoing[k] = nil }
-                        } catch {
-                            // Kept for the next round. The real transcript comes from the sound.
-                            if AcornError.from(error).status == 404 { self.outgoing = [:] }
-                        }
-                    }
-                }
-                round += 1
+                await self?.sendLines(to: id, store)
                 try? await Task.sleep(for: .seconds(1))
             }
+        }
+    }
+
+    private func meetingId(of job: RecordingJob, _ store: AcornStore) async -> String? {
+        // When the server refuses it now, sending the sound says why.
+        try? await patiently { try await makeMeeting(job, store) }
+    }
+
+    private func sendLines(to id: String, _ store: AcornStore) async {
+        guard !outgoing.isEmpty else { return }
+        let batch = outgoing
+        do {
+            try await store.api.sendSegments(id, batch.values.sorted { $0.startMs < $1.startMs })
+            for (k, s) in batch where outgoing[k] == s { outgoing[k] = nil }
+        } catch {
+            // Kept for the next round. The real transcript comes from the sound.
+            if AcornError.from(error).status == 404 { outgoing = [:] }
         }
     }
 
@@ -356,7 +364,7 @@ public final class RecordingDesk {
         if let id = job.meetingId { return id }
         let m = try await store.meetings.newRecording(NewRecording(source: job.source, botId: job.botId, title: job.title.isEmpty ? nil : job.title, app: job.app,
                                                                    startedAt: job.startedAt, language: job.language, clientId: job.id))
-        job.meetingId = m.id
+        job.record.meetingId = m.id
         save()
         return m.id
     }
@@ -368,7 +376,6 @@ public final class RecordingDesk {
         // The recorder comes a moment after the app; `connect` sends then.
         if job.file == nil, recorder == nil { return }
         job.phase = .waiting
-        keepAwake?(true)
         senders[job.id] = Task { [weak self] in
             guard let self else { return }
             do {
@@ -382,19 +389,18 @@ public final class RecordingDesk {
                 job.phase = .failed(e)
             }
             self.senders[job.id] = nil
-            if self.senders.isEmpty { self.keepAwake?(false) }
         }
     }
 
     private func deliver(_ job: RecordingJob, _ store: AcornStore) async throws {
         let files: [RecordedFile]
         if let name = job.file {
-            files = [RecordedFile(part: .mix, url: (directory ?? FileManager.default.temporaryDirectory).appendingPathComponent(name), contentType: job.contentType ?? "audio/mp4")]
+            files = [RecordedFile(part: .mix, url: folder.appendingPathComponent(name), contentType: job.contentType ?? "audio/mp4")]
         } else {
-            guard let recorder else { throw AcornError(code: "no_recorder", message: "This device can't read the recording now.") }
+            guard let recorder else { throw AcornError(code: "no_recorder", message: String(localized: "This device can't read the recording now.")) }
             files = try await recorder.close(job.id).files
         }
-        guard !files.isEmpty else { throw AcornError(code: "audio_empty", message: "The recording is empty.") }
+        guard !files.isEmpty else { throw AcornError(code: "audio_empty", message: String(localized: "The recording is empty.")) }
         let sizes = files.map { f in (try? FileManager.default.attributesOfItem(atPath: f.url.path)[.size] as? Int) ?? 0 }
         let total = max(1, sizes.reduce(0, +))
         let id = try await patiently { try await self.makeMeeting(job, store) }
@@ -411,7 +417,7 @@ public final class RecordingDesk {
         }
         let body = MeetingFinish(durationMs: job.durationMs, parts: parts, endedAt: job.endedAt ?? Date())
         let m = try await patiently { try await store.api.finishMeeting(id, body) }
-        store.meetings.upsert(m)
+        store.meetings.take(m)
     }
 
     private func waiting(_ job: RecordingJob) { if jobs.contains(where: { $0 === job }) { job.phase = .waiting } }
@@ -428,7 +434,7 @@ public final class RecordingDesk {
         while true {
             do { return try await work() } catch {
                 let e = AcornError.from(error)
-                guard e.isConnectivity || [502, 503, 504].contains(e.status) else { throw e }
+                guard e.canWait else { throw e }
                 tries += 1
                 try await wait(tries)
             }
@@ -437,22 +443,36 @@ public final class RecordingDesk {
 
     // MARK: On disk
 
+    private var folder: URL { directory ?? FileManager.default.temporaryDirectory }
+
     private func remove(_ job: RecordingJob) {
-        if let name = job.file { try? FileManager.default.removeItem(at: (directory ?? FileManager.default.temporaryDirectory).appendingPathComponent(name)) }
-        else { recorder?.discard(job.id) }
-        if current === job {
-            current = nil
-            pump?.cancel()
-            pump = nil
-        }
+        if let name = job.file { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) } else { recorder?.discard(job.id) }
+        end(job)
         jobs.removeAll { $0 === job }
         save()
     }
 
     private func save() {
+        do { try write() } catch { problem = Self.notWritten(error) }
+    }
+
+    private func write() throws {
         guard let directory else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? AcornJSON.encoder.encode(jobs.map(\.kept)) else { return }
-        try? data.write(to: directory.appendingPathComponent("jobs.json"), options: .atomic)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try AcornJSON.encoder.encode(jobs.map(\.record)).write(to: directory.appendingPathComponent(Self.list), options: .atomic)
+    }
+
+    private static let list = "jobs.json", damaged = "jobs-damaged.json"
+
+    private static func notWritten(_ error: any Error) -> AcornError {
+        AcornError(code: "recordings_list", message: String(localized: "Acorn could not write down what it still has to send."), hint: error.localizedDescription)
+    }
+
+    private func readRecords() -> [RecordingJob.Record] {
+        guard let directory, let data = try? Data(contentsOf: directory.appendingPathComponent(Self.list)) else { return [] }
+        if let all = try? AcornJSON.decoder.decode([RecordingJob.Record].self, from: data) { return all }
+        // The next write would replace a list with a damaged entry: it stays beside the new one.
+        try? data.write(to: directory.appendingPathComponent(Self.damaged))
+        return AcornJSON.readablePart(of: [RecordingJob.Record].self, in: data) ?? []
     }
 }

@@ -36,7 +36,7 @@ struct ShareHandOverTests {
         server.mode = .away
         let share = ShareOutbox(space: SharedSpace(root: root.appendingPathComponent("space")))
         var (store, thread) = try await open()
-        thread.post(MessageDraft(text: "first"))
+        try thread.post(MessageDraft(text: "first"))
         let item = try shared(share, thread, text: "a note")
         #expect(store.outbox.adopt(item, from: share, owner: thread.botId, thread: thread.threadId))
         #expect(share.items().isEmpty)

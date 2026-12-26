@@ -7,7 +7,7 @@ outline below, into --talk (keep the file to compare). Then the bot is called
 after half an hour, and at the end, when the beginning is already forgotten.
 Prints each answer, how long the first word took, and what the answers cost.
 """
-import argparse, asyncio, json, os, re, sys, tempfile, time, urllib.error, urllib.request
+import argparse, asyncio, json, os, re, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -15,10 +15,11 @@ sys.path[:0] = [os.path.join(HERE, "..", "internal", "voice", "agent"), HERE]
 from livekit.agents import llm  # noqa: E402
 from livekit.plugins import openai  # noqa: E402
 from called import Called  # noqa: E402
+from lab import ROUTER, http, spent  # noqa: E402
+from listen import Conversation  # noqa: E402
 from talk import Talker  # noqa: E402
 
 KEY = open(os.environ["LAB_OPENROUTER_KEY_FILE"]).read().strip()
-URL = "https://openrouter.ai/api/v1"
 MINUTES = 15  # of each part
 CHARS = 900  # a minute of talk
 
@@ -53,18 +54,6 @@ END = [  # after 150 minutes, the first ones are gone
 ]
 
 
-def http(path, body=None):
-    r = urllib.request.Request(URL + path, json.dumps(body).encode() if body else None, {"Authorization": "Bearer " + KEY, "Content-Type": "application/json"})
-    try:
-        return json.load(urllib.request.urlopen(r, timeout=60))
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"{path}: {e.code} {e.read()[:300]!r}") from None
-
-
-def spent():
-    return http("/key")["data"]["usage"]
-
-
 def write(part):
     ask = (f"Write the word-for-word transcript of {MINUTES} minutes of relaxed talk at home between Nora and Ben (their son Emil comes in now and then), as speech recognition would write it. "
            f"What happens: {part} They also wander off to small everyday things, but bring in no other dates, prices or decisions, and nothing that contradicts this. "
@@ -72,8 +61,8 @@ def write(part):
     text = ""
     while len(text) < MINUTES * CHARS * 0.95:  # in short pieces: a long answer takes minutes
         more = f"\n\nThe talk so far ends like this. Go on right there, without repeating or ending it; if all of the above has come up, only small everyday things now:\n{text[-1500:]}" if text else ""
-        out = http("/chat/completions", {"model": "openai/gpt-6-luna", "messages": [{"role": "user", "content": ask + more}], "max_tokens": 1500,
-                                         "reasoning": {"enabled": False}})["choices"][0]["message"]["content"]
+        out = http("POST", ROUTER + "/chat/completions", {"model": "openai/gpt-6-luna", "messages": [{"role": "user", "content": ask + more}], "max_tokens": 1500,
+                                         "reasoning": {"enabled": False}}, {"Authorization": "Bearer " + KEY})["choices"][0]["message"]["content"]
         text += (out or "").strip() + "\n"
     return [x.strip() for x in text[:MINUTES * CHARS].splitlines() if x.strip()]
 
@@ -84,31 +73,29 @@ async def main():
     p.add_argument("--only", default="", help="questions with this text")
     p.add_argument("--budget", type=float, default=8.0)
     a = p.parse_args()
-    before = spent()
+    before = spent(KEY)
     if before > a.budget:
         sys.exit(f"the key has used ${before:.2f}, more than --budget")
     if not os.path.exists(a.talk):
         parts = await asyncio.gather(*(asyncio.to_thread(write, o) for o in OUTLINE))
         json.dump(parts, open(a.talk, "w"), indent=1)
         await asyncio.sleep(5)
-        print(f"wrote {a.talk}: ${spent() - before:.3f}")
-    parts, before = json.load(open(a.talk)), spent()
+        print(f"wrote {a.talk}: ${spent(KEY) - before:.3f}")
+    parts, before = json.load(open(a.talk)), spent(KEY)
     times: dict[str, list[float]] = {}
     gate, bad = asyncio.Semaphore(6), 0
 
     async def ask(what, n, question, want):
         async with gate:
             how = {"extra_body": {"reasoning": {"enabled": False}, "provider": {"sort": "latency"}}}
-            t = Talker(None, None, "You are Pac, the assistant of Nora and Ben.", [openai.LLM(model="openai/gpt-6-luna", base_url=URL, api_key=KEY, max_completion_tokens=400, temperature=0.7, **how)])
-            t.called, t.quiet = Called("Pac", [], object()), True
+            talk = Conversation(Called("Pac", [], object()), lambda on: None)
+            talk.quiet = True
+            t = Talker(None, None, talk, "You are Pac, the assistant of Nora and Ben.", [openai.LLM(model="openai/gpt-6-luna", base_url=ROUTER, api_key=KEY, max_completion_tokens=400, temperature=0.7, **how)], None, turns=None, write_like=None)
             now = time.time()
             for i, part in enumerate(parts[:n]):
                 at = now - (n - i) * MINUTES * 60
                 for j, line in enumerate(part):
-                    t._overhear(line)
-                    t.overheard[-1].created_at = at + j * MINUTES * 60 / len(part)
-                    if not i + j:
-                        t._first = at
+                    t.notes.add(line, at + j * MINUTES * 60 / len(part))
             ctx = llm.ChatContext.empty()
             ctx.add_message(role="system", content=t.instructions, created_at=now - 1e5)
             ctx.add_message(role="user", content=question, created_at=now)
@@ -132,7 +119,7 @@ async def main():
     await asyncio.sleep(8)  # the bill comes a little later
     print(json.dumps({"answers": len(jobs) * a.repeat, "to look at": bad, "first word": {k: sorted(round(x, 2) for x in v)[len(v) // 2] for k, v in times.items()},
                       "characters": {"30 min": sum(map(len, sum(parts[:2], []))), "150 min": sum(map(len, sum(parts, [])))},
-                      "cost of all answers": round(spent() - before, 4), "used": round(spent(), 3)}))
+                      "cost of all answers": round(spent(KEY) - before, 4), "used": round(spent(KEY), 3)}))
 
 
 asyncio.run(main())

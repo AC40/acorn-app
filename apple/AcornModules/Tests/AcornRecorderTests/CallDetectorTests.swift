@@ -75,13 +75,10 @@ struct CallDetectorTests {
     }
 
     /// Reads the real list of this Mac. Opens nothing.
-    @Test @MainActor func theRealListCanBeRead() async {
-        let w = CallWatcher()
-        w.start()
-        w.start()
-        try? await Task.sleep(for: .milliseconds(400))
-        w.stop()
-        #expect(!w.isRunning && w.calls.isEmpty)
+    @Test func theRealListCanBeRead() {
+        let all = AudioProcess.all()
+        #expect(!all.isEmpty)
+        #expect(all.allSatisfy { $0.pid > 0 } && all.contains { !$0.app.isEmpty && !$0.name.isEmpty })
     }
     #endif
 }

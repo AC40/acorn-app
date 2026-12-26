@@ -11,17 +11,18 @@ Pairing code: 123456. Any other code fails with the server's error envelope.
 --fresh starts with no bots, so onboarding walks through brain + first bot.
 This is test tooling only; the shipped apps have no demo mode.
 """
-import argparse, base64, copy, hashlib, json, os, re, socket, struct, threading, time, uuid
+import argparse, base64, copy, hashlib, json, os, re, struct, threading, time, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
-
-from stub_meetings import Meetings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "AcornKit", "Sources", "AcornFixtures", "Fixtures")
 TOKEN = "stub-token"
 CODE = "123456"
+# What a server says about the parts nobody uses yet, for the lists the app reads at its start.
+UNUSED = {"/api/addresses": {"addresses": []}, "/api/apple": {"devices": [], "bots": {}}, "/api/chat-list": {"pins": [], "sections": [], "chats": {}},
+          "/api/features": {"off": []}, "/api/groups": [], "/api/pages": [], "/api/tasks": [], "/api/turn-settings": {"fallback": None, "autoResume": False}}
 
 
 def now():
@@ -39,7 +40,7 @@ class State:
         self.seq = 100
         self.sockets = []
         names = ["bots", "approvals", "notifications", "routines", "agents", "providers", "brains", "templates",
-                 "connections", "catalog", "secrets", "rules", "devices", "memories", "files", "info", "channels"]
+                 "connections", "catalog", "secrets", "rules", "devices", "memories", "files", "info", "channels", "skills"]
         self.data = {n: load(n) for n in names}
         self.threads = {}
         for f in os.listdir(FIXTURES):
@@ -51,7 +52,6 @@ class State:
             self.data["approvals"] = []
             self.data["notifications"] = []
             self.data["routines"] = []
-        self.meetings = Meetings(FIXTURES, self.emit, fresh)
 
     def emit(self, type_, data):
         with self.lock:
@@ -173,12 +173,14 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/routines": "routines", "/api/agents": "agents", "/api/providers": "providers", "/api/brains": "brains",
                   "/api/bot-templates": "templates", "/api/connections": "connections", "/api/connection-catalog": "catalog",
                   "/api/secrets": "secrets", "/api/approval-rules": "rules", "/api/devices": "devices", "/api/files": "files",
-                  "/api/channels": "channels"}
+                  "/api/channels": "channels", "/api/skills": "skills"}
         if method == "GET" and path in simple:
             val = d[simple[path]]
             if path == "/api/routines" and "botId" in q:
                 val = [r for r in val if r["botId"] == q["botId"][0]]
             return self.send_json(val)
+        if method == "GET" and path in UNUSED:
+            return self.send_json(UNUSED[path])
         if method == "GET" and path == "/api/usage":
             rng = q.get("range", ["7d"])[0]
             if rng not in ("today", "7d", "30d", "month"):
@@ -255,10 +257,8 @@ class Handler(BaseHTTPRequestHandler):
                         b.update(body)
                     STATE.emit("bot.updated", b)
                     return self.send_json(b)
-        if STATE.meetings.handle(self, method, path, q):
-            return
         if path == "/api/devices/pairing-code" and method == "POST":
-            return self.send_json({"code": "482913", "expiresAt": "2030-01-01T00:00:00Z"})
+            return self.send_json({"code": "482913", "expiresAt": "2030-01-01T00:00:00Z", "rights": self.body().get("rights", "all")})
         if path == "/api/files/content":
             body = b"# Thursday\n\nDinner at Trattoria Lume, 19:30.\n"
             self.send_response(200)
@@ -290,15 +290,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(user, 201)
         STATE.emit("item.created", user)
         if bot:
-            threading.Thread(target=self.reply, args=(thread, bot), daemon=True).start()
+            threading.Thread(target=self.reply, args=(thread, bot, user["text"]), daemon=True).start()
 
-    def reply(self, thread, bot):
+    def reply(self, thread, bot, asked):
         items = STATE.threads[thread]
         time.sleep(0.4)
         bot["status"] = {"state": "thinking", "detail": None, "queueLength": 0, "currentTurnId": "turn_x"}
         STATE.emit("bot.status", {"botId": bot["id"], "status": bot["status"]})
         time.sleep(0.8)
-        text = "On it! I'll keep you posted here."
+        # Names the message, so that a test knows this answer from an older one.
+        text = f"On it! I'll keep you posted on “{asked}”."
         item = {"id": "itm_" + uuid.uuid4().hex[:8], "threadId": thread, "seq": items[-1]["seq"] + 1, "turnId": "turn_x",
                 "kind": "assistant_message", "author": {"type": "bot", "id": bot["id"], "name": bot["name"]},
                 "createdAt": now(), "updatedAt": now(), "status": "streaming", "text": "", "data": {}}

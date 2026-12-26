@@ -37,13 +37,14 @@ public struct URLSessionFileTransport: FileTransport {
 }
 
 extension APIClient {
-    /// What the server takes at most (server/internal/api, `maxUpload`).
+    /// What the server takes at most (server/internal/api, `MaxUpload`).
     public static let maxUploadBytes = 100 << 20
 
     /// `POST /api/uploads` with a file from disk. The request's body is
     /// written to `scratch` first and removed again.
     public func upload(file: URL, name: String, mimeType: String, scratch: URL, by files: any FileTransport = URLSessionFileTransport(),
                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> AttachmentRef {
+        try needsServer()
         let boundary = "acorn-\(UUID().uuidString)"
         let body = scratch.appendingPathComponent("body-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: body) }
@@ -52,35 +53,34 @@ extension APIClient {
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 60 // without any byte moving
         let data: Data, response: HTTPURLResponse
-        do { (data, response) = try await files.upload(req, file: body, progress: progress) } catch { throw AcornError.from(error) }
+        do { (data, response) = try await files.upload(addressed(req), file: body, progress: progress) } catch { throw AcornError.from(error) }
         guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
         do { return try AcornJSON.decoder.decode(AttachmentRef.self, from: data) } catch { throw AcornError.from(error) }
     }
 }
 
-extension AcornError {
-    /// The server's own words, or a general sentence for the status.
-    static func answer(status: Int, body: Data) -> AcornError {
-        guard let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: body) else { return httpStatus(status) }
-        return AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: status)
-    }
-}
-
-/// A multipart body with one file, written piece by piece.
+/// A multipart body with one file.
 enum MultipartFile {
+    static func head(name: String, mimeType: String, boundary: String) -> Data {
+        Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safe(name))\"\r\nContent-Type: \(safe(mimeType))\r\n\r\n".utf8)
+    }
+
+    static func end(boundary: String) -> Data { Data("\r\n--\(boundary)--\r\n".utf8) }
+
+    /// Writes it piece by piece.
     static func write(file: URL, name: String, mimeType: String, boundary: String, to out: URL) throws {
         guard FileManager.default.createFile(atPath: out.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-            throw AcornError(code: "disk", message: "There is no space left on this device.")
+            throw AcornError(code: "disk", message: String(localized: "There is no space left on this device."))
         }
         let from = try FileHandle(forReadingFrom: file), to = try FileHandle(forWritingTo: out)
         defer { try? from.close(); try? to.close() }
-        try to.write(contentsOf: Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safe(name))\"\r\nContent-Type: \(safe(mimeType))\r\n\r\n".utf8))
+        try to.write(contentsOf: head(name: name, mimeType: mimeType, boundary: boundary))
         while let piece = try from.read(upToCount: 1 << 20), !piece.isEmpty { try to.write(contentsOf: piece) }
-        try to.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
+        try to.write(contentsOf: end(boundary: boundary))
     }
 
     /// A name from another app must not end the header line.
-    static func safe(_ s: String) -> String {
+    private static func safe(_ s: String) -> String {
         String(s.map { $0 == "\"" ? "'" : ($0.isNewline || $0 == "\0" || $0 == "\\" ? " " : $0) })
     }
 }

@@ -11,19 +11,17 @@ import (
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/runtime"
+	"acorn/internal/threads"
 	"acorn/internal/tools"
 )
 
 // Who reads along while a bot works: in its own chat nobody, in a group the
 // members, and for another bot that one and everybody behind it.
 func TestReaders(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var eng *engine.Engine
 	names, seen := map[string]string{}, map[string]string{}
-	say := func(r *fakeruntime.Runtime, text string) (runtime.TurnResult, error) {
-		r.Say(text)
-		return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: text}, nil
-	}
 	look := func(ctx context.Context, step string, call tools.Call) {
 		ids, err := eng.Readers(ctx, call)
 		mu.Lock()
@@ -49,7 +47,7 @@ func TestReaders(t *testing.T) {
 		mu.Lock()
 		name := names[id]
 		mu.Unlock()
-		call := tools.Call{BotID: id}
+		call := tools.Call{Session: domain.ChatSession(id)}
 		switch {
 		case name == "ada" && strings.Contains(in, "relay"): // the user asked in the chat
 			look(ctx, "chat", call)
@@ -59,13 +57,13 @@ func TestReaders(t *testing.T) {
 			_, _ = eng.SendBotMessage(tools.WithCall(ctx, call), id, "cid", "second question", true)
 		case name == "cid" && strings.Contains(in, "second question"):
 			look(ctx, "asked by one who was asked", call)
-			return say(r, "second answer")
+			return answer(r, "second answer")
 		case name == "bob" && strings.Contains(in, "second answer"):
 			look(ctx, "with the answer for another", call)
 		case name == "ada" && strings.Contains(in, "first"):
 			look(ctx, "with the answer for the user", call)
 		}
-		return say(r, "first answer")
+		return answer(r, "first answer")
 	})
 	eng = e.eng
 	bots := map[string]domain.Bot{}
@@ -78,10 +76,10 @@ func TestReaders(t *testing.T) {
 	}
 	e.waitFor("all steps", func() bool { mu.Lock(); defer mu.Unlock(); return len(seen) == 5 })
 	g := e.group(bots["ada"], bots["dan"])
-	look(e.ctx, "group", tools.Call{BotID: bots["ada"].ID, GroupID: g.ID})
-	look(e.ctx, "gone group", tools.Call{BotID: bots["ada"].ID, GroupID: "none"})
+	look(e.ctx, "group", tools.Call{Session: domain.GroupSession(bots["ada"].ID, g.ID)})
+	look(e.ctx, "gone group", tools.Call{Session: domain.GroupSession(bots["ada"].ID, "none")})
 	// When nobody knows who reads along, a message to another bot stays here.
-	lost := tools.WithCall(e.ctx, tools.Call{BotID: bots["ada"].ID, GroupID: "none"})
+	lost := tools.WithCall(e.ctx, tools.Call{Session: domain.GroupSession(bots["ada"].ID, "none")})
 	if _, err := eng.SendBotMessage(lost, bots["ada"].ID, "dan", "from a lost group", false); err == nil || !strings.Contains(err.Error(), "not sent") {
 		t.Errorf("a message from a group that is not there: %v", err)
 	}
@@ -106,6 +104,7 @@ func TestReaders(t *testing.T) {
 }
 
 func TestReadersOfATask(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	owner, worker, asker, member := e.bot("ada", domain.BotPermissions{}), e.bot("bob", domain.BotPermissions{}), e.bot("cid", domain.BotPermissions{}), e.bot("dan", domain.BotPermissions{})
 	g := e.group(owner, member)
@@ -115,7 +114,7 @@ func TestReadersOfATask(t *testing.T) {
 	if err := e.store.CreateTasks(e.ctx, []domain.Task{task}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := e.eng.Readers(e.ctx, tools.Call{BotID: worker.ID, TaskID: task.ID})
+	got, err := e.eng.Readers(e.ctx, tools.Call{Session: domain.TaskSession(worker.ID, task.ID)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,5 +125,36 @@ func TestReadersOfATask(t *testing.T) {
 	}
 	if got[0] != worker.ID || len(got) != 4 {
 		t.Fatalf("%v", got)
+	}
+}
+
+// Who waits for an answer stands in the message of the bot that asked. When
+// that cannot be read, nobody may take the conversation for a private one.
+func TestReadersThatCannotBeReadAreNoEmptyCircle(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	ada, bob := e.bot("ada", domain.BotPermissions{}), e.bot("bob", domain.BotPermissions{})
+	asked := domain.Item{ThreadID: ada.ThreadID, Kind: domain.KindBotMessage, Author: threads.BotAuthor(bob), Status: domain.ItemDone,
+		Data: domain.MustJSON(domain.BotMessageData{FromBotID: bob.ID, ToBotID: ada.ID, Direction: "in", ExpectsReply: true})}
+	if err := e.store.CreateItem(e.ctx, &asked); err != nil {
+		t.Fatal(err)
+	}
+	now := domain.Now()
+	task := domain.Task{ID: domain.NewID(), BatchID: domain.NewID(), OwnerID: ada.ID, WorkerID: ada.ID, ThreadID: domain.NewID(), CardItemID: domain.NewID(),
+		Kind: "agent", Title: "T", Prompt: "P", StartedBy: "bot", State: "running", CreatedAt: now, UpdatedAt: now, Origin: domain.TaskOrigin{InputItemID: asked.ID}}
+	if err := e.store.CreateTasks(e.ctx, []domain.Task{task}); err != nil {
+		t.Fatal(err)
+	}
+	call := tools.Call{Session: domain.TaskSession(ada.ID, task.ID)}
+	if ids, err := e.eng.Readers(e.ctx, call); err != nil || !slices.Equal(ids, []string{ada.ID, bob.ID}) {
+		t.Fatalf("%v %v", ids, err)
+	}
+	e.inStore("UPDATE items SET data = '{' WHERE id = '" + asked.ID + "'")
+	if ids, err := e.eng.Readers(e.ctx, call); err == nil {
+		t.Fatalf("the circle without the one who asked: %v", ids)
+	}
+	e.inStore("ALTER TABLE items RENAME TO gone")
+	if ids, err := e.eng.Readers(e.ctx, call); err == nil {
+		t.Fatalf("the circle without the one who asked: %v", ids)
 	}
 }

@@ -17,7 +17,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-
 	"log/slog"
 	"net"
 	"strings"
@@ -25,108 +24,37 @@ import (
 	"time"
 
 	"acorn/internal/approvals"
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/events"
-	"acorn/internal/features"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
+	"acorn/internal/usage"
 )
 
 // AgentName is the name the worker registers with; tokens dispatch it.
 const AgentName = "acorn-voice"
 
-// ProviderID is the voice provider voice mode uses.
-const ProviderID = domain.ProviderElevenLabs
-
-// Error is a voice error with words for the user.
-type Error struct {
-	Status  int
-	Code    string
-	Message string
-	Hint    string
-}
-
-func (e *Error) Error() string { return e.Message }
-
-// Settings are the user's voice choices (Settings › Voice).
-type Settings struct {
-	// VoiceID is the ElevenLabs voice; VoiceName its name for the apps.
-	VoiceID   string `json:"voiceId"`
-	VoiceName string `json:"voiceName"`
-	// Model is the ElevenLabs text-to-speech model.
-	Model string `json:"model"`
-	// Language is a language code for recognition and speech ("" = detect).
-	Language string `json:"language"`
-	// SecondLanguage is spoken as well: recognition listens for these two and
-	// no other. Only with Language.
-	SecondLanguage string `json:"secondLanguage"`
-	// Speed of the voice, 0.8 to 1.2.
-	Speed float64 `json:"speed"`
-	// Interruptions: speaking while the bot talks stops it.
-	Interruptions bool `json:"interruptions"`
-	// Talker is the model that talks in a call: "" picks the best fast one
-	// there is a key for, "off" lets the bot's own brain answer every turn,
-	// otherwise an id from Talkers.
-	Talker string `json:"talker"`
-	// Answer is when the bot answers in a call: AnswerAll, or AnswerName for
-	// only when it is called by name. The app and the user's words can change
-	// it during a call.
-	Answer string `json:"answer"`
-	// CallWords are what the bot answers to besides its name.
-	CallWords []string `json:"callWords"`
-}
-
-// When a bot answers.
-const (
-	AnswerAll  = "all"
-	AnswerName = "name"
-)
-
-// maxCallWords is how many words a bot can be called by besides its name.
-const maxCallWords = 5
-
-// Default voice: "George" (a premade ElevenLabs voice every account has).
-const (
-	defaultVoiceID   = "JBFqnCBsd6RMkjVDRZzb"
-	defaultVoiceName = "George"
-	defaultModel     = "eleven_flash_v2_5"
-)
-
-// Models are the text-to-speech models the apps offer.
-var Models = []Model{
-	{ID: "eleven_flash_v2_5", Name: "Flash v2.5", Description: "Fastest answers (about 75 ms), 32 languages."},
-	{ID: "eleven_turbo_v2_5", Name: "Turbo v2.5", Description: "A little slower, a little richer."},
-	{ID: "eleven_multilingual_v2", Name: "Multilingual v2", Description: "Most natural, slowest to start."},
-}
-
-// Model is a text-to-speech model.
-type Model struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
-
-// DefaultSettings are used until the user changes something.
-func DefaultSettings() Settings {
-	return Settings{VoiceID: defaultVoiceID, VoiceName: defaultVoiceName, Model: defaultModel, Speed: 1, Interruptions: true,
-		Answer: AnswerAll, CallWords: []string{"Acorn"}}
-}
-
-const settingsKey = "voice_settings"
-
 // Session is one voice conversation (one LiveKit room).
 type Session struct {
-	ID       string    `json:"id"`
-	BotID    string    `json:"botId"`
-	ThreadID string    `json:"threadId"`
-	Room     string    `json:"room"`
-	DeviceID string    `json:"-"`
-	Started  time.Time `json:"startedAt"`
+	ID       string
+	BotID    string
+	ThreadID string
+	Room     string
+	DeviceID string
+	Started  time.Time
+
+	seen time.Time // when the worker last asked something (Service.mu)
 
 	mu       sync.Mutex
-	clientID string // of the voice message whose reply is streaming
-	lastUser string // the item of the last line the user spoke
+	sent     map[string]bool // client ids of the messages this call has sent
+	lastUser string          // the item of the last line the user spoke
 	asks     map[string]*askState
+	inexact  bool // the voice of this call may change words (see spoken in rights.go)
+	// A server of the user hears or speaks in this call: that costs nothing.
+	ownHears, ownSpeaks bool
+	lines               lines // to OpenAI, when that speaks
 }
 
 // Join is what an app needs to join a voice session.
@@ -155,6 +83,13 @@ type Deps struct {
 	Log    *slog.Logger
 	// Approvals takes the answers the user gives aloud (see asks.go).
 	Approvals *approvals.Service
+	// ElevenLabsURL is another address of ElevenLabs. "" means the one of
+	// ACORN_ELEVENLABS_URL, else the real one.
+	ElevenLabsURL string
+	// Usage counts what calls use, and knows the spending limits.
+	Usage *usage.Service
+	// Learner makes voice prints (nil: that of the supervisor, if there is one).
+	Learner Learner
 }
 
 // Service is voice mode on the server.
@@ -168,6 +103,15 @@ type Service struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
+
+	setMu sync.Mutex // one change of the settings at a time
+
+	life context.Context // of the steps beside the calls
+	stop context.CancelFunc
+	work sync.WaitGroup
+
+	eleven *elevenLabs
+	scribe *Scribe
 
 	*Glossary // names and terms
 }
@@ -186,199 +130,64 @@ type LiveKit struct {
 
 // New makes the service. sup may be nil (tests, external worker).
 func New(d Deps, lk LiveKit, sup *Supervisor, workerSecret string) *Service {
+	deps.Check("voice", d, "Log", "Learner")
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{d: d, lk: lk, sup: sup, workerSecret: workerSecret, sessions: map[string]*Session{}, Glossary: NewGlossary(d.Store)}
+	if d.Learner == nil && sup != nil {
+		d.Learner = &venvLearner{sup: sup}
+	}
+	eleven, terms := newElevenLabs(d.Store, d.ElevenLabsURL), NewGlossary(d.Store)
+	life, stop := context.WithCancel(context.Background())
+	return &Service{d: d, lk: lk, sup: sup, workerSecret: workerSecret, sessions: map[string]*Session{}, life: life, stop: stop,
+		eleven: eleven, scribe: &Scribe{eleven: eleven, terms: terms}, Glossary: terms}
+}
+
+// Run waits for the end of the server, and then for the steps beside the calls:
+// they read the store.
+func (s *Service) Run(ctx context.Context) {
+	<-ctx.Done()
+	s.mu.Lock()
+	s.stop() // under the lock: no step begins while Run waits
+	s.mu.Unlock()
+	s.work.Wait()
+}
+
+// beside runs a step that nobody waits for. problem is what the log says when
+// it fails.
+func (s *Service) beside(problem string, step func(context.Context) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.life.Err() != nil {
+		return
+	}
+	s.work.Go(func() {
+		if err := step(s.life); err != nil && s.life.Err() == nil {
+			s.d.Log.Warn("voice: "+problem, "err", err)
+		}
+	})
 }
 
 // WorkerSecret is the bearer token the worker uses.
 func (s *Service) WorkerSecret() string { return s.workerSecret }
 
-// Wanted reports whether calls can be wanted: there is a key, and voice is on.
-func (s *Service) Wanted(ctx context.Context) bool {
-	key, _ := s.key(ctx)
-	return key != "" && features.On(ctx, s.d.Store, features.Voice)
-}
-
 // Status reports whether voice mode works right now.
 func (s *Service) Status(ctx context.Context) Status {
-	key, _ := s.key(ctx)
-	if key == "" {
-		return Status{State: "needs_key", Message: ptr("Voice mode needs an ElevenLabs key."),
-			Hint: ptr("Add it in Settings › Voice.")}
+	set, err := s.Settings(ctx)
+	if err == nil {
+		err = missing(ctx, s.d.Store, set)
+	}
+	var why *httpx.Error
+	if errors.As(err, &why) && why.Code == codeNeedsKey {
+		return Status{State: "needs_key", Message: domain.Ptr(why.Message), Hint: domain.Ptr(why.Hint)}
+	}
+	if err != nil {
+		return Status{State: "error", Message: domain.Ptr("The voice settings cannot be read."), Hint: domain.Ptr(err.Error())}
 	}
 	if s.sup != nil {
 		return s.sup.Status()
 	}
 	return Status{State: "ready"}
-}
-
-// Settings returns the saved voice settings (defaults filled in).
-func (s *Service) Settings(ctx context.Context) (Settings, error) {
-	out := DefaultSettings()
-	raw, err := s.d.Store.Setting(ctx, settingsKey)
-	if err != nil || raw == "" {
-		return out, err
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return DefaultSettings(), nil
-	}
-	if out.VoiceID == "" {
-		out.VoiceID, out.VoiceName = defaultVoiceID, defaultVoiceName
-	}
-	if out.Model == "" {
-		out.Model = defaultModel
-	}
-	if out.Speed == 0 {
-		out.Speed = 1
-	}
-	if out.Answer != AnswerName {
-		out.Answer = AnswerAll
-	}
-	out.CallWords = domain.NonNil(out.CallWords)
-	return out, nil
-}
-
-// SettingsPatch changes some settings.
-type SettingsPatch struct {
-	VoiceID       *string  `json:"voiceId"`
-	VoiceName     *string  `json:"voiceName"`
-	Model         *string  `json:"model"`
-	Language      *string  `json:"language"`
-	Second        *string  `json:"secondLanguage"`
-	Speed         *float64 `json:"speed"`
-	Interruptions *bool    `json:"interruptions"`
-	Talker        *string  `json:"talker"`
-
-	Answer    *string   `json:"answer"`
-	CallWords *[]string `json:"callWords"`
-}
-
-// SaveSettings applies a patch and returns the new settings.
-func (s *Service) SaveSettings(ctx context.Context, p SettingsPatch) (Settings, error) {
-	cur, err := s.Settings(ctx)
-	if err != nil {
-		return cur, err
-	}
-	if p.VoiceID != nil {
-		v := strings.TrimSpace(*p.VoiceID)
-		if v == "" || len(v) > 64 || strings.ContainsAny(v, "/?# ") {
-			return cur, &Error{400, "invalid_input", "That voice id is not valid.", "Pick a voice from the list."}
-		}
-		cur.VoiceID = v
-		cur.VoiceName = ""
-	}
-	if p.VoiceName != nil {
-		cur.VoiceName = strings.TrimSpace(*p.VoiceName)
-	}
-	if p.Model != nil {
-		ok := false
-		for _, m := range Models {
-			ok = ok || m.ID == *p.Model
-		}
-		if !ok {
-			return cur, &Error{400, "invalid_input", "Unknown voice model " + *p.Model + ".", "Pick one from the list."}
-		}
-		cur.Model = *p.Model
-	}
-	if p.Language != nil {
-		if cur.Language, err = languageCode(*p.Language); err != nil {
-			return cur, err
-		}
-	}
-	if p.Second != nil {
-		if cur.SecondLanguage, err = languageCode(*p.Second); err != nil {
-			return cur, err
-		}
-	}
-	if cur.Language == "" || cur.SecondLanguage == cur.Language {
-		cur.SecondLanguage = ""
-	}
-	if p.Speed != nil {
-		if *p.Speed < 0.8 || *p.Speed > 1.2 {
-			return cur, &Error{400, "invalid_input", "The speed must be between 0.8 and 1.2.", ""}
-		}
-		cur.Speed = *p.Speed
-	}
-	if p.Interruptions != nil {
-		cur.Interruptions = *p.Interruptions
-	}
-	if p.Talker != nil {
-		if *p.Talker != "" && *p.Talker != TalkerOff && talkerByID(*p.Talker) == nil {
-			return cur, &Error{400, "invalid_input", "Unknown conversation model " + *p.Talker + ".", "Pick one from the list."}
-		}
-		cur.Talker = *p.Talker
-	}
-	if p.Answer != nil {
-		if *p.Answer != AnswerAll && *p.Answer != AnswerName {
-			return cur, &Error{400, "invalid_input", "Unknown choice " + *p.Answer + ".", "Use all or name."}
-		}
-		cur.Answer = *p.Answer
-	}
-	if p.CallWords != nil {
-		words, err := callWords(*p.CallWords)
-		if err != nil {
-			return cur, err
-		}
-		cur.CallWords = words
-	}
-	raw, _ := json.Marshal(cur)
-	if err := s.d.Store.SetSetting(ctx, settingsKey, string(raw)); err != nil {
-		return cur, err
-	}
-	return cur, nil
-}
-
-func languageCode(in string) (string, error) {
-	l := strings.ToLower(strings.TrimSpace(in))
-	if len(l) > 8 || strings.ContainsAny(l, " /") {
-		return "", &Error{400, "invalid_input", "That language code is not valid.", "Use a code like en or de, or leave it empty to detect the language."}
-	}
-	return l, nil
-}
-
-// only is the language when just one is spoken, "" when it has to be detected.
-func (s Settings) only() string {
-	if s.SecondLanguage != "" {
-		return ""
-	}
-	return s.Language
-}
-
-// callWords cleans a list of words to call a bot by.
-func callWords(in []string) ([]string, error) {
-	out, seen := []string{}, map[string]bool{}
-	for _, w := range in {
-		w = clean(w)
-		k := strings.ToLower(w)
-		if w == "" || seen[k] {
-			continue
-		}
-		// A shorter one is part of too many words, a longer one is not
-		// something recognition can listen for.
-		if n := len([]rune(w)); n < 3 || n > maxKeyterm {
-			return nil, &Error{400, "invalid_input", "“" + w + "” does not work as a call word.", "Use 3 to 20 letters."}
-		}
-		seen[k] = true
-		out = append(out, w)
-	}
-	if len(out) > maxCallWords {
-		return nil, &Error{400, "invalid_input", "These are too many call words.", "Five are the most."}
-	}
-	return out, nil
-}
-
-// key returns the ElevenLabs key ("" when there is none or it is off).
-func (s *Service) key(ctx context.Context) (string, error) {
-	p, err := s.d.Store.Provider(ctx, ProviderID)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", nil
-	}
-	if err != nil || !p.Enabled {
-		return "", err
-	}
-	return s.d.Store.ProviderKey(ctx, ProviderID)
 }
 
 // Start opens a voice session for a bot and returns how to join it.
@@ -393,23 +202,34 @@ func (s *Service) Start(ctx context.Context, bot domain.Bot, deviceID, host stri
 		if st.Hint != nil {
 			hint = *st.Hint
 		}
-		return Join{}, &Error{409, "voice_" + st.State, msg, hint}
+		return Join{}, httpx.Err(409, "voice_"+st.State, msg, hint)
+	}
+	set, err := s.Settings(ctx)
+	if err != nil {
+		return Join{}, err
+	}
+	if err := s.answering(ctx, voiceFor(set, &bot)); err != nil {
+		return Join{}, err
 	}
 	if s.sup != nil && !s.sup.WaitWorker(ctx) {
-		return Join{}, &Error{409, "voice_starting", "Voice mode is still starting.", "Try again in a few seconds."}
+		return Join{}, httpx.Err(409, "voice_starting", "Voice mode is still starting.", "Try again in a few seconds.")
+	}
+	if err := s.d.Usage.MaySpend(ctx, bot.ID, 0); err != nil {
+		return Join{}, noNewCall(err)
 	}
 	id := newID("vs")
-	sess := &Session{ID: id, BotID: bot.ID, ThreadID: bot.ThreadID, Room: "acorn-" + id, DeviceID: deviceID, Started: time.Now()}
+	now := time.Now()
+	sess := &Session{ID: id, BotID: bot.ID, ThreadID: bot.ThreadID, Room: "acorn-" + id, DeviceID: deviceID, Started: now, seen: now, sent: map[string]bool{}}
 	meta, _ := json.Marshal(map[string]string{"sessionId": id})
 	tok, err := Token(s.lk.APIKey, s.lk.APISecret, Grant{
-		Identity: "user-" + deviceID, Name: "You", Room: sess.Room, TTL: 15 * time.Minute,
+		Identity: "user-" + deviceID, Name: "You", Room: sess.Room, TTL: joinTime,
 		AgentName: AgentName, AgentMetadata: string(meta),
 	})
 	if err != nil {
 		return Join{}, err
 	}
+	s.forgetSilent()
 	s.mu.Lock()
-	s.prune()
 	s.sessions[id] = sess
 	s.mu.Unlock()
 	return Join{SessionID: id, URL: s.clientURL(host), Token: tok, Room: sess.Room}, nil
@@ -432,39 +252,67 @@ func (s *Service) clientURL(host string) string {
 	return "ws://" + net.JoinHostPort(host, port)
 }
 
-// prune forgets sessions older than a day (the worker ends them earlier).
-func (s *Service) prune() {
+// joinTime is how long an app can join a call. The worker of a call reports
+// every minute (agent/used.py), so a call it was silent about for so long is
+// one that nobody joined, or whose worker died.
+const joinTime = 15 * time.Minute
+
+func (s *Service) forgetSilent() {
+	s.mu.Lock()
+	var gone []*Session
 	for id, x := range s.sessions {
-		if time.Since(x.Started) > 24*time.Hour {
+		if time.Since(x.seen) > joinTime {
+			gone = append(gone, x)
 			delete(s.sessions, id)
 		}
 	}
+	s.mu.Unlock()
+	for _, x := range gone {
+		x.lines.close()
+	}
+}
+
+// InCall reports whether the user talks with a bot right now.
+func (s *Service) InCall() bool {
+	s.forgetSilent()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.sessions) > 0
 }
 
 // End forgets a session (the worker calls it when the room closes).
 func (s *Service) End(id string) {
 	s.mu.Lock()
+	sess := s.sessions[id]
 	delete(s.sessions, id)
 	s.mu.Unlock()
+	if sess != nil {
+		sess.lines.close()
+	}
 }
 
+// session is a call that the worker asks about.
 func (s *Service) session(id string) (*Session, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if x, ok := s.sessions[id]; ok {
+		x.seen = time.Now()
 		return x, nil
 	}
-	return nil, &Error{404, "voice_session_not_found", "This voice session has ended.", "Start voice mode again."}
+	return nil, httpx.Err(404, "voice_session_not_found", "This voice session has ended.", "Start voice mode again.")
 }
 
 // WorkerConfig is what the worker needs for one session.
 type WorkerConfig struct {
-	SessionID  string   `json:"sessionId"`
-	BotID      string   `json:"botId"`
-	BotName    string   `json:"botName"`
-	ThreadID   string   `json:"threadId"`
-	ElevenLabs string   `json:"elevenLabsKey"`
-	Settings   Settings `json:"settings"`
+	SessionID  string `json:"sessionId"`
+	BotID      string `json:"botId"`
+	BotName    string `json:"botName"`
+	ThreadID   string `json:"threadId"`
+	ElevenLabs string `json:"elevenLabsKey"`
+	// Hear and Speak are set when ElevenLabs does not do it.
+	Hear     *SpeechService `json:"hear,omitempty"`
+	Speak    *SpeechService `json:"speak,omitempty"`
+	Settings Settings       `json:"settings"`
 	// Talker is the fast model that talks (nil: the bot's brain answers).
 	Talker *Talker `json:"talker"`
 	// Decider tells whether the bot is meant when its name is said (nil: the
@@ -476,6 +324,9 @@ type WorkerConfig struct {
 	// listens for (they and the names of the bots).
 	Terms    []Term   `json:"terms"`
 	Keyterms []string `json:"keyterms"`
+	// VoicePrint tells the user from others (nil: they have not taught their
+	// voice).
+	VoicePrint *WorkerPrint `json:"voicePrint,omitempty"`
 }
 
 // Config returns the worker's settings for a session.
@@ -484,14 +335,14 @@ func (s *Service) Config(ctx context.Context, id string) (WorkerConfig, error) {
 	if err != nil {
 		return WorkerConfig{}, err
 	}
-	key, err := s.key(ctx)
+	set, err := s.Settings(ctx)
 	if err != nil {
 		return WorkerConfig{}, err
 	}
-	if key == "" {
-		return WorkerConfig{}, &Error{409, "voice_needs_key", "Voice mode needs an ElevenLabs key.", "Add it in Settings › Voice."}
+	if err := missing(ctx, s.d.Store, set); err != nil {
+		return WorkerConfig{}, err
 	}
-	set, err := s.Settings(ctx)
+	key, err := s.eleven.key(ctx) // "" when others hear and speak
 	if err != nil {
 		return WorkerConfig{}, err
 	}
@@ -499,17 +350,25 @@ func (s *Service) Config(ctx context.Context, id string) (WorkerConfig, error) {
 	if err != nil {
 		return WorkerConfig{}, err
 	}
-	out := WorkerConfig{SessionID: id, BotID: bot.ID, BotName: bot.Name, ThreadID: bot.ThreadID, ElevenLabs: key, Settings: voiceFor(set, &bot)}
+	if set, err = s.withServerDefaults(ctx, voiceFor(set, &bot)); err != nil {
+		return WorkerConfig{}, err
+	}
+	out := WorkerConfig{SessionID: id, BotID: bot.ID, BotName: bot.Name, ThreadID: bot.ThreadID, ElevenLabs: key, Settings: set}
+	if out.Hear, out.Speak, err = s.services(ctx, set); err != nil {
+		return WorkerConfig{}, err
+	}
+	sess.mu.Lock()
+	hears, speaks := providers[set.ListenWith], providers[set.SpeakWith]
+	sess.inexact, sess.ownHears, sess.ownSpeaks = !speaks.exact, hears.own, speaks.own
+	sess.mu.Unlock()
 	if out.Terms, err = s.Terms(ctx); err != nil {
 		return WorkerConfig{}, err
 	}
 	out.Keyterms = s.keyterms(ctx, bot, set.CallWords, out.Terms)
 	out.Decider = s.decider(ctx)
+	out.VoicePrint = s.workerPrint(ctx)
 	if out.Talker = s.talker(ctx, set.Talker); out.Talker != nil {
-		if out.Prompt, err = s.d.Engine.CallPrompt(ctx, bot); err != nil {
-			return WorkerConfig{}, err
-		}
-		out.Prompt += termsNote(out.Terms)
+		out.Prompt = s.d.Engine.CallPrompt(ctx, bot) + termsNote(out.Terms)
 	}
 	return out, nil
 }
@@ -523,11 +382,11 @@ func (s *Service) Turn(ctx context.Context, id, text string, emit func(TurnEvent
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return &Error{400, "invalid_input", "Nothing was said.", ""}
+		return httpx.Invalid("Nothing was said.", "")
 	}
 	clientID := newID("voice")
 	sess.mu.Lock()
-	sess.clientID = clientID
+	sess.sent[clientID] = true
 	sess.mu.Unlock()
 
 	sub, _, _, _ := s.d.Bus.Subscribe(0, 4096)
@@ -538,25 +397,35 @@ func (s *Service) Turn(ctx context.Context, id, text string, emit func(TurnEvent
 		return err
 	}
 	t.userItemID = it.ID
-	return follow(ctx, sub, t, emit)
+	return t.follow(ctx, sub, emit)
 }
 
-// follow passes a turn's events to emit until the turn or ctx ends.
-func follow(ctx context.Context, sub *events.Sub, t *tracker, emit func(TurnEvent) error) error {
+// follow passes the reply of a turn to emit until the turn or ctx ends.
+func (t *tracker) follow(ctx context.Context, sub *events.Sub, emit func(TurnEvent) error) error {
+	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) {
+		out := t.handle(ev)
+		return out, t.done
+	})
+}
+
+// followBus passes what handle makes of each event to emit, until handle says
+// that it is done or ctx ends.
+func followBus(ctx context.Context, sub *events.Sub, emit func(TurnEvent) error, handle func(events.Event) (out []TurnEvent, done bool)) error {
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case ev, ok := <-sub.C:
 			if !ok {
-				return &Error{500, "voice_events_lost", "The server fell behind while streaming the reply.", "Say it again."}
+				return httpx.Err(500, "voice_events_lost", "The server fell behind while it followed the bot.", "Try again.")
 			}
-			for _, out := range t.handle(ev) {
-				if err := emit(out); err != nil {
+			out, done := handle(ev)
+			for _, x := range out {
+				if err := emit(x); err != nil {
 					return err
 				}
 			}
-			if t.done {
+			if done {
 				return nil
 			}
 		}
@@ -564,7 +433,8 @@ func follow(ctx context.Context, sub *events.Sub, t *tracker, emit func(TurnEven
 }
 
 // Cancel stops the bot's turn for a session (the user interrupted it).
-// Only a turn that answers this session's voice message is stopped.
+// A turn that answers something else goes on: a typed message, a voice memo,
+// a routine or another call.
 func (s *Service) Cancel(ctx context.Context, id string) bool {
 	sess, err := s.session(id)
 	if err != nil {
@@ -576,8 +446,12 @@ func (s *Service) Cancel(ctx context.Context, id string) bool {
 			return false
 		}
 		var d domain.UserMessageData
-		// A typed message or a routine is not ours to stop.
-		return json.Unmarshal(it.Data, &d) == nil && d.Voice
+		if json.Unmarshal(it.Data, &d) != nil {
+			return false
+		}
+		sess.mu.Lock()
+		defer sess.mu.Unlock()
+		return sess.sent[domain.Deref(d.ClientID)]
 	})
 }
 
@@ -586,5 +460,3 @@ func newID(prefix string) string {
 	_, _ = rand.Read(b)
 	return prefix + "_" + hex.EncodeToString(b)
 }
-
-func ptr[T any](v T) *T { return &v }

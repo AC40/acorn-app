@@ -37,39 +37,15 @@ const (
 	// reportsInPrompt is how many earlier reports a run is given.
 	reportsInPrompt   = 10
 	reportPromptRunes = 600
-	routineIDEnv      = "ACORN_ROUTINE_ID"
 )
 
-func besideKey(botID, routineID string) string { return tools.SessionOf(botID, routineID) }
-
-// splitKeys takes an actor key apart: bot, bot@group or bot@routine:<id>.
-func splitKeys(key string) (botID, groupID, routineID string) {
-	botID, groupID = splitKey(key)
-	if id, ok := strings.CutPrefix(groupID, tools.RoutineSession); ok {
-		return botID, "", id
+// callerSession is the session that works for the bot in ctx: a group that is
+// known, else the one whose tool call this is (tools.WithCall), else its chat.
+func callerSession(ctx context.Context, botID, groupID string) domain.Session {
+	if c := tools.CallOf(ctx); c.BotID == botID && groupID == "" {
+		return c.Session
 	}
-	if strings.HasPrefix(groupID, tools.SideSession) {
-		return botID, "", "" // see actor.side
-	}
-	return botID, groupID, ""
-}
-
-// CallerKey is CallKey for a call whose ctx also knows the session that made
-// it (tools.WithCall): a run beside the chat, a side chat, a group, a task.
-func CallerKey(ctx context.Context, botID, groupID, taskID string) string {
-	if c, ok := tools.CallOf(ctx); ok && c.BotID == botID && groupID == "" && taskID == "" {
-		groupID, taskID = c.GroupID, c.TaskID
-	}
-	if taskID != "" {
-		return taskKey(botID, taskID)
-	}
-	if id := tools.RoutineOf(ctx); id != "" {
-		return besideKey(botID, id)
-	}
-	if id := tools.SideOf(ctx); id != "" {
-		return sideKey(botID, id)
-	}
-	return CallKey(botID, groupID, taskID)
+	return domain.GroupSession(botID, groupID)
 }
 
 // runsBeside says whether a routine runs in a session of its own: the user
@@ -84,7 +60,7 @@ func (a *actor) brainFor(bot domain.Bot, in *input) domain.Brain {
 		return bot.Brain
 	}
 	b := *in.routine.Brain
-	if a.beside == "" && !b.SameHarness(bot.Brain) {
+	if a.RoutineID() == "" && !b.SameHarness(bot.Brain) {
 		return bot.Brain // the bot moved to another agent while the run waited
 	}
 	return b
@@ -105,32 +81,19 @@ func keepsSettings(from, to runtime.Brain) bool {
 	return true
 }
 
-// besideConfig makes a session config that of a run beside the chat.
-func (e *Engine) besideConfig(cfg *runtime.SessionConfig, routineID string) {
-	if routineID == "" {
-		return
-	}
-	cfg.Env[routineIDEnv] = routineID
-	for i := range cfg.MCPServers {
-		h := map[string]string{tools.RoutineHeader: routineID}
-		for k, v := range cfg.MCPServers[i].Headers {
-			h[k] = v
-		}
-		cfg.MCPServers[i].Headers = h
-	}
-	cfg.SystemPrompt += `
+// besidePrompt says what the session of a run beside the chat is for.
+const besidePrompt = `
 ## This session
 
 This session runs one of your routines beside your chat with the user. You do not see the chat here; if the task needs it, read it with thread_history. Your home folder and your memory are the same as in the chat, and the chat may work with them at the same time. Only your final message goes to the user.
 `
-}
 
 // --- slots ---
 
 // takeSlot lets a run beside the chat start when fewer than maxBeside work.
 // Other sessions always start.
 func (a *actor) takeSlot() bool {
-	if a.beside == "" {
+	if a.RoutineID() == "" {
 		return true
 	}
 	a.e.besideMu.Lock()
@@ -144,7 +107,7 @@ func (a *actor) takeSlot() bool {
 
 // afterBeside closes the session of a finished run and lets the next one start.
 func (a *actor) afterBeside() {
-	if a.beside == "" {
+	if a.RoutineID() == "" {
 		return
 	}
 	a.closeRuntime()
@@ -165,7 +128,7 @@ func (e *Engine) besideActors(botID string) []*actor {
 	defer e.mu.Unlock()
 	var out []*actor
 	for _, a := range e.actors {
-		if a.beside != "" && (botID == "" || a.botID == botID) {
+		if a.RoutineID() != "" && (botID == "" || a.BotID == botID) {
 			out = append(out, a)
 		}
 	}
@@ -178,7 +141,7 @@ func (e *Engine) besideRuns(botID string) []domain.BesideRun {
 	for _, a := range e.besideActors(botID) {
 		a.mu.Lock()
 		if t := a.turn; t != nil && t.in.routine != nil {
-			out = append(out, domain.BesideRun{RoutineID: a.beside, RoutineName: t.in.routine.Name, RunID: t.in.runID,
+			out = append(out, domain.BesideRun{RoutineID: a.RoutineID(), RoutineName: t.in.routine.Name, RunID: t.in.runID,
 				TurnID: t.id, Waiting: len(a.approvals) > 0})
 		}
 		a.mu.Unlock()
@@ -206,7 +169,7 @@ func (e *Engine) actorOfRun(botID, runID string) *actor {
 		return nil
 	}
 	list := e.besideActors(botID)
-	if a := e.existingActor(botID); a != nil {
+	if a := e.existingActor(domain.ChatSession(botID)); a != nil {
 		list = append(list, a)
 	}
 	for _, a := range list {
@@ -228,12 +191,12 @@ func (a *actor) hasRun(runID string) bool {
 
 // publishBeside sends the bot's status after a change beside its chat.
 func (a *actor) publishBeside() {
-	if m := a.e.existingActor(a.botID); m != nil {
+	if m := a.e.existingActor(domain.ChatSession(a.BotID)); m != nil {
 		m.publishStatus()
 		return
 	}
-	if bot, err := a.e.Store.Bot(context.WithoutCancel(a.ctx), a.botID); err == nil {
-		a.e.Bus.Publish(events.TypeBotStatus, map[string]any{"botId": a.botID, "status": a.e.StatusOf(bot)})
+	if bot, err := a.e.Store.Bot(context.WithoutCancel(a.ctx), a.BotID); err == nil {
+		a.e.Bus.Publish(events.TypeBotStatus, map[string]any{"botId": a.BotID, "status": a.e.StatusOf(bot)})
 	}
 }
 
@@ -244,32 +207,25 @@ type besideNote struct {
 	Text string    `json:"text"`
 }
 
-func (e *Engine) besideNotes(ctx context.Context, botID string) []besideNote {
-	var ns []besideNote
-	if v, err := e.Store.Setting(ctx, besideNewsPrefix+botID); err == nil && v != "" {
-		_ = json.Unmarshal([]byte(v), &ns)
-	}
-	return ns
-}
-
 // TellLater keeps a line for the bot's chat session; it comes with the
 // user's next message.
 func (e *Engine) TellLater(ctx context.Context, botID, text string) {
 	e.newsMu.Lock()
 	defer e.newsMu.Unlock()
-	ns := append(e.besideNotes(ctx, botID), besideNote{At: e.cfg.Now(), Text: domain.Truncate(strings.TrimSpace(text), besideNewsRunes)})
+	ns, _ := loadState[[]besideNote](ctx, e, besideNewsPrefix+botID)
+	ns = append(ns, besideNote{At: e.cfg.Now(), Text: domain.Truncate(strings.TrimSpace(text), besideNewsRunes)})
 	if len(ns) > maxBesideNews {
 		ns = ns[len(ns)-maxBesideNews:]
 	}
-	_ = e.Store.SetSetting(ctx, besideNewsPrefix+botID, string(domain.MustJSON(ns)))
+	e.saveState(ctx, besideNewsPrefix+botID, ns)
 }
 
 func (e *Engine) takeBesideNotes(ctx context.Context, botID string) []besideNote {
 	e.newsMu.Lock()
 	defer e.newsMu.Unlock()
-	ns := e.besideNotes(ctx, botID)
+	ns, _ := loadState[[]besideNote](ctx, e, besideNewsPrefix+botID)
 	if len(ns) > 0 {
-		_ = e.Store.DeleteSetting(ctx, besideNewsPrefix+botID)
+		e.dropState(ctx, besideNewsPrefix+botID)
 	}
 	return ns
 }
@@ -280,9 +236,7 @@ func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, host
 	if in.routine == nil || e.isKept(in.routine) && in.routine.Notify == domain.NotifyNever || final == "" || strings.Contains(final, routines.NothingToReport) {
 		return final
 	}
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(ctx, besideKey(bot.ID, in.routine.ID), bot.ID, bot.ID)
-	}
+	e.Approvals.PassMarks(ctx, domain.RoutineSession(bot.ID, in.routine.ID), domain.ChatSession(bot.ID), bot.ID)
 	if e.isKept(in.routine) {
 		// Only the last message: that is the one it can still change.
 		final = cmp.Or(strings.TrimSpace(host.lastAssistantText()), final)
@@ -298,12 +252,12 @@ func (e *Engine) noteBeside(ctx context.Context, bot domain.Bot, in *input, host
 // addBesideNews puts what happened beside the chat in front of a message
 // of the user or of another bot.
 func (a *actor) addBesideNews(ctx context.Context, bot domain.Bot, in *input, blocks []runtime.ContentBlock) []runtime.ContentBlock {
-	if a.beside != "" || a.groupID != "" || a.side != "" || (in.kind != triggerUser && in.kind != triggerBot) || isSlashCommand(bot, in) || len(blocks) == 0 {
+	if !a.isChat() || (in.kind != domain.TurnByUser && in.kind != domain.TurnByBot) || isSlashCommand(bot, in) || len(blocks) == 0 {
 		return blocks
 	}
 	notes := a.e.takeBesideNotes(ctx, bot.ID)
-	if len(notes) > 0 && a.e.Approvals != nil {
-		a.e.Approvals.MarkKept(ctx, a.key, outside.Source{Kind: "history", Label: "What its routines reported", BotID: bot.ID, TurnID: in.runTurn})
+	if len(notes) > 0 {
+		a.e.Approvals.MarkKept(ctx, a.Session, outside.Source{Kind: "history", Label: "What its routines reported", BotID: bot.ID, TurnID: in.runTurn})
 	}
 	if len(notes) == 0 || !a.rtHolds {
 		return blocks // a new session gets the thread itself, with these answers
@@ -381,7 +335,7 @@ func (e *Engine) besideTask(ctx context.Context, in *input) string {
 
 // saidIn is the last message a bot wrote in a turn.
 func (e *Engine) saidIn(ctx context.Context, threadID, turnID string) string {
-	items, err := e.Store.ItemsByKind(ctx, threadID, []string{domain.KindAssistantMessage}, 0, 200)
+	items, err := e.Store.ItemsByKind(ctx, threadID, []domain.ItemKind{domain.KindAssistantMessage}, 0, 200)
 	if err != nil {
 		return ""
 	}
@@ -399,13 +353,7 @@ func (e *Engine) saidIn(ctx context.Context, threadID, turnID string) string {
 // may have nothing to tell, and the routine's name for a run beside the
 // chat, so that its answer is not taken for one of the chat.
 func (h *turnHost) answerData(quiet bool) json.RawMessage {
-	var d struct {
-		Quiet   bool                  `json:"quiet,omitempty"`
-		Routine *domain.AnswerRoutine `json:"routine,omitempty"`
-	}
-	d.Quiet = quiet
-	d.Routine = h.routine
-	return domain.MustJSON(d)
+	return domain.MustJSON(domain.AnswerData{Quiet: quiet, Routine: h.routine})
 }
 
 // toldUser is what the bot told the user with notify_user in this turn.
@@ -414,8 +362,8 @@ func (h *turnHost) toldUser() string {
 	defer h.mu.Unlock()
 	var out []string
 	for _, id := range h.toolOrder {
-		var d domain.ToolCallData
-		if json.Unmarshal(h.tools[id].Data, &d) != nil || d.Status != "completed" ||
+		d := h.tools[id].data
+		if d.Status != "completed" ||
 			domain.Deref(d.Server) != "acorn" || domain.Deref(d.Tool) != "notify_user" {
 			continue
 		}

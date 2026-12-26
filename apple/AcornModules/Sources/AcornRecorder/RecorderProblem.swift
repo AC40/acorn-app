@@ -20,18 +20,18 @@ public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .microphoneDenied: "Acorn can't use the microphone."
-        case .noMicrophone: "No microphone was found."
-        case .microphoneFailed: "The microphone could not start."
-        case .soundDenied: "Acorn can't hear the call."
-        case .soundFailed: "The sound of the call could not be recorded."
-        case .onlyOnMac: "Calls are recorded on the Mac."
-        case .busy: "Acorn is recording already."
-        case .notRecording: "Nothing is being recorded."
-        case .diskFull: "There is not enough free space to record."
-        case .diskFailed: "The recording could not be saved."
-        case .missing: "This recording is not on this device."
-        case .empty: "Nothing was recorded."
+        case .microphoneDenied: String(localized: "Acorn can't use the microphone.")
+        case .noMicrophone: String(localized: "No microphone was found.")
+        case .microphoneFailed: String(localized: "The microphone could not start.")
+        case .soundDenied: String(localized: "Acorn can't hear the call.")
+        case .soundFailed: String(localized: "The sound of the call could not be recorded.")
+        case .onlyOnMac: String(localized: "Calls are recorded on the Mac.")
+        case .busy: String(localized: "Acorn is recording already.")
+        case .notRecording: String(localized: "Nothing is being recorded.")
+        case .diskFull: String(localized: "There is not enough free space to record.")
+        case .diskFailed: String(localized: "The recording could not be saved.")
+        case .missing: String(localized: "This recording is not on this device.")
+        case .empty: String(localized: "Nothing was recorded.")
         }
     }
 
@@ -39,15 +39,15 @@ public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .microphoneDenied:
             #if os(macOS)
-            "Allow Acorn in System Settings › Privacy & Security › Microphone."
+            String(localized: "Allow Acorn in System Settings › Privacy & Security › Microphone.")
             #else
-            "Allow the microphone for Acorn in Settings."
+            String(localized: "Allow the microphone for Acorn in Settings.")
             #endif
-        case .noMicrophone: "Connect a microphone or a headset."
-        case .soundDenied: "Allow Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, under “System Audio Recording Only”."
-        case .onlyOnMac: "On the iPhone, Acorn records a talk in the room."
-        case .busy: "Stop that recording first."
-        case .diskFull: "Delete some files and try again. An hour needs about 90 MB."
+        case .noMicrophone: String(localized: "Connect a microphone or a headset.")
+        case .soundDenied: String(localized: "Allow Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, under “System Audio Recording Only”.")
+        case .onlyOnMac: String(localized: "On the iPhone, Acorn records a talk in the room.")
+        case .busy: String(localized: "Stop that recording first.")
+        case .diskFull: String(localized: "Delete some files and try again. An hour needs about 90 MB.")
         case .microphoneFailed(let detail), .soundFailed(let detail), .diskFailed(let detail): detail
         case .notRecording, .missing, .empty: nil
         }
@@ -65,6 +65,9 @@ public enum RecorderProblem: Error, Equatable, Sendable, LocalizedError {
         default: nil
         }
     }
+
+    /// Any error of the call's sound as one of ours.
+    static func sound(_ error: any Error) -> RecorderProblem { error as? RecorderProblem ?? .soundFailed(error.localizedDescription) }
 
     /// Any error of the file system as one of ours.
     static func disk(_ error: any Error) -> RecorderProblem {

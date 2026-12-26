@@ -13,50 +13,46 @@ struct TasksView: View {
         let ended = store.tasks.filter { !$0.state.isOpen }
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
-                PageHeader("Tasks", "Work that runs beside a chat. A bot starts tasks for long jobs, and you can start one yourself.") {
-                    if !ended.isEmpty { clearButton.buttonStyle(.acornSecondary(small: true)) }
+                PageHeader(String(localized: "Tasks"), String(localized: "Work that runs beside a chat. A bot starts tasks for long jobs, and you can start one yourself.")) {
+                    if !ended.isEmpty { clearButton(ended).buttonStyle(.acornSecondary(small: true)) }
                 }
-                if !store.tasksSupported {
-                    EmptyStateView(symbol: "arrow.up.circle", title: "Your server is older than this app",
-                                   message: "Update the Acorn server to run tasks in the background.")
-                        .frame(minHeight: 300)
-                } else if store.tasks.isEmpty {
+                if store.tasks.isEmpty {
                     empty
                 } else {
-                    section("Needs you", needs)
-                    section("Running", running)
-                    section("Finished", ended)
+                    section(String(localized: "Needs you"), needs)
+                    section(String(localized: "Running"), running)
+                    section(String(localized: "Finished"), ended)
                 }
             }
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
-            .animation(Motion.gentle(Motion.standard), value: store.tasks.map(\.state))
+            .animation(Motion.standard, value: store.tasks.map(\.state))
         }
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .refreshable { await store.refreshTasks() }
         .task { await store.refreshTasks() }
         .navigationTitle("Tasks")
         #if os(iOS)
         .toolbar {
-            if !ended.isEmpty { ToolbarItem(placement: .primaryAction) { clearButton } }
+            if !ended.isEmpty { ToolbarItem(placement: .primaryAction) { clearButton(ended) } }
         }
         #endif
-        .confirmationDialog("Delete \(ended.count) finished task\(ended.count == 1 ? "" : "s")?", isPresented: $confirmsClear, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { store.attempt { s in for t in ended { try await s.deleteTask(t.id) } } }
-        } message: {
-            Text("Their conversations are deleted too. What the bots told you in their chats stays.")
-        }
     }
 
-    private var clearButton: some View {
+    private func clearButton(_ ended: [BotTask]) -> some View {
         Button("Clear Finished") { confirmsClear = true }.accessibilityIdentifier("tasks.clear")
+            .confirmationDialog(ended.count == 1 ? "Delete 1 finished task?" : "Delete \(ended.count) finished tasks?", isPresented: $confirmsClear, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { store.attempt { try await $0.deleteTasks(ended.map(\.id)) } }
+            } message: {
+                Text("Their conversations are deleted too. What the bots told you in their chats stays.")
+            }
     }
 
     private var empty: some View {
-        EmptyStateView(symbol: "square.stack.3d.up", title: "No tasks yet",
-                       message: "Ask a bot for something long, such as comparing five hotels. It decides what to run beside the chat, and you can go on chatting while it works.") {
+        EmptyStateView(symbol: "square.stack.3d.up", title: String(localized: "No tasks yet"),
+                       message: String(localized: "Ask a bot for something long, such as comparing five hotels. It decides what to run beside the chat, and you can go on chatting while it works.")) {
             if let bot = store.bots.first {
                 Button("Write to \(bot.name)") {
                     app.open(bot: bot.id)
@@ -71,15 +67,14 @@ struct TasksView: View {
     @ViewBuilder private func section(_ title: String, _ tasks: [BotTask]) -> some View {
         if !tasks.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).acornSectionLabel().padding(.leading, 4)
+                Text(title).acornSectionLabel().padding(.leading, PageMetrics.labelInset)
                 LazyVStack(spacing: 0) {
                     ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
                         if i > 0 { RowDivider(inset: 54) }
                         TaskRow(task: task, showsBot: true, isSelected: app.openTask == task.id)
                     }
                 }
-                .acornClipped()
-                .background(AcornColor.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .acornGroup()
             }
         }
     }

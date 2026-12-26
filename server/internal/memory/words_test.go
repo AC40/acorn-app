@@ -2,6 +2,7 @@ package memory
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,47 @@ func TestWords(t *testing.T) {
 	}
 	if got, ok := newWords(nil).clean("x"); ok || got != "x" {
 		t.Fatal("no words clean nothing")
+	}
+}
+
+// A name and a phrase that starts with it are both forgotten, also where the
+// phrase goes on as another word.
+func TestEachWordIsLookedForAlone(t *testing.T) {
+	w := newWords([]string{"Anna Berg", "Anna", "Berg 5"})
+	for in, want := range map[string]string{
+		"Anna Bergmann called": "[forgotten] Bergmann called",
+		"Anna Berg called":     "[forgotten] called",
+		"at Anna Berg 5, then": "at [forgotten], then",
+		"Annabel, Anna":        "Annabel, [forgotten]",
+	} {
+		if got, _ := w.clean(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// JSON writes some letters in another way.
+func TestWordsWithSignsInJSON(t *testing.T) {
+	w := newWords([]string{"R&D budget", "Mia", `the "blue" room`, "Zoë"})
+	for _, text := range []string{"the R&D budget is low", `in the "blue" room`, "for Ida&Mia"} {
+		raw := domain.MustJSON(map[string]string{"t": text})
+		if got, ok := w.json(raw); !ok || !strings.Contains(string(got), Gone) {
+			t.Errorf("data: %s", got)
+		}
+		got, ok := w.clean(string(raw)) // a stored value that is cleaned as text
+		if !ok || !json.Valid([]byte(got)) || !strings.Contains(got, Gone) {
+			t.Errorf("text: %s", got)
+		}
+	}
+	if got, ok := w.json(json.RawMessage(`{"t":"for Zo\u00eb"}`)); !ok || string(got) != `{"t":"for [forgotten]"}` {
+		t.Errorf("%s", got)
+	}
+	same := json.RawMessage(`{"t":"nothing\n\u0026 more"}`)
+	if got, ok := w.json(same); ok || string(got) != string(same) {
+		t.Errorf("%s", got)
+	}
+	if got, ok := newWords([]string{"5093"}).json(json.RawMessage(`{"t":"5093\`)); !ok || got != nil {
+		t.Errorf("%s", got)
 	}
 }
 

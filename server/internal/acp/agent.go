@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,50 +21,40 @@ import (
 type Command struct {
 	Path string
 	Args []string
-	// Env is the full environment (use BuildEnv).
+	// Env is the full environment (see BuildEnv).
 	Env []string
 	Dir string
 }
 
 // StrippedEnv lists variables Acorn does not pass from its own environment
-// to agent processes. Operators who want them set them explicitly in the
-// agent's extra environment.
-var StrippedEnv = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS"}
+// to agent processes.
+var StrippedEnv = []string{"ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS",
+	// Acorn's own secrets: the key of the vault and of the call server.
+	"ACORN_MASTER_KEY", "ACORN_LIVEKIT_KEY", "ACORN_LIVEKIT_SECRET"}
 
-// BuildEnv returns base (usually os.Environ()) without StrippedEnv, then
-// overlays each map in order (later wins).
+// BuildEnv returns base (usually os.Environ()) without StrippedEnv, with each
+// map laid over it in order (later wins).
 func BuildEnv(base []string, overlays ...map[string]string) []string {
-	m := map[string]string{}
-	var order []string
-	set := func(k, v string) {
-		if _, ok := m[k]; !ok {
-			order = append(order, k)
-		}
-		m[k] = v
-	}
-	for _, kv := range base {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		skip := false
-		for _, s := range StrippedEnv {
-			if k == s {
-				skip = true
-			}
-		}
-		if !skip {
-			set(k, v)
-		}
-	}
+	own := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		return slices.Contains(StrippedEnv, k)
+	})
+	return OverlayEnv(own, overlays...)
+}
+
+// OverlayEnv lays each map over a finished environment in order (later wins).
+func OverlayEnv(base []string, overlays ...map[string]string) []string {
+	over := map[string]string{}
 	for _, o := range overlays {
-		for k, v := range o {
-			set(k, v)
-		}
+		maps.Copy(over, o)
 	}
-	out := make([]string, 0, len(order))
-	for _, k := range order {
-		out = append(out, k+"="+m[k])
+	out := slices.DeleteFunc(slices.Clone(base), func(kv string) bool {
+		k, _, _ := strings.Cut(kv, "=")
+		_, ok := over[k]
+		return ok
+	})
+	for _, k := range slices.Sorted(maps.Keys(over)) {
+		out = append(out, k+"="+over[k])
 	}
 	return out
 }
@@ -92,28 +85,36 @@ type Agent struct {
 	// pendingHandler gets updates for sessions not yet registered (updates
 	// that arrive before the session/new response returns).
 	pendingHandler SessionHandler
-	// OnNotification gets notifications that are not session updates.
-	OnNotification func(method string, params json.RawMessage)
 }
 
 // StartOptions tune Start.
 type StartOptions struct {
-	// InitTimeout bounds process start + initialize (default 90s).
-	InitTimeout time.Duration
-	ClientName  string
-	ClientVer   string
-	// Trace receives the raw protocol lines when set.
-	Trace func(dir string, line []byte)
+	ClientVer string
 }
+
+// initTimeout bounds initialize, which includes the start of the program.
+const initTimeout = 90 * time.Second
+
+// trace is a debug aid: it appends every protocol line of all agents to the
+// file in ACORN_ACP_TRACE (nil without one).
+var trace = sync.OnceValue(func() func(dir string, line []byte) {
+	p := os.Getenv("ACORN_ACP_TRACE")
+	if p == "" {
+		return nil
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		slog.Warn("acp: no trace of the agents", "err", err)
+		return nil
+	}
+	return func(dir string, line []byte) {
+		// One write for each line: agents and directions do not mix in it.
+		_, _ = fmt.Fprintf(f, "%s %s %s\n", time.Now().Format("15:04:05.000"), dir, line)
+	}
+})
 
 // Start spawns the agent and runs initialize.
 func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
-	if opt.InitTimeout == 0 {
-		opt.InitTimeout = 90 * time.Second
-	}
-	if opt.ClientName == "" {
-		opt.ClientName = "acorn"
-	}
 	cmd := exec.Command(c.Path, c.Args...)
 	cmd.Env = c.Env
 	cmd.Dir = c.Dir
@@ -134,6 +135,8 @@ func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
 		sessions: map[string]SessionHandler{},
 	}
 	cmd.Stderr = a.stderr
+	// A program that the agent left behind can hold its output open.
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not start agent %s: %w", c.Path, err)
 	}
@@ -141,21 +144,9 @@ func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
 		a.exitErr = cmd.Wait()
 		close(a.exited)
 	}()
-	a.conn = NewConn(stdout, stdin, a)
-	a.conn.Trace = opt.Trace
-	if p := os.Getenv("ACORN_ACP_TRACE"); p != "" && opt.Trace == nil {
-		// Debug aid: append every protocol line to this file.
-		if f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
-			var mu sync.Mutex
-			a.conn.Trace = func(dir string, line []byte) {
-				mu.Lock()
-				defer mu.Unlock()
-				fmt.Fprintf(f, "%s %s %s\n", time.Now().Format("15:04:05.000"), dir, line)
-			}
-		}
-	}
+	a.conn = NewConn(stdout, stdin, a, trace())
 
-	ictx, cancel := context.WithTimeout(ctx, opt.InitTimeout)
+	ictx, cancel := context.WithTimeout(ctx, initTimeout)
 	defer cancel()
 	req := InitializeRequest{
 		ProtocolVersion: ProtocolVersion,
@@ -168,7 +159,7 @@ func Start(ctx context.Context, c Command, opt StartOptions) (*Agent, error) {
 			// Legacy flag some agents read to advertise terminal sign-in.
 			Meta: Meta{"terminal-auth": true},
 		},
-		ClientInfo: &Implementation{Name: opt.ClientName, Title: "Acorn", Version: opt.ClientVer},
+		ClientInfo: &Implementation{Name: "acorn", Title: "Acorn", Version: opt.ClientVer},
 	}
 	if err := a.Call(ictx, "initialize", req, &a.Init); err != nil {
 		a.Close()
@@ -245,15 +236,12 @@ func (e *ProcessError) Error() string {
 	return s
 }
 
-// Done is closed when the agent process connection ends.
-func (a *Agent) Done() <-chan struct{} { return a.conn.Done() }
-
 // Alive reports whether the connection is open.
 func (a *Agent) Alive() bool { return a.conn.Err() == nil }
 
 // StderrTail returns the last n lines of the agent's stderr.
 func (a *Agent) StderrTail(n int) string {
-	s := strings.TrimSpace(stripANSI(a.stderr.String()))
+	s := strings.TrimSpace(StripANSI(a.stderr.String()))
 	lines := strings.Split(s, "\n")
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
@@ -293,20 +281,17 @@ func (a *Agent) handler(sessionID string) SessionHandler {
 
 // HandleNotification implements Handler.
 func (a *Agent) HandleNotification(method string, params json.RawMessage) {
-	if method == "session/update" {
-		var n SessionNotification
-		if json.Unmarshal(params, &n) != nil {
-			return
-		}
-		var k updateKind
-		_ = json.Unmarshal(n.Update, &k)
-		if h := a.handler(n.SessionID); h != nil {
-			h.OnUpdate(k.Kind, n.Update)
-		}
+	if method != "session/update" {
 		return
 	}
-	if a.OnNotification != nil {
-		a.OnNotification(method, params)
+	var n SessionNotification
+	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	var k updateKind
+	_ = json.Unmarshal(n.Update, &k)
+	if h := a.handler(n.SessionID); h != nil {
+		h.OnUpdate(k.Kind, n.Update)
 	}
 }
 

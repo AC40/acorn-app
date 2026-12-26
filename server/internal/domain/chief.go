@@ -2,9 +2,6 @@ package domain
 
 import "time"
 
-// CreatedByChief marks the routines Acorn keeps for a chief of staff.
-const CreatedByChief = "chief"
-
 // ChiefSettings make a bot the user's chief of staff: it keeps a list of open
 // work (when WorkList is on), writes one brief a day, and interrupts rarely.
 type ChiefSettings struct {
@@ -33,14 +30,53 @@ const (
 	WorkDropped = "dropped"
 )
 
-// Where work comes from, when it is no label of a text.
+// WorkBy says who put work on the list.
+type WorkBy string
+
 const (
-	WorkByChat = "chat" // the user said it
-	WorkByUser = "user" // the user typed it into the list
+	WorkByChat WorkBy = "chat" // the user said it
+	WorkByUser WorkBy = "user" // the user typed it into the list
 	// WorkByChatFacts: the user said it, and the bot added facts that can be
 	// from others.
-	WorkByChatFacts = "a chat with the user, with details that can be from others"
+	WorkByChatFacts WorkBy = "chat_facts"
+	WorkByOthers    WorkBy = "others"
 )
+
+// WorkSource is where work, or a claim about it, comes from. Who may change the
+// work follows from By and Senders. The apps get it as text.
+type WorkSource struct {
+	By WorkBy `json:"by,omitempty"`
+	// Senders are the addresses of all whose mails it came from.
+	Senders []string `json:"senders,omitempty"`
+	// Label says what the bot had read, for people, when no senders are known.
+	Label string `json:"label,omitempty"`
+}
+
+// IsZero: there is no source.
+func (s WorkSource) IsZero() bool { return s.By == "" }
+
+// String is the source for people.
+func (s WorkSource) String() string {
+	switch {
+	case s.By == WorkByChatFacts:
+		return "a chat with the user, with details that can be from others"
+	case s.By != WorkByOthers:
+		return string(s.By)
+	case len(s.Senders) > 0:
+		return MailFrom(s.Senders)
+	}
+	return s.Label
+}
+
+// MarshalText writes it for the apps.
+func (s WorkSource) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
+
+// UnmarshalText is for programs that read the answers of the server. The text is
+// a label there too, so it gives nobody a right.
+func (s *WorkSource) UnmarshalText(b []byte) error {
+	*s = WorkSource{By: WorkByOthers, Label: string(b)}
+	return nil
+}
 
 // What a mail that somebody else wrote made of open work.
 const (
@@ -64,21 +100,28 @@ type WorkItem struct {
 	// Claim is what others say about work of the user: it is kept apart from
 	// the user's own words. ClaimFrom says where the bot read it, also when a
 	// change that it led to is in the other fields.
-	Claim     string `json:"claim,omitempty"`
-	ClaimFrom string `json:"claimFrom,omitempty"`
+	Claim     string     `json:"claim,omitempty"`
+	ClaimFrom WorkSource `json:"claimFrom,omitzero"`
 	// ClaimState is "done" when a known sender says that it is over, and
 	// "asked" when a brief has asked the user about that.
-	ClaimState string `json:"claimState,omitempty"`
-	// Source says where it comes from: "chat", "user" (typed into the list)
-	// or the label of what the bot read.
-	Source string `json:"source"`
-	State  string `json:"state"`
+	ClaimState string     `json:"claimState,omitempty"`
+	Source     WorkSource `json:"source"`
+	State      string     `json:"state"`
 	// Closed says how it ended.
 	Closed    string     `json:"closed,omitempty"`
 	ClosedAt  *time.Time `json:"closedAt,omitempty"`
 	CreatedAt time.Time  `json:"createdAt"`
 	UpdatedAt time.Time  `json:"updatedAt"`
+	// ChangedBy is who made the last change.
+	ChangedBy string `json:"-"`
 }
+
+// Who changes work.
+const (
+	ChangedByChat = "chat" // the bot, in its chat with the user
+	ChangedByUser = "user" // the user, in the app
+	ChangedByRun  = "run"  // a run in the background
+)
 
 // What became of something the bot wanted to tell at once.
 const (

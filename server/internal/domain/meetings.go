@@ -11,17 +11,19 @@ const (
 	MeetingCal  = "cal"  // Cal.com recorded it
 )
 
-// Where a meeting stands (Meeting.State).
+// MeetingState says where a meeting stands.
+type MeetingState string
+
 const (
-	MeetingScheduled  = "scheduled"
-	MeetingJoining    = "joining"
-	MeetingWaiting    = "waiting" // in the lobby
-	MeetingLive       = "live"
-	MeetingPaused     = "paused"
-	MeetingProcessing = "processing" // the audio is fetched, the transcript made
-	MeetingDone       = "done"
-	MeetingFailed     = "failed"
-	MeetingCancelled  = "cancelled"
+	MeetingScheduled  MeetingState = "scheduled"
+	MeetingJoining    MeetingState = "joining"
+	MeetingWaiting    MeetingState = "waiting" // in the lobby
+	MeetingLive       MeetingState = "live"
+	MeetingPaused     MeetingState = "paused"
+	MeetingProcessing MeetingState = "processing" // the audio is fetched, the transcript made
+	MeetingDone       MeetingState = "done"
+	MeetingFailed     MeetingState = "failed"
+	MeetingCancelled  MeetingState = "cancelled"
 )
 
 // Call platforms (Meeting.Platform).
@@ -53,14 +55,16 @@ const (
 	TranscriptCal      = "cal"
 )
 
-// KindMeeting is the card of a meeting in the bot's chat.
-const KindMeeting = "meeting"
-
-// DeletedMeeting is a meeting among the deleted things.
-const DeletedMeeting = "meeting"
+// Where the server knows a speaker from (MeetingSpeaker.Kind).
+const (
+	SpeakerPerson = "person" // the call shows the name
+	SpeakerVoice  = "voice"  // speech recognition told a voice apart
+	SpeakerMe     = "me"     // the microphone of the recording device
+	SpeakerOthers = "others" // the rest of the sound of that device
+)
 
 // MeetingEnded reports whether a state is final.
-func MeetingEnded(state string) bool {
+func MeetingEnded(state MeetingState) bool {
 	return state == MeetingDone || state == MeetingFailed || state == MeetingCancelled
 }
 
@@ -74,16 +78,16 @@ type Problem struct {
 
 // Meeting is a call: planned, running or over.
 type Meeting struct {
-	ID       string   `json:"id"`
-	BotID    string   `json:"botId"`
-	Title    string   `json:"title"`
-	Source   string   `json:"source"`
-	Platform string   `json:"platform"`
-	App      string   `json:"app,omitempty"` // the app that was recorded
-	URL      string   `json:"url,omitempty"`
-	State    string   `json:"state"`
-	Detail   string   `json:"detail"` // the state in words
-	Problem  *Problem `json:"problem,omitempty"`
+	ID       string       `json:"id"`
+	BotID    string       `json:"botId"`
+	Title    string       `json:"title"`
+	Source   string       `json:"source"`
+	Platform string       `json:"platform"`
+	App      string       `json:"app,omitempty"` // the app that was recorded
+	URL      string       `json:"url,omitempty"`
+	State    MeetingState `json:"state"`
+	Detail   string       `json:"detail"` // the state in words
+	Problem  *Problem     `json:"problem,omitempty"`
 
 	JoinAt     *time.Time `json:"joinAt,omitempty"`
 	EventID    string     `json:"eventId,omitempty"`
@@ -141,8 +145,10 @@ type MeetingSpeaker struct {
 	Here bool   `json:"here"` // in the call now
 	// Named: the user or the bot gave the name; a new transcript keeps it.
 	Named bool `json:"named,omitempty"`
-	// Label is the name at the source (the call, or "speaker_0").
+	// Label is the name at the source (the call, or "speaker_0"), Kind the
+	// source.
 	Label string `json:"label,omitempty"`
+	Kind  string `json:"kind,omitempty"`
 }
 
 // MeetingAudio is the sound to play.
@@ -214,18 +220,18 @@ type MeetingHit struct {
 
 // MeetingCardData is Item.Data for KindMeeting.
 type MeetingCardData struct {
-	MeetingID  string     `json:"meetingId"`
-	Title      string     `json:"title"`
-	Platform   string     `json:"platform"`
-	Source     string     `json:"source"`
-	State      string     `json:"state"`
-	Detail     string     `json:"detail"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	JoinAt     *time.Time `json:"joinAt,omitempty"`
-	DurationMs int64      `json:"durationMs"`
-	PausedMs   int64      `json:"pausedMs,omitempty"`
-	Notes      string     `json:"notes"` // state of the notes
-	Summary    string     `json:"summary,omitempty"`
-	Actions    int        `json:"actions,omitempty"`
-	Problem    *Problem   `json:"problem,omitempty"`
+	MeetingID  string       `json:"meetingId"`
+	Title      string       `json:"title"`
+	Platform   string       `json:"platform"`
+	Source     string       `json:"source"`
+	State      MeetingState `json:"state"`
+	Detail     string       `json:"detail"`
+	StartedAt  *time.Time   `json:"startedAt,omitempty"`
+	JoinAt     *time.Time   `json:"joinAt,omitempty"`
+	DurationMs int64        `json:"durationMs"`
+	PausedMs   int64        `json:"pausedMs,omitempty"`
+	Notes      string       `json:"notes"` // state of the notes
+	Summary    string       `json:"summary,omitempty"`
+	Actions    int          `json:"actions,omitempty"`
+	Problem    *Problem     `json:"problem,omitempty"`
 }

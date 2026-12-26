@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"acorn/internal/domain"
@@ -18,25 +19,15 @@ const groupCols = `g.id, g.name, g.member_ids, g.max_answers, g.thread_id, g.cre
 		AND ` + notQuiet + `
 		ORDER BY i.seq DESC LIMIT 1)`
 
-func scanGroup(sc interface{ Scan(...any) error }) (domain.Group, error) {
-	var g domain.Group
-	var members string
-	var preview sql.NullString
-	var created, updated, activity int64
-	err := sc.Scan(&g.ID, &g.Name, &members, &g.MaxAnswers, &g.ThreadID, &created, &updated, &activity,
-		&g.UnreadCount, &g.LastReadSeq, &preview)
-	if err != nil {
-		return g, notFound(err)
-	}
+func scanGroup(row scanner) (g domain.Group, err error) {
 	g.MemberIDs = []string{}
-	_ = fromJSON(members, &g.MemberIDs)
-	g.CreatedAt, g.UpdatedAt, g.LastActivityAt = fromMs(created), fromMs(updated), fromMs(activity)
-	if preview.Valid {
-		p := domain.Truncate(preview.String, 480)
-		g.LastItemPreview = &p
+	err = row.Scan(&g.ID, &g.Name, asJSON(&g.MemberIDs), &g.MaxAnswers, &g.ThreadID, asTime(&g.CreatedAt), asTime(&g.UpdatedAt), asTime(&g.LastActivityAt),
+		&g.UnreadCount, &g.LastReadSeq, &g.LastItemPreview)
+	if g.LastItemPreview != nil {
+		*g.LastItemPreview = domain.Truncate(*g.LastItemPreview, 480)
 	}
 	g.Status = domain.GroupStatus{State: domain.StateIdle}
-	return g, nil
+	return g, rowErr("group", g.ID, err)
 }
 
 // CreateGroup stores a group and its thread.
@@ -71,21 +62,8 @@ func (s *Store) GroupByThread(ctx context.Context, threadID string) (domain.Grou
 
 // Groups lists live groups, most recently active first.
 func (s *Store) Groups(ctx context.Context) ([]domain.Group, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+groupCols+` FROM groups g WHERE g.deleted_at IS NULL
+	return list(ctx, s.db, scanGroup, `SELECT `+groupCols+` FROM groups g WHERE g.deleted_at IS NULL
 		ORDER BY g.last_activity_at DESC, g.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Group{}
-	for rows.Next() {
-		g, err := scanGroup(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }
 
 // GroupsOfBot lists the live groups a bot is a member of.
@@ -96,11 +74,8 @@ func (s *Store) GroupsOfBot(ctx context.Context, botID string) ([]domain.Group, 
 	}
 	out := []domain.Group{}
 	for _, g := range all {
-		for _, m := range g.MemberIDs {
-			if m == botID {
-				out = append(out, g)
-				break
-			}
+		if slices.Contains(g.MemberIDs, botID) {
+			out = append(out, g)
 		}
 	}
 	return out, nil
@@ -117,22 +92,4 @@ func (s *Store) TouchGroupActivity(ctx context.Context, id string, at time.Time)
 func (s *Store) DeleteGroupSessions(ctx context.Context, groupID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM runtime_sessions WHERE harness LIKE ?`, "%@"+groupID)
 	return err
-}
-
-// LastSeqByBot returns the seq of the newest item of a thread written by
-// the bot, of one of the kinds (0 when there is none).
-func (s *Store) LastSeqByBot(ctx context.Context, threadID, botID string, kinds []string) (int64, error) {
-	args := []any{threadID, botID}
-	ph := ""
-	for i, k := range kinds {
-		if i > 0 {
-			ph += ","
-		}
-		ph += "?"
-		args = append(args, k)
-	}
-	var seq sql.NullInt64
-	err := s.db.QueryRowContext(ctx, `SELECT MAX(seq) FROM items WHERE thread_id = ? AND json_extract(author, '$.id') = ?
-		AND kind IN (`+ph+`)`, args...).Scan(&seq)
-	return seq.Int64, err
 }

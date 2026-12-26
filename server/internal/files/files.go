@@ -13,7 +13,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"acorn/internal/domain"
@@ -59,10 +58,16 @@ func (m *Manager) EnsureHome(handle string) (string, error) {
 	}
 	link := filepath.Join(home, "shared")
 	if fi, err := os.Lstat(link); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
+		if fi.Mode()&os.ModeSymlink == 0 {
+			return home, nil // a real folder named shared: leave it alone
+		}
+		if to, err := os.Readlink(link); err == nil && to == m.SharedDir() {
 			return home, nil
 		}
-		return home, nil // a real folder named shared: leave it alone
+		// The data folder moved, or the bot changed the link.
+		if err := os.Remove(link); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
 	}
 	// Two sessions of a new bot can start at the same time: the link of the
 	// other one is as good.
@@ -89,119 +94,6 @@ func ValidHandle(h string) bool {
 	return true
 }
 
-// Root is a folder the API can browse.
-type Root struct {
-	Dir string
-	// Allowed are the folders symlinks inside Dir may point into.
-	Allowed []string
-}
-
-// BotRoot is the root of a bot's home; its shared link may be followed.
-func (m *Manager) BotRoot(handle string) Root {
-	return Root{Dir: m.HomeDir(handle), Allowed: []string{m.SharedDir()}}
-}
-
-// SharedRoot is the shared folder.
-func (m *Manager) SharedRoot() Root { return Root{Dir: m.SharedDir()} }
-
-// Resolve maps a slash path inside root to a real path, refusing anything
-// that leaves the root (by "..", absolute tricks, or symlinks that point
-// elsewhere).
-func (r Root) Resolve(p string) (string, error) {
-	clean := path.Clean("/" + strings.ReplaceAll(p, "\\", "/"))
-	full := filepath.Join(r.Dir, filepath.FromSlash(clean))
-	if !within(full, r.Dir) {
-		return "", ErrOutside
-	}
-	// Check the deepest existing ancestor after resolving symlinks.
-	probe := full
-	for {
-		real, err := filepath.EvalSymlinks(probe)
-		if err == nil {
-			rest, _ := filepath.Rel(probe, full)
-			if !r.allowed(real) {
-				return "", ErrOutside
-			}
-			if rest == "." {
-				return real, nil
-			}
-			return filepath.Join(real, rest), nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return "", err
-		}
-		parent := filepath.Dir(probe)
-		if parent == probe {
-			return "", ErrOutside
-		}
-		probe = parent
-	}
-}
-
-func (r Root) allowed(real string) bool {
-	rootReal, err := filepath.EvalSymlinks(r.Dir)
-	if err != nil {
-		rootReal = r.Dir
-	}
-	if within(real, rootReal) {
-		return true
-	}
-	for _, a := range r.Allowed {
-		ar, err := filepath.EvalSymlinks(a)
-		if err != nil {
-			ar = a
-		}
-		if within(real, ar) {
-			return true
-		}
-	}
-	return false
-}
-
-func within(p, dir string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// List lists a folder.
-func (r Root) List(p string) ([]domain.FileEntry, error) {
-	full, err := r.Resolve(p)
-	if err != nil {
-		return nil, err
-	}
-	des, err := os.ReadDir(full)
-	if err != nil {
-		return nil, err
-	}
-	base := path.Clean("/" + p)
-	out := make([]domain.FileEntry, 0, len(des))
-	for _, de := range des {
-		fi, err := os.Stat(filepath.Join(full, de.Name())) // follow links
-		if err != nil {
-			continue
-		}
-		out = append(out, entry(path.Join(base, de.Name()), fi))
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].IsDir != out[j].IsDir {
-			return out[i].IsDir
-		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
-	})
-	return out, nil
-}
-
-func entry(p string, fi os.FileInfo) domain.FileEntry {
-	e := domain.FileEntry{Name: fi.Name(), Path: p, IsDir: fi.IsDir(), ModifiedAt: fi.ModTime().UTC()}
-	if fi.IsDir() {
-		e.MimeType = "inode/directory"
-	} else {
-		e.Size = fi.Size()
-		e.MimeType = MimeType(fi.Name(), nil)
-	}
-	return e
-}
-
 // MimeType guesses a type from the name, then from content.
 func MimeType(name string, head []byte) string {
 	if t := mime.TypeByExtension(filepath.Ext(name)); t != "" {
@@ -211,96 +103,6 @@ func MimeType(name string, head []byte) string {
 		return http.DetectContentType(head)
 	}
 	return "application/octet-stream"
-}
-
-// Open opens a file for reading.
-func (r Root) Open(p string) (*os.File, os.FileInfo, error) {
-	full, err := r.Resolve(p)
-	if err != nil {
-		return nil, nil, err
-	}
-	f, err := os.Open(full)
-	if err != nil {
-		return nil, nil, err
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, nil, err
-	}
-	if fi.IsDir() {
-		f.Close()
-		return nil, nil, fmt.Errorf("%s is a folder", p)
-	}
-	return f, fi, nil
-}
-
-// Write writes a file atomically, creating folders as needed.
-func (r Root) Write(p string, src io.Reader) (domain.FileEntry, error) {
-	full, err := r.Resolve(p)
-	if err != nil {
-		return domain.FileEntry{}, err
-	}
-	if full == r.Dir {
-		return domain.FileEntry{}, ErrOutside
-	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return domain.FileEntry{}, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(full), ".upload-*")
-	if err != nil {
-		return domain.FileEntry{}, err
-	}
-	if _, err := io.Copy(tmp, src); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return domain.FileEntry{}, err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return domain.FileEntry{}, err
-	}
-	if err := os.Rename(tmp.Name(), full); err != nil {
-		os.Remove(tmp.Name())
-		return domain.FileEntry{}, err
-	}
-	fi, err := os.Stat(full)
-	if err != nil {
-		return domain.FileEntry{}, err
-	}
-	return entry(path.Clean("/"+p), fi), nil
-}
-
-// Delete removes a file or folder (recursively). The root itself and the
-// shared link cannot be removed.
-func (r Root) Delete(p string) error {
-	clean := path.Clean("/" + p)
-	if clean == "/" {
-		return ErrOutside
-	}
-	lexical := filepath.Join(r.Dir, filepath.FromSlash(clean))
-	if fi, err := os.Lstat(lexical); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		if clean == "/shared" && len(r.Allowed) > 0 {
-			return ErrOutside
-		}
-		if !within(lexical, r.Dir) {
-			return ErrOutside
-		}
-		return os.Remove(lexical) // remove the link, not its target
-	}
-	full, err := r.Resolve(p)
-	if err != nil {
-		return err
-	}
-	if !r.allowed(full) || full == r.Dir {
-		return ErrOutside
-	}
-	for _, a := range r.Allowed {
-		if ar, err := filepath.EvalSymlinks(a); err == nil && ar == full {
-			return ErrOutside
-		}
-	}
-	return os.RemoveAll(full)
 }
 
 // Rename moves a bot's folder when its handle changes and fixes nothing
@@ -382,6 +184,7 @@ func (m *Manager) SaveUpload(name string, src io.Reader, max int64) (domain.Uplo
 	full := filepath.Join(dir, name)
 	out, err := os.Create(full)
 	if err != nil {
+		os.RemoveAll(dir)
 		return domain.Upload{}, err
 	}
 	head := make([]byte, 512)

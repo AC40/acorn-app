@@ -56,7 +56,13 @@ public protocol MessageSource: Sendable {
     func name(of address: String) async -> String
     /// Newest first. chat empty: all chats.
     func messages(chat: String, query: String, since: Date?, before: Date?, limit: Int, cursor: String) async throws -> (items: [MessageRecord], next: String)
-    func send(_ text: String, chat: String, address: String) async throws
+    func send(_ text: String, to recipient: MessageRecipient) async throws
+}
+
+public enum MessageRecipient: Hashable, Sendable {
+    case chat(String)
+    /// A number as "+4917012345" or an email address.
+    case address(String)
 }
 
 public protocol LocationSource: Sendable { func current() async throws -> Place }

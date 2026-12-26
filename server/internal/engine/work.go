@@ -47,6 +47,7 @@ type workDone struct {
 	notRun  []string // waited for the user's approval
 	wrote   []string // what the user wrote into the running turn
 	any     bool     // the turns left something in the thread
+	unread  bool     // a turn could not be read: there may be more than this says
 }
 
 const (
@@ -62,18 +63,11 @@ func (e *Engine) workOf(ctx context.Context, threadID string, turns []string) wo
 	for _, turn := range turns {
 		items, err := e.Store.TurnItems(ctx, threadID, turn)
 		if err != nil {
+			e.Log.Error("engine: what a turn did", "turn", turn, "err", err)
+			w.unread, w.any = true, true
 			continue
 		}
-		waiting := map[string]bool{} // titles of actions the user did not allow
-		for _, it := range items {
-			if it.Kind != domain.KindApproval {
-				continue
-			}
-			var r domain.ApprovalRequest
-			if json.Unmarshal(it.Data, &r) == nil {
-				waiting[r.Title] = r.State != domain.ApprovalAllowed
-			}
-		}
+		waited := notAllowed(items)
 		for _, it := range items {
 			switch it.Kind {
 			case domain.KindUserMessage:
@@ -88,11 +82,44 @@ func (e *Engine) workOf(ctx context.Context, threadID string, turns []string) wo
 				w.any = true
 				var d domain.ToolCallData
 				_ = json.Unmarshal(it.Data, &d)
-				w.add(it, d, waiting[d.Title])
+				w.add(it, d, waited[it.ID])
 			}
 		}
 	}
 	return w
+}
+
+// notAllowed are the ids of the tool calls in a turn that waited for a yes
+// that did not come. A card names its action by the title only. It stands
+// below the step it asks about, so it belongs to the nearest one above that
+// has no card yet; a step that was asked about twice has two.
+func notAllowed(items []domain.Item) map[string]bool {
+	no := map[string]bool{}
+	steps := map[string][]string{} // by title
+	for _, it := range items {
+		switch it.Kind {
+		case domain.KindToolCall:
+			var d domain.ToolCallData
+			_ = json.Unmarshal(it.Data, &d)
+			steps[d.Title] = append(steps[d.Title], it.ID)
+		case domain.KindApproval:
+			var r domain.ApprovalRequest
+			_ = json.Unmarshal(it.Data, &r)
+			l := steps[r.Title]
+			if len(l) == 0 {
+				continue
+			}
+			step := l[len(l)-1]
+			for _, id := range slices.Backward(l) {
+				if _, asked := no[id]; !asked {
+					step = id
+					break
+				}
+			}
+			no[step] = r.State != domain.ApprovalAllowed
+		}
+	}
+	return no
 }
 
 func (w *workDone) add(it domain.Item, d domain.ToolCallData, waited bool) {
@@ -188,6 +215,9 @@ func (e *Engine) addContinuation(ctx context.Context, bot domain.Bot, in *input,
 func continuationText(c *continuation, w workDone) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Notice from Acorn: you already worked on the message below, but the work stopped before it was finished (%s). Go on where it stopped; do not start again from the beginning.\n", c.Why)
+	if w.unread {
+		b.WriteString("Acorn could not read all of what you did, so it is not known what already ran. Check that first, before you do anything that must not happen twice (a message, a payment, a post). When you cannot check it, ask the user.\n")
+	}
 	if n := len(w.lines); n > 0 {
 		b.WriteString("These actions already ran. Do not do them again:\n")
 		if n > maxWorkLines {
@@ -196,7 +226,7 @@ func continuationText(c *continuation, w workDone) string {
 		for _, l := range w.lines[max(0, n-maxWorkLines):] {
 			b.WriteString("- " + l + "\n")
 		}
-	} else if len(w.unclear) == 0 {
+	} else if len(w.unclear) == 0 && !w.unread {
 		b.WriteString("No action had run yet.\n")
 	}
 	if len(w.unclear) > 0 {

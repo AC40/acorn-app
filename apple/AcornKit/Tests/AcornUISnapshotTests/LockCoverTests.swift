@@ -20,17 +20,6 @@ struct LockCoverTests {
         return (cover, lock)
     }
 
-    /// Waits up to 5 seconds for the words to be there, or gone.
-    private func readable(_ word: String, until wanted: Bool, _ read: () async -> [String]) async -> Bool {
-        var found = !wanted
-        for _ in 0..<50 {
-            found = await read().contains { $0.contains(word) }
-            if found == wanted { break }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        return found
-    }
-
     #if os(iOS)
     private func window(_ scene: UIWindowScene, _ text: String) -> UIWindow {
         let label = UILabel(), page = UIViewController(), w = UIWindow(windowScene: scene)
@@ -53,19 +42,19 @@ struct LockCoverTests {
 
     @Test func aLockedPhoneHasNoMessagesToRead() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func reads(_ words: String) -> Bool { labels(scene).contains { $0.contains(words) } }
         let (cover, lock) = try await openLock()
         let chat = window(scene, "private words")
         defer { chat.isHidden = true }
-        #expect(await readable("private words", until: true) { labels(scene) })
+        try await until("the words are read") { reads("private words") }
         lock.lockNow()
-        #expect(await !readable("private words", until: false) { labels(scene) })
+        try await until("the words are gone") { !reads("private words") }
         // A window that opens while it is locked.
         let late = window(scene, "late words")
         defer { late.isHidden = true }
-        #expect(await !readable("late words", until: false) { labels(scene) })
+        try await until("the late words are gone") { !reads("late words") }
         await lock.unlock()
-        #expect(await readable("private words", until: true) { labels(scene) })
-        #expect(await readable("late words", until: true) { labels(scene) })
+        try await until("the words are back") { reads("private words") && reads("late words") }
         withExtendedLifetime(cover) {}
     }
     #else
@@ -105,7 +94,7 @@ struct LockCoverTests {
         NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: w)
         #expect(w.title == "Acorn" && shown(w) == locked)
         await lock.unlock()
-        for _ in 0..<50 where shown(w).count == 1 { try? await Task.sleep(for: .milliseconds(20)) }
+        try await until("the content is back") { shown(w).count > 1 }
         #expect(shown(w) == before + [bar])
         #expect(w.title == "new bot in the title" && bubble.contentView?.isHidden == false)
         withExtendedLifetime(cover) {}

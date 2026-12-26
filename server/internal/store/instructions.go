@@ -43,12 +43,8 @@ func (s *Store) AddInstructionVersion(ctx context.Context, botID, text string, b
 		if err == nil && cur == text {
 			return nil
 		}
-		var from any
-		if restoredFrom != nil {
-			from = *restoredFrom
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO instruction_versions (bot_id, version, text, author, author_id, author_name, restored_from, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, botID, last+1, text, by.Kind, by.ID, by.Name, from, ms(at)); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, botID, last+1, text, by.Kind, by.ID, by.Name, restoredFrom, ms(at)); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM instruction_versions WHERE bot_id = ? AND version <= ?`, botID, last+1-KeepInstructionVersions)
@@ -58,26 +54,9 @@ func (s *Store) AddInstructionVersion(ctx context.Context, botID, text string, b
 
 // InstructionVersions lists the versions of a bot's instructions, newest first.
 func (s *Store) InstructionVersions(ctx context.Context, botID string) ([]domain.InstructionVersion, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT version, text, author, author_id, author_name, restored_from, created_at
+	return list(ctx, s.db, func(row scanner) (v domain.InstructionVersion, err error) {
+		err = row.Scan(&v.Version, &v.Text, &v.Author.Kind, &v.Author.ID, &v.Author.Name, &v.RestoredFrom, asTime(&v.CreatedAt))
+		return v, err
+	}, `SELECT version, text, author, author_id, author_name, restored_from, created_at
 		FROM instruction_versions WHERE bot_id = ? ORDER BY version DESC`, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.InstructionVersion{}
-	for rows.Next() {
-		var v domain.InstructionVersion
-		var from sql.NullInt64
-		var at int64
-		if err := rows.Scan(&v.Version, &v.Text, &v.Author.Kind, &v.Author.ID, &v.Author.Name, &from, &at); err != nil {
-			return nil, err
-		}
-		if from.Valid {
-			n := int(from.Int64)
-			v.RestoredFrom = &n
-		}
-		v.CreatedAt = fromMs(at)
-		out = append(out, v)
-	}
-	return out, rows.Err()
 }

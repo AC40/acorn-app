@@ -7,7 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
+	"sync"
 
 	"acorn/internal/events"
 	"acorn/internal/store"
@@ -43,16 +46,29 @@ func (e *OffError) Hint() string { return "Turn it on in Settings › Overview."
 // ErrUnknown: there is no switch for this.
 var ErrUnknown = errors.New("there is no such feature")
 
-// Off lists what is turned off.
-func Off(ctx context.Context, st *store.Store) []string {
+func read(ctx context.Context, st *store.Store) ([]string, error) {
 	off := []string{}
-	if v, err := st.Setting(ctx, settingKey); err == nil && v != "" {
-		_ = json.Unmarshal([]byte(v), &off)
+	v, err := st.Setting(ctx, settingKey)
+	if err == nil && v != "" {
+		err = json.Unmarshal([]byte(v), &off)
+	}
+	if err != nil {
+		return []string{}, fmt.Errorf("read which features are turned off: %w", err)
+	}
+	return off, nil
+}
+
+// Off lists what is turned off. When that cannot be read, everything counts
+// as on.
+func Off(ctx context.Context, st *store.Store) []string {
+	off, err := read(ctx, st)
+	if err != nil && ctx.Err() == nil {
+		slog.Error("features", "error", err)
 	}
 	return off
 }
 
-// On reports whether a feature is there. What cannot be read counts as on.
+// On reports whether a feature is there.
 func On(ctx context.Context, st *store.Store, feature string) bool {
 	return !slices.Contains(Off(ctx, st), feature)
 }
@@ -70,6 +86,10 @@ type State struct {
 	Off []string `json:"off"`
 }
 
+// setting is held from the read to the write of the list: a change of one
+// feature must not take back a change of another.
+var setting sync.Mutex
+
 // Set turns features on or off (feature → on), and tells what really changed
 // to the clients and to changed.
 func Set(ctx context.Context, st *store.Store, bus events.Publisher, want map[string]bool, changed func(feature string, on bool)) (State, error) {
@@ -78,7 +98,13 @@ func Set(ctx context.Context, st *store.Store, bus events.Publisher, want map[st
 			return State{}, ErrUnknown
 		}
 	}
-	before, off := Off(ctx, st), []string{}
+	setting.Lock()
+	defer setting.Unlock()
+	before, err := read(ctx, st)
+	if err != nil {
+		return State{}, err // else all other features would be turned on
+	}
+	off := []string{}
 	for _, f := range All {
 		on, asked := want[f]
 		if !asked {

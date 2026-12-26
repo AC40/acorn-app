@@ -43,6 +43,9 @@ type SessionMessage struct {
 
 // child is one subagent. It handles what the agent sends for its session.
 // The fields are guarded by r.mu.
+//
+// Ended ones stay too: an agent can give an old subagent more work, and then
+// sends only what changed.
 type child struct {
 	r         *Runtime
 	agent     runtime.Subagent
@@ -74,7 +77,7 @@ func (r *Runtime) subagentUpdate(parent string, raw json.RawMessage) {
 		c.agent.Type = cut(strings.TrimSpace(*u.Description), 200)
 	}
 	if u.Capabilities != nil {
-		c.canCancel = len(u.Capabilities.Cancel) > 0 && string(u.Capabilities.Cancel) != "null"
+		c.canCancel = supported(u.Capabilities.Cancel)
 	}
 	if s := u.State; s != nil {
 		if s.State == "idle" {
@@ -189,8 +192,12 @@ func (c *child) OnUpdate(kind string, raw json.RawMessage) {
 		}
 		r := c.r
 		r.mu.Lock()
+		if r.suppress {
+			r.mu.Unlock()
+			return
+		}
 		r.mergeTool(f, kind == "tool_call")
-		tc, past := *r.tools[f.ToolCallID], c.past
+		tc, past := r.tools[f.ToolCallID].ToolCall, c.past
 		changed := c.step(tc)
 		ev := c.event()
 		r.mu.Unlock()
@@ -254,20 +261,19 @@ func (r *Runtime) CanStop(tc runtime.ToolCall) bool {
 // command has its processes ended (the protocol has no request for that).
 func (r *Runtime) StopWork(ctx context.Context, id string) error {
 	r.mu.Lock()
-	c := r.children[id]
-	var tc runtime.ToolCall
+	kid := r.children[id]
+	var c call
 	if t := r.tools[id]; t != nil {
-		tc = *t
+		c = *t
 	}
-	started, term := r.started[id], r.termOf[id]
 	running := r.turn != nil && !r.turn.hidden
 	r.mu.Unlock()
 	if !running || r.agent == nil {
 		return runtime.ErrNotRunning
 	}
-	if c != nil {
+	if kid != nil {
 		r.mu.Lock()
-		state, can, name := c.agent.State, c.canCancel, c.agent.Name
+		state, can, name := kid.agent.State, kid.canCancel, kid.agent.Name
 		r.mu.Unlock()
 		if state != runtime.SubagentRunning {
 			return runtime.ErrNotRunning
@@ -281,19 +287,19 @@ func (r *Runtime) StopWork(ctx context.Context, id string) error {
 		r.tellStopped(ctx, "subagent", name)
 		return nil
 	}
-	if tc.ID == "" || tc.Status == "completed" || tc.Status == "failed" {
+	if c.ID == "" || c.finished() {
 		return runtime.ErrNotRunning
 	}
-	if tc.Kind != "execute" {
+	if c.Kind != "execute" {
 		return runtime.ErrUnsupported
 	}
-	command := commandOf(tc)
+	command := commandOf(c.ToolCall)
 	// First the note, then the end: the model reads the note with the result.
-	if term != "" {
+	if c.terminal != "" {
 		r.tellStopped(ctx, "command", command)
-		return r.terms.Kill(term)
+		return r.terms.Kill(c.terminal)
 	}
-	p, err := findCommand(r.agent.cmd.Process.Pid, command, started)
+	p, err := findCommand(r.agent.cmd.Process.Pid, command, c.started)
 	if err != nil {
 		return err
 	}

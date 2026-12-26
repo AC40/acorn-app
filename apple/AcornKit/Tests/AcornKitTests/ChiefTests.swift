@@ -59,7 +59,7 @@ import Testing
 
     @Test func learnedLately() throws {
         let l = try AcornJSON.decoder.decode([Learned].self, from: Data(#"[{"id":"m","botId":"b","kind":"fact","content":"Kita ends at 14:00","pinned":false,"source":"outside","saidBy":"Anna Berg","past":"until 3 Mar 2030: Kita ends at 16:00","createdAt":"2030-03-01T09:00:00Z","updatedAt":"2030-03-13T09:00:00Z","change":"changed","instead":{"id":"o","botId":"b","kind":"fact","content":"Kita ends at 15:00","pinned":false,"source":"user","createdAt":"2030-03-01T09:00:00Z","updatedAt":"2030-03-01T09:00:00Z"}},{"id":"n","botId":null,"kind":"core","content":"x","pinned":false,"source":"bot","createdAt":"2030-03-01T09:00:00Z","updatedAt":"2030-03-01T09:00:00Z","change":"new"}]"#.utf8))
-        #expect(l[0].changed && l[0].memory.saidBy == "Anna Berg" && l[0].before == ["Kita ends at 15:00", "until 3 Mar 2030: Kita ends at 16:00"])
+        #expect(l[0].changed && l[0].memory.saidBy == "Anna Berg" && l[0].before == [.memory("Kita ends at 15:00"), .past("until 3 Mar 2030: Kita ends at 16:00")])
         #expect(!l[1].changed && l[1].before.isEmpty)
         #expect(ForgetInput.words(" 5093 \n\nZoë\nzoë") == ["5093", "Zoë"])
     }

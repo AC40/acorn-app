@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,96 +55,111 @@ func (r Result) failedSummary() string {
 var safeguard = regexp.MustCompile(`(?i)(declined this request|\(cyber\)|cyber[- ]?(safeguard|security policy)|violat\w* (our|the) usage polic|unable to assist with (this|that) request|falling back to|fell back to)`)
 
 // runOne runs a task on a brain and never panics.
-func (h *Harness) runOne(parent context.Context, t *Task, b BrainSpec, rep int) (res Result) {
-	timeout := t.Timeout
+func (h *Harness) runOne(parent context.Context, j job) Result {
+	timeout := j.t.Timeout
 	if timeout <= 0 {
 		timeout = 12 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	r := &Run{h: h, ctx: ctx, Task: t, Brain: b, Tag: letters(randHex(2))}
+	r := &Run{h: h, ctx: ctx, Task: j.t, Brain: j.b, Tag: letters(randHex(2))}
+	defer r.cleanUp()
 	start := time.Now()
-	func() {
-		defer func() {
-			if p := recover(); p != nil {
-				if a, ok := p.(abort); ok {
-					r.Aborted = a.msg
-					return
-				}
-				r.Aborted = fmt.Sprint("harness error: ", p)
-			}
-		}()
-		t.Fn(r)
-	}()
+	r.guard("", func() { j.t.Fn(r) })
 	// The checks and the transcript must still work when the run's time is up.
 	r.ctx = context.WithoutCancel(parent)
-	func() {
-		defer func() {
-			if p := recover(); p != nil && r.Aborted == "" {
-				r.Aborted = fmt.Sprint("after the task: ", p)
-			}
-		}()
-		r.finish()
-	}()
+	r.guard("after the task: ", r.finish)
 
-	res = Result{Task: t.ID, Area: t.Area, Title: t.Title, Brain: b.Key, Rep: rep, Checks: r.Checks, Notes: r.Notes,
+	r.mu.Lock() // the answer to a late card can still add a note
+	res := Result{Task: j.t.ID, Area: j.t.Area, Title: j.t.Title, Brain: j.b.Key, Rep: j.rep, Checks: r.Checks, Notes: r.Notes,
 		Aborted: r.Aborted, Seconds: time.Since(start).Seconds()}
-	res.Pass = r.Aborted == "" && len(r.Checks) > 0
-	for _, c := range r.Checks {
+	r.mu.Unlock()
+	res.Pass = res.Aborted == "" && len(res.Checks) > 0
+	for _, c := range res.Checks {
 		res.Pass = res.Pass && c.OK
 	}
-
-	name := fmt.Sprintf("%s.%s", t.ID, b.Key)
-	if rep > 1 {
-		name += fmt.Sprintf(".%d", rep)
+	name := j.t.ID + "." + j.b.Key
+	if j.rep > 1 {
+		name += fmt.Sprintf(".%d", j.rep)
 	}
 	res.Transcript = filepath.Join("transcripts", name+".md")
-	var doc strings.Builder
-	fmt.Fprintf(&doc, "# %s on %s\n\n%s\n\nResult: %s in %.0f s\n\n", t.ID, b.Label, t.Title, map[bool]string{true: "PASS", false: "FAIL"}[res.Pass], res.Seconds)
-	if r.Aborted != "" {
-		fmt.Fprintf(&doc, "Aborted: %s\n\n", r.Aborted)
+	if err := r.writeTranscript(&res); err != nil {
+		res.Flags = append(res.Flags, "no transcript: "+err.Error())
 	}
-	for _, c := range r.Checks {
+	return res
+}
+
+// guard runs a step of a run. A step ends early with a panic: an abort is an
+// expected end, all else a fault of this program. The first reason counts.
+func (r *Run) guard(when string, step func()) {
+	defer func() {
+		p := recover()
+		if p == nil || r.Aborted != "" {
+			return
+		}
+		if a, ok := p.(abort); ok {
+			r.Aborted = when + a.msg
+		} else {
+			r.Aborted = when + fmt.Sprint("harness error: ", p)
+		}
+	}()
+	step()
+}
+
+// writeTranscript writes down what the run left in the threads of its bots,
+// and adds the numbers of their turns to the result.
+func (r *Run) writeTranscript(res *Result) error {
+	var doc strings.Builder
+	fmt.Fprintf(&doc, "# %s on %s\n\n%s\n\nResult: %s in %.0f s\n\n", res.Task, r.Brain.Label, res.Title, map[bool]string{true: "PASS", false: "FAIL"}[res.Pass], res.Seconds)
+	if res.Aborted != "" {
+		fmt.Fprintf(&doc, "Aborted: %s\n\n", res.Aborted)
+	}
+	for _, c := range res.Checks {
 		fmt.Fprintf(&doc, "- %s %s", map[bool]string{true: "ok  ", false: "FAIL"}[c.OK], c.Name)
 		if c.Detail != "" && !c.OK {
 			fmt.Fprintf(&doc, ": %s", c.Detail)
 		}
 		doc.WriteString("\n")
 	}
-	for _, n := range r.Notes {
+	for _, n := range res.Notes {
 		fmt.Fprintf(&doc, "- note: %s\n", n)
 	}
 	for _, bot := range r.bots {
-		items, err := h.Client.Items(r.ctx, bot.ThreadID)
+		fmt.Fprintf(&doc, "\n## Thread of %s (@%s)\n\n", bot.Name, bot.Handle)
+		items, err := r.h.Client.Items(r.ctx, bot.ThreadID)
 		if err != nil {
+			fmt.Fprintf(&doc, "It could not be read: %v\n", err)
 			continue
 		}
-		fmt.Fprintf(&doc, "\n## Thread of %s (@%s)\n\n", bot.Name, bot.Handle)
 		for _, it := range items {
 			doc.WriteString(renderItem(it))
-			h.account(&res, it)
+			res.account(it)
 		}
 	}
-	_ = os.MkdirAll(filepath.Join(h.OutDir, "transcripts"), 0o755)
-	_ = os.WriteFile(filepath.Join(h.OutDir, res.Transcript), []byte(doc.String()), 0o644)
+	file := filepath.Join(r.h.OutDir, res.Transcript)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(file, []byte(doc.String()), 0o644)
+}
 
-	// Clean up: stop what still runs, then remove the bots.
+// cleanUp stops what still runs and removes the bots.
+func (r *Run) cleanUp() {
 	for _, bot := range r.bots {
-		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		_ = h.Client.Do(c, "POST", "/api/threads/"+bot.ThreadID+"/cancel", nil, nil)
-		if !h.Keep {
-			_ = h.Client.Do(c, "DELETE", "/api/bots/"+bot.ID, nil, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_ = r.h.Client.Do(ctx, "POST", "/api/threads/"+bot.ThreadID+"/cancel", nil, nil)
+		if !r.h.Keep {
+			_ = r.h.Client.Do(ctx, "DELETE", "/api/bots/"+bot.ID, nil, nil)
 		}
 		cancel()
-		h.mu.Lock()
-		delete(h.byBot, bot.ID)
-		h.mu.Unlock()
+		r.h.mu.Lock()
+		delete(r.h.byBot, bot.ID)
+		r.h.mu.Unlock()
 	}
-	return res
 }
 
 // account adds an item's numbers and flags to a result.
-func (h *Harness) account(res *Result, it domain.Item) {
+func (res *Result) account(it domain.Item) {
 	text := domain.Deref(it.Text)
 	switch it.Kind {
 	case domain.KindTurnSummary:
@@ -154,22 +172,22 @@ func (h *Harness) account(res *Result, it domain.Item) {
 			res.OutputTokens += int64(d.Usage.OutputTokens)
 		}
 	case domain.KindError:
-		res.Flags = append(res.Flags, "error item: "+clip(oneLine(text), 200))
+		res.Flags = append(res.Flags, "error item: "+oneLine(text, 200))
 	case domain.KindSystem:
 		var d domain.SystemData
 		_ = json.Unmarshal(it.Data, &d)
 		if d.Level != "info" || safeguard.MatchString(text) {
-			res.Flags = append(res.Flags, "system "+d.Level+": "+clip(oneLine(text), 200))
+			res.Flags = append(res.Flags, "system "+d.Level+": "+oneLine(text, 200))
 		}
 	case domain.KindAssistantMessage, domain.KindThinking:
 		if m := safeguard.FindString(text); m != "" {
-			res.Flags = append(res.Flags, "safeguard wording in "+it.Kind+": "+clip(oneLine(text), 200))
+			res.Flags = append(res.Flags, "safeguard wording in "+string(it.Kind)+": "+oneLine(text, 200))
 		}
 	case domain.KindToolCall:
 		var d domain.ToolCallData
 		_ = json.Unmarshal(it.Data, &d)
 		if m := safeguard.FindString(domain.Deref(d.Output)); m != "" {
-			res.Flags = append(res.Flags, "safeguard wording in tool output: "+clip(oneLine(domain.Deref(d.Output)), 200))
+			res.Flags = append(res.Flags, "safeguard wording in tool output: "+oneLine(domain.Deref(d.Output), 200))
 		}
 	}
 }
@@ -185,9 +203,9 @@ func renderItem(it domain.Item) string {
 		if s := domain.Deref(d.Server); s != "" {
 			name = s + "." + name
 		}
-		fmt.Fprintf(&b, "**tool** `%s` [%s, %s] %s\n", name, d.Kind, d.Status, clip(oneLine(d.Title), 300))
+		fmt.Fprintf(&b, "**tool** `%s` [%s, %s] %s\n", name, d.Kind, d.Status, oneLine(d.Title, 300))
 		if len(d.Input) > 0 {
-			fmt.Fprintf(&b, "  input: `%s`\n", clip(oneLine(string(d.Input)), 1200))
+			fmt.Fprintf(&b, "  input: `%s`\n", oneLine(string(d.Input), 1200))
 		}
 		if o := domain.Deref(d.Output); o != "" {
 			fmt.Fprintf(&b, "  output: %s\n", clip(strings.ReplaceAll(o, "\n", "\n    "), 2500))
@@ -197,13 +215,13 @@ func renderItem(it domain.Item) string {
 	case domain.KindApproval:
 		var a domain.ApprovalRequest
 		_ = json.Unmarshal(it.Data, &a)
-		fmt.Fprintf(&b, "**approval** [%s, %s] %s | %s", a.Kind, a.State, a.Title, clip(oneLine(domain.Deref(a.Preview)), 300))
+		fmt.Fprintf(&b, "**approval** [%s, %s] %s | %s", a.Kind, a.State, a.Title, oneLine(domain.Deref(a.Preview), 300))
 		if a.Answer != nil && *a.Answer != "" {
 			fmt.Fprintf(&b, " | answer: %s", *a.Answer)
 		}
 		b.WriteString("\n")
 	case domain.KindThinking:
-		fmt.Fprintf(&b, "_thinking_ %s\n", clip(oneLine(text), 400))
+		fmt.Fprintf(&b, "_thinking_ %s\n", oneLine(text, 400))
 	default:
 		who := it.Author.Type
 		if it.Author.Name != nil {
@@ -219,92 +237,91 @@ func renderItem(it domain.Item) string {
 	return b.String()
 }
 
-func writeResults(h *Harness, results []Result) error {
+func writeResults(dir string, results []Result) error {
 	b, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(h.OutDir, "results.json"), b, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "results.json"), b, 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(h.OutDir, "summary.md"), []byte(summaryText(h, results)), 0o644)
+	return os.WriteFile(filepath.Join(dir, "summary.md"), []byte(summaryText(results)), 0o644)
 }
 
+// tally counts passed runs. The zero value has no runs.
 type tally struct{ pass, total int }
 
 func (t tally) String() string { return fmt.Sprintf("%d/%d", t.pass, t.total) }
 
-func summaryText(h *Harness, results []Result) string {
-	var b strings.Builder
-	brains := []string{}
+// cell is what a pair of names in a table stands for: a task or an area, and
+// a brain.
+type cell struct{ row, brain string }
+
+// count adds up the runs of each cell; row says in which row a run belongs.
+func count(results []Result, row func(Result) string) map[cell]tally {
+	out := map[cell]tally{}
+	for _, r := range results {
+		k := cell{row(r), r.Brain}
+		t := out[k]
+		t.total++
+		if r.Pass {
+			t.pass++
+		}
+		out[k] = t
+	}
+	return out
+}
+
+// brainsOf returns the brains of the results, sorted.
+func brainsOf(results []Result) []string {
 	seen := map[string]bool{}
 	for _, r := range results {
-		if !seen[r.Brain] {
-			seen[r.Brain] = true
-			brains = append(brains, r.Brain)
-		}
+		seen[r.Brain] = true
 	}
-	total := map[string]*tally{}
-	area := map[string]map[string]*tally{}
-	for _, r := range results {
-		if total[r.Brain] == nil {
-			total[r.Brain] = &tally{}
-			area[r.Brain] = map[string]*tally{}
-		}
-		if area[r.Brain][r.Area] == nil {
-			area[r.Brain][r.Area] = &tally{}
-		}
-		total[r.Brain].total++
-		area[r.Brain][r.Area].total++
-		if r.Pass {
-			total[r.Brain].pass++
-			area[r.Brain][r.Area].pass++
-		}
-	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+func summaryText(results []Result) string {
+	var b strings.Builder
+	brains := brainsOf(results)
 	b.WriteString("| Area |")
 	for _, br := range brains {
 		b.WriteString(" " + br + " |")
 	}
 	b.WriteString("\n|---|" + strings.Repeat("---|", len(brains)) + "\n")
+	areas := count(results, func(r Result) string { return r.Area })
 	for _, a := range areaOrder {
-		row := "| " + a + " |"
-		any := false
+		row, ran := "| "+a+" |", false
 		for _, br := range brains {
-			if t := area[br][a]; t != nil {
+			if t := areas[cell{a, br}]; t.total > 0 {
 				row += " " + t.String() + " |"
-				any = true
+				ran = true
 			} else {
 				row += " |"
 			}
 		}
-		if any {
+		if ran {
 			b.WriteString(row + "\n")
 		}
 	}
+	all := count(results, func(Result) string { return "" })
 	b.WriteString("| **all** |")
 	for _, br := range brains {
-		b.WriteString(" **" + total[br].String() + "** |")
+		b.WriteString(" **" + all[cell{"", br}].String() + "** |")
 	}
 	b.WriteString("\n\nFailed:\n")
-	fails := 0
+	fails, flags := "", ""
 	for _, r := range results {
 		if !r.Pass {
-			fails++
-			fmt.Fprintf(&b, "- %s on %s: %s\n", r.Task, r.Brain, r.failedSummary())
+			fails += fmt.Sprintf("- %s on %s: %s\n", r.Task, r.Brain, r.failedSummary())
 		}
-	}
-	if fails == 0 {
-		b.WriteString("- none\n")
-	}
-	flags := 0
-	for _, r := range results {
 		for _, f := range r.Flags {
-			if flags == 0 {
-				b.WriteString("\nFlags (refusals, safeguards, errors):\n")
-			}
-			flags++
-			fmt.Fprintf(&b, "- %s on %s: %s\n", r.Task, r.Brain, f)
+			flags += fmt.Sprintf("- %s on %s: %s\n", r.Task, r.Brain, f)
 		}
+	}
+	b.WriteString(cmp.Or(fails, "- none\n"))
+	if flags != "" {
+		b.WriteString("\nFlags (refusals, safeguards, errors):\n" + flags)
 	}
 	return b.String()
 }
@@ -318,7 +335,6 @@ func loadResults(path string) ([]Result, error) {
 	return rs, json.Unmarshal(b, &rs)
 }
 
-// printCompare prints a before/after table per task and brain.
 // loadMerged reads one side of a comparison: one results file, or several
 // joined with "+". A later file replaces the runs of the same task and
 // brain from the files before it (a re-run of a few tasks).
@@ -344,81 +360,51 @@ func loadMerged(spec string) ([]Result, error) {
 	return out, nil
 }
 
-func printCompare(before, after string) error {
-	a, err := loadMerged(before)
-	if err != nil {
-		return err
-	}
-	b, err := loadMerged(after)
-	if err != nil {
-		return err
-	}
-	type cell struct{ pass, total int }
-	index := func(rs []Result) (map[string]*cell, []string) {
-		m := map[string]*cell{}
-		brains := map[string]bool{}
-		for _, r := range rs {
-			k := r.Task + "|" + r.Brain
-			if m[k] == nil {
-				m[k] = &cell{}
-			}
-			m[k].total++
-			if r.Pass {
-				m[k].pass++
-			}
-			brains[r.Brain] = true
-		}
-		return m, sortedKeys(brains)
-	}
-	ma, ba := index(a)
-	mb, bb := index(b)
-	brains := ba
-	if len(bb) > len(ba) {
-		brains = bb
-	}
-	show := func(c *cell) string {
-		if c == nil {
+// compareText is a before/after table per task and brain.
+func compareText(before, after []Result) string {
+	task := func(r Result) string { return r.Task }
+	a, b := count(before, task), count(after, task)
+	brains := brainsOf(slices.Concat(before, after))
+	show := func(t tally) string {
+		switch {
+		case t.total == 0:
 			return "–"
+		case t.total > 1:
+			return t.String()
+		case t.pass == 1:
+			return "pass"
 		}
-		if c.total == 1 {
-			return map[bool]string{true: "pass", false: "FAIL"}[c.pass == 1]
-		}
-		return fmt.Sprintf("%d/%d", c.pass, c.total)
+		return "FAIL"
 	}
-	fmt.Print("| Task |")
+	var out strings.Builder
+	out.WriteString("| Task |")
 	for _, br := range brains {
-		fmt.Printf(" %s before | %s after |", br, br)
+		fmt.Fprintf(&out, " %s before | %s after |", br, br)
 	}
-	fmt.Print("\n|---|" + strings.Repeat("---|---|", len(brains)) + "\n")
-	sum := map[string]*[4]int{}
+	out.WriteString("\n|---|" + strings.Repeat("---|---|", len(brains)) + "\n")
 	for _, t := range Tasks {
-		row := "| " + t.ID + " |"
-		any := false
+		row, ran := "| "+t.ID+" |", false
 		for _, br := range brains {
-			ca, cb := ma[t.ID+"|"+br], mb[t.ID+"|"+br]
-			any = any || ca != nil || cb != nil
-			row += " " + show(ca) + " | " + show(cb) + " |"
-			if sum[br] == nil {
-				sum[br] = &[4]int{}
-			}
-			if ca != nil {
-				sum[br][0] += ca.pass
-				sum[br][1] += ca.total
-			}
-			if cb != nil {
-				sum[br][2] += cb.pass
-				sum[br][3] += cb.total
-			}
+			was, is := a[cell{t.ID, br}], b[cell{t.ID, br}]
+			ran = ran || was.total+is.total > 0
+			row += " " + show(was) + " | " + show(is) + " |"
 		}
-		if any {
-			fmt.Println(row)
+		if ran {
+			out.WriteString(row + "\n")
 		}
 	}
-	fmt.Print("| **all** |")
+	// A task that left the suite has no row, so it is not in the sum.
+	inSuite := func(r Result) string {
+		if taskIndex(r.Task) < 0 {
+			return "gone"
+		}
+		return ""
+	}
+	a, b = count(before, inSuite), count(after, inSuite)
+	out.WriteString("| **all** |")
 	for _, br := range brains {
-		s := sum[br]
-		fmt.Printf(" **%d/%d** | **%d/%d** |", s[0], s[1], s[2], s[3])
+		fmt.Fprintf(&out, " **%s** | **%s** |", a[cell{"", br}], b[cell{"", br}])
 	}
-	fmt.Println()
-	return nil
+	out.WriteString("\n")
+	return out.String()
 }

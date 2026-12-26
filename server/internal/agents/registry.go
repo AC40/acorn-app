@@ -7,56 +7,58 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
-// DefaultRegistryURL is the public ACP registry.
-const DefaultRegistryURL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
+// defaultRegistryURL is the public ACP registry.
+const defaultRegistryURL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 
 //go:embed registry_snapshot.json
 var registrySnapshot []byte
 
-// Featured is the order of featured agents in the catalog.
-var Featured = []string{
+// featured is the order of featured agents in the catalog.
+var featured = []string{
 	"claude-acp", "codex-acp", "gemini", "github-copilot-cli", "cursor",
 	"opencode", "grok-build", "goose", "qwen-code", "kimi-code", "kimi",
 }
 
-// Registry is the registry document.
-type Registry struct {
+// registry is the registry document.
+type registry struct {
 	Version string          `json:"version"`
-	Agents  []RegistryAgent `json:"agents"`
+	Agents  []registryAgent `json:"agents"`
 }
 
-// RegistryAgent is one agent in the registry.
-type RegistryAgent struct {
+// registryAgent is one agent in the registry.
+type registryAgent struct {
 	ID           string       `json:"id"`
 	Name         string       `json:"name"`
 	Version      string       `json:"version"`
 	Description  string       `json:"description"`
-	Repository   string       `json:"repository,omitempty"`
-	Website      string       `json:"website,omitempty"`
 	Icon         string       `json:"icon,omitempty"`
-	Distribution Distribution `json:"distribution"`
+	Distribution distribution `json:"distribution"`
 }
 
-// Distribution lists the ways to install an agent.
-type Distribution struct {
-	Binary map[string]BinaryTarget `json:"binary,omitempty"`
-	Npx    *PackageDist            `json:"npx,omitempty"`
-	Uvx    *PackageDist            `json:"uvx,omitempty"`
+// distribution lists the ways to install an agent.
+type distribution struct {
+	Binary map[string]binaryTarget `json:"binary,omitempty"`
+	Npx    *packageDist            `json:"npx,omitempty"`
+	Uvx    *packageDist            `json:"uvx,omitempty"`
 }
 
-// BinaryTarget is a downloadable archive for one platform.
-type BinaryTarget struct {
+// binaryTarget is a downloadable archive for one platform.
+type binaryTarget struct {
 	Archive string            `json:"archive"`
 	Cmd     string            `json:"cmd"`
 	Args    []string          `json:"args,omitempty"`
@@ -64,15 +66,15 @@ type BinaryTarget struct {
 	Sha256  string            `json:"sha256,omitempty"`
 }
 
-// PackageDist is an npm (npx) or PyPI (uvx) package.
-type PackageDist struct {
+// packageDist is an npm (npx) or PyPI (uvx) package.
+type packageDist struct {
 	Package string            `json:"package"`
 	Args    []string          `json:"args,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
 }
 
-// PlatformKeys returns registry platform keys for this machine, best first.
-func PlatformKeys() []string {
+// platformKeys returns registry platform keys for this machine, best first.
+func platformKeys() []string {
 	osName := runtime.GOOS
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 	if arch == "" {
@@ -93,19 +95,19 @@ func isMusl() bool {
 	return len(m) > 0
 }
 
-// BinaryFor returns the binary target for this machine.
-func (a RegistryAgent) BinaryFor() (BinaryTarget, bool) {
-	for _, k := range PlatformKeys() {
+// binaryFor returns the binary target for this machine.
+func (a registryAgent) binaryFor() (binaryTarget, bool) {
+	for _, k := range platformKeys() {
 		if t, ok := a.Distribution.Binary[k]; ok {
 			return t, true
 		}
 	}
-	return BinaryTarget{}, false
+	return binaryTarget{}, false
 }
 
-// ParseRegistry decodes a registry document.
-func ParseRegistry(b []byte) (*Registry, error) {
-	var r Registry
+// parseRegistry decodes a registry document.
+func parseRegistry(b []byte) (*registry, error) {
+	var r registry
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
@@ -115,50 +117,93 @@ func ParseRegistry(b []byte) (*Registry, error) {
 	return &r, nil
 }
 
-// SnapshotRegistry is the registry embedded at build time.
-func SnapshotRegistry() *Registry {
-	r, err := ParseRegistry(registrySnapshot)
+// snapshotRegistry is the registry embedded at build time.
+func snapshotRegistry() *registry {
+	r, err := parseRegistry(registrySnapshot)
 	if err != nil {
 		panic("agents: bad embedded registry: " + err.Error())
 	}
 	return r
 }
 
-// registryCache fetches the registry and caches it on disk.
+// registryTTL is how old the list may get before it is loaded again.
+const registryTTL = 6 * time.Hour
+
+// registryCache keeps the registry in memory and on disk.
 type registryCache struct {
-	url    string
+	url    string // "" for a server that works without the registry
 	path   string
-	ttl    time.Duration
 	client *http.Client
+	// background runs what outlives the call that needs it.
+	background func(func(context.Context))
+
+	mu      sync.Mutex
+	list    *registry // nil until the first get
+	at      time.Time
+	loading bool
 }
 
-// load returns the registry: fresh cache, else network, else stale cache,
-// else the embedded snapshot.
-func (c *registryCache) load(ctx context.Context, force bool) (*Registry, string) {
+// get returns the list. When it is too old, it is returned all the same, and a
+// new one is loaded beside: the apps do not wait for a server on the internet.
+func (c *registryCache) get(ctx context.Context) *registry {
+	c.mu.Lock()
+	if c.list == nil {
+		c.readFile()
+	}
+	if c.list == nil && c.url != "" {
+		c.mu.Unlock()
+		// The list is for everybody, also when this caller goes away.
+		_ = c.refresh(context.WithoutCancel(ctx))
+		c.mu.Lock()
+	}
+	defer c.mu.Unlock()
+	if c.list == nil {
+		c.list = snapshotRegistry()
+	}
+	if c.url != "" && time.Since(c.at) >= registryTTL && !c.loading {
+		c.loading = true
+		c.background(func(ctx context.Context) { _ = c.refresh(ctx) })
+	}
+	return c.list
+}
+
+// readFile takes the list from the file, however old.
+func (c *registryCache) readFile() {
 	st, err := os.Stat(c.path)
-	if err == nil && !force && time.Since(st.ModTime()) < c.ttl {
-		if b, err := os.ReadFile(c.path); err == nil {
-			if r, err := ParseRegistry(b); err == nil {
-				return r, "cache"
-			}
-		}
+	if err != nil {
+		return
 	}
-	if c.url != "" {
-		if r, b, err := c.fetch(ctx); err == nil {
-			_ = os.MkdirAll(filepath.Dir(c.path), 0o755)
-			_ = os.WriteFile(c.path, b, 0o644)
-			return r, "network"
-		}
+	b, err := os.ReadFile(c.path)
+	if err != nil {
+		return
 	}
-	if b, err := os.ReadFile(c.path); err == nil {
-		if r, err := ParseRegistry(b); err == nil {
-			return r, "stale-cache"
-		}
+	if r, err := parseRegistry(b); err == nil {
+		c.list, c.at = r, st.ModTime()
 	}
-	return SnapshotRegistry(), "snapshot"
 }
 
-func (c *registryCache) fetch(ctx context.Context) (*Registry, []byte, error) {
+// refresh loads the list from the registry. When that fails, the one that is
+// there stays, and the next try by itself comes after registryTTL.
+func (c *registryCache) refresh(ctx context.Context) error {
+	r, b, err := c.fetch(ctx)
+	if err != nil {
+		slog.Warn("agents: load the registry", "url", c.url, "err", err)
+	} else if werr := os.WriteFile(c.path, b, 0o644); werr != nil {
+		slog.Warn("agents: keep the registry", "err", werr)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r != nil {
+		c.list = r
+	}
+	c.at, c.loading = time.Now(), false
+	return err
+}
+
+func (c *registryCache) fetch(ctx context.Context) (*registry, []byte, error) {
+	if c.url == "" {
+		return nil, nil, errors.New("this server works without the registry")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.url, nil)
@@ -178,17 +223,17 @@ func (c *registryCache) fetch(ctx context.Context) (*Registry, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	r, err := ParseRegistry(b)
+	r, err := parseRegistry(b)
 	if err != nil {
 		return nil, nil, err
 	}
 	return r, b, nil
 }
 
-// sortAgents orders featured agents first (in Featured order), then by name.
-func sortAgents(list []RegistryAgent) {
+// sortAgents orders featured agents first (in featured order), then by name.
+func sortAgents(list []registryAgent) {
 	rank := map[string]int{}
-	for i, id := range Featured {
+	for i, id := range featured {
 		rank[id] = i + 1
 	}
 	sort.SliceStable(list, func(i, j int) bool {
@@ -206,10 +251,5 @@ func sortAgents(list []RegistryAgent) {
 }
 
 func isFeatured(id string) bool {
-	for _, f := range Featured {
-		if f == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(featured, id)
 }

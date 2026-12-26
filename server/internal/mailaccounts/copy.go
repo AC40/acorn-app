@@ -16,7 +16,8 @@ import (
 	"time"
 	"unicode"
 
-	_ "modernc.org/sqlite" // driver "sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"acorn/internal/mailbox"
 )
@@ -25,9 +26,9 @@ import (
 // left out of backups: everything in it can be fetched again.
 const Folder = "mail-copy"
 
-// copySchema is the number of the layout. The copy of another layout is
-// thrown away and fetched again; there is no migration.
-const copySchema = 2
+// copySchema is the number of the layout. A copy of the layout before it gets
+// the new column; any other is thrown away and fetched again.
+const copySchema = 3
 
 const copyTables = `
 CREATE TABLE mails (
@@ -48,7 +49,8 @@ CREATE TABLE mails (
 	cut         INTEGER NOT NULL,
 	files       TEXT NOT NULL,
 	hold        INTEGER NOT NULL DEFAULT 0,
-	forged      INTEGER NOT NULL DEFAULT 0
+	forged      INTEGER NOT NULL DEFAULT 0,
+	bcc         TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX mails_account ON mails(account, at);
 CREATE INDEX mails_message ON mails(message_id);
@@ -81,7 +83,7 @@ CREATE TABLE accounts (id TEXT PRIMARY KEY, complete INTEGER NOT NULL DEFAULT 0,
 CREATE VIRTUAL TABLE mails_fts USING fts5(subject, people, text, files, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');
 `
 
-// store is the local copy of mail.
+// mailCopy is the local copy of mail.
 type mailCopy struct{ db *sql.DB }
 
 func openCopy(ctx context.Context, dataDir string) (*mailCopy, error) {
@@ -91,22 +93,33 @@ func openCopy(ctx context.Context, dataDir string) (*mailCopy, error) {
 	}
 	_ = os.Chmod(dir, 0o700)
 	path := filepath.Join(dir, "mail.db")
-	for try := range 2 {
-		c, err := openCopyAt(ctx, path)
-		if err == nil {
-			return c, nil
-		}
-		if try > 0 {
+	c, err := openCopyAt(ctx, path)
+	if err == nil || !useless(err) {
+		return c, err
+	}
+	for _, end := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(path + end); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		// Another layout, or a broken file: it is only a copy.
-		for _, end := range []string{"", "-wal", "-shm"} {
-			if err := os.Remove(path + end); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
+	}
+	return openCopyAt(ctx, path)
+}
+
+var errOtherLayout = errors.New("the copy of mail has another layout")
+
+// useless reports a file that can only be made anew. A full disk or a stop in
+// the middle says nothing about the file. SQLITE_ERROR means that the tables
+// are not those of the layout: 0.3.0 left some of them without a number when
+// it was stopped while it made them.
+func useless(err error) bool {
+	var e *sqlite.Error
+	if errors.As(err, &e) {
+		switch e.Code() & 0xff { // the rest names the kind
+		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_ERROR:
+			return true
 		}
 	}
-	return nil, nil
+	return errors.Is(err, errOtherLayout)
 }
 
 func openCopyAt(ctx context.Context, path string) (*mailCopy, error) {
@@ -125,16 +138,23 @@ func openCopyAt(ctx context.Context, path string) (*mailCopy, error) {
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
 		return fail(err)
 	}
-	if v == 0 {
-		if _, err := db.ExecContext(ctx, copyTables+fmt.Sprintf("PRAGMA user_version = %d;", copySchema)); err != nil {
+	switch v {
+	case copySchema:
+	case 0:
+		if _, err := db.ExecContext(ctx, fmt.Sprintf("BEGIN; %s PRAGMA user_version = %d; COMMIT;", copyTables, copySchema)); err != nil {
 			return fail(err)
 		}
-	} else if v == 1 {
-		if _, err := db.ExecContext(ctx, "BEGIN; ALTER TABLE mails ADD COLUMN forged INTEGER NOT NULL DEFAULT 0; PRAGMA user_version = 2; COMMIT;"); err != nil {
+	case 2:
+		// Drafts are the mails that can have Bcc: those are read once more.
+		if _, err := db.ExecContext(ctx, fmt.Sprintf(`BEGIN;
+			ALTER TABLE mails ADD COLUMN bcc TEXT NOT NULL DEFAULT '[]';
+			DELETE FROM places WHERE EXISTS (SELECT 1 FROM folders f WHERE f.account = places.account AND f.name = places.folder AND f.role = 'drafts');
+			UPDATE folders SET validity = 0, uid_next = 0, messages = 0 WHERE role = 'drafts';
+			PRAGMA user_version = %d; COMMIT;`, copySchema)); err != nil {
 			return fail(err)
 		}
-	} else if v != copySchema {
-		return fail(fmt.Errorf("mail copy of layout %d", v))
+	default:
+		return fail(fmt.Errorf("%w: %d", errOtherLayout, v))
 	}
 	_ = os.Chmod(path, 0o600)
 	return &mailCopy{db}, nil
@@ -226,15 +246,32 @@ func (c *mailCopy) setFolders(ctx context.Context, account string, list []mailbo
 }
 
 func (c *mailCopy) saveFolder(ctx context.Context, account string, f folderState) error {
-	_, err := c.db.ExecContext(ctx, `UPDATE folders SET validity = ?, uid_next = ?, messages = ?, flags_at = ?, since = ?, skipped = ? WHERE account = ? AND name = ?`,
+	return saveFolder(ctx, c.db, account, f)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func saveFolder(ctx context.Context, db execer, account string, f folderState) error {
+	_, err := db.ExecContext(ctx, `UPDATE folders SET validity = ?, uid_next = ?, messages = ?, flags_at = ?, since = ?, skipped = ? WHERE account = ? AND name = ?`,
 		f.Validity, f.UIDNext, f.Messages, unix(f.FlagsAt), unix(f.Since), js(f.Skipped), account, f.Name)
 	return err
 }
 
-// emptyFolder forgets the places in a folder (the server numbers it anew).
-func (c *mailCopy) emptyFolder(ctx context.Context, account, folder string) error {
-	_, err := c.db.ExecContext(ctx, `DELETE FROM places WHERE account = ? AND folder = ?`, account, folder)
-	return err
+// renumber forgets the places in a folder that has a new validity: the server
+// gave its mails new numbers. The new validity is saved at once, because the
+// places that are added from here on count with it. Everything else of the
+// folder says "complete" and waits for the end of the copy.
+func (c *mailCopy) renumber(ctx context.Context, account string, f folderState, validity uint32) (folderState, error) {
+	f = folderState{Folder: f.Folder, Status: mailbox.Status{Validity: validity}}
+	err := c.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM places WHERE account = ? AND folder = ?`, account, f.Name); err != nil {
+			return err
+		}
+		return saveFolder(ctx, tx, account, f)
+	})
+	return f, err
 }
 
 type place struct {
@@ -323,9 +360,9 @@ func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox
 			err := tx.QueryRowContext(ctx, `SELECT n FROM mails WHERE id = ?`, id).Scan(&n)
 			switch {
 			case errors.Is(err, sql.ErrNoRows):
-				res, err := tx.ExecContext(ctx, `INSERT INTO mails (id, account, message_id, in_reply_to, refs, sender, recipients, cc, reply_to, subject, at, written, text, cut, files, hold, forged)
-					VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, account, m.MessageID, m.InReplyTo, js(m.Refs), js(m.From), js(m.To), js(m.Cc), js(m.ReplyTo), m.Subject,
-					unix(at), unix(m.Date), m.Text, m.Cut, js(m.Files), unix(hold), m.Forged)
+				res, err := tx.ExecContext(ctx, `INSERT INTO mails (id, account, message_id, in_reply_to, refs, sender, recipients, cc, reply_to, subject, at, written, text, cut, files, hold, forged, bcc)
+					VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, id, account, m.MessageID, m.InReplyTo, js(m.Refs), js(m.From), js(m.To), js(m.Cc), js(m.ReplyTo), m.Subject,
+					unix(at), unix(m.Date), m.Text, m.Cut, js(m.Files), unix(hold), m.Forged, js(m.Bcc))
 				if err != nil {
 					return err
 				}
@@ -351,7 +388,7 @@ func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox
 			case err != nil:
 				return err
 			case hold.IsZero(): // it is in the window now
-				if _, err := tx.ExecContext(ctx, `UPDATE mails SET hold = 0 WHERE n = ?`, n); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE mails SET hold = 0, bcc = ? WHERE n = ?`, js(m.Bcc), n); err != nil {
 					return err
 				}
 			}
@@ -364,11 +401,21 @@ func (c *mailCopy) add(ctx context.Context, account, folder string, ms []mailbox
 	return ids, err
 }
 
+// holdFor is how long the copy keeps a mail that it holds outside of the
+// window: for a search on the server, or because it is in the bin.
+const holdFor = 7 * 24 * time.Hour
+
 // clean removes mails that are in no folder any more, and those that were
-// held for a search before a time.
-func (c *mailCopy) clean(ctx context.Context, account string, heldBefore time.Time) error {
+// held long enough. Nobody looks into the bin and into spam after a move, so
+// a mail that is only there is held from now on.
+func (c *mailCopy) clean(ctx context.Context, account string, now time.Time) error {
 	err := c.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM places WHERE account = ? AND n IN (SELECT n FROM mails WHERE account = ? AND hold > 0 AND hold < ?)`, account, account, unix(heldBefore)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE mails SET hold = ?2 WHERE hold = 0
+			AND n IN (SELECT p.n FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE p.account = ?1 AND f.role IN ('junk', 'trash'))
+			AND NOT EXISTS (SELECT 1 FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE p.n = mails.n AND f.role NOT IN ('junk', 'trash'))`, account, unix(now)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM places WHERE account = ? AND n IN (SELECT n FROM mails WHERE account = ? AND hold > 0 AND hold < ?)`, account, account, unix(now.Add(-holdFor))); err != nil {
 			return err
 		}
 		return dropMails(ctx, tx, `account = ? AND NOT EXISTS (SELECT 1 FROM places p WHERE p.n = mails.n)`, account)
@@ -429,6 +476,9 @@ func (c *mailCopy) keepOnly(ctx context.Context, ids []string) error {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, id := range gone {
 		if err := c.forget(ctx, id); err != nil {
 			return err
@@ -466,7 +516,8 @@ type storedMail struct {
 	ID, Account               string
 	MessageID, InReplyTo      string
 	Refs                      []string
-	From, To, Cc, ReplyTo     []string
+	From, To, Cc, Bcc         []string
+	ReplyTo                   []string
 	Subject                   string
 	At, Written               time.Time
 	Text                      string
@@ -477,7 +528,7 @@ type storedMail struct {
 	Forged                    bool
 }
 
-const mailCols = `m.n, m.id, m.account, m.message_id, m.in_reply_to, m.refs, m.sender, m.recipients, m.cc, m.reply_to, m.subject, m.at, m.written, m.text, m.cut, m.files, m.forged`
+const mailCols = `m.n, m.id, m.account, m.message_id, m.in_reply_to, m.refs, m.sender, m.recipients, m.cc, m.reply_to, m.subject, m.at, m.written, m.text, m.cut, m.files, m.forged, m.bcc`
 
 func (c *mailCopy) query(ctx context.Context, q string, args ...any) ([]storedMail, error) {
 	rows, err := c.db.QueryContext(ctx, q, args...)
@@ -488,12 +539,12 @@ func (c *mailCopy) query(ctx context.Context, q string, args ...any) ([]storedMa
 	var out []storedMail
 	for rows.Next() {
 		var m storedMail
-		var refs, from, to, cc, reply, files string
+		var refs, from, to, cc, bcc, reply, files string
 		var at, written int64
-		if err := rows.Scan(&m.n, &m.ID, &m.Account, &m.MessageID, &m.InReplyTo, &refs, &from, &to, &cc, &reply, &m.Subject, &at, &written, &m.Text, &m.Cut, &files, &m.Forged); err != nil {
+		if err := rows.Scan(&m.n, &m.ID, &m.Account, &m.MessageID, &m.InReplyTo, &refs, &from, &to, &cc, &reply, &m.Subject, &at, &written, &m.Text, &m.Cut, &files, &m.Forged, &bcc); err != nil {
 			return nil, err
 		}
-		m.Refs, m.From, m.To, m.Cc, m.ReplyTo = list(refs), list(from), list(to), list(cc), list(reply)
+		m.Refs, m.From, m.To, m.Cc, m.Bcc, m.ReplyTo = list(refs), list(from), list(to), list(cc), list(bcc), list(reply)
 		m.At, m.Written = fromUnix(at), fromUnix(written)
 		_ = json.Unmarshal([]byte(files), &m.Files)
 		out = append(out, m)
@@ -617,6 +668,10 @@ type find struct {
 	Skip     int
 }
 
+// cameOrWent is the condition for mail that somebody got: no draft, no spam,
+// not in the bin.
+const cameOrWent = `EXISTS (SELECT 1 FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE p.n = m.n AND f.role NOT IN ('drafts', 'junk', 'trash'))`
+
 // terms makes full text terms of what someone typed: every word must be
 // there, the last letters may be missing. "…" keeps words together.
 func terms(s string) string {
@@ -657,6 +712,12 @@ func like(s string) string {
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.TrimSpace(s)) + "%"
 }
 
+// names is the condition that one of the people in a column has a piece of
+// text. The columns are JSON, which writes <, > and & in another way.
+func names(column string) string {
+	return `EXISTS (SELECT 1 FROM json_each(m.` + column + `) WHERE value LIKE ? ESCAPE '\')`
+}
+
 func (c *mailCopy) search(ctx context.Context, accounts []string, f find) ([]storedMail, int, error) {
 	where := []string{`m.account IN (SELECT value FROM json_each(?))`}
 	args := []any{js(accounts)}
@@ -665,21 +726,18 @@ func (c *mailCopy) search(ctx context.Context, accounts []string, f find) ([]sto
 		cond(`m.n IN (SELECT rowid FROM mails_fts WHERE mails_fts MATCH ?)`, t)
 	}
 	if f.From != "" {
-		cond(`m.sender LIKE ? ESCAPE '\'`, like(f.From))
+		cond(names("sender"), like(f.From))
 	}
 	if f.To != "" {
-		cond(`(m.recipients LIKE ? ESCAPE '\' OR m.cc LIKE ? ESCAPE '\')`, like(f.To), like(f.To))
+		cond(`(`+names("recipients")+` OR `+names("cc")+`)`, like(f.To), like(f.To))
 	}
-	if f.Subject != "" {
-		if t := terms(f.Subject); t != "" {
-			cond(`m.n IN (SELECT rowid FROM mails_fts WHERE mails_fts MATCH ?)`, "subject : ("+strings.ReplaceAll(t, `" "`, `" AND "`)+")")
-		}
+	if t := terms(f.Subject); t != "" {
+		cond(`m.n IN (SELECT rowid FROM mails_fts WHERE mails_fts MATCH ?)`, "subject : ("+t+")")
 	}
 	if f.Folder != "" {
 		cond(`m.n IN (SELECT p.n FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE f.name = ? COLLATE NOCASE OR f.role = ?)`, f.Folder, strings.ToLower(f.Folder))
 	} else {
-		// Drafts are not mail that came or went.
-		cond(`EXISTS (SELECT 1 FROM places p JOIN folders f ON f.account = p.account AND f.name = p.folder WHERE p.n = m.n AND f.role <> 'drafts')`)
+		cond(cameOrWent)
 	}
 	if !f.Since.IsZero() {
 		cond(`m.at >= ?`, unix(f.Since))

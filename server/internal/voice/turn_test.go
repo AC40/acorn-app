@@ -1,7 +1,6 @@
 package voice
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -16,7 +15,7 @@ func ev(typ string, v any) events.Event {
 	return events.Event{Type: typ, Data: raw}
 }
 
-func item(id, kind, turn, text, status string, data any) domain.Item {
+func item(id string, kind domain.ItemKind, turn, text string, status domain.ItemStatus, data any) domain.Item {
 	it := domain.Item{ID: id, ThreadID: "th", Kind: kind, Status: status, Text: &text, CreatedAt: time.Now()}
 	if turn != "" {
 		it.TurnID = &turn
@@ -88,34 +87,6 @@ func TestTrackerStopsWhenTheMessageIsCancelled(t *testing.T) {
 	}
 }
 
-func TestTokenHasDispatch(t *testing.T) {
-	tok, err := Token("key", "secret", Grant{Identity: "user-1", Room: "r", AgentName: AgentName, AgentMetadata: `{"sessionId":"x"}`})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var c claims
-	parts := splitJWT(t, tok)
-	if err := json.Unmarshal(parts, &c); err != nil {
-		t.Fatal(err)
-	}
-	if c.Iss != "key" || c.Sub != "user-1" || !c.Video.RoomJoin || c.Video.Room != "r" || c.RoomConfig == nil || c.RoomConfig.Agents[0].AgentName != AgentName {
-		t.Fatalf("claims %+v", c)
-	}
-}
-
-func splitJWT(t *testing.T, tok string) []byte {
-	t.Helper()
-	parts := strings.Split(tok, ".")
-	if len(parts) != 3 {
-		t.Fatalf("token has %d parts", len(parts))
-	}
-	b, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func TestNewsTellsWhatBackgroundTasksBrought(t *testing.T) {
 	n := &news{threadID: "th", turns: map[string]*newsTurn{}, forUser: func(id string) bool { return id != "routine" }}
 	results := func(id, turn, task string) events.Event {
@@ -140,9 +111,7 @@ func TestNewsTellsWhatBackgroundTasksBrought(t *testing.T) {
 		results("r4", "t4", "b"), end("t4", "cancelled"),
 		results("r5", "t5", "b"), ev(events.TypeItemCreated, item("e1", domain.KindError, "t5", "No credit.", domain.ItemDone, nil)), end("t5", "failed"),
 	} {
-		if out := n.handle(e); out != nil {
-			got = append(got, *out)
-		}
+		got = append(got, n.handle(e)...)
 	}
 	if len(got) != 2 || got[0].Type != "result" || strings.TrimSpace(got[0].Text) != "The flight is 212 euros." || got[1].Type != "error" || got[1].Text != "No credit." {
 		t.Fatalf("news %+v", got)

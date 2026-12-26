@@ -6,6 +6,7 @@ import (
 )
 
 func TestPairGuard(t *testing.T) {
+	t.Parallel()
 	var g pairGuard
 	now := time.Unix(1000, 0)
 	for i := 0; i < pairMax; i++ {

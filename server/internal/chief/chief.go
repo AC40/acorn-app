@@ -12,16 +12,17 @@ package chief
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/notify"
+	"acorn/internal/outside"
 	"acorn/internal/store"
 	"acorn/internal/tools"
 	"acorn/internal/usertz"
@@ -30,7 +31,7 @@ import (
 // Routines is what the chief needs of the routines (package routines).
 type Routines interface {
 	List(ctx context.Context, botID string) ([]domain.Routine, error)
-	Create(ctx context.Context, in domain.RoutineInput, createdBy string) (domain.Routine, error)
+	Create(ctx context.Context, in domain.RoutineInput, createdBy domain.RoutineMaker) (domain.Routine, error)
 	Update(ctx context.Context, id string, p domain.RoutinePatch) (domain.Routine, error)
 	Delete(ctx context.Context, id string) error
 }
@@ -39,7 +40,7 @@ type Routines interface {
 type Mail interface {
 	ForBot(ctx context.Context, botID string) ([]domain.MailAccount, error)
 	SentFolder(ctx context.Context, accountID string) (string, error)
-	Since(ctx context.Context, botID string, since time.Time, limit int) []domain.Letter
+	Since(ctx context.Context, botID string, since time.Time, limit int) ([]domain.Letter, error)
 }
 
 // Writer puts messages into the bot's thread (package threads).
@@ -47,19 +48,30 @@ type Writer interface {
 	Create(ctx context.Context, it *domain.Item) error
 }
 
-// Service runs the chiefs of staff.
-type Service struct {
+// Engine is what the chief needs of the engine.
+type Engine interface {
+	// TurnOf names the turn of a call.
+	TurnOf(ctx context.Context, call tools.Call) string
+	// TellLater tells the bot's chat session something with the next message.
+	TellLater(ctx context.Context, botID, text string)
+}
+
+// Deps are what the service works with. Log and Now have defaults.
+type Deps struct {
 	Store    *store.Store
 	Routines Routines
 	Mail     Mail
 	Notify   *notify.Service
 	Writer   Writer
 	Bus      events.Publisher
+	Engine   Engine
 	Log      *slog.Logger
 	// Calendar says whether the bot may read the user's calendar.
 	Calendar func(ctx context.Context, botID string) bool
 	// Reading says what a session has read from others (package approvals).
-	Reading func(ctx context.Context, botID, turnID string) (from []string, userTurn bool)
+	Reading func(ctx context.Context, botID, turnID string) (from []domain.OutsideMark, userTurn bool)
+	// Marker keeps that a turn has read words of others.
+	Marker outside.Marker
 	// MarkKept marks a turn that is given what the bot wrote earlier.
 	MarkKept func(ctx context.Context, botID, turnID, label string)
 	// Partner says whether an address belongs to a person who is known only by
@@ -70,36 +82,39 @@ type Service struct {
 	Wrote    func(ctx context.Context, address string) bool
 	Familiar func(ctx context.Context, address, who string, now time.Time) bool
 	// MailDoes says whether a mail that the user wrote is the reason for a
-	// change of work, as mayChange writes it.
-	MailDoes func(ctx context.Context, call tools.Call, turnID, change string, mail domain.Letter) bool
+	// change of work.
+	MailDoes func(ctx context.Context, call tools.Call, turnID string, c Change, mail domain.Letter) bool
 	// UserMeans says whether the user asked for a change, in a chat that has
 	// also read text of others.
-	UserMeans func(ctx context.Context, call tools.Call, turnID, tool, text string, from []string) bool
+	UserMeans func(ctx context.Context, call tools.Call, turnID string, c Change, from []domain.OutsideMark) bool
 	// StillForgotten takes out of a text what the user told the bot to forget.
 	StillForgotten func(ctx context.Context, botID, text string) (string, error)
-	// TurnOf names the turn of a call.
-	TurnOf func(ctx context.Context, call tools.Call) string
-	// TellLater tells the bot's chat session something with the next message.
-	TellLater func(ctx context.Context, botID, text string)
-	Now       func() time.Time
-
-	syncMu sync.Mutex
-	tellMu sync.Mutex
-	chatMu sync.Mutex
-	byChat map[string]time.Time // work the chat changed itself (chatnews.go)
-	wake   chan struct{}
+	Now            func() time.Time
 }
 
-// New completes a service with its defaults.
-func New(c *Service) *Service {
-	if c.Log == nil {
-		c.Log = slog.Default()
+// Service runs the chiefs of staff.
+type Service struct {
+	Deps
+
+	passes sync.Map   // bot: the *sync.Mutex that one pass of Sync holds
+	syncMu sync.Mutex // the kept routines
+	tellMu sync.Mutex
+	wake   chan struct{}
+
+	briefMu sync.Mutex
+	briefs  map[string]time.Time // bot: when its brief was put together that has not reached the user
+}
+
+// New returns a service.
+func New(d Deps) *Service {
+	deps.Check("chief", d, "Log", "Now")
+	if d.Log == nil {
+		d.Log = slog.Default()
 	}
-	if c.Now == nil {
-		c.Now = domain.Now
+	if d.Now == nil {
+		d.Now = domain.Now
 	}
-	c.wake = make(chan struct{}, 1)
-	return c
+	return &Service{Deps: d, wake: make(chan struct{}, 1), briefs: map[string]time.Time{}}
 }
 
 // Defaults of a chief of staff.
@@ -111,8 +126,10 @@ const (
 	maxBudget     = 10
 )
 
-// ErrInvalid is returned for settings that make no sense.
-var ErrInvalid = errors.New("invalid")
+// invalid is what is wrong with an input, for the person who sent it.
+type invalid string
+
+func (e invalid) Error() string { return string(e) }
 
 // Settings returns the settings of a bot, with the defaults when it never
 // had any.
@@ -124,16 +141,10 @@ func (s *Service) Settings(ctx context.Context, botID string) (domain.ChiefSetti
 	return c, err
 }
 
-// On reports whether a bot is a chief of staff.
-func (s *Service) On(ctx context.Context, botID string) bool {
-	c, ok, err := s.Store.Chief(ctx, botID)
-	return err == nil && ok && c.On
-}
-
 // WorkListOn reports whether a bot is a chief of staff with the open work list on.
 func (s *Service) WorkListOn(ctx context.Context, botID string) bool {
-	c, ok, err := s.Store.Chief(ctx, botID)
-	return err == nil && ok && c.On && c.WorkList
+	c, err := s.Settings(ctx, botID)
+	return err == nil && c.On && c.WorkList
 }
 
 // Patch changes some settings.
@@ -161,13 +172,13 @@ func (s *Service) Set(ctx context.Context, botID string, p Patch) (domain.ChiefS
 		}
 		t, err := time.Parse("15:04", strings.TrimSpace(*f.from))
 		if err != nil {
-			return c, fmt.Errorf("%w: a time looks like 07:00", ErrInvalid)
+			return c, invalid("a time looks like 07:00")
 		}
 		*f.to = t.Format("15:04")
 	}
 	if p.Budget != nil {
 		if *p.Budget < 0 || *p.Budget > maxBudget {
-			return c, fmt.Errorf("%w: the budget is 0 to %d interruptions a day", ErrInvalid, maxBudget)
+			return c, invalid(fmt.Sprintf("the budget is 0 to %d interruptions a day", maxBudget))
 		}
 		c.Budget = *p.Budget
 	}
@@ -185,9 +196,7 @@ func (s *Service) Set(ctx context.Context, botID string, p Patch) (domain.ChiefS
 }
 
 func (s *Service) changed(botID string) {
-	if s.Bus != nil {
-		s.Bus.Publish(events.TypeChiefUpdated, map[string]string{"botId": botID})
-	}
+	s.Bus.Publish(events.TypeChiefUpdated, map[string]string{"botId": botID})
 }
 
 func (s *Service) loc(ctx context.Context) *time.Location { return usertz.Location(ctx, s.Store) }

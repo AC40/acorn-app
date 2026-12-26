@@ -71,7 +71,6 @@ public enum ComposerEditing {
             if case .ordered(let i, let d) = kind { n.kind = .ordered(i + 1, d) }
             return n
         }
-        var isOrdered: Bool { if case .ordered = kind { true } else { false } }
         /// Columns from the indent to the content: where a nested item starts.
         var markerWidth: Int {
             switch kind {

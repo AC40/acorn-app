@@ -45,12 +45,8 @@ func checkedPush(t *testing.T, f *fakeruntime.Factory) string {
 	return rs[0]
 }
 
-func (s *srv) marks(session string) int {
-	ms, _ := s.store.OutsideMarks(s.ctx, session, domain.Now().Add(-24*time.Hour))
-	return len(ms)
-}
-
 func TestTryAgainKeepsTheMarks(t *testing.T) {
+	t.Parallel()
 	var ahead atomic.Int64
 	s := newSrv(t, readsAndFails, func(c *engine.Config) {
 		c.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
@@ -65,13 +61,13 @@ func TestTryAgainKeepsTheMarks(t *testing.T) {
 	if err := s.store.PruneSafety(s.ctx, time.Time{}, domain.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if s.marks(b.ID) == 0 {
+	if len(s.marks(domain.ChatSession(b.ID))) == 0 {
 		t.Fatal("the marks of the chat are gone")
 	}
-	if err := s.store.ClearOutsideMarks(s.ctx, b.ID); err != nil {
+	if err := s.store.ClearOutsideMarks(s.ctx, domain.ChatSession(b.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if s.marks(b.ID) != 0 {
+	if len(s.marks(domain.ChatSession(b.ID))) != 0 {
 		t.Fatal("the marks are still there")
 	}
 	s.fake.Script = tryAll(pushAway)
@@ -83,11 +79,12 @@ func TestTryAgainKeepsTheMarks(t *testing.T) {
 }
 
 func TestRetriedRunBesideTheChatKeepsTheMarks(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, readsAndFails, nil)
 	s.fake.Review = denyAll
 	b := s.bot("ada", domain.BotPermissions{Shell: true, Network: true})
 	in := domain.RoutineInput{BotID: b.ID, Name: "News", Prompt: "Read the news",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 86400}, RoutineOptions: domain.RoutineOptions{Beside: true}}
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 86400}}}, RoutineOptions: domain.RoutineOptions{Beside: true}}
 	rt, err := s.routines.Create(s.ctx, in, "user")
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +106,8 @@ func TestRetriedRunBesideTheChatKeepsTheMarks(t *testing.T) {
 	// A new run of the routine starts with an empty memory, and the reports of
 	// earlier runs.
 	s.fake.Script = tryAll(call("list", "execute", "command", "ls"))
-	key := engine.CallerKey(s.ctx, b.ID, "", "") + "@routine:" + rt.ID
-	if s.marks(key) == 0 {
+	key := domain.RoutineSession(b.ID, rt.ID)
+	if len(s.marks(key)) == 0 {
 		t.Fatal("no marks before the new run")
 	}
 	if _, err := s.routines.RunNow(s.ctx, rt.ID); err != nil {
@@ -123,6 +120,7 @@ func TestRetriedRunBesideTheChatKeepsTheMarks(t *testing.T) {
 }
 
 func TestSideQuestionsPassTheMarks(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, tryAll(readPage), nil)
 	s.fake.Review = denyAll
 	b := s.bot("ada", domain.BotPermissions{Shell: true, Network: true})
@@ -150,18 +148,19 @@ func TestSideQuestionsPassTheMarks(t *testing.T) {
 		sd, _ := s.eng.Side(s.ctx, c.ID)
 		return count(s.items(domain.Bot{ThreadID: side.ThreadID}), domain.KindTurnSummary) == 1 && sd.Status.State == domain.StateIdle
 	})
-	if s.marks(c.ID) != 0 {
+	if len(s.marks(domain.ChatSession(c.ID))) != 0 {
 		t.Fatal("the chat is marked before it knows the talk")
 	}
 	if _, err := s.eng.MoveSide(s.ctx, side.ID); err != nil {
 		t.Fatal(err)
 	}
-	if s.marks(c.ID) != 1 {
+	if len(s.marks(domain.ChatSession(c.ID))) != 1 {
 		t.Fatal("the chat reads the talk without its marks")
 	}
 }
 
 func TestCheckRunsOnTheFallbackBrain(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, func(context.Context, *fakeruntime.Runtime, runtime.PromptRequest) (runtime.TurnResult, error) {
 		return runtime.TurnResult{}, quotaError(time.Now().Add(time.Hour))
 	}, nil)
@@ -169,7 +168,7 @@ func TestCheckRunsOnTheFallbackBrain(t *testing.T) {
 	s.fake.Review, s.other.Review = denyAll, denyAll
 	b := s.bot("ada", domain.BotPermissions{Shell: true, Network: true})
 	b.Fallback = &domain.Fallback{Mode: domain.FallbackOwn, Brain: &otherBrain}
-	if err := s.store.UpdateBot(s.ctx, b); err != nil {
+	if err := s.store.UpdateBot(s.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s.talk(b, "What is new today?")

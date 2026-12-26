@@ -14,7 +14,7 @@ struct SecretsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             if store.secrets.isEmpty {
-                EmptyStateView(symbol: "key", title: "No secrets yet", message: "Add API keys, passwords and tokens your bots may use.") {
+                EmptyStateView(symbol: "key", title: String(localized: "No secrets yet"), message: String(localized: "Add API keys, passwords and tokens your bots may use.")) {
                     Button("New Secret") { editing = SecretEditRequest(secret: nil) }.buttonStyle(.acornPrimary(small: true))
                 }
                 .frame(minHeight: 280)
@@ -22,11 +22,11 @@ struct SecretsView: View {
                 HStack(spacing: Space.s) {
                     Button { editing = SecretEditRequest(secret: nil) } label: { Label("New Secret", systemImage: "plus") }
                         .buttonStyle(.acornPrimary(small: true)).fixedSize()
-                    if store.secrets.count > 12 { SearchField("Find a secret", text: $query) }
+                    if store.secrets.count > 12 { SearchField(String(localized: "Find a secret"), text: $query) }
                 }
                 let filter = AccessFilter(query: query), list = store.secrets.filter { filter.matches(.secret($0.id), store) }
-                SettingsGroup(footer: "Values are encrypted on the server. A bot writes the name, like `{{secret:GITHUB_TOKEN}}`, and the server puts the value in.") {
-                    if list.isEmpty { Text("No secret has this name.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12) }
+                SettingsGroup(footer: String(localized: "Values are encrypted on the server. A bot writes the name, like `{{secret:GITHUB_TOKEN}}`, and the server puts the value in.")) {
+                    if list.isEmpty { Text("No secret has this name.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12) }
                     ForEach(Array(list.enumerated()), id: \.element.id) { idx, s in
                         if idx > 0 { RowDivider(inset: 54) }
                         Button { editing = SecretEditRequest(secret: s) } label: { SecretRow(secret: s) }.buttonStyle(.acornRow)
@@ -57,16 +57,16 @@ struct SecretRow: View {
             BotFaces(bots: store.bots(with: .secret(secret.id)), isAll: store.isEverybodys(.secret(secret.id)))
             RowChevron()
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .groupRow(vertical: 10)
         .contentShape(Rectangle())
     }
 
     var detail: String {
         var p: [String] = []
         // The count comes first: a long label is cut at its end.
-        if secret.useCount > 0 { p.append("Used \(secret.useCount.formatted())×") }
+        if secret.useCount > 0 { p.append(String(localized: "Used \(secret.useCount.formatted())×")) }
         if !secret.label.isEmpty, secret.label != secret.name { p.append(secret.label) }
-        return p.isEmpty ? "Not used yet" : p.joined(separator: " · ")
+        return p.isEmpty ? String(localized: "Not used yet") : p.joined(separator: " · ")
     }
 }
 
@@ -89,8 +89,8 @@ struct SecretEditor: View {
     }
 
     var body: some View {
-        SheetScaffold(secret == nil ? "New Secret" : secret!.name, size: CGSize(width: 500, height: secret == nil ? 440 : 560),
-                      confirm: SheetConfirm("Save", disabled: normalizedName.isEmpty || (secret == nil && value.isEmpty) || saving, action: save)) {
+        SheetScaffold(secret?.name ?? String(localized: "New Secret"), size: CGSize(width: 500, height: secret == nil ? 440 : 560),
+                      confirm: SheetConfirm(String(localized: "Save"), disabled: normalizedName.isEmpty || (secret == nil && value.isEmpty) || saving, action: save)) {
             Form {
                 Section {
                     TextField("Name", text: $name, prompt: Text("GITHUB_TOKEN"))
@@ -101,9 +101,9 @@ struct SecretEditor: View {
                         #endif
                         .disabled(secret != nil)
                     TextField("Label", text: $label, prompt: Text("GitHub personal token"))
-                    SecureField(secret == nil ? "Value" : "New value", text: $value, prompt: Text(secret == nil ? "Paste the value" : "Leave empty to keep \(secret!.valueHint)"))
+                    SecureField(secret == nil ? "Value" : "New value", text: $value, prompt: Text(secret.map { String(localized: "Leave empty to keep \($0.valueHint)") } ?? String(localized: "Paste the value")))
                         .font(.acornMono)
-                    FormTextArea("Notes for bots", text: $description, prompt: "Read-only token for the acme org", lines: 1...4)
+                    FormTextArea(String(localized: "Notes for bots"), text: $description, prompt: String(localized: "Read-only token for the acme org"), lines: 1...4)
                 } footer: {
                     if !name.isEmpty && normalizedName != name { Text("Saved as \(normalizedName)").font(.acornMono) }
                     else { Text("The value can't be read back, only replaced.") }
@@ -112,7 +112,7 @@ struct SecretEditor: View {
                 if let error { Section { ErrorMessageView(error) } }
                 if let secret {
                     Section {
-                        LabeledContent("Last used", value: secret.lastUsedAt?.formatted(.relative(presentation: .named)) ?? "Never")
+                        LabeledContent("Last used", value: secret.lastUsedAt?.formatted(.relative(presentation: .named)) ?? String(localized: "Never"))
                         Button("Delete Secret", role: .destructive) {
                             Task { do { try await app.delete(.secret(secret), host: undoHost); dismiss() } catch { self.error = AcornError.from(error) } }
                         }
@@ -134,7 +134,7 @@ struct SecretEditor: View {
         Task {
             do {
                 try await store.saveSecret(id: secret?.id, SecretInput(name: normalizedName, label: label, value: value.isEmpty ? nil : value,
-                                                                     description: description.isEmpty ? nil : description,
+                                                                     description: description,
                                                                      // The switches of an existing one are saved by themselves.
                                                                      botIds: secret.map { s in store.secrets.first { $0.id == s.id }?.botIds } ?? botIds))
                 value = ""

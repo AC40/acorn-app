@@ -1,7 +1,6 @@
 package files
 
 import (
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -76,18 +75,22 @@ func (m *Manager) find(handle, p string) (Found, bool) {
 	if handle != "" {
 		root = m.BotRoot(handle)
 	}
-	full, err := root.Resolve(rel)
+	in, err := root.open()
 	if err != nil {
 		return Found{}, false
 	}
-	fi, err := os.Stat(full)
+	defer in.Close()
+	at, err := in.find(rel)
+	if err != nil {
+		return Found{}, false
+	}
+	fi, err := at.stat()
 	if err != nil || !(fi.IsDir() || fi.Mode().IsRegular()) {
 		return Found{}, false
 	}
-	clean := path.Clean("/" + filepath.ToSlash(rel))
-	e := entry(clean, fi)
-	if clean != "/" {
-		e.Name = path.Base(clean) // not the target's name when it is a link
+	e := entry(path.Clean("/"+filepath.ToSlash(rel)), fi)
+	if e.Path == "/" {
+		e.Name = filepath.Base(at.path())
 	}
 	return Found{Handle: handle, File: e}, true
 }

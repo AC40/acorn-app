@@ -2,21 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 
 	"golang.org/x/term"
 
 	"acorn/internal/app"
 	"acorn/internal/backup"
-	"acorn/internal/domain"
+	"acorn/internal/events"
+	"acorn/internal/store"
 )
 
 // startAgain replaces this process with a new one of the same program. It
@@ -51,35 +52,72 @@ func cmdBackup(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	ctx := context.Background()
-	a, err := openApp(ctx, c, quietLog())
+	if *list {
+		if err := becomeOwner(c.data, false); err != nil {
+			return err
+		}
+		return listBackups(c.data)
+	}
+	dst, err := filepath.Abs(expandHome(*lockTo))
 	if err != nil {
 		return err
 	}
-	defer a.Close()
-	if !*list {
-		fmt.Println("Making a backup…")
-		b, err := a.Backups.Make(ctx)
-		if err != nil {
-			return explain(err)
+	var out *os.File
+	if *lockTo != "" && os.Geteuid() == 0 {
+		// The owner of the data may not write where root can.
+		if out, err = os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600); err != nil {
+			return err
 		}
-		p, _ := a.Backups.Path(b.ID)
-		if *lockTo != "" {
-			// Only the locked copy stays.
-			err := backup.LockTo(p, expandHome(*lockTo), password)
-			if derr := a.Backups.Delete(b.ID); err == nil {
-				err = derr
-			}
-			if err != nil {
-				return explain(err)
-			}
-			fmt.Printf("  ✓ %s (locked with the password)\n", expandHome(*lockTo))
-			return nil
-		}
+		defer out.Close()
+	}
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
+	p, err := makeBackup(context.Background(), c.data)
+	if err != nil {
+		return explain(err)
+	}
+	if *lockTo == "" {
 		fmt.Printf("  ✓ %s\n    It holds everything: chats, files, and the key to your secrets. Keep it private.\n", p)
 		return nil
 	}
-	bs, err := a.Backups.List()
+	if out != nil {
+		if err = backup.LockInto(p, out, password); err != nil {
+			fmt.Fprintf(os.Stderr, "%s is not complete. Delete it.\n", dst)
+		}
+	} else {
+		err = backup.LockTo(p, dst, password)
+	}
+	// Only the locked copy stays.
+	if err := errors.Join(err, os.Remove(p)); err != nil {
+		return explain(err)
+	}
+	fmt.Printf("  ✓ %s (locked with the password)\n", dst)
+	return nil
+}
+
+// makeBackup returns the path of a new backup. It works with a database of
+// any version: the installer makes one of the server that it replaces.
+func makeBackup(ctx context.Context, data string) (string, error) {
+	if _, err := loadKey(data); err != nil {
+		return "", err
+	}
+	st, err := store.OpenExisting(ctx, app.DBPath(data), nil)
+	if err != nil {
+		return "", err
+	}
+	defer st.Close()
+	fmt.Println("Making a backup…")
+	s := backup.New(app.BackupOptions(st, events.NewBus(1), data, quietLog()))
+	b, err := s.Make(ctx)
+	if err != nil {
+		return "", err
+	}
+	return s.Path(b.ID)
+}
+
+func listBackups(data string) error {
+	bs, err := backup.New(backup.Options{DataDir: data}).List()
 	if err != nil {
 		return err
 	}
@@ -107,25 +145,39 @@ func cmdRestore(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.resolve(); err != nil {
-		return err
-	}
 	if fs.NArg() != 1 {
 		fs.Usage()
 		return fmt.Errorf("name the backup to go back to")
 	}
-	file := expandHome(fs.Arg(0))
-	if _, err := os.Stat(file); err != nil {
-		file = filepath.Join(c.data, backup.Folder, fs.Arg(0)+backup.FileExt)
-		if _, err := os.Stat(file); err != nil {
+	if err := c.resolve(); err != nil {
+		return err
+	}
+	service := findService(c.data)
+	// The file is opened as the caller, who may read more than the server does.
+	file, err := filepath.Abs(expandHome(fs.Arg(0)))
+	if err != nil {
+		return err
+	}
+	f, ferr := os.Open(file)
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
+	if ferr != nil {
+		// The name of a backup of this server. Its user can put a link there,
+		// so root must not be the one who follows it.
+		if f, err = os.Open(filepath.Join(c.data, backup.Folder, fs.Arg(0)+backup.FileExt)); err != nil {
+			if !os.IsNotExist(ferr) {
+				return ferr
+			}
 			return fmt.Errorf("there is no backup %q (acorn backup --list shows them)", fs.Arg(0))
 		}
 	}
+	defer f.Close()
 	if err := os.MkdirAll(c.data, 0o700); err != nil {
 		return err
 	}
 	ctx := context.Background()
-	file, clean, err := unlocked(c.data, file, password)
+	file, clean, err := unlocked(c.data, f, password)
 	if err != nil {
 		return err
 	}
@@ -146,75 +198,95 @@ func cmdRestore(args []string) error {
 		}
 	}
 	err = backup.Prepare(ctx, backup.PrepareOptions{DataDir: c.data, File: file,
-		ID: strings.TrimSuffix(filepath.Base(file), backup.FileExt), By: "acorn restore", Now: domain.Now()})
+		ID: strings.TrimSuffix(filepath.Base(file), backup.FileExt)})
 	if err != nil {
 		return explain(err)
 	}
-	if serverRuns(c.addr) {
-		fmt.Printf("\n  ✓ The backup is ready. Restart the server now, and it goes in:\n      %s\n", restartHint(c.data))
-		return nil
-	}
-	if err := app.ApplyRestore(ctx, c.data, quietLog()); err != nil {
+	waits, err := applyRestore(ctx, c.data)
+	if err != nil {
 		return err
 	}
-	o := backup.LastRestore(c.data)
-	if o == nil || !o.OK {
-		msg := "the restore did not go in"
-		if o != nil {
-			msg = o.Message
-		}
-		return fmt.Errorf("%s", msg)
+	if waits {
+		fmt.Printf("\n  ✓ The backup is ready. Restart the server now, and it goes in:\n      %s\n", service.restartHint())
+		return nil
 	}
-	fmt.Printf("\n  ✓ Restored. Start the server:\n      %s\n", restartHint(c.data))
+	fmt.Printf("\n  ✓ Restored. Start the server:\n      %s\n", service.restartHint())
 	return nil
 }
 
-// restartHint is the command that starts the server again, as it was installed.
-func restartHint(data string) string {
-	if _, err := os.Stat("/etc/systemd/system/acorn.service"); err == nil && data == systemData {
-		return "sudo systemctl restart acorn"
+// applyRestore puts the prepared backup in place, or leaves that to the
+// server when one runs: it does so when it starts.
+func applyRestore(ctx context.Context, data string) (waits bool, err error) {
+	lock, err := lockData(data)
+	if errors.Is(err, errServerRuns) {
+		return true, nil
 	}
-	if cmd := restartCommand(); cmd != nil {
-		return strings.Join(cmd, " ")
+	if err != nil {
+		return false, err
 	}
-	return "acorn serve"
+	defer lock.Close()
+	if err := app.ApplyRestore(ctx, data, quietLog()); err != nil {
+		return false, err
+	}
+	switch o := backup.LastRestore(data); {
+	case o == nil:
+		return false, errors.New("the restore did not go in")
+	case !o.OK:
+		return false, errors.New(o.Message)
+	}
+	return false, nil
 }
 
-// unlocked takes the password off a locked backup, into a file that clean
-// removes.
-func unlocked(dataDir, file, password string) (string, func(), error) {
-	none := func() {}
-	f, err := os.Open(file)
-	if err != nil {
-		return "", none, err
-	}
-	defer f.Close()
-	if !backup.IsLocked(f) {
-		return file, none, nil
-	}
-	if password == "" {
-		if !term.IsTerminal(int(os.Stdin.Fd())) {
-			return "", none, fmt.Errorf("this backup is locked with a password; run the command in a terminal, or use --password-file")
+// unlocked returns the path of a backup that this process can open as often
+// as it needs. A locked one, or one that only the caller could open, becomes
+// a private copy, which clean removes.
+func unlocked(dataDir string, f *os.File, password string) (file string, clean func(), err error) {
+	locked := backup.IsLocked(f)
+	if !locked {
+		if again, err := os.Open(f.Name()); err == nil {
+			again.Close()
+			return f.Name(), func() {}, nil
 		}
-		fmt.Print("Password of the backup: ")
-		pw, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Println()
-		if err != nil {
-			return "", none, err
+	} else if password == "" {
+		if password, err = askPassword(); err != nil {
+			return "", nil, err
 		}
-		password = string(pw)
 	}
 	dir, err := os.MkdirTemp(dataDir, ".unlock-") // 0700
 	if err != nil {
-		return "", none, err
+		return "", nil, err
 	}
-	clean := func() { os.RemoveAll(dir) }
-	out := filepath.Join(dir, filepath.Base(file))
-	if err := backup.Unlock(f, out, password); err != nil {
+	clean = func() { os.RemoveAll(dir) }
+	file = filepath.Join(dir, filepath.Base(f.Name()))
+	if locked {
+		err = backup.UnlockTo(f, file, password)
+	} else {
+		err = copyTo(file, f)
+	}
+	if err != nil {
 		clean()
-		return "", none, explain(err)
+		return "", nil, explain(err)
 	}
-	return out, clean, nil
+	return file, clean, nil
+}
+
+func askPassword() (string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", fmt.Errorf("this backup is locked with a password; run the command in a terminal, or use --password-file")
+	}
+	fmt.Print("Password of the backup: ")
+	pw, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Println()
+	return string(pw), err
+}
+
+func copyTo(file string, from io.Reader) error {
+	w, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(w, from)
+	return errors.Join(err, w.Close())
 }
 
 // passwordFrom reads a password from a file that only its owner can read
@@ -243,20 +315,10 @@ func passwordFrom(file string) (string, error) {
 }
 
 func explain(err error) error {
-	if p, ok := err.(*backup.Problem); ok {
+	if p, ok := errors.AsType[*backup.Problem](err); ok {
 		return fmt.Errorf("%s\n  %s", p.Message, p.Hint)
 	}
 	return err
-}
-
-func serverRuns(addr string) bool {
-	c := http.Client{Timeout: 2 * time.Second}
-	resp, err := c.Get("http://127.0.0.1:" + port(addr) + "/api/info")
-	if err != nil {
-		return false
-	}
-	resp.Body.Close()
-	return true
 }
 
 func quietLog() *slog.Logger {

@@ -23,10 +23,20 @@ struct P: Sendable {
     var x, y, angle, flip: Double
     init(_ x: Double, _ y: Double, _ angle: Double, _ flip: Double = 1) { self.x = x; self.y = y; self.angle = angle * .pi / 180; self.flip = flip }
 
-    /// A point of the tile in the figure's coordinates.
-    func place(_ q: SIMD2<Double>) -> SIMD2<Double> {
-        let c = cos(angle), s = sin(angle), v = q.y * flip
-        return SIMD2(x + q.x * c - v * s, y + q.x * s + v * c)
+    /// Puts a point of the tile into the figure's coordinates. For several
+    /// points keep it: sine and cosine are worked out once.
+    var place: (SIMD2<Double>) -> SIMD2<Double> {
+        let c = cos(angle), s = sin(angle), p = self
+        return { q in
+            let v = q.y * p.flip
+            return SIMD2(p.x + q.x * c - v * s, p.y + q.x * s + v * c)
+        }
+    }
+
+    /// The other way round. A tile that is just turning over counts as flat.
+    func unplace(_ q: SIMD2<Double>) -> SIMD2<Double> {
+        let c = cos(angle), s = sin(angle), dx = q.x - x, dy = q.y - y
+        return SIMD2(dx * c + dy * s, (-dx * s + dy * c) * (flip < 0 ? -1 : 1))
     }
 }
 
@@ -68,14 +78,13 @@ struct Figure: Sendable {
         self.life = life
         self.rock = rock
         self.eyes = eyes.map { e in
-            let p = pieces[e.tile.rawValue], c = cos(p.angle), s = sin(p.angle), dx = e.x - p.x, dy = e.y - p.y
-            return Eye(e.tile, dx * c + dy * s, (-dx * s + dy * c) * p.flip)
+            let q = pieces[e.tile.rawValue].unplace(SIMD2(e.x, e.y))
+            return Eye(e.tile, q.x, q.y)
         }
         guard fit else { return }
         var low = SIMD2(repeating: Double.infinity), high = -low
         for (p, corners) in zip(pieces, Tile.corners) {
-            for q in corners {
-                let v = p.place(q)
+            for v in corners.map(p.place) {
                 low = pointwiseMin(low, v)
                 high = pointwiseMax(high, v)
             }

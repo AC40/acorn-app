@@ -2,7 +2,7 @@ import SwiftUI
 
 extension Item {
     /// The outbox id of a message this device has not handed over yet.
-    var unsentId: String? { id.hasPrefix("local-") ? clientId : nil }
+    var unsentId: String? { isLocal ? clientId : nil }
 
     /// How far it has come.
     var localSend: LocalSend? {
@@ -29,7 +29,8 @@ struct UnsentFooter: View {
             VStack(alignment: .trailing, spacing: 6) {
                 Label("Not sent", systemImage: "exclamationmark.circle.fill")
                     .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.rust)
-                if let why = [send.message, send.hint].compactMap({ $0 }).filter({ !$0.isEmpty }).nilIfEmpty?.joined(separator: " ") {
+                let why = [send.message, send.hint].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+                if !why.isEmpty {
                     Text(why).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                 }
@@ -60,17 +61,13 @@ struct UnsentActions: View {
                     .accessibilityIdentifier("unsent.resend")
             }
             if let focus {
-                Button("Edit", systemImage: "pencil") { focus.editUnsent = id }
+                Button("Edit", systemImage: "pencil") { focus.draft.editUnsent = id }
                     .accessibilityIdentifier("unsent.edit")
             }
             Button("Delete", systemImage: "trash", role: inMenu ? .destructive : nil) {
-                withAnimation(Motion.gentle(Motion.standard)) { store.outbox.delete(id) }
+                withAnimation(Motion.standard) { store.outbox.delete(id) }
             }
             .accessibilityIdentifier("unsent.delete")
         }
     }
-}
-
-extension Array {
-    var nilIfEmpty: Self? { isEmpty ? nil : self }
 }

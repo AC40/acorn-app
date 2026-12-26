@@ -12,8 +12,11 @@ import http.client, json, os, re, secrets, select, socket, subprocess, sys, thre
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-NAMES = ["demo", "worst", "empty", "one", "huge", "fresh", "office"]
 LABELS = {"demo": "Demo", "worst": "Worst case", "empty": "Empty", "one": "One", "huge": "1,000 rows", "fresh": "No bots", "office": "80 secrets"}
+# What breakui.sh says is there: demo:7841 worst:7842 … The port that shows only
+# one dataset is 10 above that of its server.
+PORTS = {name: int(port) for name, port in (a.split(":") for a in sys.argv[1:])}
+FIXED = {name: port + 10 for name, port in PORTS.items()}
 ROOT = os.path.expanduser("~/.acorn-test")
 FRONT = f"{ROOT}/breakui"
 os.makedirs(FRONT, mode=0o700, exist_ok=True)
@@ -34,8 +37,8 @@ sockets, lock = {}, threading.Lock()
 
 
 def back(name):
-    d = f"{ROOT}/srv-{7841 + NAMES.index(name)}"
-    return 7841 + NAMES.index(name), open(f"{d}/token").read().strip(), json.load(open(f"{d}/overlay.json")) if os.path.exists(f"{d}/overlay.json") else {}
+    d = f"{ROOT}/srv-{PORTS[name]}"
+    return PORTS[name], open(f"{d}/token").read().strip(), json.load(open(f"{d}/overlay.json")) if os.path.exists(f"{d}/overlay.json") else {}
 
 
 PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Break UI</title>
@@ -163,19 +166,18 @@ def dress(v, over):
     return v
 
 
-live = [n for n in NAMES if os.path.exists(f"{ROOT}/srv-{7841 + NAMES.index(n)}/token")]
+live = [n for n, port in PORTS.items() if os.path.exists(f"{ROOT}/srv-{port}/token")]
 # Only this machine and the tailnet reach it.
 ip = subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True).stdout.split()
 for host in ["127.0.0.1", *ip]:
-    for i, n in enumerate([None, *NAMES]):
-        if n in (None, *live):
-            srv = ThreadingHTTPServer((host, 7850 + i), type("H", (Handler,), {"fixed": n}))
-            srv.daemon_threads = True
-            threading.Thread(target=srv.serve_forever, daemon=True).start()
-            if n:
-                os.makedirs(f"{ROOT}/srv-{7850 + i}", mode=0o700, exist_ok=True)
-                with open(os.open(f"{ROOT}/srv-{7850 + i}/token", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-                    f.write(TOKEN)
+    for n, port in [(None, 7850), *((n, FIXED[n]) for n in live)]:
+        srv = ThreadingHTTPServer((host, port), type("H", (Handler,), {"fixed": n}))
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+for n in live:
+    os.makedirs(f"{ROOT}/srv-{FIXED[n]}", mode=0o700, exist_ok=True)
+    with open(os.open(f"{ROOT}/srv-{FIXED[n]}/token", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        f.write(TOKEN)
 host = json.loads(subprocess.run(["tailscale", "status", "--json"], capture_output=True, text=True).stdout or '{"Self":{"DNSName":"localhost."}}')["Self"]["DNSName"].rstrip(".")
 print(f"ready: http://{host}:7850  pairing code {CODE}\nswitch: http://{host}:7850/__data#{TOKEN}\nshows: {state['now']}", flush=True)
 threading.Event().wait()

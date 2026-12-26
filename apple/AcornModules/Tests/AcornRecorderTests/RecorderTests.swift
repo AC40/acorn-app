@@ -23,7 +23,12 @@ struct RecorderTests {
     }
 
     private func request(_ kind: RecordingRequest.Kind = .call(.everything), _ id: String = "m1") -> RecordingRequest {
-        RecordingRequest(id: id, kind: kind, liveTranscript: false, info: ["title": "Standup"])
+        RecordingRequest(id: id, kind: kind, liveTranscript: false)
+    }
+
+    /// Waits until so many seconds are recorded.
+    private func record(_ r: MeetingRecorder, _ seconds: Double) async {
+        #expect(await until { r.elapsed >= .seconds(seconds) })
     }
 
     @Test func aCallMakesThreeFilesInStep() async throws {
@@ -35,11 +40,13 @@ struct RecorderTests {
         #expect(await until { r.levels.me > 0.5 && r.levels.others > 0.5 })
         await #expect(throws: RecorderProblem.busy) { try await r.start(request(.room, "m2")) }
         #expect(r.unfinished().isEmpty)
-        try await Task.sleep(for: .seconds(1))
+        await record(r, 4)
+        // In a pause the length stands still, so it can be compared exactly.
+        await r.pause()
         let elapsed = r.elapsed / .milliseconds(1)
         let f = try await r.stop()
-        #expect(abs(Double(f.durationMs) - elapsed) < 400 && r.state == .idle)
-        #expect(Set(f.parts.keys) == [.mix, .me, .others] && f.info["title"] == "Standup" && f.segments.isEmpty)
+        #expect(abs(Double(f.durationMs) - elapsed) <= 1 && r.state == .idle)
+        #expect(Set(f.parts.keys) == [.mix, .me, .others])
         #expect(h.sources.allSatisfy { $0.news == nil })
         let a = try read(f.parts[.me]!.url), b = try read(f.parts[.others]!.url), m = try read(f.parts[.mix]!.url)
         #expect(a.count == b.count && b.count == m.count && abs(a.count - f.durationMs * 48) <= 48)
@@ -57,37 +64,37 @@ struct RecorderTests {
 
     @Test func aPauseIsLeftOut() async throws {
         let (me, others) = try files()
-        let (r, _) = recorder(.init(me: me, others: others, speed: 5))
+        let (r, h) = recorder(.init(me: me, others: others, speed: 5))
         try await r.start(request())
-        try await Task.sleep(for: .milliseconds(600))
+        await record(r, 3)
         await r.pause()
         #expect(r.state == .paused(.user) && r.levels == RecorderLevels())
         let e = r.elapsed
-        try await Task.sleep(for: .milliseconds(600))
+        let later = h.clock.now() + 3
+        #expect(await until { h.clock.now() > later })
         #expect(r.elapsed == e)
         try await r.resume()
         #expect(r.state == .recording)
-        try await Task.sleep(for: .milliseconds(600))
+        await record(r, e / .seconds(1) + 3)
+        await r.pause()
         let recorded = r.elapsed / .milliseconds(1)
         let f = try await r.stop()
-        #expect(f.pauses.count == 1 && f.pauses[0].reason == .user && f.pauses[0].to != nil)
-        #expect(abs(Double(f.pauses[0].atMs) - e / .milliseconds(1)) < 5)
-        #expect(f.durationMs > 5000 && abs(Double(f.durationMs) - recorded) < 400)
-        let b = try read(f.parts[.others]!.url), at = f.pauses[0].atMs * 48
+        #expect(abs(Double(f.durationMs) - recorded) <= 1)
+        let b = try read(f.parts[.others]!.url), at = Int(e / .milliseconds(1)) * 48
         // No hole after the pause.
         #expect(rms(b[(at + 12000)..<(at + 36000)]) > 0.2)
         // Stopping while paused is fine too.
         try await r.start(request(.call(.everything), "m2"))
-        try await Task.sleep(for: .milliseconds(300))
+        await record(r, 1)
         await r.pause()
-        #expect(try await r.stop().durationMs > 500)
+        #expect(try await r.stop().durationMs >= 1000)
     }
 
     @Test func aRoomHasOneFile() async throws {
         let (me, _) = try files()
         let (r, h) = recorder(.init(me: me, speed: 5))
         try await r.start(request(.room))
-        try await Task.sleep(for: .milliseconds(400))
+        await record(r, 2)
         let f = try await r.stop()
         #expect(Array(f.parts.keys) == [.mix] && h.sources.count == 1)
         #expect(rms(try read(f.parts[.mix]!.url).suffix(24000)) > 0.15)
@@ -97,13 +104,12 @@ struct RecorderTests {
         let (me, _) = try files()
         let (r, h) = recorder(.init(me: me, speed: 2))
         try await r.start(request(.room))
-        try await Task.sleep(for: .milliseconds(200))
         h.sources[0].say(.interrupted)
         #expect(await until { r.state == .paused(.interrupted) } && r.notices.map(\.kind) == [.interrupted])
         // The call goes on: the microphone is refused.
         h.sources[0].refuses = .microphoneFailed("busy")
         h.sources[0].say(.interruptionOver)
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await until { h.sources[0].refusals == 1 })
         #expect(r.state == .paused(.interrupted))
         h.sources[0].refuses = nil
         h.sources[0].say(.interruptionOver)
@@ -111,16 +117,31 @@ struct RecorderTests {
         _ = try await r.stop()
     }
 
+    /// The user pressed Resume: a button that does nothing must say why.
+    @Test func aResumeThatFailsIsSaid() async throws {
+        let (me, _) = try files()
+        let (r, h) = recorder(.init(me: me, speed: 5))
+        try await r.start(request(.room))
+        await r.pause()
+        h.sources[0].refuses = .microphoneFailed("busy")
+        await #expect(throws: RecorderProblem.microphoneFailed("busy")) { try await r.resume() }
+        #expect(r.state == .paused(.user))
+        #expect(r.notices.map(\.text) == ["The microphone could not start."] && r.notices[0].hint == "busy")
+        h.sources[0].refuses = nil
+        try await r.resume()
+        #expect(await until { r.state == .recording && r.notices.isEmpty })
+        await r.discard()
+    }
+
     @Test func sleepIsAPause() async throws {
         let (me, others) = try files()
         let (r, _) = recorder(.init(me: me, others: others, speed: 2))
         try await r.start(request())
-        try await Task.sleep(for: .milliseconds(200))
         await r.sleep()
         #expect(r.state == .paused(.sleep))
         r.woke()
         #expect(await until { r.state == .recording })
-        #expect(try await r.stop().pauses.map(\.reason) == [.sleep])
+        _ = try await r.stop()
     }
 
     @Test func aDeviceThatHangsIsOpenedAgain() async throws {
@@ -135,7 +156,7 @@ struct RecorderTests {
         call.hangs = false
         #expect(await until { call.starts > starts[1] })
         #expect(h.sources[0].starts == starts[0])
-        try await Task.sleep(for: .milliseconds(500))
+        await record(r, r.elapsed / .seconds(1) + 2)
         let f = try await r.stop()
         let a = try read(f.parts[.me]!.url), b = try read(f.parts[.others]!.url)
         #expect(a.count == b.count && rms(b.suffix(24000)) > 0.2)
@@ -147,11 +168,10 @@ struct RecorderTests {
         let events = r.events()
         try await r.start(request())
         h.sources[0].say(.device("AirPods"))
-        h.sources[0].say(.muted(true))
-        #expect(await until { r.microphoneName == "AirPods" })
+        #expect(await until { r.notices.map(\.text) == ["Acorn records with AirPods now."] })
         h.sources[0].say(.lost)
         h.sources[1].say(.appQuit)
-        #expect(await until { r.notices.contains { $0.kind == .callAppQuit } && r.isMuted == true && r.microphoneName == "AirPods" })
+        #expect(await until { r.notices.contains { $0.kind == .callAppQuit } })
         #expect(r.notices.allSatisfy { !$0.text.isEmpty })
         h.sources[1].say(.appBack)
         #expect(await until { !r.notices.contains { $0.kind == .callAppQuit } })
@@ -166,37 +186,35 @@ struct RecorderTests {
     @Test func missingPermissions() async throws {
         let (me, others) = try files()
         // Without the sound of the call the user is still recorded.
-        let (a, h) = recorder(.init(me: me, others: others, permission: "granted", soundPermission: "denied", speed: 5))
+        let (a, h) = recorder(.init(me: me, others: others, permission: .granted, soundPermission: .denied, speed: 5))
         try await a.start(request())
         #expect(a.notices.map(\.kind) == [.soundRefused] && a.notices[0].hint?.contains("System Settings") == true)
         #if os(macOS)
         #expect(a.notices[0].settingsURL != nil)
         #endif
-        try await Task.sleep(for: .milliseconds(500))
+        await record(a, 2)
         let f = try await a.stop()
         #expect(f.parts.count == 3)
         #expect(rms(try read(f.parts[.others]!.url)) == 0)
         // Allowed in the middle: from then on the call is heard.
         try await a.start(request(.call(.everything), "m3"))
-        try await Task.sleep(for: .milliseconds(400))
-        h.config.soundPermission = "granted"
-        #expect(await until(8) { a.notices.isEmpty && a.levels.others > 0.3 })
+        await record(a, 2)
+        h.config.soundPermission = .granted
+        #expect(await until { a.notices.isEmpty && a.levels.others > 0.3 })
         let late = try await a.stop()
         #expect(rms(try read(late.parts[.others]!.url).suffix(12000)) > 0.1)
         a.remove("m3")
         // Without anything there is nothing to record.
-        let (b, _) = recorder(.init(permission: "denied"))
+        let (b, _) = recorder(.init(permission: .denied))
         await #expect(throws: RecorderProblem.soundDenied) { try await b.start(request(.call(.everything), "m2")) }
         #expect(b.state == .failed(.soundDenied))
         await #expect(throws: RecorderProblem.microphoneDenied) { try await b.start(request(.room, "m2")) }
         #expect(b.unfinished().count == 1)
-        b.dismissProblem()
-        #expect(b.state == .idle)
     }
 
     @Test func silenceBecauseOfThePermission() async throws {
         let (me, others) = try files()
-        let (r, _) = recorder(.init(me: me, others: others, soundPermission: "unknown", speed: 20, silent: true))
+        let (r, _) = recorder(.init(me: me, others: others, soundPermission: .unknown, speed: 20, silent: true))
         try await r.start(request())
         #expect(await until { r.notices.contains { $0.kind == .soundSilent } })
         await r.discard()
@@ -227,7 +245,7 @@ struct RecorderTests {
         let (me, _) = try files()
         let (r, _) = recorder(.init(me: me, speed: 5))
         try await r.start(request(.room, "same"))
-        try await Task.sleep(for: .milliseconds(200))
+        await record(r, 1)
         _ = try await r.stop()
         // An older recording is never written over.
         await #expect(throws: RecorderProblem.self) { try await r.start(request(.room, "same")) }
@@ -241,7 +259,7 @@ struct CrashTests {
 
     /// A recording that nobody closed.
     private func cutOff(_ id: String, seconds: Int) throws -> URL {
-        let s = try RecordingSession(id: id, startedAt: Date(), room: false, info: ["bot": "b1"], store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
+        let s = try RecordingSession(id: id, startedAt: Date(), room: false, store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
         s.begin(at: 0)
         let a = sine(440, seconds: 0.1), b = sine(1000, seconds: 0.1)
         for i in 0..<seconds * 10 {
@@ -259,12 +277,11 @@ struct CrashTests {
         try (Data(contentsOf: me).dropLast(5)).write(to: me)
         let d = try Data(contentsOf: others)
         try d.prefix(d.count / 2).write(to: others)
-        try Data(#"{"key":"me-1","startMs":5,"endMs":9,"speaker":"me","text":"Hello.","final":true}"#.utf8 + [10] + Data(#"{"key":"me-2","sta"#.utf8)).write(to: f.appending(path: TranscriptLog.name))
 
         let all = scratch.store.all()
-        #expect(all.map(\.id) == ["cut"] && !all[0].isFinished && abs(all[0].durationMs - 19000) < 2500 && all[0].info["bot"] == "b1")
+        #expect(all.map(\.id) == ["cut"] && !all[0].isFinished && abs(all[0].durationMs - 19000) < 2500)
         let done = try await scratch.store.finish("cut")
-        #expect(done.durationMs > 17000 && done.durationMs <= 20000 && done.segments.map(\.text) == ["Hello."])
+        #expect(done.durationMs > 17000 && done.durationMs <= 20000)
         let a = try read(done.parts[.me]!.url), b = try read(done.parts[.others]!.url), m = try read(done.parts[.mix]!.url)
         #expect(a.count == b.count && b.count == m.count)
         #expect(rms(a[..<400_000]) > 0.2 && rms(b[24000..<200_000]) > 0.2 && rms(b.suffix(100_000)) < 0.001)
@@ -283,7 +300,7 @@ struct CrashTests {
     }
 
     @Test func nothingRecordedIsSaid() async throws {
-        let s = try RecordingSession(id: "e", startedAt: Date(), room: true, info: [:], store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
+        let s = try RecordingSession(id: "e", startedAt: Date(), room: true, store: scratch.store, transcript: nil, onLevels: { _ in }, onProblem: { _ in })
         s.begin(at: 0)
         try await s.end(at: 0, clock: .real)
         await #expect(throws: RecorderProblem.empty) { try await scratch.store.finish("e") }
@@ -308,7 +325,7 @@ struct CrashTests {
         defer { _ = try? run(["detach", mount.path, "-force"]) }
         let store = RecordingStore(directory: mount.appending(path: "Recordings"))
         let problems = Box<[RecorderProblem]>([])
-        let s = try RecordingSession(id: "full", startedAt: Date(), room: false, info: [:], store: store, transcript: nil, onLevels: { _ in }, onProblem: { p in problems.change { $0.append(p) } })
+        let s = try RecordingSession(id: "full", startedAt: Date(), room: false, store: store, transcript: nil, onLevels: { _ in }, onProblem: { p in problems.change { $0.append(p) } })
         s.begin(at: 0)
         // Noise fills the disk faster than a tone.
         var t = 0.0

@@ -9,6 +9,7 @@ import (
 )
 
 func TestEventSourcesAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Eva", nil)
 	var src struct {
@@ -18,14 +19,6 @@ func TestEventSourcesAPI(t *testing.T) {
 	h.do("GET", "/api/event-sources", nil, 200, &src)
 	if len(src.Sources) != 4 || src.Accounts == nil {
 		t.Fatalf("%+v", src)
-	}
-	var p struct {
-		Provider struct{ Name, PasswordURL, Unsupported string }
-		Known    bool
-	}
-	h.do("GET", "/api/event-sources/mail-provider?address=anna@gmail.com", nil, 200, &p)
-	if !p.Known || p.Provider.Name != "Gmail" || p.Provider.PasswordURL == "" {
-		t.Fatalf("%+v", p)
 	}
 	for _, in := range []map[string]any{{"source": "email", "address": "anna", "secret": "x"}, {"source": "email", "address": "a@outlook.com", "secret": "x"},
 		{"source": "github"}, {"source": "calendar", "secret": "x"}, {"source": "linear", "secretId": "gone"}} {

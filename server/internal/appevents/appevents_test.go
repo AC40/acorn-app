@@ -4,23 +4,25 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+
+	"acorn/internal/domain"
 )
 
 func TestFilters(t *testing.T) {
 	e := Event{Name: "issue.opened", Fields: map[string][]string{"repo": {"Acme/App"}, "label": {"bug", "p1"}, "title": {"Crash at start"}}}
 	for _, c := range []struct {
-		f    []Filter
+		f    []domain.Filter
 		want bool
 	}{
 		{nil, true},
-		{[]Filter{{Field: "repo", Values: []string{"acme/app"}}}, true},
-		{[]Filter{{Field: "repo", Values: []string{"acme"}}}, false},
-		{[]Filter{{Field: "label", Values: []string{"feature", "P1"}}}, true},
-		{[]Filter{{Field: "title", Op: OpContains, Values: []string{"crash"}}, {Field: "label", Values: []string{"docs"}}}, false},
-		{[]Filter{{Field: "label", Op: OpNot, Values: []string{"docs"}}}, true},
-		{[]Filter{{Field: "label", Op: OpNot, Values: []string{"bug"}}}, false},
-		{[]Filter{{Field: "assignee", Values: []string{"anna"}}}, false},
-		{[]Filter{{Field: "title", Op: OpContains, Values: []string{" "}}}, false}, // an empty value must not match all
+		{[]domain.Filter{{Field: "repo", Values: []string{"acme/app"}}}, true},
+		{[]domain.Filter{{Field: "repo", Values: []string{"acme"}}}, false},
+		{[]domain.Filter{{Field: "label", Values: []string{"feature", "P1"}}}, true},
+		{[]domain.Filter{{Field: "title", Op: domain.OpContains, Values: []string{"crash"}}, {Field: "label", Values: []string{"docs"}}}, false},
+		{[]domain.Filter{{Field: "label", Op: domain.OpNot, Values: []string{"docs"}}}, true},
+		{[]domain.Filter{{Field: "label", Op: domain.OpNot, Values: []string{"bug"}}}, false},
+		{[]domain.Filter{{Field: "assignee", Values: []string{"anna"}}}, false},
+		{[]domain.Filter{{Field: "title", Op: domain.OpContains, Values: []string{" "}}}, false}, // an empty value must not match all
 	} {
 		if got := e.Matches([]string{"issue.opened"}, c.f); got != c.want {
 			t.Errorf("%+v: %v", c.f, got)
@@ -32,22 +34,22 @@ func TestFilters(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	ok := func(src string, names []string, f ...Filter) string {
+	ok := func(src string, names []string, f ...domain.Filter) string {
 		if err := Check(src, names, f); err != nil {
 			return err.Error()
 		}
 		return ""
 	}
-	if s := ok(GitHub, []string{"issue.opened"}, Filter{Field: "label", Values: []string{"bug"}}); s != "" {
+	if s := ok(GitHub, []string{"issue.opened"}, domain.Filter{Field: "label", Values: []string{"bug"}}); s != "" {
 		t.Error(s)
 	}
 	for want, got := range map[string]string{
 		"unknown app":    ok("jira", []string{"x"}),
 		"at least one":   ok(GitHub, nil),
 		"has no event":   ok(GitHub, []string{"issue.exploded"}),
-		"have no field":  ok(Email, []string{"message.received"}, Filter{Field: "label", Values: []string{"x"}}),
-		"has no value":   ok(Email, []string{"message.received"}, Filter{Field: "from", Values: []string{" "}}),
-		"\"is\", \"cont": ok(Email, []string{"message.received"}, Filter{Field: "from", Op: "like", Values: []string{"x"}}),
+		"have no field":  ok(Email, []string{"message.received"}, domain.Filter{Field: "label", Values: []string{"x"}}),
+		"has no value":   ok(Email, []string{"message.received"}, domain.Filter{Field: "from", Values: []string{" "}}),
+		"\"is\", \"cont": ok(Email, []string{"message.received"}, domain.Filter{Field: "from", Op: "like", Values: []string{"x"}}),
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("want %q in %q", want, got)
@@ -75,6 +77,8 @@ func TestGitHubWebhook(t *testing.T) {
 	const repo = `"repository":{"full_name":"a/b","html_url":"https://github.com/a/b"},"sender":{"login":"eve"}`
 	const pr = `{"number":7,"title":"Fix it","html_url":"https://github.com/a/b/pull/7","user":{"login":"bob"},"labels":[{"name":"bug"}],
 		"head":{"ref":"fix","sha":"abc"},"base":{"ref":"main"},"created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T00:00:00Z"`
+	const issue = `{"number":3,"title":"Crash","html_url":"u","user":{"login":"bob"},"labels":[{"name":"bug"},{"name":"p1"}],"assignees":[{"login":"anna"},{"login":"cy"}],
+		"created_at":"2026-01-02T03:04:05Z","updated_at":"1970-01-01T00:02:00Z"`
 	for _, c := range []struct{ kind, body, name, key string }{
 		{"pull_request", `{"action":"opened","pull_request":` + pr + `},` + repo + `}`, "pull_request.opened", "github:a/b:pr:7:opened"},
 		{"pull_request", `{"action":"synchronize","pull_request":` + pr + `},` + repo + `}`, "pull_request.updated", "github:a/b:pr:7:updated:abc"},
@@ -83,6 +87,16 @@ func TestGitHubWebhook(t *testing.T) {
 		{"pull_request_review", `{"action":"submitted","review":{"id":5,"state":"changes_requested","user":{"login":"eve"}},"pull_request":` + pr + `},` + repo + `}`, "review.submitted", "github:a/b:review:5"},
 		{"check_suite", `{"action":"completed","check_suite":{"id":9,"conclusion":"failure","head_branch":"main","updated_at":"1970-01-01T00:01:00Z"},` + repo + `}`, "checks.failed", "github:a/b:checks:9:60"},
 		{"check_suite", `{"action":"completed","check_suite":{"id":9,"conclusion":"cancelled"},` + repo + `}`, "", ""},
+		{"issues", `{"action":"opened","issue":` + issue + `},` + repo + `}`, "issue.opened", "github:a/b:issue:3:opened"},
+		{"issues", `{"action":"closed","issue":` + issue + `,"closed_at":"1970-01-01T00:01:00Z"},` + repo + `}`, "issue.closed", "github:a/b:issue:3:closed:60"},
+		{"issues", `{"action":"labeled","label":{"name":"p1"},"issue":` + issue + `},` + repo + `}`, "issue.labeled", "github:a/b:issue:3:labeled:p1:120"},
+		{"issues", `{"action":"assigned","assignee":{"login":"cy"},"issue":` + issue + `},` + repo + `}`, "issue.assigned", "github:a/b:issue:3:assigned:cy:120"},
+		{"issues", `{"action":"labeled","issue":` + issue + `},` + repo + `}`, "", ""},
+		{"issue_comment", `{"action":"created","comment":{"id":4,"body":"me too"},"issue":` + issue + `},` + repo + `}`, "comment.created", "github:a/b:issue_comment:4"},
+		{"pull_request_review_comment", `{"action":"created","comment":{"id":4,"body":"a typo"},"pull_request":` + pr + `},` + repo + `}`, "comment.created", "github:a/b:pull_request_review_comment:4"},
+		{"issue_comment", `{"action":"deleted","comment":{"id":4},"issue":` + issue + `},` + repo + `}`, "", ""},
+		{"release", `{"action":"published","release":{"id":8,"tag_name":"v2","body":"Faster"},` + repo + `}`, "release.published", "github:a/b:release:8"},
+		{"release", `{"action":"created","release":{"id":8,"tag_name":"v2"},` + repo + `}`, "", ""},
 		{"ping", `{"zen":"x",` + repo + `}`, "", ""},
 		{"pull_request", `{"action":"edited","pull_request":` + pr + `},` + repo + `}`, "", ""},
 	} {
@@ -93,6 +107,28 @@ func TestGitHubWebhook(t *testing.T) {
 	}
 	if _, _, err := FromGitHubWebhook("issues", []byte("{")); err == nil {
 		t.Error("broken JSON accepted")
+	}
+}
+
+// The webhook and the list tell of the same thing: a routine must start once.
+func TestOneKeyForWebhookAndList(t *testing.T) {
+	const repo = `"repository":{"full_name":"a/b"},"sender":{"login":"eve"}`
+	const issue = `{"number":3,"title":"Crash","created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-03T00:00:00Z","closed_at":"2026-01-02T09:00:00Z"}`
+	for _, c := range []struct{ kind, listed, payload string }{
+		{"issues", "IssuesEvent", `"action":"opened","issue":` + issue},
+		{"issues", "IssuesEvent", `"action":"closed","issue":` + issue},
+		{"issue_comment", "IssueCommentEvent", `"action":"created","comment":{"id":4,"created_at":"2026-01-02T04:00:00Z"},"issue":` + issue},
+		{"pull_request_review_comment", "PullRequestReviewCommentEvent", `"action":"created","comment":{"id":4,"created_at":"2026-01-02T04:00:00Z"},"pull_request":{"number":7}`},
+		{"release", "ReleaseEvent", `"action":"published","release":{"id":8,"tag_name":"v2","published_at":"2026-01-02T04:00:00Z"}`},
+	} {
+		hook, ok, err := FromGitHubWebhook(c.kind, []byte(`{`+c.payload+`,`+repo+`}`))
+		if !ok || err != nil {
+			t.Fatalf("%s: %v %v", c.payload, ok, err)
+		}
+		list, err := GitHubAnswers{Repo: "a/b", Events: []byte(`[{"type":"` + c.listed + `","actor":{"login":"eve"},"repo":{"name":"a/b"},"created_at":"2026-01-02T04:00:07Z","payload":{` + c.payload + `}}]`)}.Read()
+		if err != nil || len(list) != 1 || list[0].Key != hook.Key || !list[0].At.Equal(hook.At) {
+			t.Errorf("webhook %s at %s, list %+v %v", hook.Key, hook.At, list, err)
+		}
 	}
 }
 

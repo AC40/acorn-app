@@ -1,8 +1,10 @@
 package mailbox
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -92,20 +94,13 @@ func (g *guard) SetDeadline(time.Time) error      { return nil }
 func (g *guard) SetReadDeadline(time.Time) error  { return nil }
 func (g *guard) SetWriteDeadline(time.Time) error { return nil }
 
-// TLSConfig is how servers are checked (nil = the certificates of the system).
-var TLSConfig *tls.Config
-
-func tlsFor(host string) *tls.Config {
-	if TLSConfig == nil {
-		return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
-	}
-	c := TLSConfig.Clone()
-	c.ServerName = host
-	return c
+// tlsFor checks the certificate of a server; roots nil = those of the system.
+func tlsFor(host string, roots *x509.CertPool) *tls.Config {
+	return &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: roots}
 }
 
 // connect opens the line to a server. With STARTTLS the caller upgrades.
-func connect(ctx context.Context, host string, port int, security string) (net.Conn, *guard, error) {
+func connect(ctx context.Context, host string, port int, security string, roots *x509.CertPool) (net.Conn, *guard, error) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	raw, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -116,7 +111,7 @@ func connect(ctx context.Context, host string, port int, security string) (net.C
 	if security != "tls" {
 		return g, g, nil
 	}
-	tc := tls.Client(g, tlsFor(host))
+	tc := tls.Client(g, tlsFor(host, roots))
 	if err := tc.HandshakeContext(ctx); err != nil {
 		raw.Close()
 		return nil, nil, fmt.Errorf("%w: %s: %w", ErrUnreachable, addr, plainNet(err))
@@ -151,13 +146,12 @@ type Conn struct {
 	g     *guard
 	caps  map[string]bool
 	stop  func() bool
-	news  chan struct{}
+	news  chan struct{} // the server told about a change in the open folder
 	bye   chan string
 	marks chan client.Update // the way into listen
 	done  chan struct{}
 	open  string // the folder that is open
 	write bool
-	st    *imap.MailboxStatus
 }
 
 // Dial connects and signs in. ctx covers the whole life of the connection.
@@ -166,7 +160,7 @@ func Dial(ctx context.Context, a Account) (*Conn, error) {
 	if host == "" {
 		return nil, errors.New("the mail address is not complete")
 	}
-	nc, g, err := connect(ctx, host, port, sec)
+	nc, g, err := connect(ctx, host, port, sec, a.roots)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +184,7 @@ func Dial(ctx context.Context, a Account) (*Conn, error) {
 	c.marks, c.done = updates, make(chan struct{})
 	go c.listen(updates)
 	if sec == "starttls" {
-		if err := cl.StartTLS(tlsFor(host)); err != nil {
+		if err := cl.StartTLS(tlsFor(host, a.roots)); err != nil {
 			return fail(fmt.Errorf("%w: %s: no encryption with STARTTLS: %w", ErrUnreachable, host, plainNet(err)))
 		}
 	}
@@ -321,9 +315,6 @@ func (c *Conn) dead() bool {
 	}
 }
 
-// Has reports whether the server knows an extension.
-func (c *Conn) Has(name string) bool { return c.caps[name] }
-
 func (c *Conn) signIn(a Account) error {
 	user := a.User
 	if user == "" {
@@ -333,20 +324,17 @@ func (c *Conn) signIn(a Account) error {
 	if err != nil {
 		return c.lost(err)
 	}
-	var st *imap.StatusResp
 	var auth sasl.Client
-	var bearer *xoauth2
 	switch {
 	case a.Token != "":
-		bearer = &xoauth2{user: user, token: a.Token}
-		auth = bearer
+		auth = &xoauth2{user: user, token: a.Token}
 	case caps["LOGINDISABLED"] && caps["AUTH=PLAIN"]:
 		auth = sasl.NewPlainClient("", user, a.Password)
 	case caps["LOGINDISABLED"]:
 		return fmt.Errorf("%w: it does not take a password on this connection", ErrSignIn)
 	}
 	if auth == nil {
-		st, err = c.run(&commands.Login{Username: user, Password: a.Password}, nil)
+		_, err = c.run(&commands.Login{Username: user, Password: a.Password}, nil)
 	} else {
 		mech, ir, _ := auth.Start()
 		cmd := &commands.Authenticate{Mechanism: mech}
@@ -356,7 +344,7 @@ func (c *Conn) signIn(a Account) error {
 		} else {
 			res.InitialResponse = ir
 		}
-		st, err = c.run(cmd, res)
+		_, err = c.run(cmd, res)
 	}
 	if err != nil {
 		var no *StatusError
@@ -368,7 +356,6 @@ func (c *Conn) signIn(a Account) error {
 		}
 		return err
 	}
-	_ = st
 	c.c.SetState(imap.AuthenticatedState, nil)
 	return nil
 }
@@ -412,9 +399,6 @@ func (c *Conn) Noop() error {
 	_, err := c.run(&commands.Noop{}, nil)
 	return err
 }
-
-// News is signalled when the server told about a change in the open folder.
-func (c *Conn) News() <-chan struct{} { return c.news }
 
 // Idle waits until the server has news, stop is closed or the round is over
 // (then it returns nil and the caller goes on). It needs an open folder.
@@ -599,17 +583,7 @@ type Status struct {
 	Messages uint32
 }
 
-// Status asks for the state of a folder without opening it.
-func (c *Conn) Status(folder string) (Status, error) {
-	res := &responses.Status{Mailbox: new(imap.MailboxStatus)}
-	_, err := c.run(&commands.Status{Mailbox: folder, Items: []imap.StatusItem{imap.StatusMessages, imap.StatusUidNext, imap.StatusUidValidity}}, res)
-	if err != nil {
-		return Status{}, folderErr(folder, err)
-	}
-	m := res.Mailbox
-	return Status{Validity: m.UidValidity, UIDNext: m.UidNext, Messages: m.Messages}, nil
-}
-
+// folderErr tells a folder that is not there from a refusal that passes.
 func folderErr(folder string, err error) error {
 	var no *StatusError
 	if errors.As(err, &no) && !temporary(no) {
@@ -625,18 +599,18 @@ func (c *Conn) Open(folder string, write bool) (Status, error) {
 		folder = "INBOX"
 	}
 	c.open = ""
-	c.g.expect(silence)
-	defer c.g.expect(0)
-	st, err := c.c.Select(folder, !write)
+	st := &imap.MailboxStatus{Name: folder, Items: map[imap.StatusItem]any{}}
+	c.c.SetState(imap.AuthenticatedState, st) // the client counts the mails there
+	sel := &selectRes{Select: responses.Select{Mailbox: st}}
+	done, err := c.run(&commands.Select{Mailbox: folder, ReadOnly: !write}, sel)
 	if err != nil {
-		if c.dead() {
-			return Status{}, c.lost(err)
-		}
-		return Status{}, fmt.Errorf("%w: %q (%s)", ErrNoFolder, folder, clipLine(err.Error()))
+		c.c.SetState(imap.AuthenticatedState, nil)
+		return Status{}, folderErr(folder, err)
 	}
-	c.open, c.write, c.st = folder, write && !st.ReadOnly, st
+	c.c.SetState(imap.SelectedState, st)
+	c.open, c.write = folder, write && done.Code != imap.CodeReadOnly
 	c.settle()
-	return Status{Validity: st.UidValidity, UIDNext: st.UidNext, Messages: st.Messages}, nil
+	return Status{Validity: st.UidValidity, UIDNext: st.UidNext, Messages: sel.count}, nil
 }
 
 // Current is the folder that is open.
@@ -644,6 +618,23 @@ func (c *Conn) Current() string { return c.open }
 
 // Writable reports whether the open folder can be changed.
 func (c *Conn) Writable() bool { return c.write }
+
+// selectRes also counts the mails. The client goes on to change its own count
+// when mail comes in, so nobody else can read that one.
+type selectRes struct {
+	responses.Select
+	count uint32
+}
+
+func (r *selectRes) Handle(resp imap.Resp) error {
+	if name, fields, ok := imap.ParseNamedResp(resp); ok && name == "EXISTS" && len(fields) > 0 {
+		if n, err := imap.ParseNumber(fields[0]); err == nil {
+			r.count = n
+		}
+		return responses.ErrUnhandled // the client counts, too
+	}
+	return r.Select.Handle(resp)
+}
 
 type searchRes struct{ ids []uint32 }
 
@@ -741,7 +732,7 @@ func (c *Conn) Flags(from uint32) (map[uint32][]string, error) {
 
 // Append puts a mail into a folder and returns its uid when the server tells.
 func (c *Conn) Append(folder string, flags []string, at time.Time, raw []byte) (uint32, error) {
-	st, err := c.run(&commands.Append{Mailbox: folder, Flags: flags, Date: at, Message: newLiteral(raw)}, nil)
+	st, err := c.run(&commands.Append{Mailbox: folder, Flags: flags, Date: at, Message: bytes.NewReader(raw)}, nil)
 	if err != nil {
 		var no *StatusError
 		if errors.As(err, &no) && no.Code == "TRYCREATE" {
@@ -755,15 +746,6 @@ func (c *Conn) Append(folder string, flags []string, at time.Time, raw []byte) (
 	}
 	return 0, nil
 }
-
-type literal struct {
-	*strings.Reader
-	n int
-}
-
-func newLiteral(b []byte) *literal { return &literal{strings.NewReader(string(b)), len(b)} }
-
-func (l *literal) Len() int { return l.Reader.Len() }
 
 // SetFlag adds or removes a flag in the open folder.
 func (c *Conn) SetFlag(uids []uint32, flag string, on bool) error {
@@ -830,17 +812,11 @@ func moveErr(dst string, err error) error {
 }
 
 // xoauth2 is the sign-in with a token (Microsoft).
-type xoauth2 struct {
-	user, token string
-	failed      string
-}
+type xoauth2 struct{ user, token string }
 
 func (x *xoauth2) Start() (string, []byte, error) {
 	return "XOAUTH2", []byte("user=" + x.user + "\x01auth=Bearer " + x.token + "\x01\x01"), nil
 }
 
 // Next answers the error details with an empty line; the "no" follows.
-func (x *xoauth2) Next(challenge []byte) ([]byte, error) {
-	x.failed = string(challenge)
-	return []byte{}, nil
-}
+func (x *xoauth2) Next([]byte) ([]byte, error) { return []byte{}, nil }

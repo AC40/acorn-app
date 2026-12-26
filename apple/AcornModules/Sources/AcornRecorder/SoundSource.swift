@@ -1,16 +1,14 @@
 import Foundation
 
 /// What a device says besides its sound.
-enum SourceNews: Sendable, Equatable {
+package enum SourceNews: Sendable, Equatable {
     /// Another microphone is used now.
     case device(String)
-    /// The microphone is muted at the device; nil: nobody knows.
-    case muted(Bool?)
     /// The system took the microphone (a phone call, Siri).
     case interrupted
     /// It may go on.
     case interruptionOver
-    /// The device is gone and no other is there.
+    /// The device is gone and no other is there, or it could not be opened again.
     case lost
     /// The app of the call was closed, or is there again.
     case appQuit
@@ -18,13 +16,13 @@ enum SourceNews: Sendable, Equatable {
 }
 
 /// How the sound of the call looks, to find out about a missing permission.
-struct SoundHealth: Sendable, Equatable {
+package struct SoundHealth: Sendable, Equatable {
     /// The app plays something, as far as the system says.
-    var playing = false
+    package var playing = false
     /// A sound that was not pure silence came since the start.
-    var heard = false
+    package var heard = false
     /// Nothing to listen to at the moment (the app has not opened its sound).
-    var waiting = false
+    package var waiting = false
 }
 
 /// A device that gives sound. It follows changes of the system by itself.
@@ -44,7 +42,7 @@ protocol RecordingHardware {
     var clock: HostClock { get }
     /// More than 1 only in tests: seconds of the clock in a real second.
     var speed: Double { get }
-    func microphone(_ id: String?, for sound: CallSound?) -> any SoundSource
+    func microphone(for sound: CallSound?) -> any SoundSource
     func callSound(_ sound: CallSound) throws -> any SoundSource
     func microphonePermission(ask: Bool) async -> RecorderPermission
     func soundPermission(ask: Bool) async -> RecorderPermission
@@ -54,11 +52,11 @@ struct SystemHardware: RecordingHardware {
     var clock: HostClock { .real }
     var speed: Double { 1 }
 
-    func microphone(_ id: String?, for sound: CallSound?) -> any SoundSource {
+    func microphone(for sound: CallSound?) -> any SoundSource {
         #if os(macOS)
-        MacMicrophone(id: id, for: sound)
+        MacMicrophone(for: sound)
         #else
-        PhoneMicrophone(id: id)
+        PhoneMicrophone()
         #endif
     }
 

@@ -15,10 +15,15 @@ import (
 	"time"
 
 	"acorn/internal/appevents"
+	"acorn/internal/apple"
 	"acorn/internal/approvals"
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/features"
+	"acorn/internal/httpx"
+	"acorn/internal/meetings/stack"
+	"acorn/internal/runtime"
 	"acorn/internal/store"
 	"acorn/internal/threads"
 	"acorn/internal/tools"
@@ -31,7 +36,21 @@ type Speech interface {
 	Write(ctx context.Context, r voice.ScribeRequest) (voice.ScribeResult, error)
 }
 
-// Deps are what the service works with.
+// Engine is what the service needs of the engine.
+type Engine interface {
+	// AskBare lets a bot write without tools.
+	AskBare(ctx context.Context, botID, system, prompt string, source runtime.UseSource) (string, error)
+	// TellLater keeps a line for the bot's chat.
+	TellLater(ctx context.Context, botID, text string)
+	// TurnOf names the turn of a tool call, and TurnInfo describes it.
+	TurnOf(ctx context.Context, call tools.Call) string
+	TurnInfo(ctx context.Context, botID, turnID, threadID string) approvals.TurnInfo
+	// Readers lists the bots that see what a call of a tool brings (the caller
+	// first).
+	Readers(ctx context.Context, call tools.Call) ([]string, error)
+}
+
+// Deps are what the service works with. Log has a default.
 type Deps struct {
 	Store   *store.Store
 	Bus     events.Publisher
@@ -43,26 +62,20 @@ type Deps struct {
 	// NoDocker: do not look for Docker (tests must not start containers).
 	NoDocker bool
 	Log      *slog.Logger
+	Engine   Engine
 
 	// Notify puts news into the inbox.
 	Notify func(ctx context.Context, botID, title, body string, itemID *string) error
-	// Ask lets a bot write without tools (engine.AskBare).
-	Ask func(ctx context.Context, botID, system, prompt, source string) (string, error)
-	// Tell keeps a line for the bot's chat (engine.TellLater).
-	Tell func(ctx context.Context, botID, text string)
 	// Give puts a message of the user into the bot's chat.
 	Give func(ctx context.Context, botID, text string) error
 	// Calendar reads the dates of the user's devices until a time.
 	Calendar func(ctx context.Context, until time.Time) (deviceID, deviceName string, list []appevents.Appointment, err error)
 	// CalendarFor says whether a bot may use the calendar.
 	CalendarFor func(ctx context.Context, botID string) bool
-	Approvals   *approvals.Service
-	// UserSaid returns the last words of the user in a turn (engine.TurnInfo).
-	UserSaid func(ctx context.Context, call tools.Call) []string
-	Turn     func(ctx context.Context, call tools.Call) string
-	// Readers lists the bots that see what a call of a tool brings (the caller
-	// first); nil: only the caller.
-	Readers func(ctx context.Context, call tools.Call) ([]string, error)
+	// Accounts lists the calendar accounts, OfAccount reads the dates of one.
+	Accounts  func(ctx context.Context) ([]apple.Account, error)
+	OfAccount func(ctx context.Context, accountID string, until time.Time) ([]appevents.Appointment, error)
+	Approvals approvals.Checker
 }
 
 // Service is the meetings feature.
@@ -72,13 +85,14 @@ type Service struct {
 	// Poll is how often a call is looked at.
 	Poll time.Duration
 
-	mu      sync.Mutex
-	ctx     context.Context
-	follow  map[string]*follower
-	locks   map[string]*sync.Mutex
-	pending map[string]*time.Timer // events that wait for their second
-	lastPub map[string]time.Time
-	wg      sync.WaitGroup
+	mu     sync.Mutex
+	ctx    context.Context
+	follow map[string]*follower
+	locks  map[string]*idLock
+	// quiet holds the meetings that the apps heard of a moment ago; true:
+	// something new waits to be told.
+	quiet map[string]bool
+	wg    sync.WaitGroup
 
 	setup    setupState
 	upcoming upcomingState
@@ -87,20 +101,31 @@ type Service struct {
 	scribe   chan struct{}
 	leftMu   sync.Mutex   // the list of leftovers
 	sending  sync.RWMutex // held while a bot is made; an update of the joiner waits for it
+
+	installStack func(context.Context, *stack.Docker, stack.Options, stack.Progress) (stack.Connection, error)
 }
 
 type follower struct {
 	cancel context.CancelFunc
 	kick   chan struct{}
+	// since is the time from which on lines of the call are asked for. Only
+	// the follower itself uses it.
+	since time.Time
+}
+
+type idLock struct {
+	sync.Mutex
+	users int
 }
 
 // New returns the service. Run starts it.
 func New(d Deps) *Service {
+	deps.Check("meetings", d, "Log")
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{Deps: d, Now: domain.Now, Poll: 2 * time.Second, follow: map[string]*follower{}, locks: map[string]*sync.Mutex{},
-		pending: map[string]*time.Timer{}, lastPub: map[string]time.Time{}, scribe: make(chan struct{}, 4)}
+	return &Service{Deps: d, Now: domain.Now, Poll: 2 * time.Second, follow: map[string]*follower{}, locks: map[string]*idLock{},
+		quiet: map[string]bool{}, installStack: stack.Install, scribe: make(chan struct{}, 4)}
 }
 
 // Dir is the folder of a meeting.
@@ -112,7 +137,7 @@ func (s *Service) Run(ctx context.Context) {
 	s.ctx = ctx
 	s.mu.Unlock()
 	s.loadSetup(ctx)
-	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Open: true})
+	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
 		s.Log.Error("meetings: read the open ones", "err", err)
 	}
@@ -131,7 +156,7 @@ func (s *Service) on(ctx context.Context) bool { return features.On(ctx, s.Store
 
 func errOff() error {
 	e := &features.OffError{Feature: features.Meetings}
-	return fault(409, "feature_off", e.Error(), e.Hint())
+	return httpx.Err(409, "feature_off", e.Error(), e.Hint())
 }
 
 func (s *Service) runCtx() context.Context {
@@ -156,24 +181,15 @@ func (s *Service) spawn(fn func(ctx context.Context)) bool {
 	return true
 }
 
-// --- faults ---
+// --- errors ---
 
-// Fault is an error with words for the user.
-type Fault struct {
-	Status  int
-	Problem domain.Problem
-	Details map[string]any
-}
-
-func (f *Fault) Error() string {
-	if f.Problem.Hint == "" {
-		return f.Problem.Message
+// full is an error as one text, with what to do about it.
+func full(err error) string {
+	var e *httpx.Error
+	if errors.As(err, &e) && e.Hint != "" {
+		return e.Message + " " + e.Hint
 	}
-	return f.Problem.Message + " " + f.Problem.Hint
-}
-
-func fault(status int, code, msg, hint string) *Fault {
-	return &Fault{Status: status, Problem: domain.Problem{Code: code, Message: msg, Hint: hint}}
+	return err.Error()
 }
 
 func problem(code, msg, hint string, retry bool) *domain.Problem {
@@ -182,31 +198,33 @@ func problem(code, msg, hint string, retry bool) *domain.Problem {
 
 // problemOf puts an error into words for a part of a meeting.
 func problemOf(err error, code, what string) *domain.Problem {
-	var f *Fault
-	if errors.As(err, &f) {
-		p := f.Problem
-		p.CanRetry = true
-		return &p
-	}
-	var v *voice.Error
-	if errors.As(err, &v) {
-		return problem(v.Code, v.Message, v.Hint, true)
+	var e *httpx.Error
+	if errors.As(err, &e) {
+		return problem(e.Code, e.Message, e.Hint, true)
 	}
 	return problem(code, what, domain.Truncate(err.Error(), 300), true)
 }
 
 // --- changing a meeting ---
 
-func (s *Service) lock(id string) func() {
+func (s *Service) lock(id string) (unlock func()) {
 	s.mu.Lock()
 	l := s.locks[id]
 	if l == nil {
-		l = &sync.Mutex{}
+		l = &idLock{}
 		s.locks[id] = l
 	}
+	l.users++
 	s.mu.Unlock()
 	l.Lock()
-	return l.Unlock
+	return func() {
+		l.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if l.users--; l.users == 0 {
+			delete(s.locks, id)
+		}
+	}
 }
 
 // errSame ends a change without writing.
@@ -215,9 +233,20 @@ var errSame = errors.New("nothing to change")
 // change reads a meeting, lets fn change it, writes it, tells the apps and
 // brings the card in the chat up to date.
 func (s *Service) change(ctx context.Context, id string, fn func(r *store.MeetingRecord) error) (store.MeetingRecord, error) {
+	return s.changeAny(ctx, id, func(r *store.MeetingRecord) error {
+		if r.Deleted {
+			return store.ErrNotFound
+		}
+		return fn(r)
+	})
+}
+
+// changeAny is change for meetings among the deleted things too: what a bot
+// recorded is still saved there, because they can come back.
+func (s *Service) changeAny(ctx context.Context, id string, fn func(r *store.MeetingRecord) error) (store.MeetingRecord, error) {
 	ctx = context.WithoutCancel(ctx) // half a change is worse than a late one
 	defer s.lock(id)()
-	r, err := s.record(ctx, id)
+	r, err := s.Store.AnyMeeting(ctx, id)
 	if err != nil {
 		return r, err
 	}
@@ -253,6 +282,32 @@ func (s *Service) change(ctx context.Context, id string, fn func(r *store.Meetin
 	return r, nil
 }
 
+// again repeats a write whose result nobody would make a second time, until it
+// works: a full disk must not end a call or lose its notes. It gives up when
+// the meeting is gone or ctx ends.
+func (s *Service) again(ctx context.Context, write func() (store.MeetingRecord, error)) (store.MeetingRecord, error) {
+	for {
+		r, err := write()
+		if err == nil || errors.Is(err, store.ErrNotFound) || ctx.Err() != nil {
+			return r, err
+		}
+		s.Log.Error("meetings: write", "err", err)
+		select {
+		case <-ctx.Done():
+			return r, ctx.Err()
+		case <-time.After(s.soon()):
+		}
+	}
+}
+
+// insist is change that goes on until it works (see again).
+func (s *Service) insist(ctx context.Context, id string, fn func(r *store.MeetingRecord) error) (store.MeetingRecord, error) {
+	return s.again(ctx, func() (store.MeetingRecord, error) { return s.change(ctx, id, fn) })
+}
+
+// soon is the wait after something failed.
+func (s *Service) soon() time.Duration { return min(10*time.Second, 100*s.Poll) }
+
 // rest keeps the time of pauses out of the length.
 func (s *Service) rest(r *store.MeetingRecord) {
 	switch paused := r.State == domain.MeetingPaused; {
@@ -285,36 +340,50 @@ func (s *Service) count(r *store.MeetingRecord) {
 // publish tells the apps, at most once a second for one meeting. The last
 // state always goes out.
 func (s *Service) publish(m domain.Meeting) {
-	const gap = time.Second
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if t := s.pending[m.ID]; t != nil {
-		return // it reads the newest state when its time comes
-	}
-	wait := gap - time.Since(s.lastPub[m.ID])
-	if wait <= 0 {
-		s.lastPub[m.ID] = time.Now()
-		s.Bus.Publish(events.TypeMeetingUpdated, m.Listed())
+	_, wait := s.quiet[m.ID]
+	s.quiet[m.ID] = wait
+	s.mu.Unlock()
+	if wait {
 		return
 	}
-	id := m.ID
-	s.pending[id] = time.AfterFunc(wait, func() {
+	s.Bus.Publish(events.TypeMeetingUpdated, m.Listed())
+	if !s.spawn(func(ctx context.Context) { s.publishRest(ctx, m.ID) }) {
 		s.mu.Lock()
-		delete(s.pending, id)
-		s.lastPub[id] = time.Now()
+		delete(s.quiet, m.ID)
 		s.mu.Unlock()
-		if r, err := s.Store.Meeting(context.Background(), id); err == nil {
-			s.Bus.Publish(events.TypeMeetingUpdated, r.Listed())
+	}
+}
+
+// publishRest tells once a second what came meanwhile, until nothing does.
+func (s *Service) publishRest(ctx context.Context, id string) {
+	for {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
 		}
-	})
+		s.mu.Lock()
+		more := s.quiet[id]
+		s.quiet[id] = false
+		last := !more || ctx.Err() != nil
+		if last {
+			delete(s.quiet, id)
+		}
+		s.mu.Unlock()
+		if more {
+			if r, err := s.Store.Meeting(context.WithoutCancel(ctx), id); err == nil {
+				s.Bus.Publish(events.TypeMeetingUpdated, r.Listed())
+			}
+		}
+		if last {
+			return
+		}
+	}
 }
 
 // card keeps the card in the bot's chat. A recording gets one when it is
 // over, a call when a bot is sent.
 func (s *Service) card(ctx context.Context, r *store.MeetingRecord) {
-	if s.Writer == nil {
-		return
-	}
 	s.cardMu.Lock()
 	defer s.cardMu.Unlock()
 	d := domain.MeetingCardData{MeetingID: r.ID, Title: r.Title, Platform: r.Platform, Source: r.Source, State: r.State, Detail: r.Detail,
@@ -358,18 +427,29 @@ func (s *Service) card(ctx context.Context, r *store.MeetingRecord) {
 // tellBegun lets the bot know that a call runs, so that it understands "what
 // did I miss?". Titles are left out: other people write them.
 func (s *Service) tellBegun(ctx context.Context, m domain.Meeting) {
-	if s.Tell != nil {
-		s.Tell(ctx, m.BotID, fmt.Sprintf("A call that you take notes of began at %s (meeting id %s). While it runs, meeting_read with id \"live\" gives you what was said so far.", s.Now().UTC().Format("15:04 UTC"), m.ID))
-	}
+	s.Engine.TellLater(ctx, m.BotID, fmt.Sprintf("A call that you take notes of began at %s (meeting id %s). While it runs, meeting_read with id \"live\" gives you what was said so far.", s.Now().UTC().Format("15:04 UTC"), m.ID))
 }
 
-// putSegments writes lines and tells the apps.
-func (s *Service) putSegments(ctx context.Context, id string, segs []domain.MeetingSegment, replace bool) (store.SegmentChange, error) {
-	c, err := s.Store.PutSegments(context.WithoutCancel(ctx), id, segs, replace)
-	if err == nil && ctx.Value(deletedToo{}) == nil {
+// writeLines changes a meeting together with the lines that fn returns, and
+// tells the apps. With replace, all other lines go away. It works on deleted
+// meetings too.
+func (s *Service) writeLines(ctx context.Context, id string, replace bool, fn func(r *store.MeetingRecord) ([]domain.MeetingSegment, error)) (store.MeetingRecord, error) {
+	var c store.SegmentChange
+	r, err := s.changeAny(ctx, id, func(r *store.MeetingRecord) error {
+		segs, err := fn(r)
+		if err != nil || len(segs) == 0 && !replace {
+			return err
+		}
+		if c, err = s.Store.PutSegments(context.WithoutCancel(ctx), id, segs, replace); err != nil {
+			return err
+		}
+		r.Transcript.Segments = c.Count
+		return nil
+	})
+	if !r.Deleted { // also after an error: the lines may be written, and only the meeting not
 		s.tellSegments(id, c)
 	}
-	return c, err
+	return r, err
 }
 
 func (s *Service) tellSegments(id string, c store.SegmentChange) {
@@ -419,9 +499,20 @@ func (s *Service) botFor(ctx context.Context, id string) (domain.Bot, error) {
 		return domain.Bot{}, err
 	}
 	if len(list) == 0 {
-		return domain.Bot{}, fault(409, "no_bot", "There is no bot yet that could take the notes.", "Make a bot first.")
+		return domain.Bot{}, errNoBot
 	}
 	return list[0], nil
+}
+
+var errNoBot = httpx.Err(409, "no_bot", "There is no bot yet that could take the notes.", "Make a bot first.")
+
+// knownBot makes sure that a bot which the user chose is there.
+func (s *Service) knownBot(ctx context.Context, id string) error {
+	_, err := s.Store.Bot(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return httpx.Err(404, "bot_not_found", "This bot does not exist.", "It may have been deleted. Choose another one.")
+	}
+	return err
 }
 
 // Delete puts a meeting among the deleted things. A bot in the call leaves;
@@ -491,6 +582,7 @@ func (s *Service) Drop(id string) error {
 	if id == "" || strings.ContainsAny(id, `/\.`) {
 		return fmt.Errorf("%q is not the id of a meeting", id)
 	}
+	defer s.setup.forgetStorage()
 	return os.RemoveAll(s.Dir(id))
 }
 
@@ -498,7 +590,7 @@ func (s *Service) Drop(id string) error {
 // Folders without a meeting stay: they can come from a backup that was put
 // back, and audio is never removed on a guess.
 func (s *Service) sweepFiles(ctx context.Context) {
-	tmp, _ := filepath.Glob(filepath.Join(s.DataDir, "meetings", "*", "*.part"))
+	tmp, _ := filepath.Glob(filepath.Join(s.DataDir, "meetings", "*", "*.part*"))
 	for _, p := range tmp {
 		_ = os.Remove(p)
 	}
@@ -538,38 +630,38 @@ func (s *Service) watch(id string) {
 		defer s.wg.Done()
 		defer cancel()
 		for {
-			wait := s.safeStep(ctx, id)
-			if wait <= 0 {
-				// Something may have kicked while the last step ran.
-				s.mu.Lock()
+			if wait := s.safeStep(ctx, id, f); wait > 0 {
 				select {
+				case <-ctx.Done():
 				case <-f.kick:
-					s.mu.Unlock()
 					continue
-				default:
+				case <-time.After(wait):
+					continue
 				}
-				if s.follow[id] == f {
-					delete(s.follow, id)
-				}
-				s.mu.Unlock()
-				return
 			}
-			t := time.NewTimer(wait)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				s.mu.Lock()
-				if s.follow[id] == f {
-					delete(s.follow, id)
-				}
-				s.mu.Unlock()
+			if s.stopped(ctx, id, f) {
 				return
-			case <-f.kick:
-				t.Stop()
-			case <-t.C:
 			}
 		}
 	}()
+}
+
+// stopped takes a follower off the list, unless something kicked it while its
+// last step ran.
+func (s *Service) stopped(ctx context.Context, id string, f *follower) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Err() == nil {
+		select {
+		case <-f.kick:
+			return false
+		default:
+		}
+	}
+	if s.follow[id] == f {
+		delete(s.follow, id)
+	}
+	return true
 }
 
 func (s *Service) unwatch(id string) {
@@ -581,24 +673,24 @@ func (s *Service) unwatch(id string) {
 	}
 }
 
-func (s *Service) safeStep(ctx context.Context, id string) (wait time.Duration) {
+func (s *Service) safeStep(ctx context.Context, id string, f *follower) (wait time.Duration) {
 	defer func() {
 		if p := recover(); p != nil {
 			s.Log.Error("meetings: a step broke", "meeting", id, "panic", fmt.Sprint(p))
 			wait = 30 * time.Second
 		}
 	}()
-	return s.step(ctx, id)
+	return s.step(ctx, id, f)
 }
 
 // step does what a meeting needs now and returns when to look again (0 =
 // never).
-func (s *Service) step(ctx context.Context, id string) time.Duration {
+func (s *Service) step(ctx context.Context, id string, f *follower) time.Duration {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, store.ErrNotFound) {
 			s.Log.Error("meetings: read", "meeting", id, "err", err)
-			return 10 * time.Second
+			return s.soon()
 		}
 		return 0
 	}
@@ -609,19 +701,25 @@ func (s *Service) step(ctx context.Context, id string) time.Duration {
 		if r.Source != domain.MeetingBot {
 			return 0 // the device reports
 		}
-		return s.stepCall(ctx, r)
+		return s.stepCall(ctx, r, f)
 	case domain.MeetingProcessing:
 		if r.Source != domain.MeetingBot && r.Source != domain.MeetingCal && r.Audio == nil {
 			return 0 // the device still sends the audio
 		}
-		return s.finish(ctx, r)
+		return s.finish(ctx, r, f)
 	}
 	return 0
 }
 
-func decode[T any](raw string) (v T, ok bool) {
-	if raw == "" {
-		return v, false
+// load reads a value from the settings of the store (read is Setting or
+// OpenSetting). What was never stored is the zero value, without an error.
+func load[T any](ctx context.Context, read func(ctx context.Context, key string) (string, error), key string) (v T, err error) {
+	raw, err := read(ctx, key)
+	if err == nil && raw != "" {
+		err = json.Unmarshal([]byte(raw), &v)
 	}
-	return v, json.Unmarshal([]byte(raw), &v) == nil
+	if err != nil {
+		return v, fmt.Errorf("the setting %s: %w", key, err)
+	}
+	return v, nil
 }

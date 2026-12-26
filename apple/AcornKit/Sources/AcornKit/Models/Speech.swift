@@ -3,16 +3,19 @@ import Foundation
 /// A bot's own voice. Each part can be missing: then the one from Settings
 /// speaks.
 public struct BotVoice: Codable, Hashable, Sendable {
-    /// ElevenLabs, for calls and for reading aloud.
+    /// For calls and for reading aloud.
     public var id: String?
     public var name: String?
-    /// A voice of the device, where ElevenLabs is not set up or cannot speak.
+    /// Whose voice `id` is: a `VoiceProvider` id (nil = ElevenLabs).
+    public var provider: String?
+    /// A voice of the device, for when nobody else can speak.
     public var system: String?
     public var systemName: String?
 
-    public init(id: String? = nil, name: String? = nil, system: String? = nil, systemName: String? = nil) {
+    public init(id: String? = nil, name: String? = nil, provider: String? = nil, system: String? = nil, systemName: String? = nil) {
         self.id = id
         self.name = name
+        self.provider = provider
         self.system = system
         self.systemName = systemName
     }

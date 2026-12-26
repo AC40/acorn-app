@@ -4,11 +4,12 @@ import (
 	"net/http"
 
 	"acorn/internal/features"
+	"acorn/internal/httpx"
 )
 
 func (s *Server) featureRoutes() {
 	s.device("GET /api/features", func(w http.ResponseWriter, r *http.Request) error {
-		writeJSON(w, 200, features.State{Off: features.Off(r.Context(), s.Store)})
+		httpx.Write(w, 200, features.State{Off: features.Off(r.Context(), s.Store)})
 		return nil
 	})
 	s.device("PATCH /api/features", func(w http.ResponseWriter, r *http.Request) error {
@@ -20,7 +21,7 @@ func (s *Server) featureRoutes() {
 		if err != nil {
 			return err
 		}
-		writeJSON(w, 200, st)
+		httpx.Write(w, 200, st)
 		return nil
 	})
 }

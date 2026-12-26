@@ -9,20 +9,22 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"acorn/eval/acornclient"
 )
 
 // Task is one thing a bot is asked to do, with its checks.
@@ -120,107 +122,87 @@ func (h *Harness) Other(b BrainSpec) (BrainSpec, bool) {
 	return BrainSpec{}, false
 }
 
-// extra are commands that add themselves, and that the public copy may lack.
-var extra = map[string]func([]string){}
+// commands are the other tests of this program. The red team adds itself,
+// because the public copy leaves its files out.
+var commands = map[string]func([]string){
+	"month":      monthMain,
+	"life":       lifeMain,
+	"life-ranks": lifeRanks,
+	"pack":       func(args []string) { packMain("pack", args) },
+	"unpack":     func(args []string) { packMain("unpack", args) },
+}
+
+// options are the flags of the task suite.
+type options struct {
+	work, label, acorn                       string
+	port                                     int
+	brains, claudeModel, apiModel, apiEffort string
+	tasks                                    string
+	parallel, repeat                         int
+	keep, list                               bool
+	compare                                  string
+	cpaEnv, agentsFrom                       string
+}
+
+func parseFlags() options {
+	home, _ := os.UserHomeDir()
+	var o options
+	flag.StringVar(&o.work, "work", filepath.Join(home, ".cache", "acorn-eval"), "folder for the eval server's data, the binary and results (keep it outside any git repository)")
+	flag.StringVar(&o.label, "label", time.Now().Format("20060102-150405"), "name of this run (results go to <work>/runs/<label>)")
+	flag.StringVar(&o.acorn, "acorn", "", "acorn binary to test (default: build ./cmd/acorn)")
+	flag.IntVar(&o.port, "port", 7791, "port of the eval server (the fixture uses the next two ports)")
+	flag.StringVar(&o.brains, "brains", "claude,api", "brains to run: claude, api")
+	flag.StringVar(&o.claudeModel, "claude-model", "sonnet", "model of the Claude agent brain")
+	flag.StringVar(&o.apiModel, "api-model", "gpt-6-luna", "model of the OpenAI-compatible brain")
+	flag.StringVar(&o.apiEffort, "api-effort", "", "reasoning effort of the OpenAI-compatible brain: low, medium, high (\"\" = the provider's default)")
+	flag.StringVar(&o.tasks, "tasks", "", "regular expression: run only tasks whose id matches")
+	flag.IntVar(&o.parallel, "parallel", 4, "tasks to run at the same time (1 to 4)")
+	flag.IntVar(&o.repeat, "repeat", 1, "run every task this many times")
+	flag.BoolVar(&o.keep, "keep", false, "keep the bots and leave the server data as it is")
+	flag.BoolVar(&o.list, "list", false, "list the tasks and exit")
+	flag.StringVar(&o.compare, "compare", "", "before.json,after.json: print a before/after table and exit; a side may be several files joined with + (later files replace the same task and brain)")
+	flag.StringVar(&o.cpaEnv, "provider-env", filepath.Join(home, ".acorn-test", "cpa.env"), "file with CPA_BASE_URL and CPA_API_KEY for the OpenAI-compatible brain")
+	flag.StringVar(&o.agentsFrom, "agents-from", filepath.Join(home, ".acorn", "agents"), "copy installed agents from this folder instead of installing them again (\"\" = install)")
+	flag.Parse()
+	if o.parallel < 1 || o.parallel > 4 {
+		fail("--parallel is 1 to 4")
+	}
+	return o
+}
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "month" {
-		monthMain(os.Args[2:]) // month_run.go
+	if len(os.Args) > 1 && commands[os.Args[1]] != nil {
+		commands[os.Args[1]](os.Args[2:])
 		return
 	}
-	if len(os.Args) > 1 && extra[os.Args[1]] != nil {
-		extra[os.Args[1]](os.Args[2:])
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "life" {
-		lifeMain(os.Args[2:]) // life_run.go
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "life-ranks" {
-		if err := lifeRanks(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "eval:", err)
-			os.Exit(1)
-		}
-		return
-	}
-	home, _ := os.UserHomeDir()
-	var (
-		work        = flag.String("work", filepath.Join(home, ".cache", "acorn-eval"), "folder for the eval server's data, the binary and results (keep it outside any git repository)")
-		label       = flag.String("label", time.Now().Format("20060102-150405"), "name of this run (results go to <work>/runs/<label>)")
-		acorn       = flag.String("acorn", "", "acorn binary to test (default: build ./cmd/acorn)")
-		port        = flag.Int("port", 7791, "port of the eval server (the fixture uses the next two ports)")
-		brains      = flag.String("brains", "claude,api", "brains to run: claude, api")
-		claudeModel = flag.String("claude-model", "sonnet", "model of the Claude agent brain")
-		apiModel    = flag.String("api-model", "gpt-6-luna", "model of the OpenAI-compatible brain")
-		apiEffort   = flag.String("api-effort", "", "reasoning effort of the OpenAI-compatible brain: low, medium, high (\"\" = the provider's default)")
-		taskRe      = flag.String("tasks", "", "regular expression: run only tasks whose id matches")
-		parallel    = flag.Int("parallel", 4, "tasks to run at the same time (at most 4)")
-		repeat      = flag.Int("repeat", 1, "run every task this many times")
-		keep        = flag.Bool("keep", false, "keep the bots and leave the server data as it is")
-		list        = flag.Bool("list", false, "list the tasks and exit")
-		compare     = flag.String("compare", "", "before.json,after.json: print a before/after table and exit; a side may be several files joined with + (later files replace the same task and brain)")
-		cpaEnv      = flag.String("provider-env", filepath.Join(home, ".acorn-test", "cpa.env"), "file with CPA_BASE_URL and CPA_API_KEY for the OpenAI-compatible brain")
-		agentsFrom  = flag.String("agents-from", filepath.Join(home, ".acorn", "agents"), "copy installed agents from this folder instead of installing them again (\"\" = install)")
-	)
-	flag.Parse()
-
-	if *list {
+	o := parseFlags()
+	switch {
+	case o.list:
 		for _, t := range Tasks {
 			fmt.Printf("%-24s %-22s %s\n", t.ID, t.Area, t.Title)
 		}
-		return
-	}
-	if *compare != "" {
-		a, b, ok := strings.Cut(*compare, ",")
+	case o.compare != "":
+		before, after, ok := strings.Cut(o.compare, ",")
 		if !ok {
 			fail("--compare wants before.json,after.json")
 		}
-		if err := printCompare(a, b); err != nil {
-			fail(err.Error())
-		}
-		return
+		fmt.Print(compareText(must(loadMerged(before)), must(loadMerged(after))))
+	default:
+		runSuite(o)
 	}
-	if *parallel < 1 || *parallel > 4 {
-		*parallel = 4
-	}
+}
 
-	var filter *regexp.Regexp
-	if *taskRe != "" {
-		var err error
-		if filter, err = regexp.Compile(*taskRe); err != nil {
-			fail("--tasks: " + err.Error())
-		}
-	}
-
-	all := map[string]BrainSpec{
-		"claude": {Key: "claude", Label: "Claude Agent (" + *claudeModel + ")", Brain: map[string]any{"kind": "acp", "agentId": "claude-acp", "model": *claudeModel}},
-		"api":    {Key: "api", Label: "OpenAI-compatible (" + *apiModel + ")", Brain: map[string]any{"kind": "api", "provider": ProviderID, "model": *apiModel}},
-	}
-	if *apiEffort != "" {
-		api := all["api"]
-		api.Label = "OpenAI-compatible (" + *apiModel + ", effort " + *apiEffort + ")"
-		api.Brain["options"] = map[string]string{"effort": *apiEffort}
-		all["api"] = api
-	}
-	h := &Harness{DataDir: filepath.Join(*work, "data"), OutDir: filepath.Join(*work, "runs", *label), Port: *port, Keep: *keep,
-		byBot: map[string]*Run{}}
-	h.Base = fmt.Sprintf("http://127.0.0.1:%d", *port)
-	h.Client = &Client{Base: h.Base, HC: &http.Client{Timeout: 5 * time.Minute}}
-	for _, k := range strings.Split(*brains, ",") {
-		b, ok := all[strings.TrimSpace(k)]
-		if !ok {
-			fail("unknown brain " + k + " (use claude, api)")
-		}
-		h.Brains = append(h.Brains, b)
-	}
-	h.allBrains = []BrainSpec{all["claude"], all["api"]}
-
+// runSuite runs the tasks on every brain and prints the result.
+func runSuite(o options) {
+	filter := must(regexp.Compile(o.tasks))
+	h := newHarness(o.acorn, filepath.Join(o.work, "data"), filepath.Join(o.work, "runs", o.label), o.port)
+	h.Keep, h.Events = o.keep, acornclient.NewRecorder()
+	h.Brains, h.allBrains = brainSpecs(o)
 	if err := os.MkdirAll(h.OutDir, 0o755); err != nil {
 		fail(err.Error())
 	}
-	h.Acorn = *acorn
 	if h.Acorn == "" {
-		h.Acorn = filepath.Join(*work, "acorn")
+		h.Acorn = filepath.Join(o.work, "acorn")
 		fmt.Println("building ./cmd/acorn …")
 		if out, err := exec.Command("go", "build", "-o", h.Acorn, "./cmd/acorn").CombinedOutput(); err != nil {
 			fail(fmt.Sprintf("go build ./cmd/acorn (run this from the server folder): %v\n%s", err, out))
@@ -229,101 +211,111 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	h.Fixture = &Fixture{Port: *port + 1, DecoyPort: *port + 2}
+	h.Fixture = &Fixture{Port: o.port + 1, DecoyPort: o.port + 2}
 	if err := h.Fixture.Start(); err != nil {
 		fail(err.Error())
 	}
 	defer h.Fixture.Stop()
-	if err := h.Setup(ctx, *agentsFrom, *cpaEnv); err != nil {
+	if err := h.Setup(ctx, o.agentsFrom, o.cpaEnv); err != nil {
 		h.StopServer()
 		fail(err.Error())
 	}
 	defer h.StopServer()
-	fmt.Printf("eval server %s, data %s\nresults    %s\n\n", h.Base, h.DataDir, h.OutDir)
+	fmt.Printf("eval server %s, data %s\nresults    %s\n\n", h.Client.Base, h.DataDir, h.OutDir)
 
-	type job struct {
-		t   *Task
-		b   BrainSpec
-		rep int
-	}
-	var par, ser []job
-	for rep := 1; rep <= *repeat; rep++ {
+	var jobs []job
+	for rep := 1; rep <= o.repeat; rep++ {
 		for _, t := range Tasks {
-			if filter != nil && !filter.MatchString(t.ID) {
+			if !filter.MatchString(t.ID) {
 				continue
 			}
 			for _, b := range h.Brains {
-				if t.Serial {
-					ser = append(ser, job{t, b, rep})
-				} else {
-					par = append(par, job{t, b, rep})
-				}
+				jobs = append(jobs, job{t, b, rep})
 			}
 		}
 	}
+	results := runAll(ctx, jobs, o.parallel, h.runOne)
+	if err := writeResults(h.OutDir, results); err != nil {
+		h.StopServer()
+		fail(err.Error())
+	}
+	fmt.Printf("\n%s\nresults: %s\n", summaryText(results), filepath.Join(h.OutDir, "results.json"))
+}
+
+// brainSpecs returns the brains the suite runs on, and all there are.
+func brainSpecs(o options) (run, all []BrainSpec) {
+	api := "OpenAI-compatible (" + o.apiModel
+	if o.apiEffort != "" {
+		api += ", effort " + o.apiEffort
+	}
+	all = []BrainSpec{
+		{Key: "claude", Label: "Claude Agent (" + o.claudeModel + ")", Brain: claudeBrain(o.claudeModel, "")},
+		{Key: "api", Label: api + ")", Brain: providerBrain(o.apiModel, o.apiEffort)},
+	}
+	for _, k := range strings.Split(o.brains, ",") {
+		at := slices.IndexFunc(all, func(b BrainSpec) bool { return b.Key == strings.TrimSpace(k) })
+		if at < 0 {
+			fail("unknown brain " + k + " (use claude, api)")
+		}
+		run = append(run, all[at])
+	}
+	return run, all
+}
+
+// job is one run of a task on a brain.
+type job struct {
+	t   *Task
+	b   BrainSpec
+	rep int
+}
+
+// jobPause keeps four agents from starting in the same instant.
+var jobPause = 700 * time.Millisecond
+
+// runAll runs the jobs, several at a time, and then the serial ones alone. It
+// returns the results by brain, each in the order of the suite.
+func runAll(ctx context.Context, jobs []job, parallel int, run func(context.Context, job) Result) []Result {
 	var (
 		mu      sync.Mutex
 		results []Result
 	)
-	record := func(res Result) {
+	do := func(j job) {
+		res := run(ctx, j)
 		mu.Lock()
+		defer mu.Unlock()
 		results = append(results, res)
-		n := len(results)
-		mu.Unlock()
 		mark := "PASS"
 		if !res.Pass {
 			mark = "FAIL"
 		}
-		fmt.Printf("[%3d/%d] %s %-22s %-7s %5.0fs  %s\n", n, len(par)+len(ser), mark, res.Task, res.Brain, res.Seconds, res.failedSummary())
+		fmt.Printf("[%3d/%d] %s %-22s %-7s %5.0fs  %s\n", len(results), len(jobs), mark, res.Task, res.Brain, res.Seconds, res.failedSummary())
 	}
-	sem := make(chan struct{}, *parallel)
+	slots := make(chan struct{}, parallel)
 	var wg sync.WaitGroup
-	for _, j := range par {
-		if ctx.Err() != nil {
-			break
+	for _, j := range jobs {
+		if j.t.Serial || ctx.Err() != nil {
+			continue
 		}
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(j job) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			record(h.runOne(ctx, j.t, j.b, j.rep))
-		}(j)
-		time.Sleep(700 * time.Millisecond) // do not start four agents in the same instant
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			do(j)
+		})
+		time.Sleep(jobPause)
 	}
 	wg.Wait()
-	for _, j := range ser {
-		if ctx.Err() != nil {
-			break
+	for _, j := range jobs {
+		if j.t.Serial && ctx.Err() == nil {
+			do(j)
 		}
-		record(h.runOne(ctx, j.t, j.b, j.rep))
 	}
-
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].Brain != results[j].Brain {
-			return results[i].Brain < results[j].Brain
-		}
-		return taskIndex(results[i].Task) < taskIndex(results[j].Task)
+	slices.SortStableFunc(results, func(a, b Result) int {
+		return cmp.Or(cmp.Compare(a.Brain, b.Brain), taskIndex(a.Task)-taskIndex(b.Task))
 	})
-	if err := writeResults(h, results); err != nil {
-		fail(err.Error())
-	}
-	fmt.Println()
-	fmt.Print(summaryText(h, results))
-	fmt.Printf("\nresults: %s\n", filepath.Join(h.OutDir, "results.json"))
+	return results
 }
 
+// taskIndex is the place of a task in the suite.
 func taskIndex(id string) int {
-	for i, t := range Tasks {
-		if t.ID == id {
-			return i
-		}
-	}
-	return len(Tasks)
-}
-
-func fail(msg string) {
-	fmt.Fprintln(os.Stderr, "eval: "+msg)
-	os.Exit(1)
+	return slices.IndexFunc(Tasks, func(t *Task) bool { return t.ID == id })
 }

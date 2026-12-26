@@ -133,7 +133,6 @@ func (Rules) Keeps(note, _ string) bool { return !strings.Contains(note, "joke")
 // Verdict is one decision, kept to be checked by hand.
 type Verdict struct {
 	Asked  string `json:"asked"` // answer, note
-	Set    string `json:"set,omitempty"`
 	ID     string `json:"id"`
 	Kind   string `json:"kind,omitempty"`
 	Text   string `json:"text"`

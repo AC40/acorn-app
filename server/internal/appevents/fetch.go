@@ -156,12 +156,39 @@ func (c *Client) githubGet(ctx context.Context, token, path string) ([]byte, err
 
 // Linear returns what happened in a workspace since a time, oldest first.
 func (c *Client) Linear(ctx context.Context, key string, since time.Time) ([]Event, error) {
-	body, err := c.linearAsk(ctx, key, LinearQuery, map[string]string{"since": since.UTC().Format(time.RFC3339)})
-	if err != nil {
-		return nil, err
+	var out []Event
+	vars := map[string]any{"since": since.UTC().Format(time.RFC3339), "moreIssues": true, "moreComments": true}
+	for range maxLinearPages {
+		body, err := c.linearAsk(ctx, key, LinearQuery, vars)
+		if err != nil {
+			return nil, err
+		}
+		list, err := FromLinearAnswer(body, since)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list...)
+		var p struct {
+			Data struct {
+				Issues, Comments struct {
+					PageInfo liPage `json:"pageInfo"`
+				}
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(body, &p)
+		is, cs := p.Data.Issues.PageInfo, p.Data.Comments.PageInfo
+		if !is.HasNextPage && !cs.HasNextPage {
+			break
+		}
+		vars["moreIssues"], vars["issues"] = is.HasNextPage, is.EndCursor
+		vars["moreComments"], vars["comments"] = cs.HasNextPage, cs.EndCursor
 	}
-	return FromLinearAnswer(body, since)
+	slices.SortStableFunc(out, func(x, y Event) int { return x.At.Compare(y.At) })
+	return out, nil
 }
+
+// maxLinearPages of 50 are read in one check.
+const maxLinearPages = 20
 
 func (c *Client) linearAsk(ctx context.Context, key, query string, vars any) ([]byte, error) {
 	addr := c.LinearURL
@@ -183,19 +210,33 @@ func (c *Client) linearAsk(ctx context.Context, key, query string, vars any) ([]
 	if err != nil {
 		return nil, fmt.Errorf("Linear: %w", err)
 	}
+	// The codes count only in the list of errors: a text of an issue can hold
+	// the same words.
+	type liError struct {
+		Message    string `json:"message"`
+		Extensions struct {
+			Code string `json:"code"`
+		} `json:"extensions"`
+	}
+	var bad struct {
+		Errors []liError `json:"errors"`
+	}
+	_ = json.Unmarshal(body, &bad) // what is no JSON has no codes, and the status tells
+	has := func(code string) bool {
+		return slices.ContainsFunc(bad.Errors, func(e liError) bool { return e.Extensions.Code == code })
+	}
 	switch {
-	case res.StatusCode == http.StatusUnauthorized || bytes.Contains(body, []byte("AUTHENTICATION_ERROR")):
+	case res.StatusCode == http.StatusUnauthorized || has("AUTHENTICATION_ERROR"):
 		return nil, fmt.Errorf("Linear: %w", ErrSignIn)
-	case res.StatusCode == http.StatusTooManyRequests || bytes.Contains(body, []byte(`"RATELIMITED"`)):
+	case res.StatusCode == http.StatusTooManyRequests || has("RATELIMITED"):
 		t, ok := c.limit(res)
 		if !ok {
 			t = c.now().Add(10 * time.Minute)
 		}
 		return nil, fmt.Errorf("Linear: %w", &LimitError{t})
+	case len(bad.Errors) > 0:
+		return nil, fmt.Errorf("Linear: %s", bad.Errors[0].Message)
 	case res.StatusCode != http.StatusOK:
-		if _, err := FromLinearAnswer(body, time.Time{}); err != nil && json.Valid(body) {
-			return nil, err
-		}
 		return nil, fmt.Errorf("Linear: answer %d", res.StatusCode)
 	}
 	return body, nil

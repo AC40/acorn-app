@@ -15,7 +15,7 @@ public final class CallWatcher {
     private var timer: Task<Void, Never>?
     private var soon: Task<Void, Never>?
     private var listeners: [UUID: AsyncStream<CallEvent>.Continuation] = [:]
-    private var owners: [AudioObjectID: (pid: pid_t, app: String, name: String)] = [:]
+    private var owners: [AudioObjectID: (app: String, name: String)] = [:]
     public private(set) var isRunning = false
 
     /// The calls that go on now.
@@ -70,7 +70,7 @@ public final class CallWatcher {
             let l = CAListener(queue: .main)
             processes[id] = l
             guard let p = AudioProcess.read(id) else { continue }
-            owners[id] = (p.pid, p.app, p.name)
+            owners[id] = (p.app, p.name)
             // Only apps that make calls are listened to.
             guard CallApps.call(app: p.app, name: p.name) != nil else { continue }
             for s in [kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput] {

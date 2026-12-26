@@ -7,18 +7,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
+	"acorn/internal/files"
 	"acorn/internal/memory"
 	"acorn/internal/tools"
 )
-
-// Sessions ends the running sessions of a bot (engine.Engine).
-type Sessions interface {
-	EndSessions(ctx context.Context, botID string, done func())
-}
 
 // askedToForget: words with which people ask for it. "No longer" and "wrong"
 // are not among them: that is a correction, and the old value stays with its
@@ -32,20 +27,18 @@ const noteForget = "This is only about what the bot forgets. Allow it when the u
 // session that has read text of others, "delete" can be about something else
 // (the old mails) while a mail names what to forget: there the safety check
 // looks at it.
-func (p *Provider) mayForget(ctx context.Context, call tools.Call, tool string, words, messages []string) string {
-	if p.Approvals == nil {
-		return ""
-	}
-	turn := p.turnOf(call)
+func (p *Provider) mayForget(ctx context.Context, call tools.Call, words, messages []string) string {
+	turn := p.Engine.TurnOf(ctx, call)
 	from, userTurn := p.Approvals.Reading(ctx, call.BotID, turn)
-	if call.RoutineID != "" || !userTurn {
+	if call.RoutineID() != "" || !userTurn {
 		return "Only the user can make you forget something, in a message of their own. When a note is wrong or over, correct it with memory_update."
 	}
 	if len(from) == 0 && p.Approvals.UserWrote(ctx, call.BotID, turn, askedToForget) {
 		return ""
 	}
-	if p.Approvals.Opinion(ctx, approvals.Request{BotID: call.BotID, TurnID: turn, Kind: "acorn", Server: "acorn", Tool: tool,
-		Title: "Forget: " + domain.Truncate(strings.Join(words, ", "), 80), Preview: p.whatTheyMean(ctx, call.BotID, words, messages), Input: call.Args}, from, noteForget) {
+	req := approvals.RequestFor(call, turn)
+	req.Title, req.Preview = "Forget: "+domain.Truncate(strings.Join(words, ", "), 80), p.whatTheyMean(ctx, call.BotID, words, messages)
+	if p.Approvals.Opinion(ctx, req, from, noteForget) {
 		return ""
 	}
 	return "Not forgotten: the user did not ask for it in their own words. When a note is wrong or over, correct it with memory_update. Ask the user when you think they want it gone."
@@ -105,10 +98,10 @@ const noteDrop = "This is only about what the bot deletes from its memory; what 
 // userDrops says whether the user is the reason that a note goes, in a
 // session that has also read text of others. Their word "delete" is not
 // enough: it can be about old mail, while a mail names the note.
-func (p *Provider) userDrops(ctx context.Context, call tools.Call, m domain.Memory, from []string) bool {
-	turn := p.turnOf(call)
-	return p.Approvals.Opinion(ctx, approvals.Request{BotID: call.BotID, TurnID: turn, Kind: "acorn", Server: "acorn", Tool: "memory_forget",
-		Title: "Forget: " + domain.Truncate(m.Content, 80), Preview: m.Content, Input: call.Args}, from, noteDrop)
+func (p *Provider) userDrops(ctx context.Context, call tools.Call, m domain.Memory, from []domain.OutsideMark) bool {
+	req := approvals.RequestFor(call, p.Engine.TurnOf(ctx, call))
+	req.Title, req.Preview = "Forget: "+domain.Truncate(m.Content, 80), m.Content
+	return p.Approvals.Opinion(ctx, req, from, noteDrop)
 }
 
 func (p *Provider) forgetTool() tools.Tool {
@@ -121,12 +114,12 @@ func (p *Provider) forgetTool() tools.Tool {
 		return map[string]any{"type": "array", "items": map[string]any{"type": kind}, "description": d}
 	}
 	return tools.Tool{
-		Name: "forget_everywhere", Kind: "acorn", Annotations: writes(), Always: true,
+		Name: "forget_everywhere", Class: works, Answer: tools.Clean, Always: true,
 		Description: "Use this whenever the user asks you to forget, delete or strike out something they told you. It takes the words out of your memory, open work, summaries and notes in files, and you no longer see them in the chat history or in old mail. Find first how it was written: memory_search and search_history. Not for a value that has only changed: that is memory_update.",
-		InputSchema: obj(map[string]any{
+		InputSchema: tools.Schema(tools.Props{
 			"words":    list("string", "What must not be known any more, exactly as it was written, each spelling: the code, the name, the number, and the short phrase that gives it away (\"expects a girl\"). Not the harmless words around it, and no word that is also used for other things."),
 			"messages": list("integer", "#seq of messages (from search_history) that give it away in other words, without the words above, and are about nothing else. You will not see them or your answers to them at all any more."),
-			"sure":     boolean("Only after Acorn said that the words are in many places, and the user means all of them."),
+			"sure":     tools.Flag("Only after Acorn said that the words are in many places, and the user means all of them."),
 		}),
 		Handler: handler(func(ctx context.Context, call tools.Call, a args) (tools.Result, error) {
 			bot, err := p.Store.Bot(ctx, call.BotID)
@@ -136,23 +129,25 @@ func (p *Provider) forgetTool() tools.Tool {
 			if len(a.Messages) > 20 {
 				return tools.Result{}, errors.New("at most 20 messages at a time")
 			}
+			// In a group, search_history gives the numbers of the group's
+			// thread. Only messages of the bot's own chat can be hidden.
+			if call.GroupID() != "" && len(a.Messages) > 0 {
+				return tools.Error("Messages can be hidden only in your own chat with the user, not in a group. Give what must not be known any more in words."), nil
+			}
+			var named []domain.Item
 			var texts []string
 			for _, seq := range a.Messages {
 				it, err := p.Store.ItemBySeq(ctx, bot.ThreadID, seq)
 				if err != nil {
 					return tools.Result{}, fmt.Errorf("there is no message #%d", seq)
 				}
-				texts = append(texts, domain.Deref(it.Text))
+				named, texts = append(named, it), append(texts, domain.Deref(it.Text))
 			}
-			if no := p.mayForget(ctx, call, "forget_everywhere", a.Words, texts); no != "" {
+			if no := p.mayForget(ctx, call, a.Words, texts); no != "" {
 				return tools.Error(no), nil
 			}
-			in := memory.Forget{BotID: bot.ID, Words: a.Words, Sure: a.Sure, TurnID: p.turnOf(call)}
-			for _, seq := range a.Messages {
-				it, err := p.Store.ItemBySeq(ctx, bot.ThreadID, seq)
-				if err != nil {
-					return tools.Result{}, fmt.Errorf("there is no message #%d", seq)
-				}
+			in := memory.Forget{BotID: bot.ID, Words: a.Words, Sure: a.Sure, TurnID: p.Engine.TurnOf(ctx, call)}
+			for _, it := range named {
 				// A message with the words in it loses them; the rest of it stays.
 				if p.Memory.Has(a.Words, domain.Deref(it.Text)) {
 					continue
@@ -173,14 +168,14 @@ func (p *Provider) forgetTool() tools.Tool {
 					}
 				}
 			}
-			got, changed, left, err := p.forget(ctx, bot, in)
+			got, scrubbed, err := p.forget(ctx, bot, in)
 			if errors.Is(err, memory.ErrTooCommon) {
 				return tools.Error("Nothing is forgotten yet: " + err.Error() + ". Give the exact value or a longer phrase. When the user means all of it, call again with sure: true."), nil
 			}
 			if err != nil {
 				return tools.Result{}, err
 			}
-			out := forgotText(got, changed, left)
+			out := forgotText(got, scrubbed)
 			if len(a.Words) == 0 {
 				out = "Only these messages are gone. When it is a value or a name (a code, a number, a person), call again with it in words: notes, files and other messages can still have it.\n" + out
 			}
@@ -191,18 +186,16 @@ func (p *Provider) forgetTool() tools.Tool {
 
 // forget takes something out of all that a bot reads, also its files and, when
 // the turn is over, its sessions.
-func (p *Provider) forget(ctx context.Context, bot domain.Bot, in memory.Forget) (got memory.Forgot, changed, left []string, err error) {
+func (p *Provider) forget(ctx context.Context, bot domain.Bot, in memory.Forget) (got memory.Forgot, scrubbed files.Scrubbed, err error) {
 	if got, err = p.Memory.ForgetEverywhere(ctx, in); err != nil {
-		return got, nil, nil, err
+		return got, scrubbed, err
 	}
-	changed, left = p.Files.ScrubHome(bot.Handle, in.Sure, got.Clean)
-	if p.Sessions != nil {
-		p.Sessions.EndSessions(context.WithoutCancel(ctx), bot.ID, func() { p.Files.ScrubSessions(bot.Handle, got.Clean) })
-	}
-	return got, changed, left, nil
+	scrubbed = p.Files.ScrubHome(bot.Handle, in.Sure, got.Clean)
+	p.Engine.EndSessions(context.WithoutCancel(ctx), bot.ID, func() { p.Files.ScrubSessions(bot.Handle, got.Clean) })
+	return got, scrubbed, nil
 }
 
-func forgotText(got memory.Forgot, changed, left []string) string {
+func forgotText(got memory.Forgot, scrubbed files.Scrubbed) string {
 	var b strings.Builder
 	b.WriteString("Forgotten. You no longer see it, from your next turn on also not in this conversation.\n")
 	if len(got.Notes) > 0 {
@@ -214,11 +207,14 @@ func forgotText(got memory.Forgot, changed, left []string) string {
 	if got.Work > 0 {
 		fmt.Fprintf(&b, "Also changed: %d pieces of open or closed work.\n", got.Work)
 	}
-	if len(changed) > 0 {
-		b.WriteString("Changed files: " + strings.Join(firstNames(changed), ", ") + ".\n")
+	if len(scrubbed.Changed) > 0 {
+		b.WriteString("Changed files: " + strings.Join(firstNames(scrubbed.Changed), ", ") + ".\n")
 	}
-	if len(left) > 0 {
-		b.WriteString("These files still hold it and were not touched: " + strings.Join(firstNames(left), ", ") + ". Take it out of those you wrote yourself, and name the others to the user.\n")
+	if len(scrubbed.Left) > 0 {
+		b.WriteString("These files still hold it and were not touched: " + strings.Join(firstNames(scrubbed.Left), ", ") + ". Take it out of those you wrote yourself, and name the others to the user.\n")
+	}
+	if n := scrubbed.NotChecked; n > 0 {
+		fmt.Fprintf(&b, "Not checked: %d files that are very large or cannot be read. Tell the user that they can still hold it.\n", n)
 	}
 	if len(got.Near) > 0 {
 		b.WriteString("Words of your phrases still stand here. Where they give it away, call forget_everywhere again, with the single word or the number of the message:\n")
@@ -242,33 +238,4 @@ func firstNames(l []string) []string {
 		return append(slices.Clone(l[:8]), fmt.Sprintf("and %d more", len(l)-8))
 	}
 	return l
-}
-
-// pastTools give back what was written before, so they must not give back
-// what is forgotten. The history tools and the mail accounts know the time of
-// each text and look after it themselves.
-var pastTools = []string{"task_list", "task_read", "page_read", "routine_list", "mail_search", "mail_read", "meeting_list", "meeting_read", "meeting_search",
-	"calendar_events", "calendar_event_read", "reminders_list", "contact_find", "contact_read", "data_query"}
-
-// withoutForgotten cleans the answers of a tool.
-func (p *Provider) withoutForgotten(t tools.Tool) tools.Tool {
-	if !slices.Contains(pastTools, t.Name) || p.Memory == nil {
-		return t
-	}
-	inner := t.Handler
-	t.Handler = func(ctx context.Context, call tools.Call) (tools.Result, error) {
-		res, err := inner(ctx, call)
-		if err != nil {
-			return res, err
-		}
-		h, err := p.Memory.Hidden(ctx, call.BotID)
-		if err != nil {
-			return tools.Result{}, err
-		}
-		for i := range res.Content {
-			res.Content[i].Text = h.Text(time.Time{}, res.Content[i].Text)
-		}
-		return res, nil
-	}
-	return t
 }

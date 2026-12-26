@@ -46,12 +46,13 @@ struct FeedbackUITests {
         #expect(jpeg.prefix(3) == Data([0xFF, 0xD8, 0xFF]))
         #expect(FeedbackSheet.small(Data("no picture".utf8)) == nil)
     }
+}
 
+@Suite("Feedback pictures", .serialized, .pictures)
+struct FeedbackPictures {
     @Test func pictures() async throws {
         let app = await Stage.app()
         let store = try #require(app.store)
-        let theme = AcornTheme.current
-        defer { AcornTheme.current = theme; TextScale.current = 1 }
         #if os(macOS)
         let p = "macos", size = CGSize(width: 500, height: 520)
         #else
@@ -61,34 +62,29 @@ struct FeedbackUITests {
         let defaults = UserDefaults(suiteName: "feedback-pictures")!
         defaults.removePersistentDomain(forName: "feedback-pictures")
         let numbers = UsageNumbers(project: project, defaults: defaults)
-        let mark = Snapshot.renderPure(AcornAppIcon(style: .iOS), size: CGSize(width: 900, height: 500), scale: 1)
-        for (name, look, scale) in [("acorn", AcornTheme.acorn, 1.0), ("glass", .glass, 1.0), ("quiet", .quiet, 1.0), ("large", .acorn, 1.5)] as [(String, AcornTheme, CGFloat)] {
-            AcornTheme.current = look
-            TextScale.current = scale
+        let mark = try #require(Snapshot.renderPure(AcornAppIcon(style: .iOS), size: CGSize(width: 900, height: 500)))
+        let picture = try #require(ImageMarkup.encode(mark, jpeg: false).flatMap(FeedbackSheet.small))
+        for (name, theme, scale) in [("acorn", AcornTheme.acorn, 1.0), ("glass", .glass, 1.0), ("quiet", .quiet, 1.0), ("large", .acorn, 1.5)] as [(String, AcornTheme, CGFloat)] {
             func shot(_ state: String, _ s: CGSize? = nil, @ViewBuilder _ v: () -> some View) async {
-                await Snapshot.record("\(p)-feedback-\(state)-\(name)", size: s ?? size, schemes: name == "acorn" ? .both : .light) {
+                await Snapshot.record("\(p)-feedback-\(state)-\(name)", size: s ?? size, schemes: name == "acorn" ? .both : .light, look: Look(theme: theme, scale: scale)) {
                     v().environment(app).environment(store).font(TextScale.font(size: 13, weight: nil, design: nil))
                 }
             }
             app.feedbackDraft = FeedbackDraft()
             await shot("empty") { FeedbackSheet() }
-            app.feedbackDraft = FeedbackDraft(kind: .idea, text: "I want to pin a bot to the top of the list, so that it stays there.", contact: "Tom", picture: mark.flatMap(FeedbackSheet.small))
+            app.feedbackDraft = FeedbackDraft(kind: .idea, text: "I want to pin a bot to the top of the list, so that it stays there.", contact: "Tom", picture: picture, diagnostics: "App\n")
             await shot("full", CGSize(width: size.width, height: 820)) { FeedbackSheet(error: AcornError(code: "x", message: "You're offline.", hint: "Your text stays here. Try again later.")) }
             await shot("thanks") { FeedbackSheet(sent: true) }
             await shot("group", CGSize(width: p == "macos" ? 620 : 402, height: 260 * scale)) { HelpAcornGroup(numbers: numbers).padding(20) }
             await shot("question", CGSize(width: p == "macos" ? 500 : 402, height: 230 * scale)) { NumbersQuestion(numbers: numbers).padding(20) }
         }
         app.feedbackDraft = FeedbackDraft()
-        TextScale.current = 1
-        AcornTheme.current = .acorn
         // Where people find it.
         let setup = await Stage.app()
         setup.onboarding.step = .connect
         for (name, scale) in [("", 1), ("-large", 1.5)] as [(String, CGFloat)] {
-            TextScale.current = scale
-            await Snapshot.record("\(p)-feedback-setup\(name)", size: p == "macos" ? CGSize(width: 900, height: 680) : CGSize(width: 402, height: 874), schemes: .light, settle: 1.2) { OnboardingView().environment(setup).dynamicTypeSize(scale > 1 ? .accessibility2 : .large) }
+            await Snapshot.record("\(p)-feedback-setup\(name)", size: p == "macos" ? CGSize(width: 900, height: 680) : CGSize(width: 402, height: 874), schemes: .light, settle: 1.2, look: Look(scale: scale)) { OnboardingView().environment(setup).dynamicTypeSize(scale > 1 ? .accessibility2 : .large) }
         }
-        TextScale.current = 1
         await Snapshot.record("\(p)-feedback-about", size: CGSize(width: p == "macos" ? 620 : 402, height: 720), schemes: .light) { AboutView().padding(24).environment(app).environment(store) }
     }
 }

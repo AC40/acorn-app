@@ -32,16 +32,8 @@ struct ApprovalStackCard: View {
     var showsBot = false
 
     @Environment(AcornStore.self) private var store
-    @AppStorage(CustomShortcuts.key) private var keys = CustomShortcuts()
-    @State private var open: String?
-    @State private var gone: Set<String> = []
-    @State private var working: Set<String> = []
-    @State private var confirming = false
-    @State private var error: AcornError?
-    /// Lines of a preview that do not fit in its row, and the requests whose
-    /// whole text was on screen.
-    @State private var hiddenLines: [String: Int] = [:]
-    @State private var seen: Set<String> = []
+    @Environment(\.approvalKeys) private var keys
+    @State var model = ApprovalStackModel()
 
     /// Yes and no lie side by side: a thumb needs more room than a pointer.
     #if os(iOS)
@@ -51,28 +43,33 @@ struct ApprovalStackCard: View {
     #endif
 
     var body: some View {
-        // The oldest first, in the thread and in the Inbox alike.
-        let left = requests.filter { !gone.contains($0.id) && $0.state == .pending }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-        let name = store.bot(requests.first?.botId)?.name ?? "A bot"
+        let left = model.waiting(in: requests)
+        let name = store.bot(requests.first?.botId)?.name ?? String(localized: "A bot")
         VStack(alignment: .leading, spacing: 10) {
             head(name, left)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(left.enumerated()), id: \.element.id) { i, a in
                     VStack(alignment: .leading, spacing: 0) {
                         if i > 0 { RowDivider(inset: 0) }
-                        row(a, first: i == 0)
+                        row(a)
                     }
                     .transition(.reveal)
                 }
             }
             .acornSurface(AcornColor.sunken.opacity(0.5), radius: Radius.m)
-            if let error { ErrorMessageView(error) }
+            if let error = model.error { ErrorMessageView(error) }
             foot(left)
         }
         .padding(12)
         .acornSurface(stroke: AcornColor.amber.opacity(0.45), lineWidth: 1.2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(left.count) requests from \(name)")
+        .onChange(of: model.open) { was, now in
+            if now != nil || keys.reading.wrappedValue == was { keys.reading.wrappedValue = now }
+        }
+        .onDisappear {
+            if let open = model.open, keys.reading.wrappedValue == open { keys.reading.wrappedValue = nil }
+        }
     }
 
     private func head(_ name: String, _ left: [ApprovalRequest]) -> some View {
@@ -83,7 +80,9 @@ struct ApprovalStackCard: View {
                 SymbolTile("square.stack.3d.up.fill", tint: AcornColor.amber)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(Text(name).fontWeight(.semibold)) asks for \(left.count) \(left.count == 1 ? "thing" : "things")")
+                Group {
+                    if left.count == 1 { Text("\(Text(name).fontWeight(.semibold)) asks for 1 thing") } else { Text("\(Text(name).fontWeight(.semibold)) asks for \(left.count) things") }
+                }
                     .font(.acornBody).foregroundStyle(AcornColor.ink).contentTransition(.numericText())
                     .accessibilityAddTraits(.isHeader)
                 // The card that ends first.
@@ -95,11 +94,11 @@ struct ApprovalStackCard: View {
         }
     }
 
-    private func row(_ a: ApprovalRequest, first: Bool) -> some View {
-        let isOpen = open == a.id
+    private func row(_ a: ApprovalRequest) -> some View {
+        let isOpen = model.open == a.id
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                Button { toggle(a) } label: {
+                Button { model.toggle(a) } label: {
                     HStack(alignment: .top, spacing: 7) {
                         Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
                             .rotationEffect(.degrees(isOpen ? 90 : 0)).padding(.top, 4)
@@ -108,9 +107,9 @@ struct ApprovalStackCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             if !isOpen {
                                 if let p = a.extraPreview {
-                                    ClampedPreview(text: p) { hiddenLines[a.id] = $0 }
-                                    if let n = hiddenLines[a.id], n > 0 {
-                                        Text("\(n.formatted()) more \(n == 1 ? "line" : "lines")").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.accent)
+                                    ClampedPreview(text: p) { model.hiddenLines[a.id] = $0 }
+                                    if let n = model.hiddenLines[a.id], n > 0 {
+                                        Text(n == 1 ? "1 more line" : "\(n.formatted()) more lines").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.accent)
                                     }
                                 }
                                 if !a.warnings.isEmpty || a.risk == .high { ApprovalWarnings(request: a) }
@@ -122,28 +121,27 @@ struct ApprovalStackCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(isOpen ? "Closes the details" : "Shows the details")
-                if working.contains(a.id) {
+                if model.working.contains(a.id) {
                     ProgressView().controlSize(.small).frame(width: Self.target * 2 + 2, height: Self.target)
-                } else if !isOpen {
+                } else if !isOpen, store.mayApprove {
                     HStack(spacing: 2) {
-                        if isUnread(a) {
-                            // Nobody allows what they could not read.
-                            Button { toggle(a) } label: { Image(systemName: "eye") }
+                        if model.isUnread(a) {
+                            Button { model.toggle(a) } label: { Image(systemName: "eye") }
                                 .buttonStyle(.acornIcon(size: Self.target))
-                                .keyboardShortcut(first ? keys.combo(for: .approve)?.keyboardShortcut : nil)
+                                .keyboardShortcut(keys.shortcut(.approve, for: a.id))
                                 .help("Read all of it, then allow it")
                                 .accessibilityLabel("Read all of it: \(a.wish)")
                         } else {
                             Button { decide([a], .allowOnce) } label: { Image(systemName: "checkmark").foregroundStyle(AcornColor.moss) }
                                 .buttonStyle(.acornIcon(size: Self.target))
-                                .keyboardShortcut(first ? keys.combo(for: .approve)?.keyboardShortcut : nil)
-                                .help(first ? hint("Allow once", .approve) : "Allow once")
+                                .keyboardShortcut(keys.shortcut(.approve, for: a.id))
+                                .help(keys.hint(String(localized: "Allow once"), .approve, for: a.id))
                                 .accessibilityLabel("Allow once: \(a.wish)")
                         }
                         Button { decide([a], .deny) } label: { Image(systemName: "xmark").foregroundStyle(AcornColor.rust) }
                             .buttonStyle(.acornIcon(size: Self.target))
-                            .keyboardShortcut(first ? keys.combo(for: .deny)?.keyboardShortcut : nil)
-                            .help(first ? hint("Deny", .deny) : "Deny")
+                            .keyboardShortcut(keys.shortcut(.deny, for: a.id))
+                            .help(keys.hint(String(localized: "Deny"), .deny, for: a.id))
                             .accessibilityLabel("Deny: \(a.wish)")
                     }
                 }
@@ -151,7 +149,7 @@ struct ApprovalStackCard: View {
             if isOpen {
                 VStack(alignment: .leading, spacing: 8) {
                     ApprovalReason(request: a)
-                    ApprovalCard(embedded: a) { hide([a.id]) }
+                    ApprovalCard(embedded: a) { model.hide(a.id) }
                 }
                 .padding(.leading, 16)
                 .transition(.reveal)
@@ -160,67 +158,37 @@ struct ApprovalStackCard: View {
         .padding(.horizontal, 10).padding(.vertical, 8)
     }
 
-    private func isUnread(_ a: ApprovalRequest) -> Bool { (hiddenLines[a.id] ?? 0) > 0 && !seen.contains(a.id) }
-
-    private func toggle(_ a: ApprovalRequest) {
-        let opening = open != a.id
-        Motion.toggle(opening: opening) { open = opening ? a.id : nil }
-        if opening { seen.insert(a.id) }
-    }
-
-    private func hint(_ text: String, _ action: AppAction) -> String { keys.combo(for: action).map { "\(text) (\($0.display))" } ?? text }
-
     @ViewBuilder private func foot(_ left: [ApprovalRequest]) -> some View {
-        let unread = left.count(where: isUnread)
-        let mix = [ApprovalMix.warning(left), unread == 0 ? nil : "You have not read all of \(unread == 1 ? "one request" : "\(unread) requests")."]
-            .compactMap { $0 }.joined(separator: " ").nonEmpty
+        let warning = model.warning(left)
         VStack(alignment: .leading, spacing: 8) {
-            if let mix {
-                Label(mix, systemImage: "exclamationmark.triangle.fill")
+            if let warning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.rust)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if left.count > 1 {
+            if !store.mayApprove {
+                LimitedLine(String(localized: "This device may only chat. Answer on another one."))
+            } else if left.count > 1 {
                 FlowLayout(spacing: 8) {
-                    if confirming && mix != nil {
+                    if model.confirming && warning != nil {
                         Button("Yes, Allow All \(left.count)") { decide(left, .allowOnce) }.buttonStyle(.acornPrimary(small: true, danger: true))
-                        Button("Back") { confirming = false }.buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction)
+                        Button("Back") { model.confirming = false }.buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction)
                     } else {
-                        Button(mix == nil ? "Allow all \(left.count) once" : "Allow all \(left.count)…") {
-                            if mix == nil { decide(left, .allowOnce) } else { confirming = true }
+                        Button(warning == nil ? "Allow all \(left.count) once" : "Allow all \(left.count)…") {
+                            if warning == nil { decide(left, .allowOnce) } else { model.confirming = true }
                         }
                         .buttonStyle(.acornSecondary(small: true))
                         Button("Deny All") { decide(left, .deny) }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
                     }
                 }
-                .disabled(!working.isEmpty)
+                .disabled(!model.working.isEmpty)
             }
         }
     }
 
-    private func hide(_ ids: [String]) { Motion.toggle(opening: false) { gone.formUnion(ids); if let o = open, ids.contains(o) { open = nil } } }
-
-    /// Only the requests the user saw: one that arrives meanwhile stays.
     private func decide(_ list: [ApprovalRequest], _ decision: ApprovalDecision) {
-        let list = list.filter { !working.contains($0.id) }
-        working.formUnion(list.map(\.id))
-        error = nil
-        confirming = false
         Task {
-            var failed: AcornError?
-            // One after the other: the bot gets the answers in the order it asked.
-            for a in list {
-                do {
-                    try await store.decide(a, decision)
-                    hide([a.id])
-                } catch {
-                    let e = AcornError.from(error)
-                    if e.code == "already_decided" { hide([a.id]) } else { failed = failed ?? e }
-                }
-                working.remove(a.id)
-            }
-            error = failed
-            if failed != nil { Haptics.error() } else if decision == .deny { Haptics.warning() } else { Haptics.success() }
+            await model.decide(list, decision, confirm: { try await store.confirmOwner(for: $0) }) { try await store.decide($0, $1, confirmed: true) }
         }
     }
 }

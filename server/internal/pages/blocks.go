@@ -54,33 +54,60 @@ func (b block) all(key string) []string {
 	return out
 }
 
+type lineKind int
+
+const (
+	textLine lineKind = iota
+	fenceOpens
+	codeLine
+	fenceCloses
+)
+
+// fence follows the fenced code blocks of a Markdown text line by line.
+type fence struct {
+	mark string // of the open block, "" outside
+	info string // what stood behind the mark
+}
+
+// next says what the next line is. A block ends only at its own mark, at
+// least as long as the one that opened it, so a block can show another one.
+func (f *fence) next(line string) lineKind {
+	l := strings.TrimSpace(line)
+	if f.mark != "" {
+		if strings.HasPrefix(l, f.mark) && strings.Trim(l, f.mark[:1]) == "" {
+			f.mark = ""
+			return fenceCloses
+		}
+		return codeLine
+	}
+	for _, mark := range []string{"`", "~"} {
+		info := strings.TrimLeft(l, mark)
+		// ```code``` in one line is code inside a text.
+		if n := len(l) - len(info); n >= 3 && (mark == "~" || !strings.Contains(info, mark)) {
+			f.mark, f.info = l[:n], strings.TrimSpace(info)
+			return fenceOpens
+		}
+	}
+	return textLine
+}
+
 // parseBlocks finds the acorn blocks of a Markdown page.
 func parseBlocks(content string) []block {
 	var out []block
-	var cur *block
-	fence := ""
-	for i, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+	var code fence
+	for i, raw := range strings.Split(content, "\n") {
+		kind := code.next(raw)
+		if !strings.EqualFold(code.info, "acorn") {
+			continue
+		}
+		if kind == fenceOpens {
+			out = append(out, block{line: i + 1})
+		}
 		l := strings.TrimSpace(raw)
-		if fence == "" {
-			for _, mark := range []string{"`", "~"} {
-				n := len(l) - len(strings.TrimLeft(l, mark))
-				if n >= 3 {
-					fence = strings.Repeat(mark, n)
-					if strings.EqualFold(strings.TrimSpace(l[n:]), "acorn") {
-						out = append(out, block{line: i + 1})
-						cur = &out[len(out)-1]
-					}
-				}
-			}
+		if kind != codeLine || l == "" {
 			continue
 		}
-		if strings.HasPrefix(l, fence) && strings.Trim(l, fence[:1]) == "" {
-			fence, cur = "", nil
-			continue
-		}
-		if cur == nil || l == "" {
-			continue
-		}
+		cur := &out[len(out)-1]
 		k, v, ok := strings.Cut(l, ":")
 		if !ok {
 			cur.bad = append(cur.bad, l)
@@ -180,7 +207,7 @@ func (s *Service) CheckBlocks(ctx context.Context, p domain.Page) []string {
 	}
 	acts, err := s.Actions(ctx, p)
 	if err != nil {
-		say("%s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+		say("%v", err)
 	}
 	for _, a := range acts {
 		if a.Problem != "" {
@@ -220,27 +247,27 @@ func (s *Service) checkBlock(ctx context.Context, p domain.Page, b block, say fu
 		if ref == "" || key == "y" && strings.EqualFold(ref, "count") {
 			return
 		}
-		got, err := findColumn(c.Columns, ref)
+		got, err := FindColumn(c.Columns, ref)
 		if err != nil {
-			say("%s: %s", key, strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+			say("%s: %v", key, err)
 		} else if len(types) > 0 && !slices.Contains(types, got.Type) {
 			say("%s: %q is a %s column; it needs %s", key, got.Name, got.Type, strings.Join(types, " or "))
 		}
 	}
 	for _, n := range strings.Split(b.get("columns"), ",") {
 		if n = strings.TrimSpace(n); n != "" {
-			if _, err := findColumn(c.Columns, n); err != nil {
-				say("columns: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+			if _, err := FindColumn(c.Columns, n); err != nil {
+				say("columns: %v", err)
 			}
 		}
 	}
 	for _, f := range b.all("filter") {
 		if _, err := parseCondition(c.Columns, f, time.Now()); err != nil {
-			say("filter: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+			say("filter: %v", err)
 		}
 	}
 	if _, err := parseSort(c.Columns, b.get("sort")); err != nil {
-		say("sort: %s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+		say("sort: %v", err)
 	}
 	hasType := func(t string) bool {
 		return slices.ContainsFunc(liveColumns(c.Columns), func(c domain.Column) bool { return c.Type == t })

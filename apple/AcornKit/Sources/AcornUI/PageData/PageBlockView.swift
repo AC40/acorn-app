@@ -4,7 +4,6 @@ import SwiftUI
 /// An `acorn` block of a page.
 struct PageBlockView: View {
     var code: String
-    @Environment(\.pageData) private var context
 
     var body: some View {
         switch PageBlock.parse(code) {
@@ -41,11 +40,11 @@ struct DataNote<Action: View>: View {
 
 struct DataDeletedView: View {
     var table: PageTableStore
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
 
     var body: some View {
-        DataNote(symbol: "trash", text: "The table “\(table.info.title)” was deleted.") {
-            if let context, !context.readOnly {
+        DataNote(symbol: "trash", text: String(localized: "The table “\(table.info.title)” was deleted.")) {
+            if !context.readOnly {
                 Button("Bring Back") { Self.restore(table, context) }.buttonStyle(.acornSecondary(small: true))
             }
         }
@@ -54,7 +53,7 @@ struct DataDeletedView: View {
     static func restore(_ t: PageTableStore, _ context: PageDataContext) {
         Task {
             do {
-                let last = try await context.data.changes(t).first { $0.kind == "drop" || $0.kind == "undo" && $0.canUndo }
+                let last = try await context.data.changes(t).items.first { $0.kind == "drop" || $0.kind == "undo" && $0.canUndo }
                 _ = try await t.undo(last?.id)
                 await t.reload()
             } catch { context.data.notice = PageDataNotice(.failed, AcornError.from(error).message) }
@@ -65,22 +64,19 @@ struct DataDeletedView: View {
 /// A view of a table in the page: title, tools, the view itself.
 struct DataBlockView: View {
     var spec: DataViewSpec
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
 
     var body: some View {
-        if let context {
-            switch context.data.phase {
-            case .loading: SkeletonRows(count: 3, avatar: false).padding(12).acornSurface(radius: Radius.m)
-            case .unavailable: DataNote(symbol: "tablecells", text: "This server does not keep page data yet. Update it to see this table.")
-            case .failed(let e): ErrorMessageView(e, retry: { Task { await context.data.refresh() } })
-            case .ready:
-                if let t = context.data.table(spec.data) {
-                    if t.info.deleted { DataDeletedView(table: t) } else {
-                        DataView(table: t, ref: DataViewRef(spec: spec, tableId: t.id), full: false)
-                    }
-                } else {
-                    DataNote(symbol: "tablecells", text: spec.data.map { "This page has no table “\($0)” yet." } ?? "This page has no table yet.")
+        switch context.data.phase {
+        case .loading: SkeletonRows(count: 3, avatar: false).padding(12).acornSurface(radius: Radius.m)
+        case .failed(let e): ErrorMessageView(e, retry: { Task { await context.data.refresh() } })
+        case .ready:
+            if let t = context.data.table(spec.data) {
+                if t.info.deleted { DataDeletedView(table: t) } else {
+                    DataView(table: t, ref: DataViewRef(spec: spec, tableId: t.id), full: false)
                 }
+            } else {
+                DataNote(symbol: "tablecells", text: spec.data.map { String(localized: "This page has no table “\($0)” yet.") } ?? String(localized: "This page has no table yet."))
             }
         }
     }
@@ -92,7 +88,8 @@ final class DataViewCache {
     struct Result {
         var plan: DataViewPlan
         var rows: [PageDataRow]
-        var widths: [String: CGFloat]
+        /// Of the plan's columns, in their order.
+        var widths: [CGFloat]
         var version: Int
     }
 
@@ -117,24 +114,22 @@ final class DataViewCache {
     }
 
     /// A width for each column from what is in it.
-    private static func widths(_ columns: [PageColumn], _ rows: [PageDataRow]) -> [String: CGFloat] {
+    private static func widths(_ columns: [PageColumn], _ rows: [PageDataRow]) -> [CGFloat] {
         // Larger text needs wider columns.
         #if os(macOS)
         let letter = textScaled(6.9), least = textScaled(76)
         #else
         let letter = textScaled(8.8), least = textScaled(84)
         #endif
-        var out: [String: CGFloat] = [:]
-        for c in columns {
+        return columns.map { c in
             var longest = c.name.count + 3
             for r in rows.prefix(80) {
                 longest = max(longest, DataCells.display(c, r.cells[c.id]).count + (c.type == .choice ? 5 : c.type == .link ? 3 : 0))
             }
             // Text may be cut; of a number every digit counts.
             let most: CGFloat = c.type == .number ? 420 : c.type == .text ? 300 : 220
-            out[c.id] = min(max(CGFloat(longest) * letter + 26, least), textScaled(most))
+            return min(max(CGFloat(longest) * letter + 26, least), textScaled(most))
         }
-        return out
     }
 }
 
@@ -143,14 +138,14 @@ struct DataView: View {
     var ref: DataViewRef
     /// Fills the page, with all rows.
     var full: Bool
-    @Environment(\.pageData) private var context
-    @Environment(\.pageDataPrint) private var print
+    @Environment(PageDataContext.self) private var context
+    @Environment(\.onPaper) private var print
     @State private var cache = DataViewCache()
 
     private var spec: DataViewSpec { ref.spec }
 
     var body: some View {
-        let state = context?[ref] ?? DataViewState()
+        let state = context[ref]
         let r = cache.result(table, ref, state)
         VStack(alignment: .leading, spacing: 8) {
             if print {
@@ -199,9 +194,9 @@ struct DataView: View {
     }
 
     private func empty(filtered: Bool) -> some View {
-        DataNote(symbol: filtered ? "line.3.horizontal.decrease.circle" : "tray", text: filtered ? "No row matches." : "Nothing here yet.") {
-            if let context, !context.readOnly {
-                if !(context[ref].isPlain) {
+        DataNote(symbol: filtered ? "line.3.horizontal.decrease.circle" : "tray", text: filtered ? String(localized: "No row matches.") : String(localized: "Nothing here yet.")) {
+            if !context.readOnly {
+                if !context[ref].isPlain {
                     Button("Show All") { context[ref] = DataViewState() }.buttonStyle(.acornSecondary(small: true))
                 } else if !filtered {
                     Button("Add a Row") { context.sheet = .add(table, [:]) }.buttonStyle(.acornSecondary(small: true))
@@ -217,7 +212,7 @@ struct DataViewHeader: View {
     var ref: DataViewRef
     var result: DataViewCache.Result
     var full: Bool
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @State private var showsFilter = false
 
     #if os(macOS)
@@ -227,46 +222,44 @@ struct DataViewHeader: View {
     #endif
 
     var body: some View {
-        if let context {
-            let state = context[ref]
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 2) {
-                    Text(ref.spec.title ?? table.info.title)
-                        .font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    if table.isLoaded || table.isPartial || table.info.rowCount > 0 {
-                        Text(count).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).fixedSize().padding(.leading, 5)
-                            .accessibilityLabel(result.rows.count == table.count ? "\(count) rows" : "\(count) rows shown")
-                    }
-                    Spacer(minLength: 6)
-                    Button { showsFilter = true } label: {
-                        Image(systemName: state.filters.isEmpty && state.search.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
-                            .foregroundStyle(state.filters.isEmpty && state.search.isEmpty ? AcornColor.inkSecondary : AcornColor.accent)
-                    }
-                    .buttonStyle(.acornIcon(size: size)).help("Search and filter").accessibilityLabel("Search and filter")
-                    .popover(isPresented: $showsFilter, arrowEdge: .bottom) {
-                        DataFilterPanel(table: table, ref: ref, fixed: result.plan.filters).environment(\.pageData, context)
-                    }
-                    sortMenu(context, state)
-                    if !context.readOnly {
-                        Button { context.sheet = .add(table, preset) } label: { Image(systemName: "plus") }
-                            .buttonStyle(.acornIcon(size: size)).help("Add a row").accessibilityLabel("Add a row to \(table.info.title)")
-                    }
-                    moreMenu(context)
+        let state = context[ref]
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 2) {
+                Text(ref.spec.title ?? table.info.title)
+                    .font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if table.isLoaded || table.isPartial || table.info.rowCount > 0 {
+                    Text(count).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).fixedSize().padding(.leading, 5)
+                        .accessibilityLabel(result.rows.count == table.count ? "\(count) rows" : "\(count) rows shown")
                 }
-                if !state.filters.isEmpty || !state.search.isEmpty {
-                    FlowLayout(spacing: 6) {
-                        if !state.search.isEmpty { active("“\(state.search)”") { context[ref].search = "" } }
-                        ForEach(state.filters, id: \.self) { f in active(f.label) { context[ref].filters.removeAll { $0 == f } } }
-                    }
-                    .transition(.reveal)
+                Spacer(minLength: 6)
+                Button { showsFilter = true } label: {
+                    Image(systemName: state.filters.isEmpty && state.search.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                        .foregroundStyle(state.filters.isEmpty && state.search.isEmpty ? AcornColor.inkSecondary : AcornColor.accent)
                 }
+                .buttonStyle(.acornIcon(size: size)).help("Search and filter").accessibilityLabel("Search and filter")
+                .popover(isPresented: $showsFilter, arrowEdge: .bottom) {
+                    DataFilterPanel(table: table, ref: ref, fixed: result.plan.filters).environment(context)
+                }
+                sortMenu(state)
+                if !context.readOnly {
+                    Button { context.sheet = .add(table, preset) } label: { Image(systemName: "plus") }
+                        .buttonStyle(.acornIcon(size: size)).help("Add a row").accessibilityLabel("Add a row to \(table.info.title)")
+                }
+                moreMenu
             }
-            .animation(Motion.gentle(Motion.quick), value: state)
+            if !state.filters.isEmpty || !state.search.isEmpty {
+                FlowLayout(spacing: 6) {
+                    if !state.search.isEmpty { active(String(localized: "“\(state.search)”")) { context[ref].search = "" } }
+                    ForEach(state.filters, id: \.self) { f in active(f.label) { context[ref].filters.removeAll { $0 == f } } }
+                }
+                .transition(.reveal)
+            }
         }
+        .animation(Motion.quick, value: state)
     }
 
-    private var count: String { result.rows.count == table.count || !table.isLoaded ? table.count.formatted() : "\(result.rows.count.formatted()) of \(table.count.formatted())" }
+    private var count: String { result.rows.count == table.count || !table.isLoaded ? table.count.formatted() : String(localized: "\(result.rows.count.formatted()) of \(table.count.formatted())") }
 
     /// A new row matches the simple filters of the view, so it shows where it was added.
     private var preset: PageCells {
@@ -283,15 +276,15 @@ struct DataViewHeader: View {
             .buttonStyle(.plain).accessibilityLabel("Remove filter \(label)")
     }
 
-    private func sortMenu(_ context: PageDataContext, _ state: DataViewState) -> some View {
+    private func sortMenu(_ state: DataViewState) -> some View {
         Menu {
-            Button { context[ref].sort = nil } label: { mark("As on the Page", state.sort == nil) }
+            Button { context[ref].sort = nil } label: { CheckedLabel(String(localized: "As on the Page"), isOn: state.sort == nil) }
             Divider()
             ForEach(table.info.liveColumns) { c in
                 Menu(c.name) {
                     ForEach([false, true], id: \.self) { down in
                         Button { context[ref].sort = DataSort(column: c, descending: down) } label: {
-                            mark(Self.order(c, down), state.sort?.column.id == c.id && state.sort?.descending == down)
+                            CheckedLabel(Self.order(c, down), isOn: state.sort?.column.id == c.id && state.sort?.descending == down)
                         }
                     }
                 }
@@ -307,19 +300,15 @@ struct DataViewHeader: View {
 
     static func order(_ c: PageColumn, _ down: Bool) -> String {
         switch c.type {
-        case .number: down ? "Highest First" : "Lowest First"
-        case .date: down ? "Latest First" : "Earliest First"
-        case .choice: down ? "Last Choice First" : "First Choice First"
-        case .checkbox: "Checked First"
-        default: down ? "Z to A" : "A to Z"
+        case .number: down ? String(localized: "Highest First") : String(localized: "Lowest First")
+        case .date: down ? String(localized: "Latest First") : String(localized: "Earliest First")
+        case .choice: down ? String(localized: "Last Choice First") : String(localized: "First Choice First")
+        case .checkbox: String(localized: "Checked First")
+        default: down ? String(localized: "Z to A") : String(localized: "A to Z")
         }
     }
 
-    @ViewBuilder private func mark(_ title: String, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
-    }
-
-    private func moreMenu(_ context: PageDataContext) -> some View {
+    private var moreMenu: some View {
         Menu {
             if !full { Button("Open Large", systemImage: "arrow.up.left.and.arrow.down.right") { context.expanded = ref } }
             if ref.spec.kind != .table { Button("Open as Table", systemImage: "tablecells") { context.open(table) } }
@@ -338,11 +327,11 @@ struct DataViewHeader: View {
 struct DataFullView: View {
     var ref: DataViewRef
     var pageTitle: String
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { context?.expanded = nil } label: {
+            Button { context.expanded = nil } label: {
                 Label(pageTitle, systemImage: "chevron.left").font(.acornCallout.weight(.medium)).lineLimit(1)
             }
             .buttonStyle(.plain).foregroundStyle(AcornColor.accent)
@@ -350,10 +339,10 @@ struct DataFullView: View {
             .keyboardShortcut(.cancelAction)
             #endif
             .accessibilityLabel("Back to \(pageTitle)")
-            if let t = context?.data.tables.first(where: { $0.id == ref.tableId }), !t.info.deleted {
+            if let t = context.data.tables.first(where: { $0.id == ref.tableId }), !t.info.deleted {
                 DataView(table: t, ref: ref, full: true)
             } else {
-                DataNote(symbol: "trash", text: "This table was deleted.")
+                DataNote(symbol: "trash", text: String(localized: "This table was deleted."))
             }
             Spacer(minLength: 0)
         }
@@ -367,10 +356,10 @@ struct DataFullView: View {
 struct DataShowAll: View {
     var ref: DataViewRef
     var total: Int
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
 
     var body: some View {
-        Button { context?.expanded = ref } label: {
+        Button { context.expanded = ref } label: {
             Label("Show All \(total.formatted()) Rows", systemImage: "arrow.up.left.and.arrow.down.right")
                 .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
                 .frame(maxWidth: .infinity).padding(.vertical, 9).contentShape(Rectangle())
@@ -387,7 +376,7 @@ struct DataPrintTable: View {
 
     var body: some View {
         MarkdownTableView(header: plan.columns.map(\.name), alignments: plan.columns.map { $0.type == .number ? .trailing : .leading },
-                          rows: rows.prefix(Self.most).map { r in plan.columns.map { DataCells.display($0, r.cells[$0.id]) } }, font: .system(size: 11), plain: true)
+                          rows: rows.prefix(Self.most).map { r in plan.columns.map { DataCells.display($0, r.cells[$0.id]) } }, size: .print, plain: true)
         if rows.count > Self.most {
             Text("The first \(Self.most) of \(rows.count.formatted()) rows. Save the table as CSV to get all.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)

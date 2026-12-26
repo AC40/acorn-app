@@ -20,6 +20,7 @@
 
 - **[Contributing](../CONTRIBUTING.md)** — Local setup, tests, and repo conventions.
 - **[Client Protocol](PROTOCOL.md)** — Complete HTTP and WebSocket API specification between `server/` and `apple/`.
+- **[Languages](TRANSLATING.md)** — How to add a text to the apps, and how to add a language.
 - **[UI Design System](DESIGN.md)** — Shared SwiftUI components, naming rules, and guidelines for the Apple apps.
 - **[Server Overview](../server/README.md)** — Go packages, CLI subcommands, and evaluation harnesses.
 - **[Apple Apps Overview](../apple/README.md)** — XcodeGen project layout, `AcornKit`, and `AcornModules`.

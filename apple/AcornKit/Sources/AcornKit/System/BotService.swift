@@ -22,12 +22,7 @@ public struct BotService: Sendable {
 
     public init(account: ServerAccount, transport: any HTTPTransport = URLSessionTransport.brief) {
         self.account = account
-        api = APIClient(baseURL: account.serverURL, token: account.token, transport: transport)
-    }
-
-    public func glance() async throws -> Glance {
-        try await Glance(accountId: account.id, bots: api.bots(), groups: (try? api.groups()) ?? [], routines: (try? api.routines()) ?? [],
-                         chatList: (try? api.chatList()) ?? ChatList())
+        api = APIClient(account: account, transport: transport)
     }
 
     @discardableResult
@@ -53,7 +48,7 @@ public struct BotService: Sendable {
     /// Reads the outcome of the message's turn from the thread. Nil: not yet.
     static func reply(in items: [Item], to question: String) -> Reply? {
         guard let mine = items.first(where: { $0.id == question }) else { return nil }
-        if mine.status == .cancelled { return .failed("The message was removed before it started.") }
+        if mine.status == .cancelled { return .failed(String(localized: "The message was removed before it started.")) }
         guard let turn = mine.turnId else { return nil }
         let own = items.filter { $0.turnId == turn && $0.id != question }
         for i in own {
@@ -67,9 +62,9 @@ public struct BotService: Sendable {
             return t.isEmpty ? nil : (t, i.id)
         }
         if let e = own.last(where: { $0.kind == .error }), words.last.map({ id in items.firstIndex { $0.id == id.1 }! < items.firstIndex { $0.id == e.id }! }) ?? true {
-            return .failed(e.text ?? "The bot could not answer.")
+            return .failed(e.text ?? String(localized: "The bot could not answer."))
         }
         if let last = words.last { return .answer(last.0, item: last.1) }
-        return end.status == .cancelled ? .failed("The answer was stopped.") : .done
+        return end.status == .cancelled ? .failed(String(localized: "The answer was stopped.")) : .done
     }
 }

@@ -3,7 +3,6 @@ package api_test
 import (
 	"slices"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine/fakeruntime"
@@ -16,45 +15,34 @@ func (h *harness) status(botID string) domain.BotStatus {
 	return b.Status
 }
 
-func (h *harness) waitStatus(botID string, cond func(domain.BotStatus) bool) domain.BotStatus {
+func (h *harness) waitStatus(botID string, cond func(domain.BotStatus) bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		st := h.status(botID)
-		if cond(st) {
-			return st
-		}
-		if time.Now().After(deadline) {
-			h.t.Fatalf("status %+v", st)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	h.until("the status of the bot", func() bool { return cond(h.status(botID)) })
+}
+
+func (h *harness) waitIdle(botID string) {
+	h.t.Helper()
+	h.waitStatus(botID, func(st domain.BotStatus) bool { return st.State == domain.StateIdle && st.CurrentTurnID == nil })
 }
 
 // waitPrompts waits until the brains got n prompts in all.
-func waitPrompts(t *testing.T, h *harness, n int) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+func (h *harness) waitPrompts(n int) {
+	h.t.Helper()
+	h.until("the prompts", func() bool {
 		got := 0
 		for _, r := range h.fake.Runtimes() {
 			got += len(r.Prompts())
 		}
-		if got >= n {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d prompts, want %d", got, n)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return got >= n
+	})
 }
 
 type apiErr struct {
-	Error struct{ Code, Message string } `json:"error"`
+	Error struct{ Code, Message, Hint string } `json:"error"`
 }
 
 func TestQueueOverHTTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.WaitForSteer)
 	h.fake.Steerable = true
 	b := h.createBot("Que", nil)
@@ -107,7 +95,7 @@ func TestQueueOverHTTP(t *testing.T) {
 		return slices.Equal(st.Queue, []string{x.ID}) && st.CurrentTurnID != nil
 	})
 	// Z's prompt has reached the brain, so the stop is not lost before it.
-	waitPrompts(t, h, 2)
+	h.waitPrompts(2)
 	var now struct{ Stopped bool }
 	h.do("POST", base+"/queue/"+x.ID+"/send-now", nil, 200, &now)
 	if !now.Stopped {
@@ -125,22 +113,25 @@ func TestQueueOverHTTP(t *testing.T) {
 }
 
 func TestDeliverSteerOnNewMessage(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.WaitForSteer)
 	h.fake.Steerable = true
 	b := h.createBot("Del", nil)
 	base := "/api/threads/" + b.ThreadID
 	h.do("POST", base+"/messages", map[string]any{"text": "task"}, 201, nil)
 	h.waitStatus(b.ID, func(st domain.BotStatus) bool { return st.CanSteer })
+	h.waitPrompts(1) // before that, the message waits in the queue
 	var it domain.Item
 	h.do("POST", base+"/messages", map[string]any{"text": "faster", "deliver": "steer"}, 201, &it)
 	if it.Status != domain.ItemDone || it.TurnID == nil {
 		t.Fatalf("steered message %+v", it)
 	}
 	h.do("POST", base+"/messages", map[string]any{"text": "x", "deliver": "later"}, 400, nil)
-	h.waitStatus(b.ID, func(st domain.BotStatus) bool { return st.State == domain.StateIdle && st.CurrentTurnID == nil })
+	h.waitIdle(b.ID)
 }
 
 func TestSteerRefusedOverHTTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.WaitForCancel)
 	b := h.createBot("Nos", nil)
 	base := "/api/threads/" + b.ThreadID

@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -14,11 +12,11 @@ import (
 
 // SearchFilter narrows a message search.
 type SearchFilter struct {
-	BotID     string   // "" = all live bots
-	GroupID   string   // "" = all; else only this group's thread
-	Kinds     []string // empty = every searchable kind
-	BeforeSeq int64    // only items with seq < BeforeSeq (with BotID)
-	Limit     int      // default 20, at most 200
+	BotID     string            // "" = all live bots
+	GroupID   string            // "" = all; else only this group's thread
+	Kinds     []domain.ItemKind // empty = every searchable kind
+	BeforeSeq int64             // only items with seq < BeforeSeq (with BotID)
+	Limit     int               // default 20, at most 200
 	// Newest orders by time (newest first) instead of by relevance; find
 	// in a thread uses it.
 	Newest bool
@@ -48,9 +46,7 @@ func (s *Store) SearchItems(ctx context.Context, query string, f SearchFilter) (
 	if limit <= 0 {
 		limit = 20
 	}
-	if limit > 200 {
-		limit = 200
-	}
+	limit = min(limit, 200)
 	now := f.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -72,59 +68,45 @@ func (s *Store) SearchItems(ctx context.Context, query string, f SearchFilter) (
 		args = append(args, f.BeforeSeq)
 	}
 	if len(f.Kinds) > 0 {
-		ph := make([]string, len(f.Kinds))
-		for i, k := range f.Kinds {
-			ph[i] = "?"
-			args = append(args, k)
-		}
-		conds = append(conds, "i.kind IN ("+strings.Join(ph, ",")+")")
+		conds, args = append(conds, "i.kind"+inList), append(args, jsonList(f.Kinds))
 	}
-	order := `bm25(items_fts) * (1.0 + 1.0 / (1.0 + MAX(0, ? - i.created_at) / 604800000.0))
-		* (CASE WHEN i.kind = 'tool_call' THEN 0.6 ELSE 1.0 END), i.created_at DESC, i.seq DESC`
+	rank := `bm25(items_fts) * (1.0 + 1.0 / (1.0 + MAX(0, ? - i.created_at) / 604800000.0))
+		* (CASE WHEN i.kind = 'tool_call' THEN 0.6 ELSE 1.0 END)`
 	if f.Newest {
-		order = `i.created_at DESC, i.seq DESC`
+		rank = `0`
 	} else {
-		args = append(args, ms(now))
+		args = append([]any{ms(now)}, args...)
 	}
-	args = append(args, limit+1)
-	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(b.id, json_extract(i.author, '$.id'), ''), g.id, g.name,
-		i.id, i.thread_id, i.seq, i.kind, i.author, i.created_at,
-		snippet(items_fts, 0, char(1), char(2), '…', 24)
+	args = append(args, limit+1, q)
+	// The first step only finds the best rows: a common word matches thousands
+	// of items, and the snippets of all of them would take most of the time.
+	out, err := list(ctx, s.db, scanHit, `WITH best AS MATERIALIZED (
+		SELECT i.rowid AS item, `+rank+` AS rank
 		FROM items_fts JOIN items i ON i.rowid = items_fts.rowid
 		LEFT JOIN bots b ON b.thread_id = i.thread_id AND b.deleted_at IS NULL
 		LEFT JOIN groups g ON g.thread_id = i.thread_id AND g.deleted_at IS NULL
 		WHERE `+strings.Join(conds, " AND ")+`
-		ORDER BY `+order+` LIMIT ?`, args...)
+		ORDER BY 2, i.created_at DESC, i.seq DESC LIMIT ?)
+		SELECT COALESCE(b.id, json_extract(i.author, '$.id'), ''), g.id, g.name,
+		i.id, i.thread_id, i.seq, i.kind, i.author, i.created_at,
+		snippet(items_fts, 0, char(1), char(2), '…', 24)
+		FROM best CROSS JOIN items_fts ON items_fts.rowid = best.item
+		JOIN items i ON i.rowid = best.item
+		LEFT JOIN bots b ON b.thread_id = i.thread_id AND b.deleted_at IS NULL
+		LEFT JOIN groups g ON g.thread_id = i.thread_id AND g.deleted_at IS NULL
+		WHERE items_fts MATCH ?
+		ORDER BY best.rank, i.created_at DESC, i.seq DESC`, args...)
 	if err != nil {
-		if strings.Contains(err.Error(), "fts5") {
-			return []domain.SearchHit{}, false, nil // a query FTS5 cannot read finds nothing
-		}
 		return nil, false, err
 	}
-	defer rows.Close()
-	out := []domain.SearchHit{}
-	for rows.Next() {
-		var h domain.SearchHit
-		var author, snippet string
-		var created int64
-		var gid, gname sql.NullString
-		if err := rows.Scan(&h.BotID, &gid, &gname, &h.ItemID, &h.ThreadID, &h.Seq, &h.Kind, &author, &created, &snippet); err != nil {
-			return nil, false, err
-		}
-		_ = fromJSON(author, &h.Author)
-		h.CreatedAt = fromMs(created)
-		h.GroupID, h.GroupName = strFromNull(gid), strFromNull(gname)
-		h.Snippet, h.Ranges = parseSnippet(snippet)
-		out = append(out, h)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
-	}
-	more := len(out) > limit
-	if more {
-		out = out[:limit]
-	}
-	return out, more, nil
+	return out[:min(len(out), limit)], len(out) > limit, nil
+}
+
+func scanHit(row scanner) (h domain.SearchHit, err error) {
+	var snippet string
+	err = row.Scan(&h.BotID, &h.GroupID, &h.GroupName, &h.ItemID, &h.ThreadID, &h.Seq, &h.Kind, asJSON(&h.Author), asTime(&h.CreatedAt), &snippet)
+	h.Snippet, h.Ranges = parseSnippet(snippet)
+	return h, rowErr("item", h.ItemID, err)
 }
 
 // parseSnippet removes the match markers and returns the plain snippet
@@ -240,127 +222,4 @@ func isWide(w string) bool {
 		}
 	}
 	return false
-}
-
-// --- reactions ---
-
-// MaxReactionsPerAuthor bounds the different emoji one author puts on an item.
-const MaxReactionsPerAuthor = 8
-
-// ErrTooManyReactions is returned when an author has too many reactions on an item.
-var ErrTooManyReactions = errors.New("too many reactions on this message")
-
-// ReactionChange is one add or remove.
-type ReactionChange struct {
-	ItemID string
-	Emoji  string
-	Author domain.Author
-	Add    bool
-	// Replace removes the author's other reactions on the item first (a
-	// bot has one reaction per message, which it can change).
-	Replace bool
-	At      time.Time
-}
-
-func sameAuthor(a, b domain.Author) bool {
-	return a.Type == b.Type && domain.Deref(a.ID) == domain.Deref(b.ID)
-}
-
-// ChangeReaction adds or removes a reaction and returns the item. changed
-// is false when nothing had to change (adding one that is there, removing
-// one that is not).
-func (s *Store) ChangeReaction(ctx context.Context, c ReactionChange) (it domain.Item, changed bool, err error) {
-	err = s.tx(ctx, func(tx *sql.Tx) error {
-		var err error
-		it, err = scanItem(tx.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE id = ?`, c.ItemID))
-		if err != nil {
-			return err
-		}
-		var out []domain.Reaction
-		has, own := false, 0
-		for _, r := range it.Reactions {
-			mine := sameAuthor(r.Author, c.Author)
-			if mine && r.Emoji == c.Emoji {
-				has = true
-				if !c.Add {
-					changed = true
-					continue
-				}
-			} else if mine && c.Add && c.Replace {
-				changed = true
-				continue
-			}
-			if mine {
-				own++
-			}
-			out = append(out, r)
-		}
-		if c.Add && !has {
-			if own >= MaxReactionsPerAuthor {
-				return ErrTooManyReactions
-			}
-			at := c.At
-			if at.IsZero() {
-				at = domain.Now()
-			}
-			out = append(out, domain.Reaction{Emoji: c.Emoji, Author: c.Author, CreatedAt: at})
-			changed = true
-		}
-		if !changed {
-			return nil
-		}
-		it.Reactions = out
-		var userAt any
-		for _, r := range out {
-			if r.Author.Type == domain.AuthorUser {
-				if v := ms(r.CreatedAt); userAt == nil || v > userAt.(int64) {
-					userAt = v
-				}
-			}
-		}
-		var raw any
-		if len(out) > 0 {
-			raw = toJSON(out)
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE items SET reactions = ?, reacted_at = ? WHERE id = ?`, raw, userAt, c.ItemID)
-		return err
-	})
-	return it, changed, err
-}
-
-// ItemsReactedSince returns the items of a thread with a user reaction
-// newer than since, oldest first.
-func (s *Store) ItemsReactedSince(ctx context.Context, threadID string, since time.Time, limit int) ([]domain.Item, error) {
-	if limit <= 0 {
-		limit = 20
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND reacted_at > ?
-		ORDER BY seq DESC LIMIT ?`, threadID, ms(since), limit)
-	if err != nil {
-		return nil, err
-	}
-	items, err := scanItems(rows)
-	if err != nil {
-		return nil, err
-	}
-	for i, j := 0, len(items)-1; i < j; i, j = i+1, j-1 {
-		items[i], items[j] = items[j], items[i]
-	}
-	return items, nil
-}
-
-// ItemBySeq returns the item of a thread with a seq.
-func (s *Store) ItemBySeq(ctx context.Context, threadID string, seq int64) (domain.Item, error) {
-	return scanItem(s.db.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND seq = ?`, threadID, seq))
-}
-
-// ItemsBetween returns the items of a thread with from <= seq <= to,
-// oldest first (at most 200).
-func (s *Store) ItemsBetween(ctx context.Context, threadID string, from, to int64) ([]domain.Item, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND seq BETWEEN ? AND ?
-		ORDER BY seq LIMIT 200`, threadID, from, to)
-	if err != nil {
-		return nil, err
-	}
-	return scanItems(rows)
 }

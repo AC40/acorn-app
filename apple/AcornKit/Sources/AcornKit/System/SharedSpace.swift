@@ -60,10 +60,12 @@ public struct SharedSpace: Sendable, Hashable {
         case lastSeen = "last-seen"
         /// Any process writes it: what was shared with whom.
         case recents
-        /// The app writes it: what the widgets show without a server.
+        /// App and widgets write it: what the widgets show without a server.
         case glance
         /// App and share sheet write it: the names of the bots and groups.
         case chats
+        /// The widgets write it: what became of the last tap on a button.
+        case widgetAnswer = "widget-answer"
     }
 
     public func url(_ file: File) -> URL { root.appendingPathComponent(file.rawValue + ".json") }

@@ -21,6 +21,7 @@ import (
 
 	"acorn/internal/api"
 	"acorn/internal/app"
+	"acorn/internal/domain"
 	"acorn/internal/store"
 	"acorn/internal/tailscale"
 )
@@ -33,6 +34,9 @@ func cmdSetup(args []string) error {
 	noPair := fs.Bool("no-pair-code", false, "do not print a pairing code (the installer prints one after the service starts)")
 	fs.Parse(args)
 	if err := c.resolve(); err != nil {
+		return err
+	}
+	if err := becomeOwner(c.data, false); err != nil {
 		return err
 	}
 	fmt.Print("\n🌰 Welcome to Acorn\n\nAcorn keeps your AI bots running on this computer, day and night.\nYou talk to them from the Acorn app on your Mac or iPhone.\n\n")
@@ -64,30 +68,34 @@ func cmdSetup(args []string) error {
 	}
 
 	ctx := context.Background()
-	a, err := openApp(ctx, c, nil)
+	key, err := loadKey(c.data)
 	if err != nil {
 		return err
 	}
-	defer a.Close()
+	st, err := store.Open(ctx, app.DBPath(c.data), key)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
 	if err := c.savePlace(); err != nil {
 		return err
 	}
 
 	// 3. Server name.
-	current, _ := a.Store.Setting(ctx, api.SettingServerName)
+	current, _ := st.Setting(ctx, api.SettingServerName)
 	n := strings.TrimSpace(*name)
 	if n == "" && current == "" {
 		def := defaultServerName()
 		n = ask(fmt.Sprintf("  ? Name for this server [%s]: ", def), def)
 	}
 	if n != "" {
-		if err := a.Store.SetSetting(ctx, api.SettingServerName, n); err != nil {
+		if err := st.SetSetting(ctx, api.SettingServerName, n); err != nil {
 			return err
 		}
 		current = n
 	}
 	fmt.Printf("  ✓ Server name   %s\n", current)
-	if err := a.Store.SetSetting(ctx, api.SettingSetupComplete, "1"); err != nil {
+	if err := st.SetSetting(ctx, api.SettingSetupComplete, "1"); err != nil {
 		return err
 	}
 
@@ -98,7 +106,7 @@ func cmdSetup(args []string) error {
 	fmt.Println("  1. Start the server and keep it running:")
 	fmt.Printf("       acorn serve --data %s\n", c.data)
 	fmt.Println("  2. Open the Acorn app and connect with this code:")
-	return printPairing(ctx, a.Store, c)
+	return printPairing(ctx, st, c, domain.RightsAll)
 }
 
 func cmdPair(args []string) error {
@@ -107,18 +115,26 @@ func cmdPair(args []string) error {
 	c.register(fs)
 	codeOnly := fs.Bool("code-only", false, "print only the 6-digit code (for scripts)")
 	link := fs.Duration("link", 0, "print only a link that pairs one device and works this long, for example 72h")
+	rightsFlag := fs.String("rights", string(domain.RightsAll), "what the device may do: all, approve (chat, and allow or deny requests) or chat")
 	fs.Parse(args)
+	rights := domain.Rights(*rightsFlag)
+	if !rights.Valid() {
+		return errors.New("--rights must be all, approve or chat")
+	}
 	if err := c.resolve(); err != nil {
 		return err
 	}
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
 	ctx := context.Background()
-	a, err := openApp(ctx, c, nil)
+	st, err := openStore(ctx, c.data)
 	if err != nil {
 		return err
 	}
-	defer a.Close()
+	defer st.Close()
 	if *link > 0 {
-		code, err := api.NewPairingLink(ctx, a.Store, *link)
+		code, err := api.NewPairingLink(ctx, st, rights, *link)
 		if err != nil {
 			return err
 		}
@@ -126,7 +142,7 @@ func cmdPair(args []string) error {
 		return nil
 	}
 	if *codeOnly {
-		code, _, err := api.NewPairingCode(ctx, a.Store)
+		code, _, err := api.NewPairingCode(ctx, st, rights)
 		if err != nil {
 			return err
 		}
@@ -134,12 +150,12 @@ func cmdPair(args []string) error {
 		return nil
 	}
 	fmt.Println("\nConnect an app to this server:")
-	return printPairing(ctx, a.Store, c)
+	return printPairing(ctx, st, c, rights)
 }
 
 // printPairing makes a code and shows it with the address and a QR code.
-func printPairing(ctx context.Context, st *store.Store, c common) error {
-	code, exp, err := api.NewPairingCode(ctx, st)
+func printPairing(ctx context.Context, st *store.Store, c common, rights domain.Rights) error {
+	code, exp, err := api.NewPairingCode(ctx, st, rights)
 	if err != nil {
 		return err
 	}
@@ -192,7 +208,7 @@ func serverURL(c common) string {
 }
 
 // tailscaleDNSName is this machine's MagicDNS name ("box.tailnet.ts.net"),
-// or "" without Tailscale.
+// or "" while Tailscale does not connect it.
 func tailscaleDNSName() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -210,7 +226,7 @@ func tailscaleDNSName() string {
 			Online  bool
 		}
 	}
-	if json.Unmarshal(out, &st) != nil {
+	if json.Unmarshal(out, &st) != nil || !st.Self.Online {
 		return ""
 	}
 	return strings.TrimSuffix(st.Self.DNSName, ".")

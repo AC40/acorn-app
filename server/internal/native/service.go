@@ -2,7 +2,6 @@ package native
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"regexp"
 	"sort"
@@ -10,37 +9,19 @@ import (
 	"sync"
 	"time"
 
-	"acorn/internal/acp"
+	"acorn/internal/deps"
+	"acorn/internal/domain"
+	"acorn/internal/ownserver"
 	"acorn/internal/runtime"
 )
 
-// Provider kinds.
-const (
-	KindAnthropic        = "anthropic"
-	KindOpenAI           = "openai"
-	KindOpenRouter       = "openrouter"
-	KindGoogle           = "google"
-	KindOpenAICompatible = "openai_compatible"
-	// KindElevenLabs is a voice provider (speech in and out for voice
-	// mode), not a brain: it has no models and never shows in the picker.
-	KindElevenLabs = "elevenlabs"
-)
+// VoiceServerID is the id of the one speech server.
+const VoiceServerID = "voice-server"
 
-// Provider purposes (ProviderInfo.Purpose).
-const (
-	PurposeBrain = "brain"
-	PurposeVoice = "voice"
-)
-
-// IsVoiceKind reports whether a provider kind is for voice, not a brain.
-func IsVoiceKind(kind string) bool { return kind == KindElevenLabs }
-
-// PurposeOf is "voice" for voice providers and "brain" for the rest.
-func PurposeOf(kind string) string {
-	if IsVoiceKind(kind) {
-		return PurposeVoice
-	}
-	return PurposeBrain
+// byAddress reports whether a provider is set up with a base URL and may
+// have no key.
+func byAddress(kind string) bool {
+	return kind == domain.ProviderOpenAICompatible || kind == domain.ProviderVoiceServer
 }
 
 // ProviderRecord is a stored provider configuration. The store keeps the
@@ -64,54 +45,13 @@ type KeyStore interface {
 	DeleteProvider(ctx context.Context, id string) error
 }
 
-// ProviderInput is the body of PUT /api/providers/{id}.
-type ProviderInput struct {
-	APIKey  *string `json:"apiKey,omitempty"`
-	BaseURL *string `json:"baseUrl,omitempty"`
-	Name    *string `json:"name,omitempty"`
-	Enabled *bool   `json:"enabled,omitempty"`
-}
-
-// ProviderInfo mirrors the protocol type ProviderInfo.
-type ProviderInfo struct {
-	ID         string          `json:"id"`
-	Name       string          `json:"name"`
-	Kind       string          `json:"kind"`
-	Purpose    string          `json:"purpose"`
-	Configured bool            `json:"configured"`
-	Enabled    bool            `json:"enabled"`
-	BaseURL    *string         `json:"baseUrl"`
-	KeyHint    *string         `json:"keyHint"`
-	Models     []acp.ModelInfo `json:"models"`
-	LastError  *string         `json:"lastError"`
-}
-
-// Error is a service error with a code and texts for people.
-type Error struct {
-	Code    string
-	Message string
-	Hint    string
-	Status  int
-}
-
-func (e *Error) Error() string {
-	if e.Hint != "" {
-		return e.Message + " " + e.Hint
-	}
-	return e.Message
-}
-
-// UserCode, UserMessage and UserHint implement runtime.UserError.
-func (e *Error) UserCode() string    { return e.Code }
-func (e *Error) UserMessage() string { return e.Message }
-func (e *Error) UserHint() string    { return e.Hint }
-
 var builtinProviders = []struct{ id, name, kind string }{
-	{KindAnthropic, "Anthropic", KindAnthropic},
-	{KindOpenAI, "OpenAI", KindOpenAI},
-	{KindOpenRouter, "OpenRouter", KindOpenRouter},
-	{KindGoogle, "Google Gemini", KindGoogle},
-	{KindElevenLabs, "ElevenLabs", KindElevenLabs},
+	{domain.ProviderAnthropic, "Anthropic", domain.ProviderAnthropic},
+	{domain.ProviderOpenAI, "OpenAI", domain.ProviderOpenAI},
+	{domain.ProviderOpenRouter, "OpenRouter", domain.ProviderOpenRouter},
+	{domain.ProviderGoogle, "Google Gemini", domain.ProviderGoogle},
+	{domain.ProviderElevenLabs, "ElevenLabs", domain.ProviderElevenLabs},
+	{VoiceServerID, "Own server", domain.ProviderVoiceServer},
 }
 
 func builtin(id string) (name, kind string, ok bool) {
@@ -129,11 +69,21 @@ var customIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 type ServiceOptions struct {
 	HTTPClient    *http.Client
 	ClientVersion string
-	// ModelsTTL is how long model lists are cached (default 1 h).
-	ModelsTTL time.Duration
-	// Runtime defaults for new sessions.
+	// CheckVoice asks a provider of speech whether it takes its key. It is the
+	// voice package's own request: a key counts as good when calls can use it.
+	CheckVoice func(ctx context.Context, rec ProviderRecord) error
+	// OnChanged hears of a new key or address.
+	OnChanged func(id string)
+	// WindowOf is the context window of a model whose provider does not tell
+	// it; 0 = not known. Optional.
+	WindowOf func(model string) int
+	// Runtime is what every session gets next to its provider: prices, limits
+	// and the key for searches.
 	Runtime RuntimeOptions
 }
+
+// modelsTTL is how long model lists are cached.
+const modelsTTL = time.Hour
 
 // ProviderService manages API-key providers. Its methods match the
 // /api/providers endpoints.
@@ -148,16 +98,14 @@ type ProviderService struct {
 
 type modelCache struct {
 	at     time.Time
-	models []acp.ModelInfo
+	models []domain.ModelInfo
 }
 
 // NewProviderService makes the service.
 func NewProviderService(store KeyStore, opts ServiceOptions) *ProviderService {
+	deps.Check("providers", opts, "HTTPClient", "OnChanged", "WindowOf")
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 15 * time.Minute}
-	}
-	if opts.ModelsTTL == 0 {
-		opts.ModelsTTL = time.Hour
 	}
 	return &ProviderService{store: store, opts: opts, models: map[string]modelCache{}, errs: map[string]string{}}
 }
@@ -182,8 +130,8 @@ func keyHint(k string) *string {
 	return &s
 }
 
-func (s *ProviderService) info(rec ProviderRecord, stored bool) ProviderInfo {
-	info := ProviderInfo{ID: rec.ID, Name: rec.Name, Kind: rec.Kind, Purpose: PurposeOf(rec.Kind), Configured: stored && rec.APIKey != "" || stored && rec.Kind == KindOpenAICompatible && rec.BaseURL != "", Enabled: rec.Enabled || !stored, KeyHint: keyHint(rec.APIKey), Models: []acp.ModelInfo{}}
+func (s *ProviderService) info(rec ProviderRecord, stored bool) domain.ProviderInfo {
+	info := domain.ProviderInfo{ID: rec.ID, Name: rec.Name, Kind: rec.Kind, Purpose: domain.ProviderPurpose(rec.Kind), Configured: stored && rec.APIKey != "" || stored && byAddress(rec.Kind) && rec.BaseURL != "", KeyHint: keyHint(rec.APIKey), Models: []domain.ModelInfo{}}
 	if rec.BaseURL != "" {
 		b := rec.BaseURL
 		info.BaseURL = &b
@@ -200,7 +148,7 @@ func (s *ProviderService) info(rec ProviderRecord, stored bool) ProviderInfo {
 }
 
 // List returns the built-in providers (configured or not) and custom ones.
-func (s *ProviderService) List(ctx context.Context) ([]ProviderInfo, error) {
+func (s *ProviderService) List(ctx context.Context) ([]domain.ProviderInfo, error) {
 	recs, err := s.store.ListProviders(ctx)
 	if err != nil {
 		return nil, err
@@ -209,7 +157,7 @@ func (s *ProviderService) List(ctx context.Context) ([]ProviderInfo, error) {
 	for _, r := range recs {
 		byID[r.ID] = r
 	}
-	var out []ProviderInfo
+	var out []domain.ProviderInfo
 	for _, b := range builtinProviders {
 		if r, ok := byID[b.id]; ok {
 			out = append(out, s.info(r, true))
@@ -218,7 +166,7 @@ func (s *ProviderService) List(ctx context.Context) ([]ProviderInfo, error) {
 			out = append(out, s.info(ProviderRecord{ID: b.id, Name: b.name, Kind: b.kind}, false))
 		}
 	}
-	var custom []ProviderInfo
+	var custom []domain.ProviderInfo
 	for _, r := range byID {
 		custom = append(custom, s.info(r, true))
 	}
@@ -227,10 +175,10 @@ func (s *ProviderService) List(ctx context.Context) ([]ProviderInfo, error) {
 }
 
 // Get returns one provider.
-func (s *ProviderService) Get(ctx context.Context, id string) (ProviderInfo, error) {
+func (s *ProviderService) Get(ctx context.Context, id string) (domain.ProviderInfo, error) {
 	rec, ok, err := s.store.GetProvider(ctx, id)
 	if err != nil {
-		return ProviderInfo{}, err
+		return domain.ProviderInfo{}, err
 	}
 	if ok {
 		return s.info(rec, true), nil
@@ -238,25 +186,25 @@ func (s *ProviderService) Get(ctx context.Context, id string) (ProviderInfo, err
 	if name, kind, b := builtin(id); b {
 		return s.info(ProviderRecord{ID: id, Name: name, Kind: kind}, false), nil
 	}
-	return ProviderInfo{}, &Error{Code: "provider_not_found", Message: "There is no provider " + id + ".", Status: 404}
+	return domain.ProviderInfo{}, &runtime.Problem{Code: "provider_not_found", Message: "There is no provider " + id + ".", Status: 404}
 }
 
 // Put creates or updates a provider. Custom ids are OpenAI-compatible and
 // need a base URL. The key is checked by listing models; a failure is
 // stored as lastError but does not reject the change.
-func (s *ProviderService) Put(ctx context.Context, id string, in ProviderInput) (ProviderInfo, error) {
+func (s *ProviderService) Put(ctx context.Context, id string, in domain.ProviderInput) (domain.ProviderInfo, error) {
 	rec, ok, err := s.store.GetProvider(ctx, id)
 	if err != nil {
-		return ProviderInfo{}, err
+		return domain.ProviderInfo{}, err
 	}
 	if !ok {
 		if name, kind, b := builtin(id); b {
 			rec = ProviderRecord{ID: id, Name: name, Kind: kind, Enabled: true}
 		} else {
 			if !customIDRe.MatchString(id) {
-				return ProviderInfo{}, &Error{Code: "invalid_provider_id", Message: "Provider ids use lowercase letters, digits and dashes.", Status: 400}
+				return domain.ProviderInfo{}, &runtime.Problem{Code: "invalid_provider_id", Message: "Provider ids use lowercase letters, digits and dashes.", Status: 400}
 			}
-			rec = ProviderRecord{ID: id, Name: id, Kind: KindOpenAICompatible, Enabled: true}
+			rec = ProviderRecord{ID: id, Name: id, Kind: domain.ProviderOpenAICompatible, Enabled: true}
 		}
 	}
 	if in.APIKey != nil {
@@ -271,26 +219,54 @@ func (s *ProviderService) Put(ctx context.Context, id string, in ProviderInput) 
 	if in.Enabled != nil {
 		rec.Enabled = *in.Enabled
 	}
-	if rec.Kind == KindOpenAICompatible && rec.BaseURL == "" {
-		return ProviderInfo{}, &Error{Code: "base_url_required", Message: "A custom provider needs a base URL.", Hint: "For example https://api.example.com/v1", Status: 400}
+	if rec.Kind == domain.ProviderOpenAICompatible && rec.BaseURL == "" {
+		return domain.ProviderInfo{}, &runtime.Problem{Code: "base_url_required", Message: "A custom provider needs a base URL.", Hint: "For example https://api.example.com/v1", Status: 400}
+	}
+	if rec.Kind == domain.ProviderVoiceServer && rec.BaseURL == "" {
+		return domain.ProviderInfo{}, &runtime.Problem{Code: "base_url_required", Message: "Your speech server needs an address.", Hint: "For example http://192.168.1.20:8000/v1", Status: 400}
 	}
 	if rec.BaseURL != "" && !strings.HasPrefix(rec.BaseURL, "http://") && !strings.HasPrefix(rec.BaseURL, "https://") {
-		return ProviderInfo{}, &Error{Code: "invalid_base_url", Message: "The base URL must start with http:// or https://.", Status: 400}
+		return domain.ProviderInfo{}, &runtime.Problem{Code: "invalid_base_url", Message: "The base URL must start with http:// or https://.", Status: 400}
+	}
+	if in.BaseURL != nil && rec.BaseURL != "" {
+		if err := checkVoiceAddress(&rec); err != nil {
+			return domain.ProviderInfo{}, err
+		}
 	}
 	rec.UpdatedAt = time.Now().UTC()
 	if err := s.store.PutProvider(ctx, rec); err != nil {
-		return ProviderInfo{}, err
+		return domain.ProviderInfo{}, err
 	}
 	s.mu.Lock()
 	delete(s.models, id)
 	delete(s.errs, id)
 	s.mu.Unlock()
-	if rec.APIKey != "" || rec.Kind == KindOpenAICompatible {
+	if rec.APIKey != "" || byAddress(rec.Kind) {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		_, _ = s.Models(cctx, id, true)
+		_, _ = s.askModels(cctx, id)
 		cancel()
 	}
-	return s.Get(ctx, id)
+	info, err := s.Get(ctx, id)
+	if err == nil && s.opts.OnChanged != nil {
+		s.opts.OnChanged(id)
+	}
+	return info, err
+}
+
+// checkVoiceAddress cleans the address of a provider of speech. ElevenLabs has
+// none of its own: calls would not use it.
+func checkVoiceAddress(rec *ProviderRecord) error {
+	switch rec.Kind {
+	case domain.ProviderElevenLabs:
+		return &runtime.Problem{Code: "invalid_base_url", Message: "ElevenLabs has no other address.", Hint: "Set up your own speech server instead.", Status: 400}
+	case domain.ProviderVoiceServer:
+		u, err := ownserver.Clean(rec.BaseURL)
+		if err != nil {
+			return &runtime.Problem{Code: "invalid_base_url", Message: err.Error(), Status: 400}
+		}
+		rec.BaseURL = strings.TrimRight(u.String(), "/")
+	}
+	return nil
 }
 
 // Delete removes a provider's configuration.
@@ -311,57 +287,76 @@ func (s *ProviderService) ProviderFor(ctx context.Context, id string) (Provider,
 	if err != nil {
 		return nil, rec, err
 	}
-	if !ok || (rec.APIKey == "" && rec.Kind != KindOpenAICompatible) {
-		return nil, rec, &Error{Code: "provider_not_configured", Message: "The provider " + id + " has no API key.", Hint: "Add the key under Settings › Brains.", Status: 409}
+	if !ok || (rec.APIKey == "" && !byAddress(rec.Kind)) {
+		return nil, rec, &runtime.Problem{Code: "provider_not_configured", Message: "The provider " + id + " has no API key.", Hint: "Add the key under Settings › Brains.", Status: 409}
 	}
 	if !rec.Enabled {
-		return nil, rec, &Error{Code: "provider_disabled", Message: "The provider " + rec.Name + " is turned off.", Status: 409}
+		return nil, rec, &runtime.Problem{Code: "provider_disabled", Message: "The provider " + rec.Name + " is turned off.", Status: 409}
 	}
 	return NewProvider(rec, s.opts.HTTPClient), rec, nil
 }
 
 // NewProvider returns the API client for a record.
 func NewProvider(rec ProviderRecord, client *http.Client) Provider {
-	if IsVoiceKind(rec.Kind) {
+	if domain.ProviderPurpose(rec.Kind) == domain.PurposeVoice {
 		return nil // not a brain
 	}
-	if rec.Kind == KindAnthropic {
+	if rec.Kind == domain.ProviderAnthropic {
 		return &Anthropic{BaseURL: rec.BaseURL, APIKey: rec.APIKey, Client: client}
 	}
-	return &OpenAICompat{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: rec.APIKey, Client: client}
+	compat := OpenAICompat{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: rec.APIKey, Client: client}
+	if rec.Kind == domain.ProviderOpenAI {
+		return &OpenAI{OpenAICompat: compat}
+	}
+	return &compat
 }
 
-// Models lists a provider's models (cached for ModelsTTL).
-func (s *ProviderService) Models(ctx context.Context, id string, refresh bool) ([]acp.ModelInfo, error) {
+// Models lists a provider's models (cached for modelsTTL).
+func (s *ProviderService) Models(ctx context.Context, id string) ([]domain.ModelInfo, error) {
 	s.mu.Lock()
 	c, ok := s.models[id]
 	s.mu.Unlock()
-	if ok && !refresh && time.Since(c.at) < s.opts.ModelsTTL {
+	if ok && time.Since(c.at) < modelsTTL {
 		return c.models, nil
 	}
+	return s.askModels(ctx, id)
+}
+
+// askModels asks the provider for its models, which also checks the key.
+func (s *ProviderService) askModels(ctx context.Context, id string) ([]domain.ModelInfo, error) {
 	p, rec, err := s.ProviderFor(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	var models []acp.ModelInfo
-	if IsVoiceKind(rec.Kind) {
+	voice := domain.ProviderPurpose(rec.Kind) == domain.PurposeVoice
+	var models []domain.ModelInfo
+	if voice {
 		// No models: checking the key is all there is to do.
-		err = CheckVoiceKey(ctx, s.opts.HTTPClient, rec)
+		err = s.opts.CheckVoice(ctx, rec)
 	} else {
 		models, err = p.Models(ctx)
+		for i, m := range models {
+			if w := s.knownWindow(rec.Kind, m.ID); m.ContextWindow == nil && w > 0 {
+				models[i].ContextWindow = &w
+			}
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
 		s.errs[id] = err.Error()
-		if IsVoiceKind(rec.Kind) {
-			return nil, &Error{Code: "provider_error", Message: "The " + id + " key did not work.", Hint: err.Error(), Status: 502}
+		if voice {
+			msg := "The " + id + " key did not work."
+			if rec.Kind == domain.ProviderVoiceServer {
+				msg = "Your speech server did not work."
+			}
+			return nil, &runtime.Problem{Code: "provider_error", Message: msg, Hint: err.Error(), Status: 502}
 		}
-		return nil, &Error{Code: "provider_error", Message: "Could not list the models of " + id + ".", Hint: err.Error(), Status: 502}
+		return nil, &runtime.Problem{Code: "provider_error", Message: "Could not list the models of " + id + ".", Hint: err.Error(), Status: 502}
 	}
 	delete(s.errs, id)
 	if models == nil {
-		models = []acp.ModelInfo{}
+		models = []domain.ModelInfo{}
 	}
 	s.models[id] = modelCache{at: time.Now(), models: models}
 	return models, nil
@@ -376,7 +371,19 @@ func (s *ProviderService) contextWindow(id, model string) int {
 			return *m.ContextWindow
 		}
 	}
+	if s.opts.WindowOf != nil {
+		return s.opts.WindowOf(model)
+	}
 	return 0
+}
+
+func (s *ProviderService) knownWindow(kind, model string) int {
+	if s.opts.WindowOf != nil {
+		if w := s.opts.WindowOf(model); w > 0 {
+			return w
+		}
+	}
+	return defaultWindow(kind, model)
 }
 
 // Factory returns the runtime.Factory for Brain.Kind "api".
@@ -384,7 +391,9 @@ func (s *ProviderService) Factory() runtime.Factory { return apiFactory{s} }
 
 type apiFactory struct{ s *ProviderService }
 
-func (f apiFactory) Supports(b runtime.Brain) bool { return b.Kind == "api" && b.Provider != "" }
+func (f apiFactory) Supports(b runtime.Brain) bool {
+	return b.Kind == runtime.BrainAPI && b.Provider != ""
+}
 
 func (f apiFactory) New(b runtime.Brain) (runtime.Runtime, error) {
 	if !f.Supports(b) {
@@ -397,61 +406,10 @@ func (f apiFactory) New(b runtime.Brain) (runtime.Runtime, error) {
 		return nil, err
 	}
 	if p == nil {
-		return nil, &Error{Code: "not_a_brain", Message: rec.Name + " is a voice provider, not a brain.", Hint: "Pick another brain in Bot Settings.", Status: 409}
+		return nil, &runtime.Problem{Code: "not_a_brain", Message: rec.Name + " is a voice provider, not a brain.", Hint: "Pick another brain in Bot Settings.", Status: 409}
 	}
 	opts := f.s.opts.Runtime
-	opts.Provider = p
-	opts.ProviderKind = rec.Kind
-	opts.ClientVersion = f.s.opts.ClientVersion
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: time.Minute}
-	}
-	if opts.ContextWindow == 0 {
-		opts.ContextWindow = f.s.contextWindow(b.Provider, b.Model)
-		opts.WindowOf = func(model string) int { return f.s.contextWindow(b.Provider, model) }
-	}
+	opts.Provider, opts.ProviderKind, opts.ClientVersion = p, rec.Kind, f.s.opts.ClientVersion
+	opts.WindowOf = func(model string) int { return f.s.contextWindow(b.Provider, model) }
 	return NewRuntime(b, opts), nil
-}
-
-// MemoryKeyStore is an in-memory KeyStore for tests and development.
-type MemoryKeyStore struct {
-	mu   sync.Mutex
-	recs map[string]ProviderRecord
-}
-
-func (m *MemoryKeyStore) ListProviders(ctx context.Context) ([]ProviderRecord, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	var out []ProviderRecord
-	for _, r := range m.recs {
-		out = append(out, r)
-	}
-	return out, nil
-}
-
-func (m *MemoryKeyStore) GetProvider(ctx context.Context, id string) (ProviderRecord, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r, ok := m.recs[id]
-	return r, ok, nil
-}
-
-func (m *MemoryKeyStore) PutProvider(ctx context.Context, rec ProviderRecord) error {
-	if rec.ID == "" {
-		return errors.New("empty id")
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.recs == nil {
-		m.recs = map[string]ProviderRecord{}
-	}
-	m.recs[rec.ID] = rec
-	return nil
-}
-
-func (m *MemoryKeyStore) DeleteProvider(ctx context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.recs, id)
-	return nil
 }

@@ -38,13 +38,13 @@ struct SwitchWarning: View {
     }
 
     static func keeps(_ p: SwitchPreview, from: String) -> String {
-        let last = p.carried >= p.messages ? "all \(p.messages) messages" : "the last \(p.carried) of \(p.messages) messages"
-        let what = p.messages == 1 ? "the message" : last
-        return "It gets \(what)\(p.liveSummary ? " and a summary that \(from) writes" : " and a summary"). Memory, files and routines stay."
+        let last = p.carried >= p.messages ? String(localized: "all \(p.messages) messages") : String(localized: "the last \(p.carried) of \(p.messages) messages")
+        let what = p.messages == 1 ? String(localized: "the message") : last
+        return (p.liveSummary ? String(localized: "It gets \(what) and a summary that \(from) writes.") : String(localized: "It gets \(what) and a summary.")) + " " + String(localized: "Memory, files and routines stay.")
     }
 
     static func loses(_ p: SwitchPreview) -> String {
-        let size = p.contextTokens.map { " (the session holds \($0.compact) tokens)" } ?? ""
-        return "Lost: what the bot read and what its tools returned\(size)."
+        guard let size = p.contextTokens?.compact else { return String(localized: "Lost: what the bot read and what its tools returned.") }
+        return String(localized: "Lost: what the bot read and what its tools returned (the session holds \(size) tokens).")
     }
 }

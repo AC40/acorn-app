@@ -21,7 +21,7 @@ public enum MeetingPlatform: String, OpenEnum, CaseIterable {
         case .zoom: "Zoom"
         case .webex: "Webex"
         case .cal: "Cal.com"
-        case .other: "Call"
+        case .other: String(localized: "Call")
         case .none: ""
         }
     }
@@ -62,6 +62,9 @@ public struct MeetingProblem: Codable, Hashable, Sendable {
         self.hint = hint
         self.canRetry = canRetry
     }
+
+    /// The message and what helps, as one text.
+    public var words: String { hint.isEmpty ? message : message + " " + hint }
 
     public var error: AcornError { AcornError(code: code, message: message, hint: hint.isEmpty ? nil : hint) }
 }
@@ -140,7 +143,7 @@ public struct MeetingAction: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Who does it, as the user reads it.
-    public var shownOwner: String { mine ? "You" : owner }
+    public var shownOwner: String { mine ? String(localized: "You") : owner }
 }
 
 public struct MeetingChapter: Codable, Hashable, Sendable {
@@ -293,14 +296,8 @@ public struct MeetingSegment: Codable, Hashable, Identifiable, Sendable {
 
 /// `GET /api/meetings`.
 public struct MeetingPage: Decodable, Sendable {
-    public var meetings: [Meeting]
-    public var more: Bool
-    enum CodingKeys: String, CodingKey { case meetings, more }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        meetings = (try? c.decodeIfPresent(LossyArray<Meeting>.self, forKey: .meetings))?.items ?? []
-        more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
-    }
+    @Lenient public var meetings: [Meeting]
+    @Lenient public var more: Bool
 }
 
 /// Where a search found something. Matches in `snippet` are in `[[ ]]`.
@@ -337,38 +334,23 @@ public struct MeetingHit: Decodable, Hashable, Identifiable, Sendable {
 }
 
 public struct MeetingHits: Decodable, Sendable {
-    public var hits: [MeetingHit]
-    public var more: Bool
-    enum CodingKeys: String, CodingKey { case hits, more }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        hits = (try? c.decodeIfPresent(LossyArray<MeetingHit>.self, forKey: .hits))?.items ?? []
-        more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
-    }
+    @Lenient public var hits: [MeetingHit]
+    @Lenient public var more: Bool
 }
 
 /// `GET …/transcript` and the event `meeting.segments`.
 public struct MeetingSegments: Decodable, Hashable, Sendable {
     /// Only in the event.
     public var meetingId: String?
-    public var segments: [MeetingSegment]
-    public var removed: [String]
-    public var rev: Int
-    enum CodingKeys: String, CodingKey { case meetingId, segments, removed, rev }
+    @Lenient public var segments: [MeetingSegment]
+    @Lenient public var removed: [String]
+    @Lenient public var rev: Int
 
     public init(meetingId: String? = nil, segments: [MeetingSegment], removed: [String] = [], rev: Int) {
         self.meetingId = meetingId
         self.segments = segments
         self.removed = removed
         self.rev = rev
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        meetingId = try c.decodeIfPresent(String.self, forKey: .meetingId)
-        segments = (try? c.decodeIfPresent(LossyArray<MeetingSegment>.self, forKey: .segments))?.items ?? []
-        removed = (try? c.decodeIfPresent([String].self, forKey: .removed)) ?? []
-        rev = (try? c.decodeIfPresent(Int.self, forKey: .rev)) ?? 0
     }
 }
 
@@ -424,7 +406,7 @@ public struct UpcomingMeeting: Codable, Hashable, Identifiable, Sendable {
 
 public struct MeetingCalendar: Codable, Hashable, Identifiable, Sendable {
     public enum Kind: String, OpenEnum {
-        case device, feed
+        case device, account, feed
         public static var unknownValue: Self { .feed }
     }
     public var id: String
@@ -445,40 +427,15 @@ public struct MeetingCalendar: Codable, Hashable, Identifiable, Sendable {
     public var isConnected: Bool { kind != .device || readAt != nil }
     /// Worth a warning. A Mac that sleeps for some hours is not: the last copy is still good.
     public var isBroken: Bool { isConnected && problem != nil && (readAt.map { $0.timeIntervalSinceNow < -12 * 3600 } ?? true) }
-
-    enum CodingKeys: String, CodingKey { case id, kind, name, readAt, problem }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .feed
-        name = (try? c.decode(String.self, forKey: .name)) ?? ""
-        readAt = try? c.decodeIfPresent(Date.self, forKey: .readAt)
-        problem = MeetingWords.problem(c, .problem)
-    }
-}
-
-/// `problem` of a calendar is a sentence or an object with words, whichever the server has.
-enum MeetingWords {
-    static func problem<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> String? {
-        if let s = try? c.decodeIfPresent(String.self, forKey: key) { return s.isEmpty ? nil : s }
-        guard let p = try? c.decodeIfPresent(MeetingProblem.self, forKey: key), !p.message.isEmpty else { return nil }
-        return p.hint.isEmpty ? p.message : p.message + " " + p.hint
-    }
 }
 
 /// `GET /api/meetings/upcoming`.
 public struct UpcomingMeetings: Codable, Sendable {
-    public var events: [UpcomingMeeting]
-    public var sources: [MeetingCalendar]
+    @Lenient public var events: [UpcomingMeeting]
+    @Lenient public var sources: [MeetingCalendar]
     public init(events: [UpcomingMeeting] = [], sources: [MeetingCalendar] = []) {
         self.events = events
         self.sources = sources
-    }
-    enum CodingKeys: String, CodingKey { case events, sources }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        events = (try? c.decodeIfPresent(LossyArray<UpcomingMeeting>.self, forKey: .events))?.items ?? []
-        sources = (try? c.decodeIfPresent(LossyArray<MeetingCalendar>.self, forKey: .sources))?.items ?? []
     }
 }
 
@@ -658,17 +615,11 @@ public struct MeetingSetup: Codable, Hashable, Sendable {
         public static var defaultValue: Self { Self() }
     }
     public struct Cal: Codable, Hashable, Sendable, HasDefaultValue {
-        public var connected: Bool
-        public var problem: String?
-        public init(connected: Bool = false, problem: String? = nil) {
+        @Lenient public var connected: Bool
+        public var problem: MeetingProblem?
+        public init(connected: Bool = false, problem: MeetingProblem? = nil) {
             self.connected = connected
             self.problem = problem
-        }
-        enum CodingKeys: String, CodingKey { case connected, problem }
-        public init(from decoder: any Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            connected = (try? c.decode(Bool.self, forKey: .connected)) ?? false
-            problem = MeetingWords.problem(c, .problem)
         }
         public static var defaultValue: Self { Self() }
     }
@@ -716,8 +667,6 @@ public struct MeetingCardData: Codable, Hashable, Sendable {
     public var actions: Int?
     public var problem: MeetingProblem?
 
-    enum CodingKeys: String, CodingKey { case meetingId, title, platform, source, state, detail, startedAt, durationMs, pausedMs, summary, actions, problem }
-
     public init(meetingId: String, title: String, platform: MeetingPlatform = .none, source: MeetingSource = .bot, state: MeetingState, detail: String = "",
                 startedAt: Date? = nil, durationMs: Int = 0, summary: String? = nil, actions: Int? = nil, problem: MeetingProblem? = nil) {
         self.meetingId = meetingId
@@ -731,23 +680,6 @@ public struct MeetingCardData: Codable, Hashable, Sendable {
         self.summary = summary
         self.actions = actions
         self.problem = problem
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        meetingId = try c.decode(String.self, forKey: .meetingId)
-        _title = try c.decode(Lenient<String>.self, forKey: .title)
-        _platform = try c.decode(Lenient<MeetingPlatform>.self, forKey: .platform)
-        _source = try c.decode(Lenient<MeetingSource>.self, forKey: .source)
-        _state = try c.decode(Lenient<MeetingState>.self, forKey: .state)
-        _detail = try c.decode(Lenient<String>.self, forKey: .detail)
-        startedAt = try? c.decodeIfPresent(Date.self, forKey: .startedAt)
-        _durationMs = try c.decode(Lenient<Int>.self, forKey: .durationMs)
-        pausedMs = try? c.decodeIfPresent(Int.self, forKey: .pausedMs)
-        summary = try? c.decodeIfPresent(String.self, forKey: .summary)
-        actions = try? c.decodeIfPresent(Int.self, forKey: .actions)
-        if let p = try? c.decodeIfPresent(MeetingProblem.self, forKey: .problem) { problem = p }
-        else if let s = try? c.decodeIfPresent(String.self, forKey: .problem), !s.isEmpty { problem = MeetingProblem(code: "", message: s) }
     }
 
     /// The card as a meeting, for the views that show either.
@@ -774,18 +706,16 @@ public enum MeetingTime {
     /// "42 min", "1 h 5 min", "30 s": how long it was.
     public static func length(ms: Int) -> String {
         let s = ms / 1000
-        if s < 60 { return "\(max(s, 0)) s" }
+        if s < 60 { return String(localized: "\(max(s, 0)) s") }
         let m = Int((Double(s) / 60).rounded())
-        if m < 60 { return "\(m) min" }
-        return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"
+        if m < 60 { return String(localized: "\(m) min") }
+        return m % 60 == 0 ? String(localized: "\(m / 60) h") : String(localized: "\(m / 60) h \(m % 60) min")
     }
 
     /// "4 minutes 7 seconds", for VoiceOver.
     public static func spoken(ms: Int) -> String {
         let s = max(0, ms / 1000)
-        func part(_ n: Int, _ word: String) -> String? { n == 0 ? nil : "\(n) \(word)\(n == 1 ? "" : "s")" }
-        let parts = [part(s / 3600, "hour"), part(s % 3600 / 60, "minute"), part(s % 60, "second")].compactMap { $0 }
-        return parts.isEmpty ? "0 seconds" : parts.joined(separator: " ")
+        return Duration.seconds(s).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(.app)).replacing(",", with: "")
     }
 }
 

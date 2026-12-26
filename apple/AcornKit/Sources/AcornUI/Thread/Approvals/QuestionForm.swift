@@ -64,7 +64,7 @@ struct QuestionForm: View {
             FlowLayout(spacing: 6) {
                 ForEach(q.options) { o in
                     if isPlain {
-                        Button { answer(option: o.id) } label: { Text(o.name).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+                        Button { send(answer(choosing: [q.id: [o.id]])) } label: { Text(o.name).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
                             .buttonStyle(.acornSecondary(small: true))
                             .disabled(files.isUploading)
                     } else {
@@ -82,7 +82,7 @@ struct QuestionForm: View {
     }
 
     private func field(_ q: AskedQuestion) -> some View {
-        ApprovalField(q.options.isEmpty ? "Type an answer…" : "Or in your own words…",
+        ApprovalField(q.options.isEmpty ? String(localized: "Type an answer…") : String(localized: "Or in your own words…"),
                       text: Binding(get: { texts[q.id] ?? "" }, set: { texts[q.id] = $0 }), lines: 1...6)
             .onSubmit { if questions.count == 1 { submit() } }
     }
@@ -126,7 +126,7 @@ struct QuestionForm: View {
                 Button("Photos", systemImage: "photo") { choosing = true }
                 Button("Files", systemImage: "folder") { importing = true }
             } label: { Image(systemName: "paperclip") }
-                .buttonStyle(.acornIcon(size: 30))
+                .buttonStyle(.acornIcon(size: 30)).fingerMenu()
                 .accessibilityLabel("Add files or photos")
             #else
             Button { importing = true } label: { Image(systemName: "paperclip") }
@@ -135,20 +135,16 @@ struct QuestionForm: View {
                 .accessibilityLabel("Add files or pictures")
             #endif
             Spacer(minLength: 0)
-            Button("Dismiss") { send(.init(.deny)) }
+            Button { send(.init(.deny)) } label: { Text("Dismiss").fingerSized() }
                 .buttonStyle(.plain).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 .help("Go on without an answer")
         }
     }
 
-    private func text(_ q: AskedQuestion) -> String? {
-        let t = (texts[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? nil : t
-    }
-
     private var canSend: Bool {
         guard !files.isUploading, !files.hasError else { return false }
-        return !files.refs.isEmpty || questions.contains { text($0) != nil || chosen[$0.id]?.isEmpty == false }
+        let body = answer(choosing: chosen)
+        return body.note != nil || body.answers?.isEmpty == false || body.attachments != nil
     }
 
     private func toggle(_ q: AskedQuestion, _ id: String) {
@@ -157,28 +153,13 @@ struct QuestionForm: View {
         chosen[q.id] = set
     }
 
-    private func answer(option: String) {
-        var body = ApprovalDecisionRequest(.answer, optionId: option, answer: text(questions[0]))
-        body.attachments = files.refs.isEmpty ? nil : files.refs
-        send(body)
+    private func answer(choosing chosen: [String: Set<String>]) -> ApprovalDecisionRequest {
+        request.answerBody(chosen: chosen, texts: texts, files: files.refs)
     }
 
     private func submit() {
         guard canSend, !busy else { return }
-        var body: ApprovalDecisionRequest
-        if request.questions.isEmpty {
-            body = ApprovalDecisionRequest(.answer, answer: text(questions[0]))
-        } else {
-            body = ApprovalDecisionRequest(.answer)
-            body.answers = questions.compactMap { q in
-                // In the order of the options, not of the clicks.
-                let ids = q.options.map(\.id).filter { chosen[q.id]?.contains($0) == true }
-                let t = text(q)
-                return ids.isEmpty && t == nil ? nil : QuestionAnswer(questionId: q.id, optionIds: ids.isEmpty ? nil : ids, text: t)
-            }
-        }
-        body.attachments = files.refs.isEmpty ? nil : files.refs
-        send(body)
+        send(answer(choosing: chosen))
     }
 }
 
@@ -199,31 +180,22 @@ struct PendingAttachment: Identifiable, Equatable {
     var hasError: Bool { items.contains { $0.error != nil } }
 
     func add(_ urls: [URL], api: APIClient) {
-        for url in urls {
-            upload(name: url.lastPathComponent, api: api) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return (try Data(contentsOf: url), UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream")
-            }
-        }
+        for url in urls { upload(name: url.lastPathComponent, api: api) { try await DraftFiles.read(url) } }
     }
 
     #if os(iOS)
     func add(photo: PhotosPickerItem, api: APIClient) {
-        upload(name: "Photo.jpg", api: api) {
-            guard let data = try await photo.loadTransferable(type: Data.self) else { throw AcornError(code: "photo", message: "Couldn't read that photo.") }
-            return (UIImage(data: data)?.jpegData(compressionQuality: 0.85) ?? data, "image/jpeg")
-        }
+        upload(name: "Photo.jpg", api: api) { (try await photo.jpeg(), "image/jpeg") }
     }
     #endif
 
-    private func upload(name: String, api: APIClient, _ load: @escaping () async throws -> (Data, String)) {
+    private func upload(name: String, api: APIClient, _ load: @escaping () async throws -> (data: Data, mime: String)) {
         let pending = PendingAttachment(name: name)
         items.append(pending)
         Task {
             do {
-                let (data, mime) = try await load()
-                let ref = try await api.upload(fileName: name, mimeType: mime, data: data)
+                let file = try await load()
+                let ref = try await api.upload(fileName: name, mimeType: file.mime, data: file.data)
                 if let i = items.firstIndex(where: { $0.id == pending.id }) { items[i].ref = ref }
             } catch {
                 if let i = items.firstIndex(where: { $0.id == pending.id }) { items[i].error = AcornError.from(error) }

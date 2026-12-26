@@ -14,17 +14,11 @@ const PageVersionsKept = 20
 
 const pageCols = `p.id, p.bot_id, p.name, p.title, p.format, p.content, p.version, p.created_at, p.updated_at, p.updated_by`
 
-func scanPage(sc interface{ Scan(...any) error }) (domain.Page, error) {
-	var p domain.Page
+func scanPage(row scanner) (p domain.Page, err error) {
 	var content string
-	var created, updated int64
-	if err := sc.Scan(&p.ID, &p.BotID, &p.Name, &p.Title, &p.Format, &content, &p.Version, &created, &updated, &p.UpdatedBy); err != nil {
-		return p, notFound(err)
-	}
-	p.CreatedAt, p.UpdatedAt = fromMs(created), fromMs(updated)
-	p.Size = len(content)
-	p.Content = &content
-	return p, nil
+	err = row.Scan(&p.ID, &p.BotID, &p.Name, &p.Title, &p.Format, &content, &p.Version, asTime(&p.CreatedAt), asTime(&p.UpdatedAt), &p.UpdatedBy)
+	p.Size, p.Content = len(content), &content
+	return p, rowErr("page", p.ID, err)
 }
 
 // PageFilter narrows a page list.
@@ -52,20 +46,7 @@ func (s *Store) Pages(ctx context.Context, f PageFilter) ([]domain.Page, error) 
 		q += " LIMIT ?"
 		args = append(args, f.Limit)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Page{}
-	for rows.Next() {
-		p, err := scanPage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanPage, q, args...)
 }
 
 // CountPages returns how many pages a bot has.
@@ -97,11 +78,8 @@ func (s *Store) SavePage(ctx context.Context, p domain.Page, source string, rest
 			_, err := tx.ExecContext(ctx, `INSERT INTO pages (id, bot_id, name, title, format, content, version, created_at, updated_at, updated_by)
 				VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, p.ID, p.BotID, p.Name, p.Title, p.Format, content,
 				ms(p.CreatedAt), ms(p.UpdatedAt), p.UpdatedBy)
-			if isUnique(err) {
-				return ErrConflict
-			}
 			if err != nil {
-				return err
+				return conflict(err)
 			}
 		} else {
 			res, err := tx.ExecContext(ctx, `UPDATE pages SET title = ?, format = ?, content = ?, version = ?, updated_at = ?, updated_by = ?
@@ -113,12 +91,8 @@ func (s *Store) SavePage(ctx context.Context, p domain.Page, source string, rest
 				return ErrConflict
 			}
 		}
-		var from any
-		if restoredFrom != nil {
-			from = *restoredFrom
-		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO page_versions (page_id, version, title, format, content, source, restored_from, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Version, p.Title, p.Format, content, source, from, ms(p.UpdatedAt)); err != nil {
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, p.ID, p.Version, p.Title, p.Format, content, source, restoredFrom, ms(p.UpdatedAt)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM page_versions WHERE page_id = ? AND version <= ?`, p.ID, p.Version-PageVersionsKept)
@@ -139,54 +113,20 @@ func (s *Store) DeletePage(ctx context.Context, id string) error {
 	})
 }
 
-const pageVersionCols = `page_id, version, title, format, content, source, restored_from, created_at`
+const pageVersionCols = `page_id, version, title, format, octet_length(content), source, restored_from, created_at`
 
-func scanPageVersion(sc interface{ Scan(...any) error }) (domain.PageVersion, error) {
-	var v domain.PageVersion
-	var content string
-	var from sql.NullInt64
-	var created int64
-	if err := sc.Scan(&v.PageID, &v.Version, &v.Title, &v.Format, &content, &v.Source, &from, &created); err != nil {
-		return v, notFound(err)
-	}
-	if from.Valid {
-		n := int(from.Int64)
-		v.RestoredFrom = &n
-	}
-	v.CreatedAt = fromMs(created)
-	v.Size = len(content)
-	v.Content = &content
-	return v, nil
+func scanPageVersion(row scanner) (v domain.PageVersion, err error) {
+	err = row.Scan(&v.PageID, &v.Version, &v.Title, &v.Format, &v.Size, &v.Source, &v.RestoredFrom, asTime(&v.CreatedAt), &v.Content)
+	return v, rowErr("version of page", v.PageID, err)
 }
 
 // PageVersions lists the kept versions of a page, newest first, without
 // their content.
 func (s *Store) PageVersions(ctx context.Context, pageID string) ([]domain.PageVersion, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+pageVersionCols+` FROM page_versions WHERE page_id = ? ORDER BY version DESC`, pageID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.PageVersion{}
-	for rows.Next() {
-		v, err := scanPageVersion(rows)
-		if err != nil {
-			return nil, err
-		}
-		v.Content = nil
-		out = append(out, v)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanPageVersion, `SELECT `+pageVersionCols+`, NULL FROM page_versions WHERE page_id = ? ORDER BY version DESC`, pageID)
 }
 
 // PageVersion returns one kept version with its content.
 func (s *Store) PageVersion(ctx context.Context, pageID string, version int) (domain.PageVersion, error) {
-	return scanPageVersion(s.db.QueryRowContext(ctx, `SELECT `+pageVersionCols+` FROM page_versions WHERE page_id = ? AND version = ?`, pageID, version))
-}
-
-// LatestPageCard returns the newest page card for a page in a turn, if
-// there is one (so a turn that changes a page twice shows one card).
-func (s *Store) LatestPageCard(ctx context.Context, threadID, turnID, pageID string) (domain.Item, error) {
-	return scanItem(s.db.QueryRowContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND turn_id = ? AND kind = 'page'
-		AND json_extract(data, '$.pageId') = ? ORDER BY seq DESC LIMIT 1`, threadID, turnID, pageID))
+	return scanPageVersion(s.db.QueryRowContext(ctx, `SELECT `+pageVersionCols+`, content FROM page_versions WHERE page_id = ? AND version = ?`, pageID, version))
 }

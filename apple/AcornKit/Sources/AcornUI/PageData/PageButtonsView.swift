@@ -4,15 +4,15 @@ import SwiftUI
 /// The buttons of a block, side by side, each with its state.
 struct PageButtonsView: View {
     var buttons: [PageBlock.ButtonSpec]
-    @Environment(\.pageData) private var context
-    @Environment(\.pageDataPrint) private var print
+    @Environment(PageDataContext.self) private var context
+    @Environment(\.onPaper) private var print
 
     var body: some View {
-        if let context, !print {
+        if !print {
             let found = buttons.map { ($0, context.data.action(label: $0.label, kind: $0.kind, target: $0.target)) }
             VStack(alignment: .leading, spacing: 7) {
                 FlowLayout(spacing: 8) {
-                    ForEach(Array(found.enumerated()), id: \.offset) { _, f in button(f.0, f.1, context) }
+                    ForEach(Array(found.enumerated()), id: \.offset) { _, f in button(f.0, f.1) }
                 }
                 ForEach(Array(found.enumerated()), id: \.offset) { _, f in
                     if let a = f.1, let s = status(a) {
@@ -22,7 +22,7 @@ struct PageButtonsView: View {
                     }
                 }
             }
-            .animation(Motion.gentle(Motion.standard), value: context.data.actions)
+            .animation(Motion.standard, value: context.data.actions)
         }
     }
 
@@ -34,7 +34,7 @@ struct PageButtonsView: View {
         }
     }
 
-    @ViewBuilder private func button(_ spec: PageBlock.ButtonSpec, _ a: PageAction?, _ context: PageDataContext) -> some View {
+    @ViewBuilder private func button(_ spec: PageBlock.ButtonSpec, _ a: PageAction?) -> some View {
         let running = a?.run?.state == .running || a.map { context.pressing.contains($0.key) } == true
         let b = Button { if let a { context.press(a) } } label: {
             HStack(spacing: 6) {
@@ -72,9 +72,9 @@ struct PageButtonsView: View {
         let detail = r.detail.map { $0.isEmpty ? "" : " " + $0 } ?? ""
         let when = r.finishedAt.map { " · " + PageTime.short($0) } ?? ""
         return switch r.state {
-        case .running: ("Running…" + detail, "ellipsis", AcornColor.inkSecondary)
-        case .done: ((detail.isEmpty ? "Done" : String(detail.dropFirst())) + when, "checkmark.circle", AcornColor.moss)
-        case .failed: ("Failed." + detail + when, "xmark.circle", AcornColor.rust)
+        case .running: (String(localized: "Running…") + detail, "ellipsis", AcornColor.inkSecondary)
+        case .done: ((detail.isEmpty ? String(localized: "Done") : String(detail.dropFirst())) + when, "checkmark.circle", AcornColor.moss)
+        case .failed: (String(localized: "Failed") + "." + detail + when, "xmark.circle", AcornColor.rust)
         }
     }
 }

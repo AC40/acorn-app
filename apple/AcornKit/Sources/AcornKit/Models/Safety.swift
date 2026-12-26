@@ -56,12 +56,12 @@ public enum AutoDecider: String, OpenEnum {
 }
 
 /// One action that ran, or was stopped, without a person.
-public struct AutoDecision: Codable, Hashable, Identifiable, Sendable {
+public struct AutoDecision: Codable, Hashable, Identifiable, Sendable, BotAction {
     public var id: String
     public var at: Date
     public var botId: String
     @Lenient public var threadId: String
-    @Lenient public var kind: String
+    @Lenient public var kind: ApprovalKind
     public var server: String?
     public var tool: String?
     @Lenient public var title: String
@@ -82,23 +82,15 @@ public struct AutoDecision: Codable, Hashable, Identifiable, Sendable {
     public var madeRule: String?
     /// Only in the answer for one decision.
     @Lenient public var ruleChoices: [RuleChoice]
-    public var noRule: String?
+    @Lenient public var endChoices: [RuleEndChoice]
 
     public var isBlocked: Bool { decision == .deny }
     /// The safety check stopped it, and the user has not allowed it since.
     public var canOverrule: Bool { isBlocked && by == .review && !overruled && requestId != nil }
-    public var isCommand: Bool { kind == "execute" || tool == "computer_shell" || tool == "computer_applescript" }
 
     /// "Run a command on the server".
     public var what: String {
-        let s = summary.flatMap { $0.isEmpty ? nil : $0 } ?? ToolTitle.approvalTitle(title, server: server, tool: tool)
-        return s.prefix(1).uppercased() + s.dropFirst()
-    }
-
-    /// The preview, when it says more than `what`.
-    public var extraPreview: String? {
-        guard let p = preview?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty, isCommand || !(what.contains(p) || what.contains(ToolTitle.shortPath(p))) else { return nil }
-        return p
+        wish.prefix(1).uppercased() + wish.dropFirst()
     }
 }
 
@@ -141,7 +133,7 @@ extension ApprovalRequest {
 public enum OutsideText {
     public static func list(_ names: [String], max: Int = 2) -> String {
         let more = names.count - max
-        guard more > 0 else { return names.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
-        return names.prefix(max).joined(separator: ", ") + " and \(more) more"
+        guard more > 0 else { return names.allOf }
+        return String(localized: "\(names.prefix(max).joined(separator: ", ")) and \(more) more")
     }
 }

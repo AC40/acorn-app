@@ -2,12 +2,10 @@
 import CoreAudio
 import Foundation
 
-/// The microphone of a Mac: the one the user chose, else the one the call app
-/// uses, else the system's. It follows when one is plugged in, taken away or
-/// changed.
+/// The microphone of a Mac: the one the call app uses, else the system's. It
+/// follows when one is plugged in, taken away or changed.
 @MainActor
 final class MacMicrophone: SoundSource {
-    private let wanted: String?
     private let call: CallSound?
     private let queue = DispatchQueue(label: "app.acorn.recorder.microphone", qos: .userInteractive)
     private let system = CAListener(queue: .main)
@@ -19,7 +17,7 @@ final class MacMicrophone: SoundSource {
     private var news: (@Sendable (SourceNews) -> Void)?
     private var change: Task<Void, Never>?
 
-    init(id: String?, for call: CallSound?) { wanted = id; self.call = call }
+    init(for call: CallSound?) { self.call = call }
 
     var health: SoundHealth { SoundHealth(playing: reader != nil, heard: true, waiting: false) }
 
@@ -46,14 +44,11 @@ final class MacMicrophone: SoundSource {
 
     /// The best microphone now.
     private func pick() -> AudioObjectID? {
-        if let wanted, let d = CA.device(uid: wanted), CA.isAlive(d), CA.hasInput(d) { return d }
         // The one of the call. (Opening the microphone of a headset that the call
         // does not use would make the sound of the call worse.)
-        if wanted == nil, call != nil {
-            let devices = callProcesses().filter(\.input).flatMap(\.inputDevices)
-            // Not the inner devices that echo cancelling makes for itself.
-            if let d = devices.first(where: { CA.isAlive($0) && CA.hasInput($0) && CA.value($0, kAudioDevicePropertyTransportType, UInt32(0)) != kAudioDeviceTransportTypeAggregate }) { return d }
-        }
+        let devices = callProcesses().filter(\.input).flatMap(\.inputDevices)
+        // Not the inner devices that echo cancelling makes for itself.
+        if let d = devices.first(where: { CA.isAlive($0) && CA.hasInput($0) && CA.value($0, kAudioDevicePropertyTransportType, UInt32(0)) != kAudioDeviceTransportTypeAggregate }) { return d }
         return CA.defaultDevice(input: true).flatMap { CA.isAlive($0) && CA.hasInput($0) ? $0 : nil }
     }
 
@@ -80,20 +75,10 @@ final class MacMicrophone: SoundSource {
             own.add(d, s, scope) { [weak self] in MainActor.assumeIsolated { self?.look(changed: true) } }
         }
         // Another microphone was chosen inside the call app.
-        if wanted == nil {
-            for p in callProcesses() {
-                own.add(p.object, kAudioProcessPropertyIsRunningInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
-                own.add(p.object, kAudioProcessPropertyDevices, kAudioDevicePropertyScopeInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
-            }
+        for p in callProcesses() {
+            own.add(p.object, kAudioProcessPropertyIsRunningInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
+            own.add(p.object, kAudioProcessPropertyDevices, kAudioDevicePropertyScopeInput) { [weak self] in MainActor.assumeIsolated { self?.look() } }
         }
-        let tell: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.tellMute() } }
-        own.add(d, kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, tell)
-        tellMute()
-    }
-
-    private func tellMute() {
-        guard let device else { return }
-        news?(.muted(CA.value(device, kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput, UInt32(0)).map { $0 != 0 }))
     }
 
     private func close() {

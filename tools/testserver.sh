@@ -20,7 +20,12 @@ stop() {
   if [ -f "$data/pid" ]; then
     pid="$(cat "$data/pid")"
     if [ "$(readlink "/proc/$pid/exe" 2>/dev/null | sed 's/ (deleted)$//')" = "$data/acorn-bin" ]; then
-      kill "$pid"; for _ in $(seq 300); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+      kill "$pid"
+      for i in $(seq 350); do
+        kill -0 "$pid" 2>/dev/null || break
+        [ "$i" != 300 ] || kill -9 "$pid"
+        sleep 0.1
+      done
     fi
     rm -f "$data/pid"
   fi
@@ -33,6 +38,8 @@ case "$cmd" in
     mkdir -p "$data"; chmod 700 "$data"
     (cd "$root/server" && go build -o "$data/acorn-new" ./cmd/acorn)
     stop
+    # Its answers would be taken for those of the new server.
+    ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || { echo "another program uses port $port" >&2; exit 1; }
     mv "$data/acorn-new" "$data/acorn-bin"
     [ -d "$data/agents" ] || cp -al "$HOME/.acorn/agents" "$data/agents" 2>/dev/null || cp -a "$HOME/.acorn/agents" "$data/agents"
     # Hard links share content with the live agents: every small file a server or
@@ -51,7 +58,7 @@ case "$cmd" in
       exec setsid nohup "$data/acorn-bin" serve --data "$data" --addr ":$port" >>"$data/server.log" 2>&1 </dev/null
     ) &
     echo $! > "$data/pid"
-    for _ in $(seq 100); do curl -fs "http://127.0.0.1:$port/api/info" >/dev/null && break; sleep 0.1; done
+    for _ in $(seq 100); do curl -fs "http://127.0.0.1:$port/api/info" >/dev/null && break; kill -0 "$(cat "$data/pid")" 2>/dev/null || break; sleep 0.1; done
     curl -fs "http://127.0.0.1:$port/api/info" >/dev/null || { tail -20 "$data/server.log" >&2; exit 1; }
     if [ ! -s "$data/token" ]; then
       code="$("$data/acorn-bin" pair --data "$data" 2>&1 | grep -oE '\b[0-9]{3} ?[0-9]{3}\b' | head -1 | tr -d ' ')"

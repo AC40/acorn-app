@@ -51,9 +51,6 @@ type Options struct {
 	Dir string
 	// Project names the containers; each Acorn on a computer has its own.
 	Project string
-	// Port and StoragePort are on 127.0.0.1. 0 = the ones used before, or
-	// free ones.
-	Port, StoragePort int
 	// AcornPort is where the server listens; the containers reach it there
 	// to have speech written down.
 	AcornPort int
@@ -226,13 +223,14 @@ func Install(ctx context.Context, d *Docker, o Options, report Progress) (Connec
 	if old, _ := Load(o.Dir); o.Project == "" && old.Project == "" {
 		o.Project = d.freeName(ctx, o.Dir)
 	}
-	c, err := Write(o)
+	c, err := write(o)
 	if err != nil {
 		return c, err
 	}
 	if err := d.command(ctx, "image", "inspect", image).Run(); err != nil {
-		if err := roomFor(o.Dir, 12<<30); err != nil {
-			return c, err
+		const need = 12 << 30
+		if free, err := FreeBytes(o.Dir); err == nil && free < need {
+			return c, fmt.Errorf("the disk has %d GB free, and the setup needs about %d GB while it builds. Make room and try again", free>>30, need>>30)
 		}
 		report("Building the program (this takes 10 to 20 minutes, once)", 0.03)
 		step := regexp.MustCompile(`^#(\d+) \[[^\]]*?(\d+)/(\d+)\]`)
@@ -309,8 +307,8 @@ func Stop(ctx context.Context, d *Docker, dir string, data bool) error {
 	return nil
 }
 
-// Write makes the files of the stack. Keys that exist stay.
-func Write(o Options) (Connection, error) {
+// write makes the files of the stack. Keys and ports that exist stay.
+func write(o Options) (Connection, error) {
 	if err := os.MkdirAll(o.Dir, 0o700); err != nil {
 		return Connection{}, err
 	}
@@ -318,7 +316,10 @@ func Write(o Options) (Connection, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return old, fmt.Errorf("%s is damaged: %w", filepath.Join(o.Dir, connectionFile), err)
 	}
-	env := readEnv(filepath.Join(o.Dir, "joiner.env"))
+	env, err := readEnv(filepath.Join(o.Dir, "joiner.env"))
+	if err != nil {
+		return old, err // with new keys the database would be lost
+	}
 	keep := func(name string, make func() string) string {
 		if v := env[name]; v != "" {
 			return v
@@ -328,22 +329,14 @@ func Write(o Options) (Connection, error) {
 	if o.Project == "" {
 		o.Project = old.Project
 	}
-	if o.Project == "" {
-		o.Project = "acorn-joiner"
-	}
-	if o.Port == 0 {
-		o.Port = portOf(strings.TrimPrefix(old.URL, "http://"))
-	}
-	if o.StoragePort == 0 {
-		o.StoragePort = portOf(old.StorageAddr)
-	}
-	if o.Port == 0 {
-		if o.Port, err = freePort(7790, o.StoragePort); err != nil {
+	port, storagePort := portOf(strings.TrimPrefix(old.URL, "http://")), portOf(old.StorageAddr)
+	if port == 0 {
+		if port, err = freePort(7790, storagePort); err != nil {
 			return old, err
 		}
 	}
-	if o.StoragePort == 0 {
-		if o.StoragePort, err = freePort(o.Port+1, o.Port); err != nil {
+	if storagePort == 0 {
+		if storagePort, err = freePort(port+1, port); err != nil {
 			return old, err
 		}
 	}
@@ -354,8 +347,8 @@ func Write(o Options) (Connection, error) {
 		o.Seats = 2
 	}
 	c := Connection{
-		URL: "http://127.0.0.1:" + strconv.Itoa(o.Port), Key: keep("ACORN_JOINER_KEY", token),
-		Storage: "storage:9000", StorageAddr: "127.0.0.1:" + strconv.Itoa(o.StoragePort),
+		URL: "http://127.0.0.1:" + strconv.Itoa(port), Key: keep("ACORN_JOINER_KEY", token),
+		Storage: "storage:9000", StorageAddr: "127.0.0.1:" + strconv.Itoa(storagePort),
 		CallbackKey: old.CallbackKey, Project: o.Project, Seats: o.Seats, Version: Version, Ready: old.Ready, Files: old.Files,
 	}
 	if c.CallbackKey == "" {
@@ -420,7 +413,7 @@ func Write(o Options) (Connection, error) {
 		}
 	}
 	compose := fmt.Sprintf("ACORN_JOINER_PROJECT=%s\nACORN_JOINER_IMAGE=%s\nACORN_JOINER_PORT=%d\nACORN_JOINER_STORAGE_PORT=%d\nACORN_JOINER_SEATS=%d\nACORN_JOINER_SEAT_MEMORY=4g\nACORN_JOINER_FILES=%s\n",
-		o.Project, image, o.Port, o.StoragePort, o.Seats, Files())
+		o.Project, image, port, storagePort, o.Seats, Files())
 	if err := writePrivate(filepath.Join(o.Dir, "compose.env"), []byte(compose)); err != nil {
 		return c, err
 	}
@@ -456,18 +449,22 @@ func waitReady(ctx context.Context, c Connection, limit time.Duration) error {
 	}
 }
 
-func readEnv(path string) map[string]string {
+// readEnv reads the settings of an earlier setup, none when there was none.
+func readEnv(path string) (map[string]string, error) {
 	out := map[string]string{}
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return nil, fmt.Errorf("the settings in %s cannot be read: %w", path, err)
 	}
 	for _, l := range strings.Split(string(raw), "\n") {
 		if k, v, ok := strings.Cut(l, "="); ok && !strings.HasPrefix(l, "#") {
 			out[k] = v
 		}
 	}
-	return out
+	return out, nil
 }
 
 func token() string {

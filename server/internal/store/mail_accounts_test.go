@@ -2,8 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -15,18 +15,7 @@ import (
 func TestMigrationMovesMailboxes(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
-	all := migrations
-	at := slices.Index(all, mailAccountsMigration)
-	if at < 0 {
-		t.Fatal("the migration is not in the list")
-	}
-	seal := NewDevSealer()
-	migrations = all[:at]
-	s, err := Open(ctx, path, seal)
-	migrations = all
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, seal := openAt(t, path, mailAccountsMigration), NewDevSealer()
 	pw, _ := seal.Seal([]byte("abcdefghijklmnop"))
 	tok, _ := seal.Seal([]byte("ghp_x"))
 	for _, q := range []struct {
@@ -51,7 +40,8 @@ func TestMigrationMovesMailboxes(t *testing.T) {
 	s.Close()
 
 	for range 2 { // the second start changes nothing
-		if s, err = Open(ctx, path, seal); err != nil {
+		s, err := Open(ctx, path, seal)
+		if err != nil {
 			t.Fatal(err)
 		}
 		list, err := s.MailAccounts(ctx)
@@ -108,6 +98,22 @@ func TestMailAccountsAndOutbox(t *testing.T) {
 	v, _ := s.MailSecret(ctx, "a")
 	if err != nil || len(got.BotIDs) != 1 || got.Sending != "on" || string(v) != "one" {
 		t.Fatalf("%+v %q %v", got, v, err)
+	}
+	if got, err = s.UpdateMailAccount(ctx, "a", []byte("two"), func(a *domain.MailAccount) error { a.Name = "Home"; return nil }); err != nil || got.Name != "Home" || len(got.BotIDs) != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	no := errors.New("no")
+	if _, err := s.UpdateMailAccount(ctx, "a", []byte("three"), func(a *domain.MailAccount) error { a.Name = "Work"; return no }); err != no {
+		t.Fatal(err)
+	}
+	if v, _ := s.MailSecret(ctx, "a"); string(v) != "two" {
+		t.Fatalf("%q", v)
+	}
+	if got, _ := s.MailAccount(ctx, "a"); got.Name != "Home" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := s.UpdateMailAccount(ctx, "gone", nil, func(*domain.MailAccount) error { return nil }); err != ErrNotFound {
+		t.Fatal(err)
 	}
 	m := domain.OutgoingMail{ID: "o", AccountID: "a", MessageID: "x@y", AskHash: "h1", SentHash: "h2", State: domain.MailSendingNow, CreatedAt: now, UpdatedAt: now}
 	if err := s.SaveOutgoingMail(ctx, m); err != nil {

@@ -6,7 +6,7 @@ struct FoldableMarkdown: View {
     var text: String
     var item: Item
     var limit: FoldedText.Limit
-    var font: Font = .acornMessage
+    var size = MarkdownText.message
     var fills = true
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
     @Environment(\.searchMarks) private var marks
@@ -15,7 +15,7 @@ struct FoldableMarkdown: View {
         if text.utf8.count > 700, let focus, folds(focus), let head = FoldedText.head(text, limit) {
             let open = focus.unfolded.contains(item.id) || marks.map { !$0.isEmpty && !$0.matches(in: text).isEmpty } == true
             VStack(alignment: .leading, spacing: 8) {
-                MarkdownView(open ? text : head, font: font, fills: fills)
+                MarkdownView(open ? text : head, size: size, fills: fills)
                     .mask {
                         if open { Rectangle() } else {
                             // The last lines fade: there is more.
@@ -27,9 +27,8 @@ struct FoldableMarkdown: View {
                     }
                 Button {
                     if open {
-                        focus.unfolded.remove(item.id)
-                        focus.refolded = .init(itemId: item.id, seq: item.seq)
-                    } else { focus.unfolded.insert(item.id) }
+                        focus.fold(item)
+                    } else { focus.unfold(item.id) }
                 } label: {
                     HStack(spacing: 5) {
                         Text(open ? "Show Less" : "Show All · \(words) words")
@@ -42,7 +41,7 @@ struct FoldableMarkdown: View {
                 .accessibilityLabel(open ? "Show less of this message" : "Show the whole message, \(words) words")
             }
         } else {
-            MarkdownView(text, font: font, fills: fills)
+            MarkdownView(text, size: size, fills: fills)
         }
     }
 

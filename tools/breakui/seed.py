@@ -12,7 +12,7 @@ Every worst value is one that a real person could have, or the longest one the
 server accepts. Sources of the limits: docs/PROTOCOL.md and server/internal.
 All addresses use example domains.
 """
-import json, os, random, sqlite3, struct, sys, time, urllib.request, uuid, zlib
+import json, os, random, sqlite3, struct, sys, urllib.request, uuid, zlib
 from datetime import datetime, timedelta, timezone
 
 PORT, SET = int(sys.argv[1]), sys.argv[2]
@@ -21,7 +21,6 @@ TOKEN = open(f"{DATA}/token").read().strip()
 NOW = datetime.now(timezone.utc)
 R = random.Random(7)
 MIN, HOUR, DAY = 60, 3600, 86400
-WORST, DEMO, ONE, HUGE, EMPTY = (SET == s for s in ("worst", "demo", "one", "huge", "empty"))
 
 
 # --- the server ---------------------------------------------------------------
@@ -180,7 +179,7 @@ def memory(bot, content, kind="fact", source="bot", pinned=False, ago=DAY, **mor
 
 
 def routine(bot, name, prompt, triggers=(), enabled=True, notify="always", last="ok", last_ago=HOUR, next_in=DAY, by="user", options=None, progress=None, runs=()):
-    """triggers: (type, config, state-extras, paused)"""
+    """triggers: (type, config, state-extras, paused). The server keeps a config under the name of its type."""
     rid = new("rtn_")
     sched = next((c for t, c, *_ in triggers if t == "schedule"), {})
     put("routines", id=rid, bot_id=bot.id, name=name, prompt=prompt, schedule=J(sched), enabled=int(enabled), notify=notify, created_by=by,
@@ -188,7 +187,7 @@ def routine(bot, name, prompt, triggers=(), enabled=True, notify="always", last=
         updated_at=ms(DAY), options=J(options or {}), progress=J(progress or {}))
     for i, (typ, cfg, *rest) in enumerate(triggers):
         st = {"nextRunAt": iso(-next_in) if typ != "webhook" and next_in else None, "lastFiredAt": iso(last_ago), "pausedReason": None, **(rest[0] if rest else {})}
-        put("routine_triggers", id=new("trg_"), routine_id=rid, position=i, type=typ, config=J(cfg), paused=int(rest[1]) if len(rest) > 1 else 0, state=J(st),
+        put("routine_triggers", id=new("trg_"), routine_id=rid, position=i, type=typ, config=J({} if typ == "webhook" else {typ: cfg}), paused=int(rest[1]) if len(rest) > 1 else 0, state=J(st),
             key_hint="••••a1b2" if typ == "webhook" else None, created_at=ms(200 * DAY), updated_at=ms(DAY))
     for ago, dur, status, trig, detail, reason in runs:
         put("routine_runs", id=new("run_"), routine_id=rid, started_at=ms(ago), finished_at=ms(ago - dur) if dur else None, status=status, scheduled_for=ms(ago),
@@ -289,9 +288,10 @@ def usage(bot, name, days, model, tokens, cost, per_day=3, routine_name="", brai
                 cache_read_tokens=int(tokens * f * 4), cost_usd=cost * f if cost is not None else None, cost_source="reported" if cost is not None else "")
 
 
-def work(bot, what, owner="user", who="", due=None, day_only=False, note_="", source="chat", state="open", closed="", **more):
-    put("work_items", id=new("wrk_"), bot_id=bot.id, what=what, who=who, owner=owner, due_at=ms(-due) if due is not None else None, day_only=int(day_only), note=note_, source=source, state=state,
-        closed=closed, closed_at=ms(HOUR) if state != "open" else None, created_at=ms(5 * DAY), updated_at=ms(HOUR), **more)
+def work(bot, what, owner="user", who="", due=None, day_only=False, note_="", mail_from="", state="open", closed="", claim="", claim_mail="", **more):
+    source = lambda mail, other: J({"by": "others", "senders": [mail]} if mail else other)
+    put("work_items", id=new("wrk_"), bot_id=bot.id, what=what, who=who, owner=owner, due_at=ms(-due) if due is not None else None, day_only=int(day_only), note=note_, source=source(mail_from, {"by": "chat"}), state=state,
+        closed=closed, closed_at=ms(HOUR) if state != "open" else None, created_at=ms(5 * DAY), updated_at=ms(HOUR), claim=claim, claim_from=source(claim_mail, {}), **more)
 
 
 def device(name, platform="ios", ago=0.0, computer=None):
@@ -351,12 +351,11 @@ def channel(kind, name, bot, state="connected", message=None, enabled=True, tele
             "createdAt": iso(30 * DAY), "updatedAt": iso(HOUR)}
 
 
-def voice(state="ready", message="", hint="", detail="", name="George"):
+def voice(state="ready", message="", hint="", detail="", voices=(("George", "Warm"), ("Sarah", "Soft"))):
     overlay["/api/voice"] = {"status": {"state": state, "message": message, "hint": hint, "detail": detail},
-                             "settings": {"voiceId": "v1", "voiceName": name, "model": "eleven_flash_v2_5", "language": "", "speed": 1, "interruptions": True, "talker": ""},
+                             "settings": {"voiceId": "v1", "voiceName": voices[0][0], "model": "eleven_flash_v2_5", "language": "", "speed": 1, "interruptions": True, "talker": ""},
                              "models": [{"id": "eleven_flash_v2_5", "name": "Flash 2.5", "description": "Fastest"}], "talkers": [{"id": "t", "name": "Gemini Flash", "description": "Fast", "available": True}]}
-    overlay["/api/voice/voices"] = [{"id": f"v{i}", "name": n, "category": "premade", "description": d, "previewUrl": None, "labels": {}} for i, (n, d) in enumerate(
-        [(name, "Warm"), ("Christopher Alexander Montgomery III (professional clone, May 2026, less breath)", PARA)] if WORST else [("George", "Warm"), ("Sarah", "Soft")], 1)]
+    overlay["/api/voice/voices"] = [{"id": f"v{i}", "name": n, "category": "premade", "description": d, "previewUrl": None, "labels": {}} for i, (n, d) in enumerate(voices, 1)]
 
 
 def meetings_setup(bot, joiner=None, feeds=(), cal=None, storage=(412_300_000, 9), transcriber=None, **settings):

@@ -2,10 +2,14 @@ package agents
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -14,39 +18,12 @@ import (
 	"github.com/creack/pty"
 
 	"acorn/internal/acp"
+	"acorn/internal/domain"
+	"acorn/internal/runtime"
 )
 
-// Login flow states (protocol LoginFlow.state).
-const (
-	LoginStarting    = "starting"
-	LoginWaitingUser = "waiting_user"
-	LoginVerifying   = "verifying"
-	LoginSucceeded   = "succeeded"
-	LoginFailed      = "failed"
-	LoginCancelled   = "cancelled"
-)
-
-// LoginFlow mirrors the protocol type LoginFlow.
-type LoginFlow struct {
-	ID          string    `json:"id"`
-	AgentID     string    `json:"agentId"`
-	State       string    `json:"state"`
-	URL         *string   `json:"url"`
-	UserCode    *string   `json:"userCode"`
-	NeedsInput  bool      `json:"needsInput"`
-	InputPrompt *string   `json:"inputPrompt"`
-	Output      string    `json:"output"`
-	Message     *string   `json:"message"`
-	StartedAt   time.Time `json:"startedAt"`
-}
-
-// Done reports whether the flow has ended.
-func (f LoginFlow) Done() bool {
-	return f.State == LoginSucceeded || f.State == LoginFailed || f.State == LoginCancelled
-}
-
-// LoginSpec is the command a login flow runs in a PTY.
-type LoginSpec struct {
+// loginSpec is the command a login flow runs in a PTY.
+type loginSpec struct {
 	Command string
 	Args    []string
 	Env     []string
@@ -54,61 +31,129 @@ type LoginSpec struct {
 	// Check reports whether sign-in has completed (e.g. a credentials file
 	// appeared). Used for flows whose program does not exit by itself.
 	Check func() bool
-	// Timeout ends the flow (default 15 min).
-	Timeout time.Duration
 }
+
+// loginTimeout ends a flow that nobody completes.
+const loginTimeout = 15 * time.Minute
 
 // loginProc runs one flow.
 type loginProc struct {
 	mu       sync.Mutex
-	flow     LoginFlow
-	spec     LoginSpec
+	flow     domain.LoginFlow
+	spec     loginSpec
 	cmd      *exec.Cmd
 	ptmx     *os.File
 	raw      []byte
-	notify   func(LoginFlow)
+	notify   func(domain.LoginFlow)
 	lastSent time.Time
-	pending  bool
-	exited   chan struct{}
-	onDone   func(LoginFlow)
+	pending  bool          // emit held an update back
+	readDone chan struct{} // all output is read
+	exited   chan struct{} // the program has ended, and everybody has heard of it
+	onDone   func(domain.LoginFlow)
+
+	// checkEvery is the time between two looks at spec.Check, and grace what
+	// the program gets to end by itself after it said yes.
+	checkEvery, grace time.Duration
+}
+
+// logins are the sign-in flows, at most one at work per agent.
+type logins struct {
+	notify func(domain.LoginFlow)
+
+	starting sync.Mutex // held by start, so that two of one agent do not overlap
+	mu       sync.Mutex
+	flows    map[string]*loginProc
+}
+
+// start ends the agent's running flow and starts another one.
+func (l *logins) start(agentID string, spec loginSpec, onDone func(domain.LoginFlow)) (*loginProc, error) {
+	l.starting.Lock()
+	defer l.starting.Unlock()
+	for _, p := range l.all() {
+		if p.snapshot().AgentID == agentID {
+			p.finish(domain.LoginCancelled, "Replaced by a new sign-in.")
+		}
+	}
+	p := newLogin(agentID, spec, l.notify, onDone)
+	if err := p.start(); err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	maps.DeleteFunc(l.flows, func(_ string, p *loginProc) bool {
+		f := p.snapshot()
+		return f.Done() && time.Since(f.StartedAt) > time.Hour
+	})
+	l.flows[p.flow.ID] = p
+	return p, nil
+}
+
+func (l *logins) all() []*loginProc {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Collect(maps.Values(l.flows))
+}
+
+func (l *logins) get(id string) (*loginProc, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.flows[id]
+	if p == nil {
+		return nil, &runtime.Problem{Code: "login_not_found", Message: "This sign-in does not exist or has expired.", Status: 404}
+	}
+	return p, nil
+}
+
+// close ends all flows and waits for them.
+func (l *logins) close() {
+	for _, p := range l.all() {
+		p.finish(domain.LoginCancelled, "Server is stopping.")
+		<-p.exited
+	}
 }
 
 const maxRaw = 256 << 10
 
-func startLogin(id, agentID string, spec LoginSpec, notify, onDone func(LoginFlow)) (*loginProc, error) {
-	if spec.Timeout == 0 {
-		spec.Timeout = 15 * time.Minute
-	}
+func newLogin(agentID string, spec loginSpec, notify, onDone func(domain.LoginFlow)) *loginProc {
 	cmd := exec.Command(spec.Command, spec.Args...)
 	cmd.Env = append(append([]string(nil), spec.Env...), "TERM=xterm-256color", "COLUMNS=1000", "LINES=50")
 	cmd.Dir = spec.Dir
-	p := &loginProc{
-		flow:   LoginFlow{ID: id, AgentID: agentID, State: LoginStarting, StartedAt: time.Now().UTC()},
-		spec:   spec,
-		cmd:    cmd,
-		notify: notify,
-		onDone: onDone,
-		exited: make(chan struct{}),
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return &loginProc{
+		flow:       domain.LoginFlow{ID: "lf_" + hex.EncodeToString(b), AgentID: agentID, State: domain.LoginStarting, StartedAt: time.Now().UTC()},
+		spec:       spec,
+		cmd:        cmd,
+		notify:     notify,
+		onDone:     onDone,
+		readDone:   make(chan struct{}),
+		exited:     make(chan struct{}),
+		checkEvery: 2 * time.Second,
+		grace:      3 * time.Second,
 	}
+}
+
+func (p *loginProc) start() error {
 	// Wide terminal so long URLs do not wrap.
-	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 1000, Rows: 50})
+	ptmx, err := pty.StartWithSize(p.cmd, &pty.Winsize{Cols: 1000, Rows: 50})
 	if err != nil {
-		return nil, fmt.Errorf("could not start %s: %w", spec.Command, err)
+		return fmt.Errorf("could not start %s: %w", p.spec.Command, err)
 	}
 	p.ptmx = ptmx
 	go p.readLoop()
 	go p.waitLoop()
 	go p.watch()
-	return p, nil
+	return nil
 }
 
-func (p *loginProc) snapshot() LoginFlow {
+func (p *loginProc) snapshot() domain.LoginFlow {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.flow
 }
 
 func (p *loginProc) readLoop() {
+	defer close(p.readDone)
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := p.ptmx.Read(buf)
@@ -138,15 +183,17 @@ func (p *loginProc) readLoop() {
 
 func (p *loginProc) waitLoop() {
 	err := p.cmd.Wait()
-	// Let the reader drain.
-	time.Sleep(200 * time.Millisecond)
+	select {
+	case <-p.readDone:
+	case <-time.After(time.Second): // a program it left behind keeps the terminal open
+	}
 	p.mu.Lock()
 	if !p.flow.Done() {
 		if err == nil || (p.spec.Check != nil && p.spec.Check()) {
-			p.flow.State = LoginSucceeded
+			p.flow.State = domain.LoginSucceeded
 			p.flow.Message = strp("Signed in.")
 		} else {
-			p.flow.State = LoginFailed
+			p.flow.State = domain.LoginFailed
 			msg := "The sign-in program ended: " + err.Error()
 			if tail := lastLines(p.flow.Output, 3); tail != "" {
 				msg += ". " + tail
@@ -157,38 +204,38 @@ func (p *loginProc) waitLoop() {
 	}
 	p.mu.Unlock()
 	_ = p.ptmx.Close()
-	close(p.exited)
 	p.emit(true)
 	if p.onDone != nil {
 		p.onDone(p.snapshot())
 	}
+	close(p.exited)
 }
 
 // watch polls the completion check and the timeout.
 func (p *loginProc) watch() {
-	deadline := time.NewTimer(p.spec.Timeout)
+	deadline := time.NewTimer(loginTimeout)
 	defer deadline.Stop()
-	tick := time.NewTicker(2 * time.Second)
+	tick := time.NewTicker(p.checkEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-p.exited:
 			return
 		case <-deadline.C:
-			p.finish(LoginFailed, "Sign-in timed out. Start it again.")
+			p.finish(domain.LoginFailed, "Sign-in timed out. Start it again.")
 			return
 		case <-tick.C:
-			p.emit(false) // flush throttled updates
+			p.flush()
 			if p.spec.Check != nil && p.spec.Check() {
 				st := p.snapshot().State
-				if st == LoginWaitingUser || st == LoginVerifying {
+				if st == domain.LoginWaitingUser || st == domain.LoginVerifying {
 					// Give the program a moment to finish on its own.
 					select {
 					case <-p.exited:
 						return
-					case <-time.After(3 * time.Second):
+					case <-time.After(p.grace):
 					}
-					p.finish(LoginSucceeded, "Signed in.")
+					p.finish(domain.LoginSucceeded, "Signed in.")
 					return
 				}
 			}
@@ -228,9 +275,9 @@ func (p *loginProc) input(text string) error {
 	p.mu.Lock()
 	if p.flow.Done() {
 		p.mu.Unlock()
-		return &Error{Code: "login_ended", Message: "This sign-in has already ended."}
+		return &runtime.Problem{Code: "login_ended", Message: "This sign-in has already ended."}
 	}
-	p.flow.State = LoginVerifying
+	p.flow.State = domain.LoginVerifying
 	p.flow.NeedsInput = false
 	p.flow.Message = strp("Checking the code…")
 	p.mu.Unlock()
@@ -262,6 +309,16 @@ func (p *loginProc) emit(force bool) {
 	p.notify(f)
 }
 
+// flush sends the update that emit held back.
+func (p *loginProc) flush() {
+	p.mu.Lock()
+	pending := p.pending
+	p.mu.Unlock()
+	if pending {
+		p.emit(true)
+	}
+}
+
 var (
 	urlRe        = regexp.MustCompile(`https?://[^\s"'<>\x60]+`)
 	deviceCodeRe = regexp.MustCompile(`\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b`)
@@ -283,21 +340,21 @@ func (p *loginProc) parseLocked() {
 	if c := pickCode(text); c != "" {
 		p.flow.UserCode = strp(c)
 	}
-	if p.flow.State == LoginStarting && p.flow.URL != nil {
-		p.flow.State = LoginWaitingUser
+	if p.flow.State == domain.LoginStarting && p.flow.URL != nil {
+		p.flow.State = domain.LoginWaitingUser
 		if p.flow.UserCode != nil {
 			p.flow.Message = strp("Open the link and enter the code " + *p.flow.UserCode + ".")
 		} else {
 			p.flow.Message = strp("Open the link and sign in.")
 		}
 	}
-	if p.flow.State == LoginWaitingUser && p.flow.UserCode != nil && p.flow.NeedsInput {
+	if p.flow.State == domain.LoginWaitingUser && p.flow.UserCode != nil && p.flow.NeedsInput {
 		// "Enter this one-time code" came in before the code itself and read
 		// like a prompt: the code goes into the browser, not in here.
 		p.flow.NeedsInput, p.flow.InputPrompt = false, nil
 		p.flow.Message = strp("Open the link and enter the code " + *p.flow.UserCode + ".")
 	}
-	if p.flow.State == LoginWaitingUser && p.flow.UserCode == nil {
+	if p.flow.State == domain.LoginWaitingUser && p.flow.UserCode == nil {
 		// Look for an input prompt after the URL.
 		after := text
 		if p.flow.URL != nil {

@@ -1,8 +1,12 @@
-# Acorn with Docker. Build the image first: docs/SELF-HOSTING.md, "Docker".
+# Acorn with Docker: docs/SELF-HOSTING.md, "Docker".
 services:
   acorn:
-    image: acorn-server:latest
-    pull_policy: never # it is built on this machine
+    # The image of the newest release. ACORN_VERSION=0.4.0 stays on one version.
+    image: ghcr.io/ac40/acorn-app:${ACORN_VERSION:-latest}
+    # In a checkout, "docker compose up -d --build" builds it here instead.
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     hostname: acorn
     restart: unless-stopped
     ports: ["7777:7777"]

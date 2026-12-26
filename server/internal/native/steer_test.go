@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 	"acorn/internal/runtime"
 )
 
@@ -26,7 +26,7 @@ func (h *hooked) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamE
 	return h.scripted.Chat(ctx, req, onEvent)
 }
 
-func (h *hooked) Models(ctx context.Context) ([]acp.ModelInfo, error) { return nil, nil }
+func (h *hooked) Models(ctx context.Context) ([]domain.ModelInfo, error) { return nil, nil }
 
 func steerText(text string) []runtime.ContentBlock {
 	return []runtime.ContentBlock{{Type: "text", Text: text}}
@@ -34,7 +34,7 @@ func steerText(text string) []runtime.ContentBlock {
 
 func TestSteerGoesInWithToolResults(t *testing.T) {
 	p := &hooked{scripted: scripted{replies: []ChatResponse{bash("t1", "echo hi"), say("done, and used blue")}}}
-	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p, NoLastLook: true})
+	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p})
 	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, &host{})
 	p.during = func(call int) {
 		if call == 1 {
@@ -59,7 +59,7 @@ func TestSteerGoesInWithToolResults(t *testing.T) {
 
 func TestSteerAfterFinalAnswerContinuesTurn(t *testing.T) {
 	p := &hooked{scripted: scripted{replies: []ChatResponse{say("first answer"), say("answer to the steer")}}}
-	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p, NoLastLook: true})
+	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p})
 	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, &host{})
 	p.during = func(call int) {
 		if call == 1 {
@@ -82,7 +82,7 @@ func TestSteerAfterFinalAnswerContinuesTurn(t *testing.T) {
 // A steer the stopped turn did not reach is in the history of the next one.
 func TestSteerKeptWhenTurnStops(t *testing.T) {
 	p := &hooked{scripted: scripted{replies: []ChatResponse{say("half an answer"), say("ok")}}}
-	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p, NoLastLook: true})
+	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p})
 	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, &host{})
 	p.during = func(call int) {
 		if call == 1 {

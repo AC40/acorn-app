@@ -51,14 +51,11 @@ type InitializeRequest struct {
 }
 
 type PromptCapabilities struct {
-	Image           bool `json:"image"`
-	Audio           bool `json:"audio"`
-	EmbeddedContext bool `json:"embeddedContext"`
+	Image bool `json:"image"`
 }
 
 type MCPCapabilities struct {
 	HTTP bool `json:"http"`
-	SSE  bool `json:"sse"`
 }
 
 // SessionCapabilities lists optional session features. Each present
@@ -69,10 +66,11 @@ type SessionCapabilities struct {
 			Override json.RawMessage `json:"override,omitempty"`
 		} `json:"mode,omitempty"`
 	} `json:"systemPrompt,omitempty"`
-	Close  json.RawMessage `json:"close,omitempty"`
-	Resume json.RawMessage `json:"resume,omitempty"`
-	List   json.RawMessage `json:"list,omitempty"`
+	Close json.RawMessage `json:"close,omitempty"`
 }
+
+// supported reads such a key.
+func supported(key json.RawMessage) bool { return len(key) > 0 && string(key) != "null" }
 
 type AgentAuthCapabilities struct {
 	Status json.RawMessage `json:"status,omitempty"`
@@ -85,7 +83,6 @@ type AgentCapabilities struct {
 	MCPCapabilities     MCPCapabilities       `json:"mcpCapabilities"`
 	SessionCapabilities SessionCapabilities   `json:"sessionCapabilities"`
 	Auth                AgentAuthCapabilities `json:"auth"`
-	Meta                Meta                  `json:"_meta,omitempty"`
 }
 
 // AuthMethod is an "agent" auth method (call authenticate) or a "terminal"
@@ -143,7 +140,6 @@ type InitializeResponse struct {
 	ProtocolVersion   int               `json:"protocolVersion"`
 	AgentCapabilities AgentCapabilities `json:"agentCapabilities"`
 	AuthMethods       []AuthMethod      `json:"authMethods"`
-	AgentInfo         *Implementation   `json:"agentInfo,omitempty"`
 	// Meta holds extensions; claude-agent-acp and codex-acp advertise
 	// steering here as {"steering": {"supported": true}}.
 	Meta Meta `json:"_meta,omitempty"`
@@ -177,7 +173,6 @@ type SteerRequest struct {
 // or "failed".
 type SteerResponse struct {
 	Outcome string `json:"outcome"`
-	Reason  string `json:"reason,omitempty"`
 }
 
 type AuthenticateRequest struct {
@@ -212,7 +207,7 @@ type MCPServer struct {
 
 // MarshalJSON emits the fields required by the variant.
 func (s MCPServer) MarshalJSON() ([]byte, error) {
-	if s.Type == "http" || s.Type == "sse" {
+	if s.Type == "http" {
 		h := s.Headers
 		if h == nil {
 			h = []HTTPHeader{}
@@ -252,11 +247,8 @@ type NewSessionRequest struct {
 }
 
 type LoadSessionRequest struct {
-	SessionID    string        `json:"sessionId"`
-	Cwd          string        `json:"cwd"`
-	MCPServers   []MCPServer   `json:"mcpServers"`
-	SystemPrompt *SystemPrompt `json:"systemPrompt,omitempty"`
-	Meta         Meta          `json:"_meta,omitempty"`
+	SessionID string `json:"sessionId"`
+	NewSessionRequest
 }
 
 type SessionMode struct {
@@ -353,14 +345,9 @@ func (o ConfigOption) Current() string {
 	return strings.Trim(string(o.CurrentValue), `"`)
 }
 
-type NewSessionResponse struct {
+// SessionResponse answers session/new, and session/load (without SessionID).
+type SessionResponse struct {
 	SessionID     string             `json:"sessionId"`
-	Modes         *SessionModeState  `json:"modes,omitempty"`
-	Models        *SessionModelState `json:"models,omitempty"`
-	ConfigOptions []ConfigOption     `json:"configOptions,omitempty"`
-}
-
-type LoadSessionResponse struct {
 	Modes         *SessionModeState  `json:"modes,omitempty"`
 	Models        *SessionModelState `json:"models,omitempty"`
 	ConfigOptions []ConfigOption     `json:"configOptions,omitempty"`
@@ -368,13 +355,12 @@ type LoadSessionResponse struct {
 
 // ContentBlock is a prompt or message content block.
 type ContentBlock struct {
-	Type     string          `json:"type"`
-	Text     string          `json:"text,omitempty"`
-	Data     string          `json:"data,omitempty"`
-	MimeType string          `json:"mimeType,omitempty"`
-	URI      string          `json:"uri,omitempty"`
-	Name     string          `json:"name,omitempty"`
-	Resource json.RawMessage `json:"resource,omitempty"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
+	URI      string `json:"uri,omitempty"`
+	Name     string `json:"name,omitempty"`
 }
 
 // MarshalJSON keeps required fields present for each variant.
@@ -385,7 +371,7 @@ func (c ContentBlock) MarshalJSON() ([]byte, error) {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		}{c.Type, c.Text})
-	case "image", "audio":
+	case "image":
 		return json.Marshal(struct {
 			Type     string `json:"type"`
 			Data     string `json:"data"`
@@ -412,8 +398,6 @@ type PromptRequest struct {
 type PromptUsage struct {
 	InputTokens       int `json:"inputTokens"`
 	OutputTokens      int `json:"outputTokens"`
-	TotalTokens       int `json:"totalTokens"`
-	ThoughtTokens     int `json:"thoughtTokens,omitempty"`
 	CachedReadTokens  int `json:"cachedReadTokens,omitempty"`
 	CachedWriteTokens int `json:"cachedWriteTokens,omitempty"`
 }
@@ -421,7 +405,6 @@ type PromptUsage struct {
 type PromptResponse struct {
 	StopReason string       `json:"stopReason"`
 	Usage      *PromptUsage `json:"usage,omitempty"`
-	Meta       Meta         `json:"_meta,omitempty"`
 }
 
 type CancelNotification struct {

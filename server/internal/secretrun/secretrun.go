@@ -45,18 +45,8 @@ func (e *APIError) Error() string {
 type Client struct {
 	ServerURL string
 	Token     string
-	HTTP      *http.Client
 	// Command is shown on the approval card (what the secrets are for).
 	Command string
-}
-
-func (c *Client) http() *http.Client {
-	if c.HTTP != nil {
-		return c.HTTP
-	}
-	// Resolving may wait for the user to approve. How long is their setting
-	// ("until answered" too), so the server decides, not a limit here.
-	return &http.Client{}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
@@ -73,25 +63,13 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if g := os.Getenv("ACORN_GROUP_ID"); g != "" {
-		// A shell of the bot's session in a group chat: the approval card
-		// goes to the group.
-		req.Header.Set("X-Acorn-Group", g)
-	}
-	if id := os.Getenv("ACORN_SIDE_ID"); id != "" {
-		req.Header.Set("X-Acorn-Side", id)
-	}
-	if id := os.Getenv("ACORN_ROUTINE_ID"); id != "" {
-		req.Header.Set("X-Acorn-Routine", id) // a shell of a routine run beside the chat
-	}
-	if t := os.Getenv("ACORN_TASK_ID"); t != "" {
-		req.Header.Set("X-Acorn-Task", t) // the same for a background task
-	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http().Do(req)
+	// Resolving may wait for the user to approve. How long is their setting
+	// ("until answered" too), so the server decides, not a time limit here.
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return &APIError{Code: "unreachable", Message: "The Acorn server could not be reached: " + err.Error() + ".", Hint: "Check ACORN_URL."}
 	}
@@ -155,48 +133,11 @@ type SecretInfo struct {
 }
 
 // List returns the secrets the bot may use.
-// GET /api/internal/secrets → [Secret] or {"secrets":[Secret]}; items may
-// be objects with a name or plain strings.
+// GET /api/internal/secrets → [Secret].
 func (c *Client) List(ctx context.Context) ([]SecretInfo, error) {
-	var raw json.RawMessage
-	if err := c.do(ctx, http.MethodGet, "/api/internal/secrets", nil, &raw); err != nil {
-		return nil, err
-	}
-	raw = bytes.TrimSpace(raw)
-	if len(raw) > 0 && raw[0] == '{' {
-		var w struct {
-			Secrets json.RawMessage `json:"secrets"`
-		}
-		if err := json.Unmarshal(raw, &w); err != nil {
-			return nil, err
-		}
-		raw = w.Secrets
-	}
-	var items []json.RawMessage
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &items); err != nil {
-			return nil, err
-		}
-	}
-	out := make([]SecretInfo, 0, len(items))
-	for _, it := range items {
-		var s SecretInfo
-		var name string
-		if json.Unmarshal(it, &name) == nil {
-			s.Name = name
-		} else if err := json.Unmarshal(it, &s); err != nil {
-			return nil, err
-		}
-		if s.Name != "" {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
-// ListSecrets is List as a plain function.
-func ListSecrets(ctx context.Context, serverURL, botToken string) ([]SecretInfo, error) {
-	return (&Client{ServerURL: serverURL, Token: botToken}).List(ctx)
+	var out []SecretInfo
+	err := c.do(ctx, http.MethodGet, "/api/internal/secrets", nil, &out)
+	return out, err
 }
 
 // Options for Run.
@@ -209,21 +150,12 @@ type Options struct {
 	// Stdin, Stdout, Stderr default to the process's own.
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
-	// Dir is the working folder. Default: current folder.
-	Dir    string
-	Client *http.Client
 }
 
-// RunWithSecrets resolves the secrets, runs argv with them in its
-// environment, streams stdout/stderr with the values hidden, and returns
-// the command's exit code. envMap maps VAR → secret NAME.
-func RunWithSecrets(ctx context.Context, serverURL, botToken string, envMap map[string]string, argv []string) (int, error) {
-	return Run(ctx, Options{ServerURL: serverURL, BotToken: botToken, Env: envMap, Argv: argv})
-}
-
-// Run is RunWithSecrets with options. The exit code is 127 when the command
-// is not found and 128+N when a signal N ended it. On errors before the
-// command starts, the code is 1 and err says why.
+// Run resolves the secrets, runs the command with them in its environment and
+// streams stdout and stderr with the values hidden. The exit code is 127 when
+// the command is not found and 128+N when a signal N ended it. On errors before
+// the command starts, the code is 1 and err says why.
 func Run(ctx context.Context, o Options) (int, error) {
 	if len(o.Argv) == 0 {
 		return 2, errors.New("no command given: use acorn secret run --env VAR=NAME -- <command> [args]")
@@ -251,7 +183,7 @@ func Run(ctx context.Context, o Options) (int, error) {
 	sort.Strings(list)
 	values := map[string]string{}
 	if len(list) > 0 {
-		c := &Client{ServerURL: o.ServerURL, Token: o.BotToken, HTTP: o.Client, Command: strings.Join(o.Argv, " ")}
+		c := &Client{ServerURL: o.ServerURL, Token: o.BotToken, Command: strings.Join(o.Argv, " ")}
 		var err error
 		values, err = c.Resolve(ctx, list)
 		if err != nil {
@@ -264,7 +196,6 @@ func Run(ctx context.Context, o Options) (int, error) {
 		return 127, fmt.Errorf("command not found: %s", o.Argv[0])
 	}
 	cmd := exec.Command(path, o.Argv[1:]...)
-	cmd.Dir = o.Dir
 	env := os.Environ()
 	for v, n := range o.Env {
 		env = append(env, v+"="+values[n])
@@ -338,10 +269,18 @@ func ParseEnvFlags(flags []string) (map[string]string, error) {
 	return out, nil
 }
 
+// ToolCall is a call of a tool that an agent brings along.
+type ToolCall struct {
+	Tool  string          `json:"tool"`
+	Input json.RawMessage `json:"input"`
+	ID    string          `json:"id"`
+	Cwd   string          `json:"cwd"`
+}
+
 // ToolCheck asks the server whether an agent may use one of its own tools.
 // It waits for the user when they have to decide.
 // POST /api/internal/tools/check.
-func (c *Client) ToolCheck(ctx context.Context, call any) (allowed bool, reason string, err error) {
+func (c *Client) ToolCheck(ctx context.Context, call ToolCall) (allowed bool, reason string, err error) {
 	var out struct {
 		Allowed bool   `json:"allowed"`
 		Reason  string `json:"reason"`

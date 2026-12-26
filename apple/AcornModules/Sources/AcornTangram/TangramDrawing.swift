@@ -45,10 +45,9 @@ extension TangramFigure {
     public func outlines(side: Double) -> [CGPath] {
         let k = side / 2 / radius
         return order.map { tile in
-            let p = pieces[tile.rawValue], co = cos(p.a), sn = sin(p.a), path = CGMutablePath()
-            path.addLines(between: Tile.corners[tile.rawValue].map {
-                CGPoint(x: side / 2 + (p.x + $0.x * co - $0.y * p.f * sn - center.x) * k,
-                        y: side / 2 - (p.y + $0.x * sn + $0.y * p.f * co - center.y) * k)
+            let path = CGMutablePath()
+            path.addLines(between: Tile.corners[tile.rawValue].map(pieces[tile.rawValue].at.place).map {
+                CGPoint(x: side / 2 + ($0.x - center.x) * k, y: side / 2 - ($0.y - center.y) * k)
             })
             path.closeSubpath()
             return path
@@ -80,16 +79,19 @@ extension TangramFigure {
         let lean = tilt * 0.1, wall = CGPoint(x: lean.x * 0.5 * k, y: 0.13 * k)
 
         for (z, tile) in order.enumerated() {
-            let i = tile.rawValue, p = pieces[i], co = cos(p.a), sn = sin(p.a), depth = (Double(z) - 3) * 0.7
-            let px = p.x - lean.x * depth, py = p.y - lean.y * depth
-            func at(_ u: Double, _ v: Double) -> CGPoint { CGPoint(x: (px + u * co - v * p.f * sn) * k, y: -(py + u * sn + v * p.f * co) * k) }
-            let points = Tile.corners[i].map { at($0.x, $0.y) }
+            let i = tile.rawValue, depth = (Double(z) - 3) * 0.7
+            var p = pieces[i].at
+            p.x -= lean.x * depth
+            p.y -= lean.y * depth
+            let place = p.place
+            func at(_ q: SIMD2<Double>) -> CGPoint { let v = place(q); return CGPoint(x: v.x * k, y: -v.y * k) }
+            let points = Tile.corners[i].map(at)
             let face = CGMutablePath()
             face.addLines(between: points)
             face.closeSubpath()
 
             // A tile catches the light as it turns.
-            let light = 0.055 * cos(p.a * 2 - 0.8)
+            let light = 0.055 * cos(p.angle * 2 - 0.8)
             let own = tile == .square && amber > 0.01 ? shades[i].mixed(.amber, amber) : shades[i]
             let color = light > 0 ? own.mixed(.white, light) : own.mixed(.deep, -light)
 
@@ -107,7 +109,8 @@ extension TangramFigure {
                 c.saveGState()
             }
             c.translateBy(x: wall.x, y: wall.y + 0.06 * k)
-            c.concatenate(CGAffineTransform(a: co * k, b: -sn * k, c: -p.f * sn * k, d: -p.f * co * k, tx: px * k, ty: -py * k))
+            let co = cos(p.angle), sn = sin(p.angle)
+            c.concatenate(CGAffineTransform(a: co * k, b: -sn * k, c: -p.flip * sn * k, d: -p.flip * co * k, tx: p.x * k, ty: -p.y * k))
             if let shadows, !small { shadows.draw(i, in: c) } else if k * scale <= 75 { TangramShadows.paint(i, in: c, steps: small ? 1 : 8) }
             c.restoreGState()
 
@@ -137,7 +140,7 @@ extension TangramFigure {
             }
 
             for (j, e) in eyes.enumerated() where showsEyes && e.tile == i && e.shown > 0 {
-                var q = at(e.u, e.v)
+                var q = at(SIMD2(e.u, e.v))
                 q.x += gaze.x * 0.07 * k
                 q.y -= gaze.y * 0.07 * k
                 c.saveGState()

@@ -1,0 +1,170 @@
+# Texts that stay English in every language (apple/Tools/texts.py reads this).
+# One a line: the file (or a pattern of files), ": ", and the text as the catalog
+# would write it. * is the whole file.
+
+# For bots, not for people: what a tool of the Mac or the iPhone answers.
+AcornKit/AcornApple/*: *
+AcornModules/AcornComputer/AccessibilityTree.swift: *
+AcornModules/AcornComputer/AppActions.swift: *
+AcornModules/AcornComputer/BackgroundUI.swift: *
+AcornModules/AcornComputer/ComputerCommand.swift: *
+AcornModules/AcornComputer/ComputerExecutor.swift: *
+AcornModules/AcornComputer/ComputerTypes.swift: *
+AcornModules/AcornComputer/KeyCombo.swift: *
+AcornModules/AcornComputer/ProcessRunner.swift: *
+AcornModules/AcornComputer/InputEvents.swift: *
+AcornModules/AcornComputer/ScreenCapture.swift: *
+AcornKit/AcornKit/PageData/PageBridge.swift: *
+
+# For tests, tools and support.
+AcornKit/AcornUI/Thread/ScreenCapture.swift: while /bin/kill -0 "$0" 2>/dev/null; do sleep 0.1; done; "$1" "$2"
+AcornKit/AcornFixtures/*: *
+AcornKit/AcornKit/Diagnostics.swift: *
+
+# The demo's bots and what they say.
+AcornKit/AcornUI/Demo/DemoServer.swift: *
+
+# Lists of names and code.
+AcornKit/AcornKit/EmojiData.swift: *
+AcornKit/AcornUI/Design/BrandLogos.swift: *
+AcornKit/AcornKit/MathText.swift: *
+AcornKit/AcornKit/UsageNumbers.swift: *
+AcornKit/AcornKit/ComposerTokens.swift: *
+AcornKit/AcornKit/ScheduleWords.swift: *
+AcornKit/AcornKit/Models/Pages.swift: *
+AcornModules/AcornRecorder/CallDetector.swift: *
+AcornModules/AcornRecorder/M4AFile.swift: *
+
+# Names of products. A name alone is no text.
+*: Acorn
+*: Agent
+*: Anthropic
+*: Codex
+*: ElevenLabs
+*: Face ID
+*: GitHub
+*: Google
+*: Google Meet
+*: Linear
+*: Mac
+*: Optic ID
+*: Outlook
+*: OpenAI
+*: OpenCode
+*: OpenRouter
+*: Slack
+*: Tailscale
+*: Teams
+*: Telegram
+*: Touch ID
+*: Webex
+*: Zoom
+
+# Stored, compared, or sent to the server, to a bot or to another program.
+AcornKit/AcornKit/Coding.swift: Bad RFC 3339 date: %lld
+AcornKit/AcornKit/JSONValueDecoder.swift: …
+AcornKit/AcornKit/Credentials.swift: Acorn servers
+AcornKit/AcornKit/Demo.swift: Demo
+AcornKit/AcornKit/Feedback.swift: Acorn %@
+AcornKit/AcornKit/Feedback.swift: server %@
+AcornKit/AcornKit/Feedback.swift: User-Agent
+AcornKit/AcornKit/Feedback.swift: Accept-Language
+AcornModules/AcornWire/JSONValue.swift: Not a JSON value
+AcornKit/AcornKit/LongPaste.swift: Pasted Text.txt
+AcornKit/AcornKit/LongPaste.swift: Pasted Text %lld.txt
+AcornKit/AcornKit/LoopbackReceiver.swift: Location
+AcornKit/AcornKit/LoopbackReceiver.swift: Content-Type
+AcornKit/AcornKit/LoopbackReceiver.swift: HTTP/1.1 %@…
+AcornKit/AcornKit/MemoryImports.swift: I am moving to another assistant…
+AcornKit/AcornKit/Models/Finding.swift: Unknown root %@
+AcornKit/AcornKit/Models/Group.swift: Group
+AcornKit/AcornKit/Models/Group.swift:  and %@ more
+AcornKit/AcornKit/Models/Group.swift:  and %lld more
+AcornKit/AcornKit/Models/Safety.swift: Safety check
+AcornKit/AcornKit/Outbox.swift: Outbox
+AcornKit/AcornKit/Release.swift: AcornReleaseURL
+AcornKit/AcornKit/Release.swift: AcornReleaseKey
+AcornKit/AcornKit/System/PhoneInstaller.swift: int main(void)…
+AcornKit/AcornKit/System/PhoneInstaller.swift: $(AppIdentifierPrefix)
+AcornKit/AcornKit/System/PhoneInstaller.swift: Stub
+AcornKit/AcornKit/System/PhoneInstaller.swift: Release
+AcornKit/AcornKit/System/PhoneInstaller.swift: Unable to find a destination
+AcornKit/AcornKit/System/PhoneInstaller.swift: Timed out waiting for all destinations
+AcornKit/AcornKit/System/PhoneInstaller.swift: ExpirationDate
+AcornKit/AcornKit/System/PhoneInstaller.swift: Entitlements
+AcornKit/AcornKit/System/PhoneInstaller.swift: AcornAppGroup
+AcornKit/AcornKit/System/PhoneInstaller.swift: AcornKeychainGroup
+AcornKit/AcornKit/System/PhoneInstaller.swift: \nerror: timed out
+AcornKit/AcornKit/System/PhoneInstaller.swift: CODE_SIGN_IDENTITY…
+AcornKit/AcornKit/System/SharedCredentials.swift: Acorn servers…
+AcornKit/AcornKit/System/SharedSpace.swift: AcornAppGroup
+AcornKit/AcornKit/System/SharedSpace.swift: AcornKeychainGroup
+AcornKit/AcornKit/ThreadStore.swift: You
+AcornKit/AcornKit/ToolTitle.swift: ToolSearch
+AcornKit/AcornKit/ToolTitle.swift: TodoWrite
+AcornKit/AcornUI/Bots/BotFileViews.swift: Bot.%@
+AcornKit/AcornUI/Bots/BotFileViews.swift: Inbox
+AcornKit/AcornUI/Design/AppIcons.swift: AppIcon-%@
+AcornKit/AcornUI/Design/Theme.swift: HighContrast
+AcornKit/AcornUI/Markdown/DrawingViews.swift: (() => { const b…
+AcornKit/AcornUI/Markdown/Drawings.swift: -apple-system, system-ui, sans-serif
+AcornKit/AcornUI/Markdown/Drawings.swift: pie%@
+AcornKit/AcornUI/Markdown/Drawings.swift: git%@
+AcornKit/AcornUI/Markdown/MarkdownView.swift: None
+AcornKit/AcornUI/Markdown/MarkdownView.swift: True
+AcornKit/AcornUI/Markdown/MarkdownView.swift: False
+AcornKit/AcornUI/Meetings/MeetingPlayer.swift: %@%@ at %@ of %@, line %@, %@
+AcornKit/AcornUI/Meetings/MeetingPlayer.swift: no problem
+AcornKit/AcornUI/Screens/ChannelsView.swift: Inbox
+AcornKit/AcornUI/Screens/MailChannelSheet.swift: Inbox
+AcornKit/AcornUI/Screens/InboxView.swift: Settings › %@
+AcornKit/AcornUI/Screens/RoutineDetail.swift: curl -X POST…
+AcornKit/AcornUI/Screens/SkillsView.swift: ---\nname: trip-planner…
+AcornKit/AcornUI/Settings/DiagnosticsSettings.swift: Acorn Diagnostics %@.txt
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Test
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Hello.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Hi, I'm %@. This is how I sound.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Hallo, ich bin %@. So klinge ich.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Bonjour, je suis %@. Voici ma voix.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Hola, soy %@. Así sueno yo.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Ciao, sono %@. Questa è la mia voce.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Hallo, ik ben %@. Zo klink ik.
+AcornKit/AcornUI/Speech/SpeechCenter.swift: Olá, eu sou %@. Esta é a minha voz.
+AcornKit/AcornUI/System/AppUpdate.swift: while kill -0 "$1"…
+AcornKit/AcornUI/Thread/ImageMarkup.swift: Helvetica-Bold
+AcornKit/AcornUI/Thread/ScreenCapture.swift: Screenshot 
+AcornModules/AcornComputer/ComputerPermissions.swift: Screenshots need the Screen Recording…
+AcornModules/AcornComputer/ComputerPermissions.swift: Ask the user to turn on…
+AcornModules/AcornComputer/ComputerPermissions.swift: Clicking, typing and key presses need…
+AcornModules/AcornComputer/ComputerSafety.swift: computer use stopped by the user
+AcornModules/AcornComputer/ComputerSafety.swift: Computer use is turned off on this Mac.
+AcornModules/AcornComputer/ComputerSafety.swift: The user can turn on "Let bots use this Mac" in Acorn's settings.
+AcornModules/AcornComputer/ComputerSafety.swift: The user stopped computer use on this Mac.
+AcornModules/AcornComputer/ComputerSafety.swift: Don't retry now (%lld s left). Ask the user before using the Mac again.
+AcornModules/AcornComputer/ComputerSafety.swift: The user does not allow %@ on this Mac.
+AcornModules/AcornRecorder/CallSoundTap.swift: Acorn call sound
+AcornModules/AcornVoice/SystemCalls.swift: No phone call: %@
+AcornModules/AcornVoice/SystemCalls.swift: Refused: %@
+Apps/Widgets/AcornWidgets.swift: Juniper
+Apps/Widgets/AcornWidgets.swift: Otto
+Apps/Widgets/AcornWidgets.swift: brew upgrade
+AcornKit/AcornKit/System/PhoneInstaller.swift: PRODUCT_BUNDLE_IDENTIFIER…
+AcornKit/AcornKit/Upkeep.swift: Acorn %@.acornbackup
+AcornKit/AcornUI/Settings/BackupSettings.swift: Acorn %@.acornbackup
+AcornModules/AcornComputer/ComputerSafety.swift: %@ failed: %@
+AcornKit/AcornKit/Starters.swift: chief of staff
+AcornKit/AcornKit/Starters.swift: smart home
+AcornKit/AcornKit/Starters.swift: social media
+AcornKit/AcornKit/AcornStore+Tasks.swift: Bot
+AcornKit/AcornKit/AcornStore+Computer.swift: This device does not allow bots to use it. Turn on "Let bots use this Mac" in Acorn settings.
+AcornKit/AcornKit/AcornStore+Computer.swift: Canceled.
+AcornKit/AcornKit/AcornStore+Computer.swift: This app does not offer Apple data.
+AcornKit/AcornUI/Thread/ComposerPhone.swift: Pasted Image
+AcornKit/AcornUI/Thread/ComposerPhone.swift: Pasted Image %@
+AcornKit/AcornUI/Thread/ComposerMac.swift: Pasted Image.png
+# The word the server sends; `waitingText` shows it.
+AcornKit/AcornKit/Models/Bot.swift: Waiting for your answer
+
+AcornKit/AcornKit/BrainNames.swift: Claude Agent
+AcornKit/AcornKit/BrainNames.swift: Gemini CLI
+AcornKit/AcornKit/BrainNames.swift: Own Server

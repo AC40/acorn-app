@@ -9,18 +9,12 @@ import (
 	"acorn/internal/domain"
 )
 
-// Migration 3 turns each routine's schedule into a schedule trigger and
-// keeps its next run, so existing routines go on working.
+// The schedule of a routine becomes a trigger that keeps its next run, so
+// existing routines go on working.
 func TestMigrationMakesScheduleTriggers(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
-	all := migrations
-	migrations = all[:2]
-	s, err := Open(ctx, path, NewDevSealer())
-	migrations = all
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openAt(t, path, "CREATE TABLE routine_triggers")
 	next := time.Date(2026, 12, 19, 7, 0, 0, 0, time.UTC)
 	last := next.Add(-24 * time.Hour)
 	sched := domain.Schedule{Type: domain.ScheduleCron, Cron: "0 8 * * *", Timezone: "Europe/Berlin"}
@@ -34,7 +28,7 @@ func TestMigrationMakesScheduleTriggers(t *testing.T) {
 	}
 	s.Close()
 
-	s, err = Open(ctx, path, NewDevSealer())
+	s, err := Open(ctx, path, NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}

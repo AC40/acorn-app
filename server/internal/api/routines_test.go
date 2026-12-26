@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine/fakeruntime"
@@ -14,6 +13,7 @@ import (
 // A webhook call is answered 202 at once; its run gets the request after
 // the prompt, shows in the history and can be stopped.
 func TestRoutineWebhookHistoryAndStop(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 4)
 	h := newHarness(t, fakeruntime.Gate(release))
 	b := h.createBot("Hooky", nil)
@@ -61,7 +61,7 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 	second := hook(keys.Key, `{"service":"api"}`, 202)
 
 	// The first run is working (the gate holds it), with the request after the prompt.
-	waitFor(t, func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
+	h.until("the prompt", func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
 	p := fakeruntime.PromptText(h.fake.Last().Prompts()[0])
 	for _, want := range []string{"started by a webhook call", "Check the deploy.", "POST /hooks/routines/" + tid + "?env=prod", `"service": "web"`} {
 		if !strings.Contains(p, want) {
@@ -91,7 +91,7 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 		t.Fatalf("stopped queued %+v", stopped)
 	}
 	h.do("POST", "/api/routines/"+r.ID+"/runs/"+first["runId"]+"/stop", nil, 200, nil)
-	waitFor(t, func() bool {
+	h.until("the run to stop", func() bool {
 		h.do("GET", "/api/routines/"+r.ID+"/runs", nil, 200, &runs)
 		return runs[1].Status == domain.RunError
 	})
@@ -124,13 +124,45 @@ func TestRoutineWebhookHistoryAndStop(t *testing.T) {
 	}
 }
 
-func waitFor(t *testing.T, ok func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !ok() {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out")
-		}
-		time.Sleep(20 * time.Millisecond)
+func TestRoutineRunsNow(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	b := h.createBot("Fil", nil)
+	var r domain.Routine
+	h.do("POST", "/api/routines", map[string]any{"botId": b.Handle, "name": "Daily", "prompt": "Say hi",
+		"triggers": []map[string]any{{"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "0 9 * * *", "timezone": "Europe/Berlin"}}}, "enabled": true}, 201, &r)
+	if r.HumanSchedule != "Every day at 09:00 (Europe/Berlin)" || r.NextRunAt == nil || r.BotID != b.ID {
+		t.Fatalf("routine %+v", r)
+	}
+	h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
+	items := h.waitItems(b.ThreadID, hasKind(domain.KindTurnSummary, 1))
+	if items[0].Kind != domain.KindRoutineRun || !strings.Contains(domain.Deref(items[1].Text), "routine \"Daily\"") {
+		t.Fatalf("routine items %s / %q", items[0].Kind, domain.Deref(items[1].Text))
+	}
+	var runs []domain.RoutineRun
+	h.until("the run to end", func() bool {
+		h.do("GET", "/api/routines/"+r.ID+"/runs", nil, 200, &runs)
+		return len(runs) == 1 && runs[0].Status == domain.RunOK
+	})
+	if runs[0].ItemID == nil {
+		t.Fatalf("runs %+v", runs)
+	}
+	h.do("POST", "/api/routines", map[string]any{"botId": b.ID, "name": "Bad", "prompt": "x",
+		"triggers": []map[string]any{{"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "nope"}}}}, 400, nil)
+}
+
+// A client may be older than the server: what it still sends and the server
+// has no use for is left out, never a reason to refuse the request. And it
+// may know a routine only by its schedule.
+func TestOlderClientsKeepWorking(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	b := h.createBot("Fil", nil)
+	h.do("PATCH", "/api/devices/me", map[string]any{"name": "Phone", "pushToken": "abc"}, 200, nil)
+	var r map[string]any
+	h.do("POST", "/api/routines", map[string]any{"botId": b.ID, "name": "Daily", "prompt": "Say hi", "schedule": nil,
+		"triggers": []map[string]any{{"type": "webhook"}, {"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "0 9 * * *"}}}}, 201, &r)
+	if s, _ := r["schedule"].(map[string]any); s["cron"] != "0 9 * * *" {
+		t.Fatalf("schedule %v", r["schedule"])
 	}
 }

@@ -45,21 +45,19 @@ public struct SystemVoice: Identifiable, Hashable, Sendable {
         if let wanted, language == nil || base(wanted.language) == base(language!) { return wanted }
         let want = language ?? device
         let fitting = voices.filter { base($0.language) == base(want) }
-        // The country of the user first ("en-GB"), then the better voice.
+        // The better voice first: a user who loaded a premium voice wants to
+        // hear it. Of the same quality, the one of the user's country ("en-GB").
         return fitting.max { a, b in
             (a.quality, a.language == device ? 1 : 0, a.language == "en-US" ? 1 : 0, b.name) < (b.quality, b.language == device ? 1 : 0, b.language == "en-US" ? 1 : 0, a.name)
         } ?? voices.first { base($0.language) == base(device) } ?? voices.first
     }
 
-    init(id: String, name: String, language: String, quality: Int) {
+    public init(id: String, name: String, language: String, quality: Int) {
         self.id = id
         self.name = name
         self.language = language
         self.quality = quality
     }
-
-    /// A made-up voice, for tests.
-    public static func sample(_ name: String, _ language: String) -> SystemVoice { SystemVoice(id: name, name: name, language: language, quality: 1) }
 
     init(_ v: AVSpeechSynthesisVoice) {
         self.init(id: v.identifier, name: v.name, language: v.language, quality: v.quality.rawValue)
@@ -68,19 +66,33 @@ public struct SystemVoice: Identifiable, Hashable, Sendable {
 
 /// Speaks text into a sound file instead of the speakers, so that a system
 /// voice and a server voice play the same way.
-final class VoiceFile: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendable {
+final class VoiceFile: @unchecked Sendable {
+    /// The synthesizer calls on a thread of its own, and cancelling comes from
+    /// any other: all of them take the lock. Once it is over nothing opens the
+    /// file again.
+    private enum State {
+        case new
+        case speaking(CheckedContinuation<Void, any Error>, AVAudioFile?)
+        case over
+    }
+
     private let synth = AVSpeechSynthesizer()
     private let lock = NSLock()
-    private var file: AVAudioFile?
-    private var done: CheckedContinuation<Void, any Error>?
+    private var state = State.new
+    private let url: URL
 
-    static func make(_ text: String, voice: SystemVoice?) async throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appending(path: "acorn-speech-\(UUID().uuidString).caf")
-        let v = VoiceFile()
+    private init(_ url: URL) { self.url = url }
+
+    static func make(_ text: String, voice: SystemVoice?, in folder: URL = FileManager.default.temporaryDirectory) async throws -> URL {
+        let url = folder.appending(path: "acorn-speech-\(UUID().uuidString).caf")
+        let v = VoiceFile(url)
         do {
             try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { c in v.run(text, voice, url, c) }
-            } onCancel: { v.finish(CancellationError()) }
+                try await withCheckedThrowingContinuation { v.speak(text, voice, $0) }
+            } onCancel: {
+                v.finish(.failure(CancellationError()))
+                v.synth.stopSpeaking(at: .immediate)
+            }
         } catch {
             try? FileManager.default.removeItem(at: url)
             throw error
@@ -88,31 +100,43 @@ final class VoiceFile: NSObject, AVSpeechSynthesizerDelegate, @unchecked Sendabl
         return url
     }
 
-    private func run(_ text: String, _ voice: SystemVoice?, _ url: URL, _ c: CheckedContinuation<Void, any Error>) {
-        lock.lock()
-        done = c
-        lock.unlock()
+    private func speak(_ text: String, _ voice: SystemVoice?, _ c: CheckedContinuation<Void, any Error>) {
+        let isCancelled = lock.withLock {
+            guard case .new = state else { return true }
+            state = .speaking(c, nil)
+            return false
+        }
+        if isCancelled { return c.resume(throwing: CancellationError()) }
         let u = AVSpeechUtterance(string: text)
         if let voice { u.voice = AVSpeechSynthesisVoice(identifier: voice.id) }
         synth.write(u) { [self] buffer in
-            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
-            if pcm.frameLength == 0 {
-                finish(file == nil ? SpeechProblem.voiceFailed("The voice of this device made no sound.") : nil)
-                return
-            }
-            do {
-                if file == nil { file = try AVAudioFile(forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved) }
-                try file?.write(from: pcm)
-            } catch { finish(SpeechProblem.voiceFailed(error.localizedDescription)) }
+            if let pcm = buffer as? AVAudioPCMBuffer { add(pcm) }
         }
     }
 
-    private func finish(_ error: (any Error)?) {
-        lock.lock()
-        let c = done
-        done = nil
-        file = nil // closes it
-        lock.unlock()
-        if let error { c?.resume(throwing: error) } else { c?.resume() }
+    /// An empty piece is the end.
+    private func add(_ pcm: AVAudioPCMBuffer) {
+        let end: Result<Void, any Error>? = lock.withLock {
+            guard case .speaking(let c, let open) = state else { return nil }
+            guard pcm.frameLength > 0 else {
+                return open == nil ? .failure(SpeechProblem.voiceFailed(String(localized: "The voice of this device made no sound."))) : .success(())
+            }
+            do {
+                let file = try open ?? AVAudioFile(forWriting: url, settings: pcm.format.settings, commonFormat: pcm.format.commonFormat, interleaved: pcm.format.isInterleaved)
+                try file.write(from: pcm)
+                state = .speaking(c, file)
+                return nil
+            } catch { return .failure(SpeechProblem.voiceFailed(error.localizedDescription)) }
+        }
+        if let end { finish(end) }
+    }
+
+    /// Closes the file before anybody hears that it is ready.
+    private func finish(_ result: Result<Void, any Error>) {
+        let c: CheckedContinuation<Void, any Error>? = lock.withLock {
+            defer { state = .over }
+            if case .speaking(let c, _) = state { return c } else { return nil }
+        }
+        c?.resume(with: result)
     }
 }

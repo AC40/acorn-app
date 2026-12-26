@@ -17,7 +17,7 @@ struct SystemLiveTests {
         account = ServerAccount(serverURL: URL(string: env["ACORN_LIVE_URL"]!)!, token: token, deviceId: "live", serverName: "live")
     }
 
-    private func bot() async throws -> GlanceChat { try #require(try await service.glance().chats.first { !$0.isGroup }) }
+    private func bot() async throws -> GlanceChat { try #require(try await GlanceLoader.fetch(account, transport: URLSessionTransport()).chats.first { !$0.isGroup }) }
 
     @Test func aSharedFileReachesTheBotAndIsRead() async throws {
         let chat = try await bot(), box = ShareOutbox(space: space), stage = try box.stage()

@@ -9,10 +9,11 @@ import (
 )
 
 func TestToolsOfFeaturesThatAreOff(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Plain", domain.BotPermissions{})
 	has := func(prefix string) bool {
-		list, err := a.Tools.ToolsFor(ctx, b.ID)
+		list, err := a.BotTools.ToolsFor(ctx, b.ID)
 		if err != nil {
 			t.Fatal(err)
 		}

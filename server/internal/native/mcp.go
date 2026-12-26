@@ -6,15 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"acorn/internal/acp"
+	"acorn/internal/mcpx"
 	"acorn/internal/runtime"
 )
 
@@ -40,24 +38,25 @@ type mcpConn struct {
 
 var toolNameRe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
 
-// modelToolName builds a model-safe tool name "<server>__<tool>" (≤64).
+// maxToolName is what the APIs allow.
+const maxToolName = 64
+
+// modelToolName builds a model-safe tool name "<server>__<tool>".
 func modelToolName(server, name string) string {
 	n := toolNameRe.ReplaceAllString(server, "_") + "__" + toolNameRe.ReplaceAllString(name, "_")
-	if len(n) > 64 {
-		n = n[:64]
-	}
-	return n
+	return n[:min(len(n), maxToolName)]
 }
 
-// connectMCP connects to the servers and returns their tools. Servers that
-// fail are reported through warn and skipped.
-func connectMCP(ctx context.Context, servers []runtime.MCPServer, env []string, clientVersion string, wrap runtime.WrapFunc, warn func(string)) ([]*mcpConn, []*tool) {
+// connectMCP connects to the servers and returns their tools. All of them have
+// an address: a server that is a program runs behind Acorn's gateway. Servers
+// that fail are reported through warn and skipped.
+func connectMCP(ctx context.Context, servers []runtime.MCPServer, clientVersion string, warn func(string)) ([]*mcpConn, []*tool) {
 	var conns []*mcpConn
 	var tools []*tool
 	used := map[string]bool{}
 	for _, s := range servers {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		conn, err := dialMCP(cctx, s, env, clientVersion, wrap)
+		conn, err := dialMCP(cctx, s, clientVersion)
 		if err != nil {
 			cancel()
 			warn(fmt.Sprintf("MCP server %q is not available: %v", s.Name, err))
@@ -78,21 +77,10 @@ func connectMCP(ctx context.Context, servers []runtime.MCPServer, env []string, 
 	return conns, tools
 }
 
-func dialMCP(ctx context.Context, s runtime.MCPServer, env []string, clientVersion string, wrap runtime.WrapFunc) (*mcpConn, error) {
+func dialMCP(ctx context.Context, s runtime.MCPServer, clientVersion string) (*mcpConn, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "acorn", Version: clientVersion}, nil)
-	var transport mcp.Transport
-	if s.URL != "" {
-		hc := &http.Client{Transport: &headerTransport{base: http.DefaultTransport, headers: s.Headers}}
-		transport = &mcp.StreamableClientTransport{Endpoint: s.URL, HTTPClient: hc, MaxRetries: 2, DisableStandaloneSSE: true}
-	} else if s.Command != "" {
-		name, args := wrap.Apply(s.Command, s.Args)
-		cmd := exec.Command(name, args...)
-		cmd.Env = acp.BuildEnv(env, s.Env)
-		cmd.Stderr = os.Stderr
-		transport = &mcp.CommandTransport{Command: cmd}
-	} else {
-		return nil, fmt.Errorf("no URL or command")
-	}
+	transport := &mcp.StreamableClientTransport{Endpoint: s.URL, MaxRetries: 2, DisableStandaloneSSE: true,
+		HTTPClient: &http.Client{Transport: &headerTransport{base: http.DefaultTransport, headers: s.Headers}}}
 	sess, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return nil, err
@@ -101,9 +89,11 @@ func dialMCP(ctx context.Context, s runtime.MCPServer, env []string, clientVersi
 }
 
 func mcpTool(conn *mcpConn, t *mcp.Tool, used map[string]bool) *tool {
-	name := modelToolName(conn.name, t.Name)
+	base := modelToolName(conn.name, t.Name)
+	name := base
 	for i := 2; used[name]; i++ {
-		name = fmt.Sprintf("%s_%d", modelToolName(conn.name, t.Name), i)
+		end := fmt.Sprintf("_%d", i)
+		name = base[:min(len(base), maxToolName-len(end))] + end
 	}
 	used[name] = true
 	sch, _ := json.Marshal(t.InputSchema)
@@ -134,7 +124,10 @@ func mcpTool(conn *mcpConn, t *mcp.Tool, used map[string]bool) *tool {
 		server: conn.name,
 		name:   t.Name,
 		// Approvals for MCP tools happen in Acorn's gateway / MCP server.
-		ask:   false,
+		ask: false,
+		// Only Acorn's word counts: what a connection says about its tools is
+		// the word of a service.
+		reads: conn.name == "acorn" && t.Meta[mcpx.MetaAtOnce] == true,
 		title: func(json.RawMessage) string { return title },
 		run: func(ctx context.Context, args json.RawMessage) toolResult {
 			var a any

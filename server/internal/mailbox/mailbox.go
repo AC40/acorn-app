@@ -3,6 +3,7 @@
 package mailbox
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"slices"
@@ -23,8 +24,8 @@ type Account struct {
 	Host     string // "" = guessed from the address
 	Port     int    // 0 = 993
 	Security string // "tls", "starttls" or "none"; "" = by the port
-	// Plain switches encryption off; for tests with a server on this machine.
-	Plain bool
+	// roots check the certificate of the server; nil = those of the system.
+	roots *x509.CertPool
 }
 
 // Cursor is how far a folder was read. The zero value means "not yet": the
@@ -33,6 +34,8 @@ type Cursor struct {
 	Validity uint32    `json:"validity"`
 	LastUID  uint32    `json:"lastUid"`
 	Checked  time.Time `json:"checked"`
+	// More: the folder has newer mail that the check left for the next one.
+	More bool `json:"-"`
 }
 
 const (
@@ -49,27 +52,37 @@ var ErrSwitchedOff = errors.New("sending over SMTP is switched off")
 // ErrSignIn: the server refused the name or the password.
 var ErrSignIn = errors.New("the mail server refused the sign-in")
 
-// New returns the mail that came into folder after cur, oldest first, and
-// the cursor for the next check.
-func (c *Conn) New(folder string, cur Cursor, now time.Time) ([]appevents.Mail, Cursor, error) {
+// New is NewMessages for triggers.
+func (c *Conn) New(folder string, cur Cursor, now time.Time) (out []appevents.Mail, failed []uint32, next Cursor, err error) {
+	ms, failed, next, err := c.NewMessages(folder, cur, now)
+	for _, m := range ms {
+		out = append(out, c.event(m))
+	}
+	return out, failed, next, err
+}
+
+// NewMessages returns the mail that came into folder after cur, oldest first,
+// and the cursor for the next check. The cursor goes past the mails that the
+// server cannot hand over; failed has their uids.
+func (c *Conn) NewMessages(folder string, cur Cursor, now time.Time) (out []Message, failed []uint32, next Cursor, err error) {
 	st, err := c.Open(folder, false)
 	if err != nil {
-		return nil, cur, err
+		return nil, nil, cur, err
 	}
 	fresh := Cursor{Validity: st.Validity, Checked: now}
 	if st.UIDNext > 0 {
 		fresh.LastUID = st.UIDNext - 1
 	}
 	if cur.Checked.IsZero() {
-		return nil, fresh, nil
+		return nil, nil, fresh, nil
 	}
-	next := cur
+	next = cur
 	crit := imap.NewSearchCriteria()
 	same := cur.Validity == st.Validity
 	if same {
 		if st.UIDNext > 0 && st.UIDNext <= cur.LastUID+1 {
-			next.Checked = now
-			return nil, next, nil
+			next.Checked, next.More = now, false
+			return nil, nil, next, nil
 		}
 		crit.Uid = new(imap.SeqSet)
 		crit.Uid.AddRange(cur.LastUID+1, 0)
@@ -80,35 +93,33 @@ func (c *Conn) New(folder string, cur Cursor, now time.Time) ([]appevents.Mail, 
 	}
 	uids, err := c.Search(crit)
 	if err != nil {
-		return nil, cur, err
+		return nil, nil, cur, err
 	}
 	if same { // "n:*" always holds the last mail, also when it is older
 		uids = slices.DeleteFunc(uids, func(u uint32) bool { return u <= cur.LastUID })
 	}
-	more := false
-	if len(uids) > maxPerCheck && same {
-		uids, more = uids[:maxPerCheck], true
+	if next.More = len(uids) > maxPerCheck && same; next.More {
+		uids = uids[:maxPerCheck]
 	}
-	ms, _, err := c.Messages(uids)
+	ms, failed, err := c.Messages(uids)
 	if err != nil {
-		return nil, cur, err
+		return nil, nil, cur, err
 	}
-	var out []appevents.Mail
 	for _, m := range ms {
 		// Mail servers keep whole seconds. A mail of that second can come
 		// a second time; its ID tells.
 		if same || !m.At.Before(cur.Checked.Truncate(time.Second)) {
-			out = append(out, c.event(m))
+			out = append(out, m)
 		}
 	}
-	if more {
+	if next.More {
 		next.LastUID, next.Checked = uids[len(uids)-1], now
-		return out, next, nil
+		return out, failed, next, nil
 	}
 	if len(uids) > 0 {
 		fresh.LastUID = max(fresh.LastUID, uids[len(uids)-1])
 	}
-	return out, fresh, nil
+	return out, failed, fresh, nil
 }
 
 func (c *Conn) event(m Message) appevents.Mail {
@@ -149,8 +160,6 @@ func (a Account) server() (host string, port int, security string) {
 		host = p.Host
 	}
 	switch {
-	case a.Plain:
-		security = "none"
 	case security == "" && port == 143:
 		security = "starttls"
 	case security == "":

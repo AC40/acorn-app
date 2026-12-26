@@ -27,7 +27,7 @@ public enum MeetingSheet: Hashable, Identifiable, Sendable {
 extension SidebarItem {
     var isMeeting: Bool {
         switch self {
-        case .meetings, .meeting: true
+        case .library(.meetings), .meeting: true
         default: false
         }
     }
@@ -71,10 +71,10 @@ extension AppModel {
     }
 
     func showMeetings() {
-        selection = .meetings
+        selection = .library(.meetings)
         phoneTab = .library
         #if os(iOS)
-        phoneLibraryPath = NavigationPath([PhoneLibrary.Page.meetings])
+        phoneLibraryPath = NavigationPath([LibraryPage.meetings])
         #endif
     }
 
@@ -97,6 +97,10 @@ extension AppModel {
         if job != nil { Haptics.success() }
         return job != nil
     }
+
+    /// Notes of a call that was found on this Mac. No title: the server takes it
+    /// from the calendar or from what is said, and never replaces one that is given.
+    func takeNotes(of call: DetectedCall) async { _ = await startRecording(.mac, app: call) }
 }
 
 extension View {

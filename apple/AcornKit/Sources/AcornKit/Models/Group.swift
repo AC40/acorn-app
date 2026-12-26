@@ -25,8 +25,22 @@ public struct GroupStatus: Codable, Hashable, Sendable {
     }
 }
 
+/// What a bot and a group have in common in the list of chats.
+public protocol ChatRow {
+    var threadId: String { get }
+    var updatedAt: Date { get }
+    var unreadCount: Int { get set }
+    var lastReadSeq: Int? { get set }
+    var lastItemPreview: String? { get set }
+    var lastActivityAt: Date? { get set }
+}
+
+extension ChatRow {
+    public var sortDate: Date { lastActivityAt ?? updatedAt }
+}
+
 /// A chat of the user with 2 to 10 bots in one thread. The first member leads.
-public struct BotGroup: Codable, Hashable, Identifiable, Sendable {
+public struct BotGroup: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public var id: String
     @Lenient public var name: String
     @Lenient public var memberIds: [String]
@@ -55,8 +69,6 @@ public struct BotGroup: Codable, Hashable, Identifiable, Sendable {
         self.lastItemPreview = lastItemPreview
         self.lastActivityAt = lastActivityAt
     }
-
-    public var sortDate: Date { lastActivityAt ?? updatedAt }
 
     public static let maxNameLength = 80
 
@@ -133,7 +145,7 @@ extension AcornStore {
     public func standIn(for group: BotGroup) -> Bot {
         let lead = bot(group.memberIds.first)
         let count = group.memberIds.count
-        return Bot(id: group.id, handle: group.id, name: group.name, role: "Group of \(count) bots",
+        return Bot(id: group.id, handle: group.id, name: group.name, role: String(localized: "Group of \(count) bots"),
                    avatar: lead?.avatar ?? Avatar(colors: ["#C9A27E", "#8FA98B", "#7E9CC9"], seed: 7), instructions: "",
                    brain: lead?.brain ?? Brain(kind: .unknown), permissions: BotPermissions(), approvalPreset: .balanced,
                    connectionIds: [], secretIds: nil, status: group.status.botStatus, threadId: group.threadId,

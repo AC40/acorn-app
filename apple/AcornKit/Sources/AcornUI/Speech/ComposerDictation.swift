@@ -24,49 +24,34 @@ final class ComposerDictation {
     /// `write` puts a text and a cursor (UTF-16) into the field.
     func start(text: String, cursor: Int?, center: SpeechCenter, store: AcornStore, write: @escaping (String, Int) -> Void) {
         guard !isOn else { return }
-        // Another field may be listening (a task beside the chat).
-        center.dictation.cancel()
         hide?.cancel()
         finished = nil
         problem = nil
         self.write = write
         draft = DictationDraft(text: text, cursor: cursor)
-        let dictation = center.dictation
-        dictation.onText = { [weak self] words in self?.heard(words) }
-        dictation.onEnd = { [weak self, weak dictation] in self?.ended(dictation?.problem) }
         Haptics.tap()
-        Task {
-            await center.dictate(store)
-            // Stopped while it was still getting ready to start.
-            if !isOn, dictation.isActive { dictation.cancel() }
-        }
+        center.dictate(store, onText: { [weak self] in self?.heard($0) }, onEnd: { [weak self] in self?.ended($0) })
     }
 
     /// Stops listening. Returns when the last words are in the field.
     func stop(_ center: SpeechCenter) async {
         guard isOn else { return }
         Haptics.soft()
-        await center.dictation.stop()
-        if isOn { ended(nil) } // it had not started yet
+        await center.stopDictation()
     }
 
     /// Stops and takes the words out again.
     func discard(_ center: SpeechCenter) {
         guard let d = draft else { return undo() }
-        center.dictation.onText = nil
-        center.dictation.onEnd = nil
-        center.dictation.cancel()
-        write?(d.original, d.prefix.utf16.count)
         draft = nil
+        center.cancelDictation()
+        write?(d.original, d.prefix.utf16.count)
         Haptics.soft()
     }
 
     /// The field goes away: the words stay in the draft.
     func leave(_ center: SpeechCenter) {
-        if isOn {
-            center.dictation.cancel()
-            if isOn { ended(nil) }
-        }
+        if isOn { center.cancelDictation() }
         clear()
     }
 
@@ -150,7 +135,7 @@ struct DictationSlot: View {
 extension View {
     /// Starts dictation on its command, and ends it when the field goes away.
     func hostsDictation(_ state: ComposerDictation, chat: String, token: Int, toggle: @escaping () -> Void) -> some View {
-        animation(Motion.gentle(Motion.standard), value: state.showsBar)
+        animation(Motion.standard, value: state.showsBar)
             .animation(Motion.fade, value: state.problem == nil)
             .onChange(of: token) { toggle() }
             .onChange(of: chat) { state.leave(.shared) }
@@ -191,7 +176,7 @@ struct DictationBar: View {
         let phase = center.dictation.phase
         Group {
             switch phase {
-            case .listening: MicrophoneLevel(dictation: center.dictation)
+            case .listening: MicrophoneLevel { center.dictation.level }
             default: ProgressView().controlSize(.small)
             }
         }
@@ -217,10 +202,10 @@ struct DictationBar: View {
 
     private func title(_ phase: Dictation.Phase) -> String {
         switch phase {
-        case .idle: "Getting ready…"
+        case .idle: String(localized: "Getting ready…")
         case .preparing(let step): step
-        case .listening: state.draft?.words.isEmpty == false ? "Listening…" : "Listening. Go ahead."
-        case .finishing: "Writing the last words…"
+        case .listening: state.draft?.words.isEmpty == false ? String(localized: "Listening…") : String(localized: "Listening. Go ahead.")
+        case .finishing: String(localized: "Writing the last words…")
         }
     }
 
@@ -262,12 +247,13 @@ struct DictationBar: View {
 }
 
 /// Five bars that follow the microphone. They move only with the sound.
-private struct MicrophoneLevel: View {
-    var dictation: Dictation
+struct MicrophoneLevel: View {
+    /// Read here, so that only the bars draw again.
+    var read: () -> Double
     private static let shape: [CGFloat] = [0.45, 0.75, 1, 0.7, 0.5]
 
     var body: some View {
-        let level = CGFloat(dictation.level)
+        let level = CGFloat(read())
         HStack(spacing: 2.5) {
             ForEach(Self.shape.indices, id: \.self) { i in
                 Capsule().fill(AcornColor.accent)
@@ -297,7 +283,7 @@ struct DictationLanguage: Identifiable, Hashable {
         return l.language.languageCode.flatMap { Locale.current.localizedString(forLanguageCode: $0.identifier) } ?? name(id)
     }
 
-    static let automatic = DictationLanguage(id: "", name: "Automatic · \(name(""))")
+    static let automatic = DictationLanguage(id: "", name: String(localized: "Automatic · \(name(""))"))
 
     /// The user's own languages, for the menu in the bar.
     static func quick(current: String) -> [DictationLanguage] {
@@ -325,7 +311,7 @@ struct DictateButton: View {
             Image(systemName: isOn ? "mic.fill" : "mic").foregroundStyle(isOn ? AcornColor.accent : AcornColor.inkSecondary)
         }
         .buttonStyle(.acornIcon(size: 30))
-        .help(AppAction.dictate.hint(isOn ? "Stop dictation" : "Dictate"))
+        .help(AppAction.dictate.hint(isOn ? String(localized: "Stop dictation") : String(localized: "Dictate")))
         .accessibilityLabel(isOn ? "Stop dictation" : "Dictate")
         .accessibilityIdentifier("composer.dictate")
         #else

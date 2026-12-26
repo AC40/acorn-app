@@ -45,7 +45,7 @@ func must[T any](v T, err error) func(t *testing.T) T {
 func addDevice(t *testing.T, a *App, name string) (string, string) {
 	t.Helper()
 	tok, hash := auth.NewDeviceToken()
-	d := domain.Device{ID: domain.NewID(), Name: name, Platform: "cli", CreatedAt: domain.Now(), LastSeenAt: domain.Now()}
+	d := domain.Device{ID: domain.NewID(), Name: name, Platform: "cli", CreatedAt: domain.Now(), LastSeenAt: domain.Now(), Rights: domain.RightsAll}
 	if err := a.Store.CreateDevice(context.Background(), d, hash); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +68,7 @@ func call(t *testing.T, url, tok, method, path, body string) (int, []byte) {
 // TestRestoreRoundTrip goes the whole way: a server with data, a backup,
 // changes, a restore over HTTP, the restart, and the checks after it.
 func TestRestoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	data := filepath.Join(t.TempDir(), "data")
 	if err := os.MkdirAll(data, 0o700); err != nil {
@@ -97,7 +98,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := "Hello from before"
-	say := func(text, status string) domain.Item {
+	say := func(text string, status domain.ItemStatus) domain.Item {
 		it := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindUserMessage, Author: domain.Author{Type: domain.AuthorUser},
 			Status: status, Text: &text, Data: json.RawMessage(`{}`)}
 		if err := a.Writer.Create(ctx, &it); err != nil {
@@ -108,16 +109,21 @@ func TestRestoreRoundTrip(t *testing.T) {
 	kept := say(text, domain.ItemDone)
 	queued := say("never sent", domain.ItemQueued)
 	hourly := must(a.Routines.Create(ctx, domain.RoutineInput{BotID: bot.ID, Name: "Hourly", Prompt: "x", Enabled: true,
-		Schedule: domain.Schedule{Type: "cron", Cron: "0 * * * *", Timezone: "UTC"}}, "user"))(t)
-	soon := domain.Now().Add(1500 * time.Millisecond)
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "cron", Cron: "0 * * * *", Timezone: "UTC"}}}}, "user"))(t)
+	soon := domain.Now().Add(time.Hour)
 	once := must(a.Routines.Create(ctx, domain.RoutineInput{BotID: bot.ID, Name: "Once", Prompt: "x", Enabled: true,
-		Schedule: domain.Schedule{Type: "once", At: &soon}}, "user"))(t)
-	// The hourly one was due before the backup's end, as after a long time.
-	ts := must(a.Store.RoutineTriggers(ctx, hourly.ID))(t)
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "once", At: &soon}}}}, "user"))(t)
+	// Both were due before the restore, as after a long time.
 	past := domain.Now().Add(-3 * time.Hour)
-	ts[0].State.NextRunAt = &past
-	if err := a.Store.UpdateTriggerState(ctx, ts[0].ID, false, ts[0].State, domain.Now()); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{hourly.ID, once.ID} {
+		ts := must(a.Store.RoutineTriggers(ctx, id))(t)
+		ts[0].State.NextRunAt = &past
+		if ts[0].Schedule.At != nil {
+			ts[0].Schedule.At = &past
+		}
+		if err := a.Store.SaveRoutineTriggers(ctx, id, ts, domain.Now()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	_, keepTok := addDevice(t, a, "kept")
 	goneID, goneTok := addDevice(t, a, "revoked later")
@@ -145,23 +151,13 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if err := a.Store.DeleteDevice(ctx, goneID); err != nil {
 		t.Fatal(err)
 	}
-	_, lateTok := addDevice(t, a, "added later")
-	time.Sleep(time.Until(soon) + 50*time.Millisecond)
+	lateID, lateTok := addDevice(t, a, "added later")
+	must(a.Store.SetDeviceRights(ctx, lateID, domain.RightsChat))(t)
 
 	ln := must(net.Listen("tcp", "127.0.0.1:0"))(t)
 	url := "http://" + ln.Addr().String()
 	done := make(chan error, 1)
 	go func() { done <- a.Serve(ctx, ln) }()
-	for i := 0; ; i++ {
-		if c, err := net.Dial("tcp", ln.Addr().String()); err == nil {
-			c.Close()
-			break
-		}
-		if i > 100 {
-			t.Fatal("no server")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
 	if st, body := call(t, url, keepTok, "POST", "/api/backups/"+b.ID+"/restore", `{}`); st != 400 || !bytes.Contains(body, []byte("not_confirmed")) {
 		t.Fatalf("no confirmation: %d %s", st, body)
 	}
@@ -193,6 +189,10 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if a.Hub.RestoreID == "" {
 		t.Fatal("hello does not name the restore")
 	}
+	// A limited device does not get its rights back with an old backup.
+	if d := must(a.Store.Device(ctx, lateID))(t); d.Rights != domain.RightsChat {
+		t.Fatalf("rights after the restore: %q", d.Rights)
+	}
 	got := must(a.Store.Bot(ctx, bot.ID))(t)
 	if got.Name != "Ann" || got.Instructions != "Be kind." {
 		t.Fatalf("bot: %+v", got)
@@ -201,7 +201,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]string{}
+	seen := map[string]domain.ItemStatus{}
 	for _, it := range items {
 		seen[it.ID] = it.Status
 		if domain.Deref(it.Text) == "after the backup" {
@@ -250,7 +250,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := filepath.Join(data, backup.Folder, o.LastRestore.SafetyID+backup.FileExt)
-	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: data, File: sp, ID: o.LastRestore.SafetyID, Now: domain.Now()}); err != nil {
+	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: data, File: sp, ID: o.LastRestore.SafetyID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ApplyRestore(ctx, data, nil); err != nil {
@@ -268,6 +268,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 
 // TestRestoreOtherServer moves a backup to an empty data folder elsewhere.
 func TestRestoreOtherServer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	from, to := t.TempDir(), t.TempDir()
 	if err := CreateMasterKey(from); err != nil {
@@ -298,7 +299,7 @@ func TestRestoreOtherServer(t *testing.T) {
 	if !got.Locked {
 		t.Fatal("not locked")
 	}
-	if err := a.Backups.Restore(ctx, got.ID, ""); err == nil {
+	if err := a.Backups.Restore(ctx, got.ID); err == nil {
 		t.Fatal("a locked backup was restored")
 	}
 	var p *backup.Problem
@@ -311,7 +312,7 @@ func TestRestoreOtherServer(t *testing.T) {
 	}
 	file := must(a.Backups.Path(got.ID))(t)
 	a.Close()
-	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: to, File: file, ID: got.ID, Now: domain.Now()}); err != nil {
+	if err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: to, File: file, ID: got.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ApplyRestore(ctx, to, nil); err != nil {
@@ -330,6 +331,7 @@ func TestRestoreOtherServer(t *testing.T) {
 
 // TestRestoreWithoutRoom changes nothing when the disk is full.
 func TestRestoreWithoutRoom(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	data := t.TempDir()
 	if err := CreateMasterKey(data); err != nil {
@@ -339,15 +341,34 @@ func TestRestoreWithoutRoom(t *testing.T) {
 	defer a.Close()
 	b := must(a.Backups.Make(ctx))(t)
 	p := must(a.Backups.Path(b.ID))(t)
+	// Newer than the backup: a restore would take both away.
+	if _, err := a.Bots.Create(ctx, domain.BotInput{Name: domain.Ptr("Ann"), Brain: &domain.Brain{Kind: "acp", AgentID: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	newer := filepath.Join(a.Files.SharedDir(), "new.md")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(newer), 0o755), os.WriteFile(newer, []byte("new"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
 	full := func(string) (backup.Disk, error) {
 		return backup.Disk{Total: 100 << 30, Free: 1 << 20, WarnBelow: 5 << 30, Level: backup.DiskCritical}, nil
 	}
-	err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: data, File: p, ID: b.ID, Now: domain.Now(), Disk: full})
+	err := backup.Prepare(ctx, backup.PrepareOptions{DataDir: data, File: p, ID: b.ID, Disk: full})
 	var pr *backup.Problem
 	if !errors.As(err, &pr) || pr.Code != "disk_low" {
 		t.Fatalf("got %v", err)
 	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if err := ApplyRestore(ctx, data, nil); err != nil {
 		t.Fatal(err)
+	}
+	a = plainApp(t, data)
+	defer a.Close()
+	if bots := must(a.Store.Bots(ctx))(t); len(bots) != 1 || bots[0].Name != "Ann" {
+		t.Errorf("bots %+v", bots)
+	}
+	if got, err := os.ReadFile(newer); err != nil || string(got) != "new" {
+		t.Errorf("file %q %v", got, err)
 	}
 }

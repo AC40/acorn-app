@@ -8,9 +8,9 @@ public struct RecorderStandIn: Codable, Sendable {
     /// Files with the sound of the microphone and of the call. Empty: silence.
     public var me: String?
     public var others: String?
-    /// `granted`, `denied`: for both permissions.
-    public var permission: String?
-    public var soundPermission: String?
+    /// For both permissions; `granted` when it is missing.
+    public var permission: RecorderPermission?
+    public var soundPermission: RecorderPermission?
     /// The microphone's clock is so much too fast, in millionths.
     public var drift: Double?
     /// So many times faster than real time.
@@ -22,12 +22,13 @@ public struct RecorderStandIn: Codable, Sendable {
     /// The files begin again at their end.
     public var loops: Bool?
 
-    public init(me: String? = nil, others: String? = nil, permission: String? = nil, soundPermission: String? = nil, drift: Double? = nil, speed: Double? = nil, silent: Bool? = nil, free: Int64? = nil, loops: Bool? = nil) {
+    public init(me: String? = nil, others: String? = nil, permission: RecorderPermission? = nil, soundPermission: RecorderPermission? = nil, drift: Double? = nil, speed: Double? = nil, silent: Bool? = nil, free: Int64? = nil, loops: Bool? = nil) {
         (self.me, self.others, self.permission, self.soundPermission, self.drift, self.speed, self.silent, self.free, self.loops) = (me, others, permission, soundPermission, drift, speed, silent, free, loops)
     }
 
-    static let fromEnvironment: RecorderStandIn? = ProcessInfo.processInfo.environment["ACORN_RECORDER_STANDIN"].flatMap {
-        (try? Data(contentsOf: URL(filePath: $0))).flatMap { try? JSONDecoder().decode(RecorderStandIn.self, from: $0) }
+    static let fromEnvironment: RecorderStandIn? = ProcessInfo.processInfo.environment["ACORN_RECORDER_STANDIN"].map {
+        // A mistake in the file must not end in a recording of the real microphone.
+        do { return try JSONDecoder().decode(RecorderStandIn.self, from: Data(contentsOf: URL(filePath: $0))) } catch { fatalError("ACORN_RECORDER_STANDIN: \(error)") }
     }
 }
 
@@ -38,6 +39,8 @@ final class StandInHardware: RecordingHardware {
     var speed: Double { config.speed ?? 1 }
     /// The devices that were made, for tests.
     private(set) var sources: [FileSource] = []
+    /// For tests: the sound of the call cannot be opened at the start.
+    var callSoundRefuses: RecorderProblem?
 
     init(_ config: RecorderStandIn) {
         self.config = config
@@ -45,24 +48,20 @@ final class StandInHardware: RecordingHardware {
         clock = HostClock { start + (HostClock.real.now() - start) * speed }
     }
 
-    func microphone(_ id: String?, for sound: CallSound?) -> any SoundSource {
+    func microphone(for sound: CallSound?) -> any SoundSource {
         make(FileSource(file: config.me, clock: clock, speed: config.speed ?? 1, drift: config.drift ?? 0, silent: false, loops: config.loops ?? false))
     }
 
     func callSound(_ sound: CallSound) throws -> any SoundSource {
-        make(FileSource(file: config.others, clock: clock, speed: config.speed ?? 1, drift: 0, silent: config.silent ?? false, loops: config.loops ?? false))
+        let s = make(FileSource(file: config.others, clock: clock, speed: config.speed ?? 1, drift: 0, silent: config.silent ?? false, loops: config.loops ?? false))
+        s.refuses = callSoundRefuses
+        return s
     }
 
     private func make(_ s: FileSource) -> FileSource { sources.append(s); return s }
 
-    func microphonePermission(ask: Bool) async -> RecorderPermission { config.permission == "denied" ? .denied : .granted }
-    func soundPermission(ask: Bool) async -> RecorderPermission {
-        switch config.soundPermission ?? config.permission {
-        case "denied": .denied
-        case "unknown": .unknown
-        default: .granted
-        }
-    }
+    func microphonePermission(ask: Bool) async -> RecorderPermission { config.permission ?? .granted }
+    func soundPermission(ask: Bool) async -> RecorderPermission { config.soundPermission ?? config.permission ?? .granted }
 }
 
 /// Plays a file into the recorder as a device would, silently.
@@ -84,6 +83,7 @@ final class FileSource: SoundSource {
     private(set) var starts = 0
     /// For tests: the next start fails.
     var refuses: RecorderProblem?
+    private(set) var refusals = 0
     /// For tests: the device gives nothing.
     var hangs = false
 
@@ -109,7 +109,7 @@ final class FileSource: SoundSource {
     func restart() throws {
         task?.cancel()
         task = nil
-        if let refuses { throw refuses }
+        if let refuses { refusals += 1; throw refuses }
         guard let sound, !hangs else { return }
         starts += 1
         let now = clock.now()

@@ -32,7 +32,7 @@ public struct ShareExtractor {
         // A file, a picture or a film before its address: a photo also has a
         // file URL that only the other app can open.
         let isWeb = has(.url) && !has(.fileURL)
-        if isWeb, let url = await url(p), url.scheme?.hasPrefix("http") == true || !url.isFileURL {
+        if isWeb, let url = await url(p), !url.isFileURL {
             return out.links.append(.init(url: url, title: title.isEmpty || title == url.absoluteString ? nil : title))
         }
         if let type = types.first(where: { Self.isFile($0) }) {
@@ -51,7 +51,7 @@ public struct ShareExtractor {
         if let type = types.first(where: { $0.conforms(to: .data) }) {
             do { return out.files.append(try await file(p, type: type, name: p.suggestedName)) } catch { return note(error, name: p.suggestedName, &out) }
         }
-        out.problems.append("Acorn can't take “\(p.suggestedName ?? "this item")”.")
+        out.problems.append(String(localized: "Acorn can't take “\(p.suggestedName ?? String(localized: "this item"))”."))
     }
 
     /// Things that are files for the user. Text and links are not.
@@ -71,12 +71,12 @@ public struct ShareExtractor {
         guard !out.texts.contains(text) else { return }
         guard text.utf8.count > ShareContent.longText else { return out.texts.append(text) }
         // A whole book in the message field helps nobody.
-        do { out.files.append(try stage.add(Data(text.utf8), name: "Shared text.txt", mimeType: "text/plain")) } catch { note(error, name: "Shared text", &out) }
+        do { out.files.append(try stage.add(Data(text.utf8), name: String(localized: "Shared text.txt"), mimeType: "text/plain")) } catch { note(error, name: String(localized: "Shared text"), &out) }
     }
 
     private func note(_ error: any Error, name: String?, _ out: inout ShareContent) {
         let e = AcornError.from(error)
-        out.problems.append(e.code.hasPrefix("share_") || e.code == "disk" ? [e.message, e.hint].compactMap { $0 }.joined(separator: " ") : "“\(name ?? "A file")” could not be read.")
+        out.problems.append(e.code.hasPrefix("share_") || e.code == "disk" ? [e.message, e.hint].compactMap { $0 }.joined(separator: " ") : String(localized: "“\(name ?? String(localized: "A file"))” could not be read."))
     }
 
     // MARK: Item providers

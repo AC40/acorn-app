@@ -47,6 +47,18 @@ public struct MailStatus: Codable, Hashable, Sendable {
     public var total: Int?
 }
 
+/// Whether an account may send mail.
+public enum MailSending: String, OpenEnum {
+    case on
+    /// The user gave "reading only".
+    case off
+    /// The user wants to send, but the organization has switched it off.
+    case blocked
+    /// Not known yet: a trigger brought the account.
+    case unknown = ""
+    public static let unknownValue = MailSending.unknown
+}
+
 public struct MailAccount: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     @Lenient public var address: String
@@ -59,19 +71,14 @@ public struct MailAccount: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var auth: MailAuth
     public var imap: MailServer
     public var smtp: MailServer
-    /// "on", "off", "blocked" (switched off by the organization), or empty while it is not known (an account that a trigger brought).
-    @Lenient public var sending: String
+    @Lenient public var sending: MailSending
     @Lenient public var botIds: [String]
     public var provider: String?
     public var status: MailStatus
     @Lenient public var mails: Int
 
     public var title: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? address }
-    /// The user gave "reading only".
-    public var readsOnly: Bool { sending == "off" }
-
-    /// The user wants to send, but the organization has switched it off.
-    public var sendingBlocked: Bool { sending == "blocked" }
+    public var readsOnly: Bool { sending == .off }
     public var needsAdmin: Bool { status.state == .signIn && status.code == MailAccount.adminApproval }
     /// The code of the errors and states that an administrator must solve.
     public static let adminApproval = "admin_approval"
@@ -79,13 +86,13 @@ public struct MailAccount: Codable, Hashable, Identifiable, Sendable {
     /// One line about how it is.
     public var statusLine: String {
         switch status.state {
-        case .connecting: return "Connecting…"
+        case .connecting: return String(localized: "Connecting…")
         case .syncing:
-            guard let total = status.total, total > 0 else { return "Loading mail…" }
-            return "Loading mail… \(min(status.done ?? 0, total).formatted()) of \(total.formatted())"
-        case .ok: return readsOnly ? "Connected, for reading only" : sendingBlocked ? "Connected, but it cannot send" : "Connected"
-        case .signIn: return status.message ?? "Sign in again"
-        case .offline: return status.message ?? "The mail server cannot be reached. Acorn tries again."
+            guard let total = status.total, total > 0 else { return String(localized: "Loading mail…") }
+            return String(localized: "Loading mail… \(min(status.done ?? 0, total).formatted()) of \(total.formatted())")
+        case .ok: return readsOnly ? String(localized: "Connected, for reading only") : sending == .blocked ? String(localized: "Connected, but it cannot send") : String(localized: "Connected")
+        case .signIn: return status.message ?? String(localized: "Sign in again")
+        case .offline: return status.message ?? String(localized: "The mail server cannot be reached. Acorn tries again.")
         }
     }
 }
@@ -143,13 +150,13 @@ public struct MailAccountInput: Codable, Hashable, Sendable {
     public var password: String?
     public var imap: MailServer?
     public var smtp: MailServer?
-    public var sending: String?
+    public var sending: MailSending?
     public var botIds: [String]?
     /// Microsoft only: where this device waits for the answer of the browser.
     public var redirectUri: String?
 
     public init(address: String? = nil, name: String? = nil, fromName: String? = nil, user: String? = nil, password: String? = nil,
-                imap: MailServer? = nil, smtp: MailServer? = nil, sending: String? = nil, botIds: [String]? = nil) {
+                imap: MailServer? = nil, smtp: MailServer? = nil, sending: MailSending? = nil, botIds: [String]? = nil) {
         self.address = address
         self.name = name
         self.fromName = fromName
@@ -216,12 +223,7 @@ extension APIClient {
 }
 
 extension AcornStore {
-    /// Reads the mail accounts. The error says when the server is too old.
-    public func refreshMail() async throws {
-        do { mail = try await api.mail() } catch let e as AcornError where e.status == 404 {
-            throw AcornError(code: "old_server", message: "This server does not know mail accounts yet.", hint: "Update the server to use them.", status: 404)
-        }
-    }
+    public func refreshMail() async throws { mail = try await api.mail() }
 
     func take(_ o: MailOverview) {
         let changed = Set(o.accounts.map(\.id)) != Set(mail?.accounts.map(\.id) ?? [])
@@ -264,7 +266,9 @@ extension AcornStore {
 
     /// Lets a bot use an account, or takes it away.
     public func setMailAccount(_ id: String, bot: String, on: Bool) async throws {
-        guard let a = mail?.account(id) else { return }
+        guard let a = mail?.account(id) else {
+            throw AcornError(code: "not_found", message: String(localized: "Acorn doesn't have this mail account."), hint: String(localized: "Open the mail accounts again."))
+        }
         let ids = a.botIds.filter { $0 != bot } + (on ? [bot] : [])
         try await updateMailAccount(id, MailAccountInput(botIds: ids))
     }
@@ -273,8 +277,8 @@ extension AcornStore {
 extension ToolTitle {
     /// The tools for the mail accounts, in the words people use.
     static let mailTools: [String: String] = [
-        "mailbox_accounts": "Look at your mail accounts", "mailbox_search": "Search your mail", "mailbox_read": "Read a mail",
-        "mailbox_attachment": "Open an attachment", "mailbox_draft": "Save a draft", "mailbox_send": "Send a mail",
-        "mailbox_reply": "Reply to a mail", "mailbox_move": "Move mail", "mailbox_mark": "Mark mail",
+        "mailbox_accounts": String(localized: "Look at your mail accounts"), "mailbox_search": String(localized: "Search your mail"), "mailbox_read": String(localized: "Read a mail"),
+        "mailbox_attachment": String(localized: "Open an attachment"), "mailbox_draft": String(localized: "Save a draft"), "mailbox_send": String(localized: "Send a mail"),
+        "mailbox_reply": String(localized: "Reply to a mail"), "mailbox_move": String(localized: "Move mail"), "mailbox_mark": String(localized: "Mark mail"),
     ]
 }

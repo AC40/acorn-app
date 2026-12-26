@@ -42,16 +42,16 @@ struct TaskViewTests {
         app.selection = .bot("bot_scout")
         #expect(app.openTask == nil && !app.showsSidePanel)
         // From the list of tasks it opens beside the list.
-        app.selection = .tasks
+        app.selection = .library(.tasks)
         app.open(task: t)
-        #expect(app.selection == .tasks && app.openTask == "t1")
+        #expect(app.selection == .library(.tasks) && app.openTask == "t1")
         #else
-        #expect(app.phonePath == ["bot_pip", "t1"] && app.phoneTab == .bots)
+        #expect(app.phonePath == [.chat("bot_pip"), .task("t1")] && app.phoneTab == .bots)
         app.open(task: t)
-        #expect(app.phonePath == ["bot_pip", "t1"])
+        #expect(app.phonePath == [.chat("bot_pip"), .task("t1")])
         // A change of the bot list does not close it.
         app.botsChanged(from: ["bot_pip"], to: ["bot_pip"])
-        #expect(app.phonePath == ["bot_pip", "t1"])
+        #expect(app.phonePath == [.chat("bot_pip"), .task("t1")])
         #endif
     }
 

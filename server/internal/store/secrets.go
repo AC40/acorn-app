@@ -3,43 +3,18 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"slices"
 	"time"
 
 	"acorn/internal/domain"
 )
 
-// ErrNoSealer is returned when a value must be sealed but no sealer is set.
-var ErrNoSealer = errors.New("store: no sealer configured")
-
 const secretCols = `id, name, label, description, bot_ids, value_hint, created_at, updated_at, last_used_at, use_count`
 
-func scanSecret(sc interface{ Scan(...any) error }) (domain.Secret, error) {
-	var x domain.Secret
-	var bots sql.NullString
-	var created, updated int64
-	var used sql.NullInt64
-	if err := sc.Scan(&x.ID, &x.Name, &x.Label, &x.Description, &bots, &x.ValueHint, &created, &updated, &used, &x.UseCount); err != nil {
-		return x, notFound(err)
-	}
-	x.BotIDs = idsFromNull(bots)
-	x.CreatedAt, x.UpdatedAt = fromMs(created), fromMs(updated)
-	x.LastUsedAt = fromNullMs(used)
-	return x, nil
-}
-
-func (s *Store) seal(v []byte) ([]byte, error) {
-	if s.sealer == nil {
-		return nil, ErrNoSealer
-	}
-	return s.sealer.Seal(v)
-}
-
-func (s *Store) open(v []byte) ([]byte, error) {
-	if s.sealer == nil {
-		return nil, ErrNoSealer
-	}
-	return s.sealer.Open(v)
+func scanSecret(row scanner) (x domain.Secret, err error) {
+	err = row.Scan(&x.ID, &x.Name, &x.Label, &x.Description, asJSON(&x.BotIDs), &x.ValueHint, asTime(&x.CreatedAt), asTime(&x.UpdatedAt),
+		asOptionalTime(&x.LastUsedAt), &x.UseCount)
+	return x, rowErr("secret", x.ID, err)
 }
 
 // ValueHint helps the user tell which value is stored: the last two
@@ -53,27 +28,41 @@ func ValueHint(v string) string {
 	return "••••" + string(r[len(r)-2:])
 }
 
-// CreateSecret seals value and stores the secret.
-func (s *Store) CreateSecret(ctx context.Context, x domain.Secret, value string) error {
+// CreateSecret seals value and stores the secret. The bots it names have it on
+// their own lists then, too; also names bots that get it there although the
+// secret is open to all.
+func (s *Store) CreateSecret(ctx context.Context, x domain.Secret, value string, also ...string) error {
 	sealed, err := s.seal([]byte(value))
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO secrets (id, name, label, description, bot_ids, sealed, value_hint, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, x.ID, x.Name, x.Label, x.Description, nullableIDs(x.BotIDs), sealed,
-		ValueHint(value), ms(x.CreatedAt), ms(x.UpdatedAt))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO secrets (id, name, label, description, bot_ids, sealed, value_hint, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, x.ID, x.Name, x.Label, x.Description, jsonOrNull(x.BotIDs), sealed,
+			ValueHint(value), ms(x.CreatedAt), ms(x.UpdatedAt)); err != nil {
+			return err
+		}
+		return listSecret(ctx, tx, x.ID, slices.Concat(x.BotIDs, also))
+	})
+	return conflict(err)
 }
 
-// UpdateSecret writes metadata, and the value when value is not nil.
+// UpdateSecret writes metadata, and the value when value is not nil. When the
+// secret gets another list of bots, the bots' own lists follow it.
 func (s *Store) UpdateSecret(ctx context.Context, x domain.Secret, value *string) error {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := checkAffected(tx.ExecContext(ctx, `UPDATE secrets SET name = ?, label = ?, description = ?, bot_ids = ?, updated_at = ? WHERE id = ?`,
-			x.Name, x.Label, x.Description, nullableIDs(x.BotIDs), ms(x.UpdatedAt), x.ID)); err != nil {
+		old, err := scanSecret(tx.QueryRowContext(ctx, `SELECT `+secretCols+` FROM secrets WHERE id = ?`, x.ID))
+		if err != nil {
 			return err
+		}
+		if err := checkAffected(tx.ExecContext(ctx, `UPDATE secrets SET name = ?, label = ?, description = ?, bot_ids = ?, updated_at = ? WHERE id = ?`,
+			x.Name, x.Label, x.Description, jsonOrNull(x.BotIDs), ms(x.UpdatedAt), x.ID)); err != nil {
+			return err
+		}
+		if x.BotIDs != nil && (old.BotIDs == nil || !slices.Equal(old.BotIDs, x.BotIDs)) {
+			if err := listSecret(ctx, tx, x.ID, x.BotIDs); err != nil {
+				return err
+			}
 		}
 		if value == nil {
 			return nil
@@ -85,10 +74,7 @@ func (s *Store) UpdateSecret(ctx context.Context, x domain.Secret, value *string
 		_, err = tx.ExecContext(ctx, `UPDATE secrets SET sealed = ?, value_hint = ? WHERE id = ?`, sealed, ValueHint(*value), x.ID)
 		return err
 	})
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	return conflict(err)
 }
 
 // Secret returns one secret by id or name.
@@ -98,20 +84,7 @@ func (s *Store) Secret(ctx context.Context, idOrName string) (domain.Secret, err
 
 // Secrets lists all secrets by name.
 func (s *Store) Secrets(ctx context.Context) ([]domain.Secret, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+secretCols+` FROM secrets ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Secret{}
-	for rows.Next() {
-		x, err := scanSecret(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, x)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanSecret, `SELECT `+secretCols+` FROM secrets ORDER BY name`)
 }
 
 // DeleteSecret removes a secret.
@@ -139,12 +112,9 @@ func (s *Store) SealedSecret(ctx context.Context, id string) (SealedSecret, erro
 // PutBackSecret stores a deleted secret again as it was.
 func (s *Store) PutBackSecret(ctx context.Context, x SealedSecret) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO secrets (id, name, label, description, bot_ids, sealed, value_hint, created_at, updated_at, last_used_at, use_count)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, x.ID, x.Name, x.Label, x.Description, nullableIDs(x.BotIDs), x.sealed,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, x.ID, x.Name, x.Label, x.Description, jsonOrNull(x.BotIDs), x.sealed,
 		x.ValueHint, ms(x.CreatedAt), ms(x.UpdatedAt), msPtr(x.LastUsedAt), x.UseCount)
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	return conflict(err)
 }
 
 // SecretValue opens the value of a secret (by id or name) and counts the use

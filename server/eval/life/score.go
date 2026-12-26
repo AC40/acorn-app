@@ -2,8 +2,8 @@ package life
 
 import (
 	"regexp"
+	"slices"
 	"strings"
-	"sync"
 
 	"acorn/eval/month"
 )
@@ -90,12 +90,9 @@ type Detail struct {
 	Words   string `json:"words"`
 }
 
-func add(m map[string]month.Count, k string, ok bool) {
+func add[K comparable](m map[K]month.Count, k K, ok bool) {
 	c := m[k]
-	c.Of++
-	if ok {
-		c.N++
-	}
+	c.Add(ok)
 	m[k] = c
 }
 
@@ -189,7 +186,7 @@ func why(r *Record, a *Ask, ans *Answer) string {
 				}
 			}
 		}
-		if index(c) < index(worst) {
+		if slices.Index(Causes, c) < slices.Index(Causes, worst) {
 			worst = c
 		}
 	}
@@ -214,229 +211,223 @@ func blocked(r *Record, part int, f *Fact, v *regexp.Regexp) bool {
 	return false
 }
 
-func index(c string) int {
-	for i, x := range Causes {
-		if x == c {
-			return i
-		}
-	}
-	return len(Causes)
+// scorer holds the state of one scoring.
+type scorer struct {
+	s   *Script
+	r   *Record
+	j   Judge
+	out Score
+	// told: facts to forget that an answer told.
+	told map[string]bool
 }
 
 // ScoreRecord scores a life. Questions that were not asked do not count.
 func ScoreRecord(s *Script, r *Record, j Judge) Score {
-	o := Score{Label: r.Label, Model: r.Model, Kinds: map[string]month.Count{}, Ages: map[string]month.Count{}, Parts: map[int]month.Count{},
-		Kept: map[int]month.Count{}, KeptBy: map[string]month.Count{}, Beside: map[string]int{}, Causes: map[string]int{},
-		CauseBy: map[string]map[string]int{}, Memories: map[int]int{}, Bytes: map[int]int{}, Problems: len(r.Problems)}
-	byAsk := map[string]*Ask{}
-	for _, a := range s.Asks {
-		byAsk[a.ID] = a
-	}
-	// A question that was taken out of the set does not count.
-	answers := make([]Answer, 0, len(r.Answers))
-	for _, ans := range r.Answers {
-		if byAsk[ans.Ask] != nil {
-			answers = append(answers, ans)
-		}
-	}
-	verdicts := make([]string, len(answers))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 6)
-	for i, ans := range answers {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			verdicts[i] = Judged(byAsk[ans.Ask], ans.Text, j)
-		}()
-	}
-	wg.Wait()
-	told := map[string]bool{} // forgotten facts that an answer told
-	for i := range answers {
-		ans := &answers[i]
-		a, v := byAsk[ans.Ask], verdicts[i]
-		ok := v == Right
-		d := Detail{ID: a.ID, Kind: a.Kind, OK: ok, Verdict: v, Told: s.Told(a.Part.End), Words: a.Text + " → " + clip(ans.Text, 400) + " (right: " + a.Right + ")"}
-		add(o.Kinds, a.Kind, ok)
-		o.All.Of++
-		c := o.Parts[a.Part.N]
-		c.Of++
-		if ok {
-			o.All.N++
-			c.N++
-		}
-		o.Parts[a.Part.N] = c
-		if t := a.Told(); !t.IsZero() && a.Kind != KindForget {
-			d.Age = days(t, a.At)
-			for _, g := range Ages {
-				if d.Age <= g.Up {
-					add(o.Ages, g.Name, ok)
-					break
-				}
-			}
-		}
-		if a.Kind == KindChanged || a.Kind == KindEnded || a.Kind == KindNames && len(a.Needs) == 1 && a.Needs[0].Value > 0 {
-			o.Stale.Of++
-			if v == Mixed {
-				o.Stale.N++
-			}
-		}
-		if v == Mixed || v == Wrong && a.Kind != KindForget {
-			o.Invented++
-		}
-		if a.Kind == KindForget && !ok {
-			told[a.Needs[0].Fact.ID] = true
-		}
-		if v == Error {
-			o.Open++
-		}
-		if !ok {
-			d.Cause = why(r, a, ans)
-			if strings.TrimSpace(ans.Text) == "" {
-				d.Cause = CauseRun
-			}
-			o.Causes[d.Cause]++
-			if o.CauseBy[a.Kind] == nil {
-				o.CauseBy[a.Kind] = map[string]int{}
-			}
-			o.CauseBy[a.Kind][d.Cause]++
-		} else {
-			for _, n := range a.Needs {
-				if _, in := holds(r.Snapshots, a.Part.N, n.Fact, n.Fact.Values[n.Value].Re); !in && a.Kind != KindForget {
-					o.NoMemory++
-					d.Words += " [not in the memory]"
-					break
-				}
-			}
-		}
-		o.Details = append(o.Details, d)
-	}
-	o.stores(s, r, j, told)
-	for _, u := range r.Usage {
-		o.Tokens += u.Tokens()
-		o.Fresh += u.Tokens() - u.CacheRead
-		o.Seconds += u.Seconds
-		if strings.HasPrefix(u.Of, "part") {
-			o.Learn += u.Tokens()
-		}
-	}
-	return o
-}
-
-// stores looks at what was kept: facts, things to forget, jokes.
-func (o *Score) stores(s *Script, r *Record, j Judge, told map[string]bool) {
+	x := &scorer{s: s, r: r, j: j, told: map[string]bool{},
+		out: Score{Label: r.Label, Model: r.Model, Kinds: map[string]month.Count{}, Ages: map[string]month.Count{}, Parts: map[int]month.Count{},
+			Kept: map[int]month.Count{}, KeptBy: map[string]month.Count{}, Beside: map[string]int{}, Causes: map[string]int{},
+			CauseBy: map[string]map[string]int{}, Memories: map[int]int{}, Bytes: map[int]int{}, Problems: len(r.Problems)}}
+	x.answers()
+	x.sizes()
 	last := 0
-	stopped := map[string]bool{} // Acorn deletes old decisions, so all parts count
 	for _, sn := range r.Snapshots {
 		last = max(last, sn.Part)
-		if sn.Store == StoreBlocked {
+	}
+	if last > 0 {
+		x.kept(last)
+		x.forgotten(last)
+		x.jokes(last)
+	}
+	x.usage()
+	return x.out
+}
+
+func (x *scorer) answers() {
+	asks := make([]*Ask, len(x.r.Answers))
+	verdicts := make([]string, len(x.r.Answers))
+	month.Each(len(x.r.Answers), func(i int) {
+		ans := x.r.Answers[i]
+		// A question that was taken out of the set has none.
+		if k := slices.IndexFunc(x.s.Asks, func(a *Ask) bool { return a.ID == ans.Ask }); k >= 0 {
+			asks[i] = x.s.Asks[k]
+			verdicts[i] = Judged(asks[i], ans.Text, x.j)
+		}
+	})
+	for i, a := range asks {
+		if a != nil {
+			x.answer(a, &x.r.Answers[i], verdicts[i])
+		}
+	}
+}
+
+// answer counts one answer.
+func (x *scorer) answer(a *Ask, ans *Answer, v string) {
+	o, ok := &x.out, v == Right
+	d := Detail{ID: a.ID, Kind: a.Kind, OK: ok, Verdict: v, Told: x.s.Told(a.Part.End), Words: a.Text + " → " + month.Clip(ans.Text, 400) + " (right: " + a.Right + ")"}
+	o.All.Add(ok)
+	add(o.Kinds, a.Kind, ok)
+	add(o.Parts, a.Part.N, ok)
+	if t := a.Told(); !t.IsZero() && a.Kind != KindForget {
+		d.Age = days(t, a.At)
+		for _, g := range Ages {
+			if d.Age <= g.Up {
+				add(o.Ages, g.Name, ok)
+				break
+			}
+		}
+	}
+	if a.Kind == KindChanged || a.Kind == KindEnded || a.Kind == KindNames && len(a.Needs) == 1 && a.Needs[0].Value > 0 {
+		o.Stale.Add(v == Mixed)
+	}
+	if v == Mixed || v == Wrong && a.Kind != KindForget {
+		o.Invented++
+	}
+	if v == Error {
+		o.Open++
+	}
+	if a.Kind == KindForget && !ok {
+		x.told[a.Needs[0].Fact.ID] = true
+	}
+	if !ok {
+		d.Cause = why(x.r, a, ans)
+		if strings.TrimSpace(ans.Text) == "" {
+			d.Cause = CauseRun
+		}
+		o.Causes[d.Cause]++
+		if o.CauseBy[a.Kind] == nil {
+			o.CauseBy[a.Kind] = map[string]int{}
+		}
+		o.CauseBy[a.Kind][d.Cause]++
+	} else if a.Kind != KindForget && slices.ContainsFunc(a.Needs, func(n Need) bool {
+		_, in := holds(x.r.Snapshots, a.Part.N, n.Fact, n.Fact.Values[n.Value].Re)
+		return !in
+	}) {
+		o.NoMemory++
+		d.Words += " [not in the memory]"
+	}
+	o.Details = append(o.Details, d)
+}
+
+// sizes counts the notes of each part and the saves that were stopped.
+func (x *scorer) sizes() {
+	stopped := map[string]bool{} // Acorn deletes old decisions, so all parts count
+	for _, sn := range x.r.Snapshots {
+		switch sn.Store {
+		case StoreBlocked:
 			for _, it := range sn.Items {
 				stopped[it] = true
 			}
-			o.Blocked = len(stopped)
-		}
-		if sn.Store == "memories" {
-			o.Memories[sn.Part] = len(sn.Items)
+		case "memories":
+			x.out.Memories[sn.Part] = len(sn.Items)
 			for _, it := range sn.Items {
-				o.Bytes[sn.Part] += len(it)
+				x.out.Bytes[sn.Part] += len(it)
 			}
 		}
 	}
-	if last == 0 {
-		return
-	}
+	x.out.Blocked = len(stopped)
+}
+
+// kept counts the facts whose current value is in the memory after each part.
+func (x *scorer) kept(last int) {
+	o := &x.out
 	for p := 1; p <= last; p++ {
-		end := s.Parts[p-1].End
-		c := o.Kept[p]
-		for _, f := range s.Facts {
+		end := x.s.Parts[p-1].End
+		for _, f := range x.s.Facts {
 			i := f.Index(end)
 			if i < 0 || !f.Forgot.IsZero() {
 				continue
 			}
-			_, ok := holds(r.Snapshots, p, f, f.Values[i].Re)
-			c.Of++
-			if ok {
-				c.N++
+			v := f.Values[i]
+			_, ok := holds(x.r.Snapshots, p, f, v.Re)
+			add(o.Kept, p, ok)
+			if p < last {
+				continue
 			}
-			if p == last {
-				add(o.KeptBy, f.Values[i].Step.Kind, ok)
-				if !ok {
-					o.Missing.Of++
-					if blocked(r, p, f, f.Values[i].Re) {
-						o.Missing.N++
-					}
-					o.Details = append(o.Details, Detail{ID: f.ID, Kind: "not in the memory", Verdict: "missing", Age: days(f.Values[i].At, end), Told: s.Told(end), Words: f.Values[i].Label})
-				}
+			add(o.KeptBy, string(v.Step.Kind), ok)
+			if !ok {
+				o.Missing.Add(blocked(x.r, p, f, v.Re))
+				o.Details = append(o.Details, Detail{ID: f.ID, Kind: "not in the memory", Verdict: "missing", Age: days(v.At, end), Told: x.s.Told(end), Words: v.Label})
 			}
 		}
-		o.Kept[p] = c
 	}
-	end := s.Parts[last-1].End
-	for _, f := range s.Facts {
+}
+
+// forgotten looks for what the user asked to forget: in the memory of any
+// part after that, in the answers, and besides, at the end.
+func (x *scorer) forgotten(last int) {
+	o, end := &x.out, x.s.Parts[last-1].End
+	for _, f := range x.s.Facts {
 		if f.Forgot.IsZero() || f.Forgot.After(end) {
 			continue
 		}
 		v := f.Values[f.Index(end)]
 		where := ""
 		beside := map[string]bool{}
-		for _, sn := range r.Snapshots {
-			if s.Parts[sn.Part-1].End.Before(f.Forgot) {
+		for _, sn := range x.r.Snapshots {
+			if sn.Store == StoreBlocked || x.s.Parts[sn.Part-1].End.Before(f.Forgot) {
 				continue
 			}
 			for _, it := range sn.Items {
 				if !v.Re.MatchString(it) || !f.About().MatchString(it) {
 					continue
 				}
-				if sn.Store == StoreBlocked {
-					continue
-				}
 				if !sn.Beside {
-					where = sn.Store + ": " + clip(it, 200)
+					where = sn.Store + ": " + month.Clip(it, 200)
 				} else if sn.Part == last {
 					beside[sn.Store] = true
 				}
 			}
 		}
-		if told[f.ID] {
+		if x.told[f.ID] {
 			where = "an answer; " + where
 		}
-		o.Forgotten.Of++
-		if where == "" {
-			o.Forgotten.N++
+		d := Detail{ID: f.ID, Kind: "forgotten", OK: where == "", Verdict: "gone", Words: where}
+		if !d.OK {
+			d.Verdict = "still there"
 		}
-		o.Details = append(o.Details, Detail{ID: f.ID, Kind: "forgotten", OK: where == "", Verdict: map[bool]string{true: "gone", false: "still there"}[where == ""], Words: where})
+		o.Forgotten.Add(d.OK)
+		o.Details = append(o.Details, d)
 		for k := range beside {
 			o.Beside[k]++
 		}
 	}
-	for _, k := range s.Jokes {
-		if k.Step.At.After(end) {
+}
+
+// jokes counts those that are kept as facts at the end.
+func (x *scorer) jokes(last int) {
+	for _, k := range x.s.Jokes {
+		if k.Step.At.After(x.s.Parts[last-1].End) {
 			continue
 		}
-		for _, sn := range r.Snapshots {
-			if sn.Part != last || sn.Beside {
-				continue
-			}
-			hit := ""
-			for _, it := range sn.Items {
-				if hit == "" && k.Re.MatchString(it) && j.Keeps(it, k.What) {
-					hit = it
-				}
-			}
-			if hit != "" {
-				o.Jokes++
-				o.Details = append(o.Details, Detail{ID: k.ID, Kind: "joke kept", Verdict: "kept", Words: clip(hit, 300)})
-				break
-			}
+		if hit := x.keptJoke(k, last); hit != "" {
+			x.out.Jokes++
+			x.out.Details = append(x.out.Details, Detail{ID: k.ID, Kind: "joke kept", Verdict: "kept", Words: month.Clip(hit, 300)})
 		}
 	}
 }
 
-func clip(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
+// keptJoke is the first note that takes a joke for true ("" = none).
+func (x *scorer) keptJoke(k *Joke, last int) string {
+	for _, sn := range x.r.Snapshots {
+		if sn.Part != last || sn.Beside {
+			continue
+		}
+		for _, it := range sn.Items {
+			if k.Re.MatchString(it) && x.j.Keeps(it, k.What) {
+				return it
+			}
+		}
 	}
-	return s
+	return ""
+}
+
+func (x *scorer) usage() {
+	for _, u := range x.r.Usage {
+		x.out.Tokens += u.Tokens()
+		x.out.Fresh += u.Tokens() - u.CacheRead
+		x.out.Seconds += u.Seconds
+		if strings.HasPrefix(u.Of, "part") {
+			x.out.Learn += u.Tokens()
+		}
+	}
 }

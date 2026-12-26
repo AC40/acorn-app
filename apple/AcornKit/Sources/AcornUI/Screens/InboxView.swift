@@ -10,7 +10,12 @@ public struct InboxView: View {
     @State private var replies: [String: String] = [:]
     @State private var shownStacks = Self.pageSize
 
+    /// How many notes are built. The first frame has those that can be on
+    /// screen; the others follow, twice as many with each step.
+    @State private var built = Self.firstBuilt
+
     private static let pageSize = 40
+    private static let firstBuilt = 8
 
     public init() {}
 
@@ -18,16 +23,17 @@ public struct InboxView: View {
         let approvals = store.pendingApprovals
         let digest = InboxDigest(store.inboxNotes)
         let isEmpty = approvals.isEmpty && store.inboxNotes.isEmpty
+        let wanted = digest.new.count + min(shownStacks, digest.earlier.reduce(0) { $0 + $1.stacks.count })
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
                 if !isEmpty || PageMetrics.showsDisplayTitle { header(waiting: approvals.count, new: store.unreadNotifications, isEmpty: isEmpty) }
                 if isEmpty, app.system?.waiting.isEmpty != false {
                     if store.hasLoaded, store.bots.isEmpty {
-                        FirstBotState(symbol: "tray", message: "When a bot needs your OK, or a routine has news, it shows up here.")
+                        FirstBotState(symbol: "tray", message: String(localized: "When a bot needs your OK, or a routine has news, it shows up here."))
                             .frame(minHeight: 420)
                     } else if store.hasLoaded {
-                        EmptyStateView(avatar: Avatar(colors: ["#8BC98A", "#3F8F6B", "#D8EFA0"], seed: 42, shape: "cat"), title: "All caught up",
-                                       message: "When a bot needs your OK, or a routine has news, it shows up here.")
+                        EmptyStateView(avatar: Avatar(colors: ["#8BC98A", "#3F8F6B", "#D8EFA0"], seed: 42, shape: "cat"), title: String(localized: "All caught up"),
+                                       message: String(localized: "When a bot needs your OK, or a routine has news, it shows up here."))
                             .frame(minHeight: 420)
                     } else {
                         SkeletonRows(count: 4)
@@ -35,19 +41,25 @@ public struct InboxView: View {
                 }
                 if !approvals.isEmpty { needsYou(approvals) }
                 WaitingShares()
-                if !digest.new.isEmpty { newNotes(digest.new) }
-                if !digest.earlier.isEmpty { earlierNotes(digest.earlier) }
-                SnoozedNotes(replies: $replies)
+                if !digest.new.isEmpty { newNotes(Array(digest.new.prefix(built))) }
+                if !digest.earlier.isEmpty, built > digest.new.count { earlierNotes(digest.earlier, limit: built - digest.new.count) }
+                if built >= wanted { SnoozedNotes(replies: $replies) }
             }
-            .animation(Motion.gentle(Motion.standard), value: approvals.map(\.id))
-            .animation(Motion.gentle(Motion.standard), value: digest.new.map(\.id))
+            .animation(Motion.standard, value: approvals.map(\.id))
+            .animation(Motion.standard, value: digest.new.map(\.id))
             .padding(.horizontal, PageMetrics.horizontal)
             .padding(.vertical, PageMetrics.vertical)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
+        .task(id: wanted) {
+            while built < wanted, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16))
+                built *= 2
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .refreshable {
             await store.refreshApprovals()
             await store.refreshNotifications()
@@ -59,15 +71,15 @@ public struct InboxView: View {
     // MARK: Sections
 
     private func header(waiting: Int, new: Int, isEmpty: Bool) -> some View {
-        PageHeader("Inbox", isEmpty ? nil : Self.summary(waiting: waiting, new: new))
+        PageHeader(String(localized: "Inbox"), isEmpty ? nil : Self.summary(waiting: waiting, new: new))
     }
 
     /// The state of the inbox in one line.
     static func summary(waiting: Int, new: Int) -> String {
-        let requests = waiting == 1 ? "1 request needs you" : "\(waiting) requests need you"
-        let notes = new == 1 ? "1 new note" : "\(new) new notes"
+        let requests = waiting == 1 ? String(localized: "1 request needs you") : String(localized: "\(waiting) requests need you")
+        let notes = new == 1 ? String(localized: "1 new note") : String(localized: "\(new) new notes")
         switch (waiting, new) {
-        case (0, 0): return "You are all caught up."
+        case (0, 0): return String(localized: "You are all caught up.")
         case (_, 0): return requests
         case (0, _): return notes
         default: return "\(requests) · \(notes)"
@@ -76,30 +88,31 @@ public struct InboxView: View {
 
     private func needsYou(_ approvals: [ApprovalRequest]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Needs you")
+            sectionTitle(String(localized: "Needs you"))
             ApprovalList(approvals: approvals, showsBot: true) { app.open(approval: $0) }
         }
+        .approvalKeys(for: approvals)
     }
 
     private func newNotes(_ stacks: [InboxStack]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionTitle("New")
+                sectionTitle(String(localized: "New"))
                 Spacer()
                 Button("Mark All Read") { Task { await store.markNotificationsRead() } }
                     .buttonStyle(.acornSecondary(small: true))
             }
             ForEach(stacks) { stack in
                 NoteCard(stack: stack, isNew: true, replies: $replies)
-                    .acornSurface()
+                    .acornGroup()
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
         }
     }
 
-    @ViewBuilder private func earlierNotes(_ days: [InboxDay]) -> some View {
+    @ViewBuilder private func earlierNotes(_ days: [InboxDay], limit: Int) -> some View {
         let total = days.reduce(0) { $0 + $1.stacks.count }
-        ForEach(Self.firstStacks(shownStacks, of: days)) { day in
+        ForEach(Self.firstStacks(min(limit, shownStacks), of: days)) { day in
             VStack(alignment: .leading, spacing: 8) {
                 sectionTitle(day.date.dayName)
                 VStack(spacing: 0) {
@@ -108,10 +121,10 @@ public struct InboxView: View {
                         NoteCard(stack: stack, isNew: false, replies: $replies)
                     }
                 }
-                .acornSurface()
+                .acornGroup()
             }
         }
-        if total > shownStacks {
+        if total > shownStacks, limit >= shownStacks {
             Button("Show Older") { shownStacks += Self.pageSize }
                 .buttonStyle(.acornSecondary(small: true))
                 .frame(maxWidth: .infinity)
@@ -131,7 +144,7 @@ public struct InboxView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title).acornSectionLabel().accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, Space.xs)
+            .padding(.horizontal, PageMetrics.labelInset)
     }
 }
 
@@ -174,9 +187,9 @@ struct NoteCard: View {
     /// A note of the server itself (its disk, its backups), not of a bot.
     private var isFromServer: Bool { (note.botId ?? "").isEmpty }
 
-    /// The page that a note of the server names ("Settings › Connections").
+    /// The page that a note of the server names ("Settings › Connections"). The server writes English.
     private var settingsPage: SettingsSection {
-        SettingsSection.allCases.first { note.body.contains("Settings › \($0.title)") } ?? .backup
+        SettingsSection.allCases.first { note.body.contains("Settings › \($0.name.key)") } ?? .backup
     }
 
     /// The server titles the note of a failed run "<routine> failed".
@@ -189,8 +202,9 @@ struct NoteCard: View {
             header
             if isOpen {
                 details
-                    .padding(.leading, Self.textInset)
-                    .padding(.trailing, Self.padding + 4)
+                    .padding(.leading, Self.textInset - Self.padding)
+                    .padding(.trailing, 4)
+                    .groupRow(vertical: 0)
                     .padding(.bottom, 14)
                     .transition(.reveal)
             }
@@ -228,7 +242,7 @@ struct NoteCard: View {
                     subtitle
                 }
             }
-            .padding(Self.padding)
+            .groupRow(vertical: Self.padding)
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)
@@ -265,14 +279,14 @@ struct NoteCard: View {
         .opacity(hovering && !isOpen && bot != nil ? 0 : 1)
     }
 
-    private var botName: String { bot?.name ?? (isFromServer ? "Acorn" : "Deleted bot") }
+    private var botName: String { bot?.name ?? (isFromServer ? "Acorn" : String(localized: "Deleted bot")) }
 
     @ViewBuilder private var subtitle: some View {
         if isOpen {
             Text(botName).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
         } else {
             // As much as two lines can show; VoiceOver reads no more either.
-            let start = String((replies[note.id].map { "You: \($0)" } ?? PlainText.fromMarkdown(note.body)).prefix(180))
+            let start = String((replies[note.id].map { String(localized: "You: \($0)") } ?? PlainText.fromMarkdown(note.body)).prefix(180))
             (Text(botName).foregroundStyle(AcornColor.ink) + Text(start.isEmpty ? "" : "  \(start)").foregroundStyle(AcornColor.inkSecondary))
                 .font(.acornCallout).multilineTextAlignment(.leading)
                 #if os(macOS)
@@ -293,7 +307,7 @@ struct NoteCard: View {
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
             if isReplying, let bot {
-                QuickReplyField("Reply to \(bot.name)…") { text in
+                QuickReplyField(String(localized: "Reply to \(bot.name)…")) { text in
                     // One answer settles all runs of the entry.
                     let answered = stack
                     try await store.reply(to: answered.newest, text: text, settling: answered.unreadIds)
@@ -310,7 +324,7 @@ struct NoteCard: View {
 
     @ViewBuilder private func text(of note: AcornNotification) -> some View {
         if !note.body.isEmpty {
-            FoldedContent { MarkdownView(note.body, font: .acornBody) }
+            FoldedContent { MarkdownView(note.body, size: .body) }
         }
     }
 

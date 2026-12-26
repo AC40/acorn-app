@@ -192,7 +192,7 @@ public struct MailDatabase: MailSource {
             let mail = MIMEMessage(emlx: data)
             if out.text == nil || !file.partial { out.text = mail.text }
             if out.attachments.isEmpty { out.attachments = mail.attachments }
-            if !mail.text.isEmpty { out.partial = false }
+            if !file.partial || !mail.text.isEmpty { out.partial = false }
             if !file.partial { break }
         }
         if out.text == nil { out.text = out.snippet }

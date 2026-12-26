@@ -35,7 +35,7 @@ final class LinkPreviews {
         } catch {
             switch AcornError.from(error).code {
             case "previews_off": off = true; asked.remove(key)
-            case "no_preview", "not_found", "http_404": break
+            case "no_preview": break
             default: asked.remove(key) // offline: again when it next comes on screen
             }
         }
@@ -65,10 +65,10 @@ struct LinkPreviewSwitch: View {
             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
             .disabled(on == nil)
             .accessibilityIdentifier("settings.linkPreviews")
-            .task { on = try? await store.api.linkPreviewsEnabled() }
+            .task { do { on = try await store.api.linkPreviewsEnabled() } catch { store.report(error) } }
     }
 
-    static let note = "Your server reads the title and icon of a page that a message links to. The page sees the server's visit, not yours."
+    static let note = String(localized: "Your server reads the title and icon of a page that a message links to. The page sees the server's visit, not yours.")
 
     private func set(_ new: Bool) {
         let old = on

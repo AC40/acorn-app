@@ -20,7 +20,7 @@ struct DataBoardView: View {
     var full: Bool
     /// Sorted by a column: cards change their column, not their order.
     var sorted: Bool
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @State private var selected: String?
     @State private var target: String?
     @State private var width: CGFloat = 0
@@ -36,7 +36,7 @@ struct DataBoardView: View {
     private static var wide: CGFloat { textScaled(300) }
     #endif
 
-    private var readOnly: Bool { context?.readOnly ?? true }
+    private var readOnly: Bool { context.readOnly }
 
     var body: some View {
         if let by = result.plan.group {
@@ -52,7 +52,7 @@ struct DataBoardView: View {
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .modifier(BoardKeys(focused: $focused) { key($0, groups, by) })
-            .animation(Motion.gentle(Motion.standard), value: result.version)
+            .animation(Motion.standard, value: result.version)
             .accessibilityElement(children: .contain).accessibilityLabel("Board \(table.info.title)")
         }
     }
@@ -66,11 +66,10 @@ struct DataBoardView: View {
         let cards = full ? g.rows : Array(g.rows.prefix(Self.inlineCards))
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if let o = g.option { OptionPill(option: o) } else { Text(g.title).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary).lineLimit(1) }
-                Text("\(g.rows.count)").font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary)
+                GroupLabel(group: g)
                 Spacer(minLength: 0)
                 if !readOnly {
-                    Button { context?.sheet = .add(table, g.value.isNull ? [:] : [by.id: g.value]) } label: { Image(systemName: "plus") }
+                    Button { context.sheet = .add(table, g.value.isNull ? [:] : [by.id: g.value]) } label: { Image(systemName: "plus") }
                         .buttonStyle(.acornIcon(size: 22)).help("Add to \(g.title)").accessibilityLabel("Add to \(g.title)")
                 }
             }
@@ -82,7 +81,7 @@ struct DataBoardView: View {
                 VStack(spacing: 7) {
                     list(cards, g, by, all)
                     if g.rows.count > cards.count {
-                        Button("\(g.rows.count - cards.count) More") { context?.expanded = ref }
+                        Button("\(g.rows.count - cards.count) More") { context.expanded = ref }
                             .buttonStyle(.acornLink).padding(.vertical, 4)
                     }
                 }
@@ -146,7 +145,7 @@ struct DataBoardView: View {
         .padding(10)
         .acornSurface(radius: Radius.s, stroke: selected == r.id && focused ? AcornColor.accent : AcornColor.hairline, lineWidth: selected == r.id && focused ? 1.5 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { selected = r.id; focused = true; context?.sheet = .row(table, r.id) }
+        .onTapGesture { selected = r.id; focused = true; context.sheet = .row(table, r.id) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(DataCells.title(r, result.plan.columns))
         .accessibilityValue(rest.map { "\($0.name) \(DataCells.display($0, r.cells[$0.id]))" }.joined(separator: ", "))
@@ -154,7 +153,7 @@ struct DataBoardView: View {
     }
 
     @ViewBuilder private func menu(_ r: PageDataRow, _ g: DataGroup, _ by: PageColumn, _ all: [DataGroup]) -> some View {
-        Button("Open", systemImage: "arrow.up.left.and.arrow.down.right") { context?.sheet = .row(table, r.id) }
+        Button("Open", systemImage: "arrow.up.left.and.arrow.down.right") { context.sheet = .row(table, r.id) }
         if !readOnly {
             Menu("Move To", systemImage: "arrow.right") {
                 ForEach(all.filter { $0.id != g.id }) { other in Button(other.title) { move(r.id, to: other, by, before: nil) } }
@@ -200,7 +199,7 @@ struct DataBoardView: View {
                 let other = groups[x].rows[y + dy].id
                 table.edit(id, [:], move: dy < 0 ? .init(before: other) : .init(after: other))
             }
-        case .open: context?.sheet = .row(table, id)
+        case .open: context.sheet = .row(table, id)
         case .delete: if !readOnly { table.delete([id]) }
         }
         return true
@@ -213,7 +212,7 @@ private struct CardDrag: ViewModifier {
 
     func body(content: Content) -> some View {
         if let text {
-            content.draggable(text).dropDestination(for: String.self) { items, _ in drop(items) }
+            content.draggable(text).dropDestination(for: String.self) { items, _ -> Bool in drop(items) }
         } else { content }
     }
 }

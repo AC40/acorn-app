@@ -15,66 +15,66 @@ struct AppleKindInfo {
     static func of(_ kind: AppleKind) -> AppleKindInfo {
         switch kind {
         case .calendar:
-            AppleKindInfo(title: "Calendar", symbol: "calendar", tint: AcornColor.rust,
-                          can: ["See your events and find free time", "Add, move and change events"],
-                          asks: "It asks you before it adds or changes something, and always before it deletes.",
-                          examples: ["What is on tomorrow?", "Find an hour for sport this week and put it in my calendar."])
+            AppleKindInfo(title: String(localized: "Calendar"), symbol: "calendar", tint: AcornColor.rust,
+                          can: [String(localized: "See your events and find free time"), String(localized: "Add, move and change events")],
+                          asks: String(localized: "It asks you before it adds or changes something, and always before it deletes."),
+                          examples: [String(localized: "What is on tomorrow?"), String(localized: "Find an hour for sport this week and put it in my calendar.")])
         case .reminders:
-            AppleKindInfo(title: "Reminders", symbol: "checklist", tint: AcornColor.amber,
-                          can: ["See your lists and what is due", "Add, change and tick off reminders"],
-                          asks: "It asks you before it adds or changes something, and always before it deletes.",
-                          examples: ["What is overdue?", "Remind me on Friday at 9 to call the bank."])
+            AppleKindInfo(title: String(localized: "Reminders"), symbol: "checklist", tint: AcornColor.amber,
+                          can: [String(localized: "See your lists and what is due"), String(localized: "Add, change and tick off reminders")],
+                          asks: String(localized: "It asks you before it adds or changes something, and always before it deletes."),
+                          examples: [String(localized: "What is overdue?"), String(localized: "Remind me on Friday at 9 to call the bank.")])
         case .contacts:
-            AppleKindInfo(title: "Contacts", symbol: "person.crop.circle", tint: AcornColor.sky,
-                          can: ["Look up numbers, addresses and birthdays", "Add and change contacts"],
-                          asks: "It asks you before it adds or changes something. It cannot delete contacts.",
-                          examples: ["What is Mila's number?", "Whose birthday is next?"])
+            AppleKindInfo(title: String(localized: "Contacts"), symbol: "person.crop.circle", tint: AcornColor.sky,
+                          can: [String(localized: "Look up numbers, addresses and birthdays"), String(localized: "Add and change contacts")],
+                          asks: String(localized: "It asks you before it adds or changes something. It cannot delete contacts."),
+                          examples: [String(localized: "What is Mila's number?"), String(localized: "Whose birthday is next?")])
         case .notes:
-            AppleKindInfo(title: "Notes", symbol: "note.text", tint: AcornColor.amber,
-                          can: ["Search and read your notes", "Add new notes"],
-                          asks: "It asks you before it adds a note. It cannot change or delete notes, and it cannot open locked ones.",
-                          examples: ["Find my packing list.", "Save this summary as a note."])
+            AppleKindInfo(title: String(localized: "Notes"), symbol: "note.text", tint: AcornColor.amber,
+                          can: [String(localized: "Search and read your notes"), String(localized: "Add new notes")],
+                          asks: String(localized: "It asks you before it adds a note. It cannot change or delete notes, and it cannot open locked ones."),
+                          examples: [String(localized: "Find my packing list."), String(localized: "Save this summary as a note.")])
         case .mail:
-            AppleKindInfo(title: "Mail", symbol: "envelope", tint: AcornColor.sky,
-                          can: ["Search and read the mail in the Mail app", "Write and send mail from your account"],
-                          asks: "It never sends on its own: you see the recipients and the whole text first, each time.",
-                          examples: ["Which mails still need an answer?", "Find the last invoice and tell me what is due."])
+            AppleKindInfo(title: String(localized: "Mail"), symbol: "envelope", tint: AcornColor.sky,
+                          can: [String(localized: "Search and read the mail in the Mail app"), String(localized: "Write and send mail from your account")],
+                          asks: String(localized: "It never sends on its own: you see the recipients and the whole text first, each time."),
+                          examples: [String(localized: "Which mails still need an answer?"), String(localized: "Find the last invoice and tell me what is due.")])
         case .messages:
-            AppleKindInfo(title: "Messages", symbol: "message", tint: AcornColor.moss,
-                          can: ["Search and read your chats", "Write and send messages as you"],
-                          asks: "It never sends on its own: you see the recipient and the whole text first, each time.",
-                          examples: ["Did anyone write that I did not answer?", "Tell Mila I am ten minutes late."])
+            AppleKindInfo(title: String(localized: "Messages"), symbol: "message", tint: AcornColor.moss,
+                          can: [String(localized: "Search and read your chats"), String(localized: "Write and send messages as you")],
+                          asks: String(localized: "It never sends on its own: you see the recipient and the whole text first, each time."),
+                          examples: [String(localized: "Did anyone write that I did not answer?"), String(localized: "Tell Mila I am ten minutes late.")])
         case .location:
-            AppleKindInfo(title: "Location", symbol: "location", tint: AcornColor.sky,
-                          can: ["See where you are at the moment it asks", "No history, and nothing in the background"],
-                          asks: "It can only look. There is nothing to change.",
-                          examples: ["What is a good café near me?", "How long do I need to the station?"])
+            AppleKindInfo(title: String(localized: "Location"), symbol: "location", tint: AcornColor.sky,
+                          can: [String(localized: "See where you are at the moment it asks"), String(localized: "No history, and nothing in the background")],
+                          asks: String(localized: "It can only look. There is nothing to change."),
+                          examples: [String(localized: "What is a good café near me?"), String(localized: "How long do I need to the station?")])
         case .health:
-            AppleKindInfo(title: "Health", symbol: "heart", tint: AcornColor.rust,
-                          can: ["See steps, sleep, workouts, heart rate and weight, day by day"],
-                          asks: "It can only look. There is nothing to change.",
-                          examples: ["How did I sleep this week?", "Did I move more than last week?"])
+            AppleKindInfo(title: String(localized: "Health"), symbol: "heart", tint: AcornColor.rust,
+                          can: [String(localized: "See steps, sleep, workouts, heart rate and weight, day by day")],
+                          asks: String(localized: "It can only look. There is nothing to change."),
+                          examples: [String(localized: "How did I sleep this week?"), String(localized: "Did I move more than last week?")])
         }
     }
 }
 
 private enum ThisDevice {
     #if os(macOS)
-    static let name = "this Mac", system = "macOS"
+    static let name = String(localized: "this Mac"), system = "macOS"
     #else
-    static let name = "this \(AuthKind.device)", system = AuthKind.device
+    static let name = String(localized: "this \(AuthKind.device)"), system = AuthKind.device
     #endif
 }
 
 extension AppleKindState {
     /// One line under the kind's name.
     var line: String {
-        guard on else { return "Off" }
+        guard on else { return String(localized: "Off") }
         switch permission {
-        case .granted, .asked: return "On"
-        case .limited: return "On, only for the contacts you chose"
-        case .notAsked: return "Not finished: \(ThisDevice.system) has not asked you yet"
-        case .denied: return "Not working: \(ThisDevice.system) does not let Acorn read it"
+        case .granted, .asked: return String(localized: "On")
+        case .limited: return String(localized: "On, only for the contacts you chose")
+        case .notAsked: return String(localized: "Not finished: \(ThisDevice.system) has not asked you yet")
+        case .denied: return String(localized: "Not working: \(ThisDevice.system) does not let Acorn read it")
         }
     }
 }
@@ -92,11 +92,11 @@ struct AppleRecentGroup: View {
 
     var body: some View {
         if let recent = store.appleHost?.recent, !recent.isEmpty {
-            SettingsGroup("Last requests here") {
+            SettingsGroup(String(localized: "Last requests here")) {
                 ForEach(Array(recent.prefix(6).enumerated()), id: \.element.id) { i, use in
                     if i > 0 { RowDivider(inset: 52) }
-                    SettingsRow(icon: AppleKindInfo.of(use.kind).symbol, iconTint: use.failed ? AcornColor.rust : AcornColor.inkSecondary, title: "\(use.botName): \(use.action.lowercasedFirst)",
-                                subtitle: use.date.formatted(date: .omitted, time: .shortened) + (use.failed ? " · did not work" : ""))
+                    SettingsRow(icon: AppleKindInfo.of(use.kind).symbol, iconTint: use.failed ? AcornColor.rust : AcornColor.inkSecondary, title: "\(use.botName): \(use.action.afterOtherWords)",
+                                subtitle: use.date.formatted(date: .omitted, time: .shortened) + (use.failed ? " · " + String(localized: "did not work") : ""))
                 }
             }
         }
@@ -126,11 +126,11 @@ struct AppleTurnOnSheet: View {
     /// Not while the system's own question is on the screen: until the answer
     /// is there, nothing is missing.
     private var broken: Bool { !working && (state.on && !state.permission.canRead || noSend) }
-    private static let settingsButton = ThisDevice.system == "macOS" ? "Open System Settings" : "Open Settings"
-    private static let openStep = "Tap **Open Settings**. If you do not see Acorn's page, tap **Apps**, then **Acorn**."
+    private static let settingsButton = ThisDevice.system == "macOS" ? String(localized: "Open System Settings") : String(localized: "Open Settings")
+    private static let openStep = String(localized: "Tap **Open Settings**. If you do not see Acorn's page, tap **Apps**, then **Acorn**.")
 
     var body: some View {
-        SheetScaffold(info.title, size: CGSize(width: 500, height: 460), cancelTitle: broken || state.works ? "Close" : "Cancel", confirm: confirm) {
+        SheetScaffold(info.title, size: CGSize(width: 500, height: 460), cancelTitle: broken || state.works ? String(localized: "Close") : String(localized: "Cancel"), confirm: confirm) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if broken { repair } else { explanation }
@@ -144,8 +144,7 @@ struct AppleTurnOnSheet: View {
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
-            .animation(Motion.gentle(Motion.standard), value: broken)
+            .animation(Motion.standard, value: broken)
         }
         .onAppear {
             chosen = Set(store.bots.filter { store.apple?.kinds(of: $0.id).contains(kind) == true }.map(\.id))
@@ -158,11 +157,10 @@ struct AppleTurnOnSheet: View {
 
     private var confirm: SheetConfirm {
         if broken { return SheetConfirm(Self.settingsButton, disabled: working) { host?.openSystemSettings(kind) } }
-        return SheetConfirm(working ? "Waiting…" : state.works || !offered ? "Save" : "Turn On", disabled: working) { Task { await turnOn() } }
+        return SheetConfirm(working ? String(localized: "Waiting…") : state.works || !offered ? String(localized: "Save") : String(localized: "Turn On"), disabled: working) { Task { await turnOn() } }
     }
 
     private func turnOn() async {
-        guard let host else { return }
         working = true
         error = nil
         defer { working = false }
@@ -176,7 +174,7 @@ struct AppleTurnOnSheet: View {
             self.error = AcornError.from(error)
             return
         }
-        guard offered else { dismiss(); return }
+        guard offered, let host else { dismiss(); return }
         let answer = await host.turnOn(kind)
         if answer.canRead {
             Haptics.success()
@@ -199,7 +197,8 @@ struct AppleTurnOnSheet: View {
             }
             if !offered {
                 AccessStateLine(state: store.state(of: .apple(kind)))
-                Text("\(info.title) comes from \(AppleKind.onPhone.contains(kind) && !AppleKind.onMac.contains(kind) ? "an iPhone" : "another device"). Turn it on there, in Settings › Connections.")
+                Text(AppleKind.onPhone.contains(kind) && !AppleKind.onMac.contains(kind) ? "\(info.title) comes from an iPhone. Turn it on there, in Settings › Connections."
+                    : "\(info.title) comes from another device. Turn it on there, in Settings › Connections.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             } else if !state.works, let next = nextStep {
                 HStack(alignment: .top, spacing: 8) {
@@ -215,14 +214,15 @@ struct AppleTurnOnSheet: View {
     /// What the system shows after "Turn On".
     private var nextStep: String? {
         switch kind {
-        case .calendar: "Next, \(ThisDevice.system) asks for access. Choose Allow Full Access: with less, a bot sees nothing."
-        case .contacts, .reminders: "Next, \(ThisDevice.system) asks for access. Choose Allow."
-        case .location: "Next, your \(AuthKind.device) asks for your location. Choose Allow While Using App."
-        case .health: "Next, Health shows a list. Turn on what your bots may see. You can change it later in the Health app."
+        case .calendar: String(localized: "Next, \(ThisDevice.system) asks for access. Choose Allow Full Access: with less, a bot sees nothing.")
+        case .contacts, .reminders: String(localized: "Next, \(ThisDevice.system) asks for access. Choose Allow.")
+        case .location: String(localized: "Next, your \(AuthKind.device) asks for your location. Choose Allow While Using App.")
+        case .health: String(localized: "Next, Health shows a list. Turn on what your bots may see. You can change it later in the Health app.")
         case .mail, .messages, .notes:
             state.permission.canRead
-                ? "macOS may ask whether Acorn can control \(info.title). That is only for \(kind == .notes ? "adding notes" : "sending"). Choose Allow."
-                : "macOS needs one switch from you for this. The next page shows where it is."
+                ? kind == .notes ? String(localized: "macOS may ask whether Acorn can control \(info.title). That is only for adding notes. Choose Allow.")
+                    : String(localized: "macOS may ask whether Acorn can control \(info.title). That is only for sending. Choose Allow.")
+                : String(localized: "macOS needs one switch from you for this. The next page shows where it is.")
         }
     }
 
@@ -235,15 +235,15 @@ struct AppleTurnOnSheet: View {
                     Text(why).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            SettingsGroup(footer: "This page notices the change by itself.") {
+            SettingsGroup(footer: String(localized: "This page notices the change by itself.")) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
                     if i > 0 { RowDivider(inset: 46) }
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text("\(i + 1)").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.accent).frame(width: textScaled(20))
-                        Text(LocalizedStringKey(step)).font(.acornBody).foregroundStyle(AcornColor.ink).fixedSize(horizontal: false, vertical: true)
+                        Text(markdown: step).font(.acornBody).foregroundStyle(AcornColor.ink).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, Space.m).padding(.vertical, 9)
+                    .groupRow(vertical: 9)
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -251,29 +251,32 @@ struct AppleTurnOnSheet: View {
     }
 
     private var why: String {
-        if noSend { return "Bots can read \(info.title). To \(kind == .notes ? "add notes" : "send"), Acorn must also be allowed to control the app \(info.title)." }
+        if noSend {
+            return kind == .notes ? String(localized: "Bots can read \(info.title). To add notes, Acorn must also be allowed to control this app.")
+                : String(localized: "Bots can read \(info.title). To send, Acorn must also be allowed to control this app.")
+        }
         return switch kind {
-        case .mail, .messages, .notes: "macOS keeps \(info.title) behind Full Disk Access. Acorn uses it only for the kinds you turn on here."
-        case .health: "This \(AuthKind.device) or this version of Acorn cannot read Health."
-        default: "\(ThisDevice.system == "macOS" ? "macOS" : "Your \(AuthKind.device)") asks only once, so Acorn cannot ask again. You can allow it in the settings."
+        case .mail, .messages, .notes: String(localized: "macOS keeps \(info.title) behind Full Disk Access. Acorn uses it only for the kinds you turn on here.")
+        case .health: String(localized: "This \(AuthKind.device) or this version of Acorn cannot read Health.")
+        default: String(localized: "\(ThisDevice.system) asks only once, so Acorn cannot ask again. You can allow it in the settings.")
         }
     }
 
     private var steps: [String] {
         #if os(macOS)
-        if noSend { return ["Click **Open System Settings** below.", "Under **Acorn**, turn on **\(info.title)**."] }
+        if noSend { return [String(localized: "Click **Open System Settings** below."), String(localized: "Under **Acorn**, turn on **\(info.title)**.")] }
         return switch kind {
-        case .mail, .messages, .notes: ["Click **Open System Settings** below.", "Find **Acorn** in the list and turn it on. If it is not there, click + and choose Acorn in Applications.", "If macOS says Acorn must quit, choose **Quit & Reopen**."]
-        case .calendar, .reminders: ["Click **Open System Settings** below.", "Next to **Acorn**, choose **Full Access**.", "If this page does not change, quit Acorn and open it again."]
-        default: ["Click **Open System Settings** below.", "Turn on **Acorn**."]
+        case .mail, .messages, .notes: [String(localized: "Click **Open System Settings** below."), String(localized: "Find **Acorn** in the list and turn it on. If it is not there, click + and choose Acorn in Applications."), String(localized: "If macOS says Acorn must quit, choose **Quit & Reopen**.")]
+        case .calendar, .reminders: [String(localized: "Click **Open System Settings** below."), String(localized: "Next to **Acorn**, choose **Full Access**."), String(localized: "If this page does not change, quit Acorn and open it again.")]
+        default: [String(localized: "Click **Open System Settings** below."), String(localized: "Turn on **Acorn**.")]
         }
         #else
         return switch kind {
-        case .calendar: [Self.openStep, "Tap **Calendars** and choose **Full Access**."]
-        case .reminders: [Self.openStep, "Turn on **Reminders**."]
-        case .contacts: [Self.openStep, "Tap **Contacts** and choose **Full Access**."]
-        case .location: [Self.openStep, "Tap **Location** and choose **While Using the App**."]
-        default: ["Open the **Health** app.", "Tap your picture, then **Apps**, then **Acorn**."]
+        case .calendar: [Self.openStep, String(localized: "Tap **Calendars** and choose **Full Access**.")]
+        case .reminders: [Self.openStep, String(localized: "Turn on **Reminders**.")]
+        case .contacts: [Self.openStep, String(localized: "Tap **Contacts** and choose **Full Access**.")]
+        case .location: [Self.openStep, String(localized: "Tap **Location** and choose **While Using the App**.")]
+        default: [String(localized: "Open the **Health** app."), String(localized: "Tap your picture, then **Apps**, then **Acorn**.")]
         }
         #endif
     }
@@ -282,18 +285,12 @@ struct AppleTurnOnSheet: View {
         if store.bots.isEmpty {
             Text("You have no bots yet. Turn this on now and choose the bot later.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
         } else if !broken {
-            SettingsGroup("Which bots?") {
-                ForEach(Array(store.bots.enumerated()), id: \.element.id) { i, bot in
-                    if i > 0 { RowDivider(inset: 52) }
-                    HStack(spacing: Space.m) {
-                        BlobView(avatar: bot.avatar, animated: false).frame(width: 28, height: 28)
-                        Text(bot.name).font(.acornBody).foregroundStyle(AcornColor.ink)
-                        Spacer(minLength: Space.s)
-                        Toggle(bot.name, isOn: Binding(get: { chosen.contains(bot.id) }, set: { if $0 { chosen.insert(bot.id) } else { chosen.remove(bot.id) } }))
-                            .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                    }
-                    .padding(.horizontal, Space.m).padding(.vertical, 7)
-                }
+            BotSwitches(title: String(localized: "Which bots?"), note: store.chosenNote(chosen), showsAll: store.bots.count > 1) { bot in
+                Toggle(bot?.name ?? String(localized: "All bots"), isOn: Binding(get: { bot.map { chosen.contains($0.id) } ?? (store.share(of: chosen) == .all) }, set: { on in
+                    let ids = bot.map { [$0.id] } ?? store.bots.map(\.id)
+                    if on { chosen.formUnion(ids) } else { chosen.subtract(ids) }
+                }))
+                .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
             }
         }
     }
@@ -310,13 +307,11 @@ struct AppleExamples: View {
 
     private var mine: Set<AppleKind> { store.apple?.kinds(of: bot.id) ?? [] }
 
-    var body: some View { examples }
-
-    @ViewBuilder private var examples: some View {
+    var body: some View {
         let ready = AppleKind.allCases.filter { mine.contains($0) && !(store.apple?.devices(with: $0).isEmpty ?? true) }
         let lines = ready.isEmpty ? [] : ready.count == 1 ? AppleKindInfo.of(ready[0]).examples : ready.prefix(4).map { AppleKindInfo.of($0).examples[0] }
         if !lines.isEmpty {
-            SettingsGroup("Try asking", footer: "Puts the words into the message box. You send them.") {
+            SettingsGroup(String(localized: "Try asking"), footer: String(localized: "Puts the words into the message box. You send them.")) {
                 ForEach(Array(lines.enumerated()), id: \.element) { i, line in
                     if i > 0 { RowDivider() }
                     Button { ask(line) } label: {
@@ -325,7 +320,7 @@ struct AppleExamples: View {
                             Spacer(minLength: Space.s)
                             Image(systemName: "arrow.up.left").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
                         }
-                        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
+                        .groupRow(vertical: Space.s + 2)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.acornRow)
@@ -340,58 +335,5 @@ struct AppleExamples: View {
         app.composerFocusToken += 1
         app.botSettings = nil
         dismiss()
-    }
-}
-
-// MARK: - Approval
-
-extension ApprovalRequest {
-    /// A mail or message that goes out in the user's name.
-    var isOutgoingText: Bool { kind == "apple" && (tool == "mail_send" || tool == "message_send") }
-    /// Older servers send no list; then "Always allow" is offered as before.
-    var offersAlways: Bool { options.isEmpty || options.contains { $0.id == ApprovalDecision.allowAlways.rawValue } }
-}
-
-/// What a request about Apple data will do. For a mail or message: who gets
-/// it and all of its text, never cut.
-struct AppleRequestPreview: View {
-    var request: ApprovalRequest
-
-    private struct Outgoing { var lines: [(String, String)]; var text: String }
-
-    private var outgoing: Outgoing? {
-        guard request.isOutgoingText, let input = request.input, let text = input["text"]?.stringValue else { return nil }
-        func list(_ key: String) -> String {
-            if case .array(let a)? = input[key] { return a.compactMap(\.stringValue).joined(separator: ", ") }
-            return input[key]?.stringValue ?? ""
-        }
-        let lines = [("To", list("to")), ("Cc", list("cc")), ("Bcc", list("bcc")), ("From", list("from")), ("Subject", list("subject"))].filter { !$0.1.isEmpty }
-        return Outgoing(lines: lines, text: text)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let o = outgoing {
-                ForEach(o.lines, id: \.0) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(line.0).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(48), alignment: .leading)
-                        Text(line.1).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                Divider()
-                Text(o.text).font(.acornBody).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                // Beside the buttons, the first lines of a long text are out of sight.
-                if o.text.count > 300, let to = o.lines.first(where: { $0.0 == "To" })?.1 {
-                    Divider()
-                    Label("Goes to \(to)", systemImage: "paperplane").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                Text(request.preview ?? "").font(.acornCallout).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(AcornColor.sunken, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }

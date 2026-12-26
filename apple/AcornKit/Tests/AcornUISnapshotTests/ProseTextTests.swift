@@ -75,12 +75,12 @@ struct ProseTextTests {
         "```sh\nls -la\ncd /tmp\n```",
     ])
     func sameHeightAsPlainRendering(_ md: String) {
-        func height(_ source: QuoteSource?) -> CGFloat {
-            let host = NSHostingView(rootView: MarkdownView(md).environment(\.quoteSource, source).frame(width: 560))
+        func height(_ inMessage: Bool) -> CGFloat {
+            let host = NSHostingView(rootView: MarkdownView(md).environment(\.isMessageText, inMessage).frame(width: 560))
             host.layoutSubtreeIfNeeded()
             return host.fittingSize.height
         }
-        let old = height(nil), new = height(QuoteSource(Item(id: "i", threadId: "t", seq: 1, kind: .assistantMessage, author: Author(type: .bot, id: "b"), createdAt: Date(), status: .done)))
+        let old = height(false), new = height(true)
         #expect(abs(old - new) <= max(4, old * 0.03), "plain \(old), selectable \(new)")
     }
 }

@@ -9,7 +9,7 @@ import AcornFixtures
 /// Pictures of the backup, history and Telegram sheets, which need a click on
 /// a menu in the app.
 @MainActor
-@Suite("Upkeep pictures", .serialized)
+@Suite("Upkeep pictures", .serialized, .pictures)
 struct UpkeepSnapshots {
     let p = Snapshot.platform
 
@@ -33,21 +33,22 @@ struct UpkeepSnapshots {
         var bot = try #require(store.bots.first)
         let list = versions
         bot.instructions = list[0].text
-        let theme = AcornTheme.current
-        defer { AcornTheme.current = theme; TextScale.current = 1 }
         #if os(macOS)
         let looks: [(String, AcornTheme, CGFloat)] = [("acorn", .acorn, 1), ("glass", .glass, 1), ("quiet150", .quiet, 1.5)]
-        func size(_ w: CGFloat, _ h: CGFloat) -> CGSize { CGSize(width: w * (1 + (TextScale.current - 1) * 0.6), height: h * (1 + (TextScale.current - 1) * 0.6)) }
         #else
         let looks: [(String, AcornTheme, CGFloat)] = [("acorn", .acorn, 1), ("quiet", .quiet, 1), ("glass", .glass, 1)]
-        func size(_ w: CGFloat, _ h: CGFloat) -> CGSize { Stage.sheet }
         #endif
-        for (name, look, scale) in looks {
-            AcornTheme.current = look
-            TextScale.current = scale
-            let schemes: Snapshot.Schemes = look == .quiet ? .light : .both
+        for (name, theme, scale) in looks {
+            func size(_ w: CGFloat, _ h: CGFloat) -> CGSize {
+                #if os(macOS)
+                let more = 1 + (scale - 1) * 0.6
+                return CGSize(width: w * more, height: h * more)
+                #else
+                return Stage.sheet
+                #endif
+            }
             func record(_ what: String, _ s: CGSize, @ViewBuilder _ v: () -> some View) async {
-                await Snapshot.record("\(p)-upkeep-\(what)-\(name)", size: s, schemes: schemes) {
+                await Snapshot.record("\(p)-upkeep-\(what)-\(name)", size: s, schemes: theme == .quiet ? .light : .both, look: Look(theme: theme, scale: scale)) {
                     // As `acornThemed` does at the root.
                     v().environment(app).environment(store).font(TextScale.font(size: 13, weight: nil, design: nil))
                 }

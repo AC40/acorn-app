@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// Files dropped anywhere on a thread go into its message.
 struct ThreadDrop: ViewModifier {
-    var focus: ThreadFocus
+    var draft: DraftContext
     var name: String
     /// Over the thread; the message field reports for itself (`dropOnField`).
     @State private var over = false
@@ -11,10 +11,10 @@ struct ThreadDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if over || focus.dropOnField { DropHint(name: name).transition(.opacity.animation(Motion.fade)) }
+                if over || draft.dropOnField { DropHint(name: name).transition(.opacity.animation(Motion.fade)) }
             }
             .onDrop(of: Self.types, isTargeted: $over) { providers in
-                focus.dropped += providers
+                draft.dropped += providers
                 return !providers.isEmpty
             }
     }
@@ -63,7 +63,7 @@ extension DraftFiles {
     private func add(_ p: NSItemProvider, store: AcornStore) async {
         if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
             guard let data = try? await p.data(for: .fileURL), let url = URL(dataRepresentation: data, relativeTo: nil) else {
-                return onError(AcornError(code: "drop", message: "Couldn't read what was dropped.", hint: "Attach the file with the + button instead."))
+                return onError(AcornError(code: "drop", message: String(localized: "Couldn't read what was dropped."), hint: String(localized: "Attach the file with the + button instead.")))
             }
             return add([url], store: store)
         }
@@ -71,7 +71,7 @@ extension DraftFiles {
         add(store: store) {
             let data = try await p.data(for: type)
             let ext = type.preferredFilenameExtension ?? "dat"
-            let base = p.suggestedName ?? "Picture"
+            let base = p.suggestedName ?? String(localized: "Picture")
             return ((base as NSString).pathExtension.isEmpty ? "\(base).\(ext)" : base, type.preferredMIMEType ?? "application/octet-stream", data)
         }
     }

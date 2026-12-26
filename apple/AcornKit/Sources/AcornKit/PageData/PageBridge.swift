@@ -192,7 +192,7 @@ public final class PageBridgeSession {
     private var writes: [Date] = []
     private var asking = false
     /// How long `acorn.action` waits for the end of a run.
-    var patience: TimeInterval = 600
+    var patience: Duration = .seconds(600)
 
     public init(data: PageDataStore, confirm: @escaping (PageAction) async -> Bool) {
         self.data = data
@@ -290,11 +290,7 @@ public final class PageBridgeSession {
             }
             try await data.press(a, confirm: !a.confirmed)
             // The promise ends with the run, so that a page can show both.
-            let end = Date.now.addingTimeInterval(patience)
-            while Date.now < end, let run = data.actions.first(where: { $0.key == a.key })?.run, run.state == .running {
-                try await Task.sleep(for: .milliseconds(250))
-            }
-            guard let run = data.actions.first(where: { $0.key == a.key })?.run else { return .object(["state": "running"]) }
+            guard let run = await data.ended(a.key, within: patience) else { return .object(["state": "running"]) }
             return .object(["state": .string(run.state.rawValue), "detail": run.detail.map(JSONValue.string) ?? .null])
         }
     }

@@ -1,10 +1,13 @@
 package apple
 
 import (
-	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
+
+	"acorn/internal/httpx"
+	"acorn/internal/store"
 )
 
 // Handler serves /api/apple for paired apps:
@@ -13,46 +16,41 @@ import (
 //	PUT /api/apple/bots/{botId}    {kinds: [...]} → Overview
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
-	reply := func(w http.ResponseWriter, r *http.Request) {
+	reply := func(w http.ResponseWriter, r *http.Request) error {
 		ov, err := s.Overview(r.Context())
 		if err != nil {
-			fail(w, 500, "internal", "Something went wrong on the server.", "Try again.")
-			return
+			return err
 		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(ov)
+		httpx.Write(w, 200, ov)
+		return nil
 	}
-	mux.HandleFunc("GET /api/apple", reply)
-	mux.HandleFunc("PUT /api/apple/bots/{botId}", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /api/apple", httpx.HandlerFunc(reply))
+	mux.Handle("PUT /api/apple/bots/{botId}", httpx.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
 			Kinds []string `json:"kinds"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || in.Kinds == nil {
-			fail(w, 400, "invalid", "The request is not valid.", "Send {\"kinds\": [...]}.")
-			return
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+		if in.Kinds == nil {
+			return httpx.Invalid("The request is not valid.", "Send {\"kinds\": [...]}.")
 		}
 		for _, k := range in.Kinds {
-			if !slices.Contains(Kinds, k) {
-				fail(w, 400, "invalid", "Unknown kind of data: "+k+".", "Use: "+strings.Join(Kinds, ", ")+".")
-				return
+			if !slices.ContainsFunc(kinds, func(i kindInfo) bool { return i.id == k }) {
+				return httpx.Invalid("Unknown kind of data: "+k+".", "Use: "+strings.ToLower(names(every))+".")
 			}
 		}
 		b, err := s.Store.Bot(r.Context(), r.PathValue("botId"))
+		if errors.Is(err, store.ErrNotFound) {
+			return httpx.Err(404, "not_found", "This bot does not exist.", "It may have been deleted.")
+		}
 		if err != nil {
-			fail(w, 404, "not_found", "This bot does not exist.", "It may have been deleted.")
-			return
+			return err
 		}
 		if err := s.SetGrants(r.Context(), b.ID, in.Kinds); err != nil {
-			fail(w, 500, "internal", "The change was not saved.", "Try again.")
-			return
+			return err
 		}
-		reply(w, r)
-	})
+		return reply(w, r)
+	}))
 	return mux
-}
-
-func fail(w http.ResponseWriter, status int, code, msg, hint string) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": msg, "hint": hint}})
 }

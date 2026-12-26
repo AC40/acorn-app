@@ -5,23 +5,20 @@ import Foundation
 @Suite("Approvals")
 struct ApprovalTests {
     func req(_ id: String, bot: String = "b1", thread: String = "t1", _ more: [String: Any] = [:]) -> ApprovalRequest {
-        var j: [String: Any] = ["id": id, "botId": bot, "threadId": thread, "title": "Run a command", "kind": "execute", "risk": "low",
-                                "options": [], "state": "pending", "createdAt": "2026-12-20T10:00:0\(id.count % 10)Z"]
-        j.merge(more) { $1 }
-        return try! AcornJSON.decoder.decode(ApprovalRequest.self, from: JSONSerialization.data(withJSONObject: j))
+        // The times follow the length of the id, so that a list has an order.
+        approval(id, bot: bot, thread: thread, preview: nil, at: testNow + Double(id.count), more)
     }
 
-    @Test func detailsDecodeAndOldServersWork() {
-        let old = req("a", ["title": "bot_delete: @poet", "kind": "acorn", "server": "acorn", "tool": "bot_delete"])
-        #expect(!old.hasDetails && old.canAlwaysAllow && old.warnings.isEmpty && old.ruleChoices.isEmpty)
-        #expect(old.wish == "delete bot: @poet")
+    @Test func detailsDecode() {
+        // Without a sentence of the server, the title makes one.
+        let bare = req("a", ["title": "bot_delete: @poet", "kind": "acorn", "server": "acorn", "tool": "bot_delete"])
+        #expect(bare.warnings.isEmpty && bare.ruleChoices.isEmpty && bare.wish == "delete bot: @poet")
         let new = req("a", ["summary": "run a command on the server", "preview": "ls", "expiresAt": "2026-12-20T10:30:00Z",
                             "because": ["kind": "preset", "text": "Careful asks.", "preset": "careful"],
                             "warnings": [["kind": "irreversible", "text": "Can't be undone"], ["kind": "from-the-future", "text": "Hm"]],
                             "ruleChoices": [["id": "exact", "title": "Only this command", "match": ["kind": "execute", "pattern": "ls", "exact": true]]]])
         #expect(new.warnings.map(\.kind) == [.irreversible, .other])
         #expect(new.ruleChoices.first?.match.exact == true && new.because?.kind == .preset && new.expiresAt != nil)
-        #expect(!req("a", ["summary": "x", "noRule": "No rule can cover this."]).canAlwaysAllow)
         // The command stays visible even when the sentence holds its letters.
         #expect(new.extraPreview == "ls")
         #expect(req("a", ["kind": "edit", "summary": "change the file ~/a.md", "preview": "/srv/bots/ada/home/a.md"]).extraPreview == nil)
@@ -32,9 +29,36 @@ struct ApprovalTests {
         #expect(a.editableEmail == EmailEdit(to: ["a@x.org"], subject: "Hi", text: "Hello"))
         #expect(req("m", ["input": ["to": ["a@x.org"]]]).editableEmail == nil)
         #expect(EmailEdit.addresses("a@x.org, Bea <b@x.org>;\n c@x.org,") == ["a@x.org", "Bea <b@x.org>", "c@x.org"])
-        // Nothing extra goes out for a plain decision: old servers get what they know.
+        // Nothing extra goes out for a plain decision.
         let plain = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(ApprovalDecisionRequest(.deny, answer: "no"))) as? [String: String]
         #expect(plain == ["decision": "deny", "note": "no"])
+    }
+
+    @Test func answersOfAQuestionCard() {
+        let options = [["id": "a", "name": "A", "kind": "answer"], ["id": "b", "name": "B", "kind": "answer"]]
+        let plain = req("p", ["kind": "question", "options": options])
+        #expect(plain.answerBody(chosen: ["": ["b"]], texts: ["": " because "], files: []) == ApprovalDecisionRequest(decision: "b", note: "because"))
+        #expect(plain.answerBody(chosen: [:], texts: ["": "neither"], files: []) == ApprovalDecisionRequest(decision: "allow_once", note: "neither"))
+
+        let card = req("c", ["kind": "question", "questions": [["id": "q1", "text": "Which?", "options": options, "multiple": true],
+                                                               ["id": "q2", "text": "When?"], ["id": "q3", "text": "Why?"]]])
+        // The order of the options, not of the clicks; what has no answer is left out.
+        let file = AttachmentRef(id: "f", name: "a.txt", mimeType: "text/plain", size: 1, url: "/f")
+        let body = card.answerBody(chosen: ["q1": ["b", "a"], "q3": []], texts: ["q2": "Friday", "q3": "  "], files: [file])
+        #expect(body.answers == [QuestionAnswer(questionId: "q1", optionIds: ["a", "b"]), QuestionAnswer(questionId: "q2", text: "Friday")])
+        #expect(body.decision == "allow_once" && body.note == nil && body.attachments == [file])
+    }
+
+    @Test func emailWithFilesAndBcc() throws {
+        let r = req("m", ["editable": "email", "input": ["from": "a@x.org", "to": ["b@x.org"], "bcc": ["c@x.org"], "subject": "Hi", "text": "Hello",
+                                                         "files": [["id": "f1", "name": "a.pdf", "mimeType": "application/pdf", "size": 2048, "url": "/api/uploads/f1", "sha256": "00"]]]])
+        #expect(r.emailFiles == [AttachmentRef(id: "f1", name: "a.pdf", mimeType: "application/pdf", size: 2048, url: "/api/uploads/f1")])
+        var mail = try #require(r.editableEmail)
+        #expect(mail.bcc == ["c@x.org"] && mail.files == ["f1"])
+        mail.files = []
+        // The server reads "files" as those to keep: none must be said, too.
+        let sent = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(mail)) as? [String: Any]
+        #expect(sent?["files"] as? [String] == [] && sent?["bcc"] as? [String] == ["c@x.org"])
     }
 
     @Test func expiryText() {
@@ -89,12 +113,47 @@ struct ApprovalTests {
 
     @Test func secretRequestNotifiesWithoutAllow() {
         var p = NotificationPolicy()
-        let t = NotificationPolicyTests()
-        let a = req("s", ["kind": "secret_request", "reason": "To read issues", "secretRequest": ["name": "GH_TOKEN"], "createdAt": RFC3339.format(NotificationPolicyTests.now)])
-        let alert = t.posts(p.handle(.approvalRequested(a), t.ctx())).first
+        let a = req("s", ["kind": "secret_request", "reason": "To read issues", "secretRequest": ["name": "GH_TOKEN"]])
+        let alert = posts(p.handle(.approvalRequested(a), ctx())).first
         #expect(alert?.title == "Pip needs a secret" && alert?.body == "GH_TOKEN\nTo read issues" && alert?.approvalId == nil)
-        let risky = req("r", ["summary": "run a command on the server", "preview": "rm -rf x", "warnings": [["kind": "irreversible", "text": "Can't be undone"]],
-                              "createdAt": RFC3339.format(NotificationPolicyTests.now)])
-        #expect(t.posts(p.handle(.approvalRequested(risky), t.ctx())).first?.body == "Can't be undone. Run a command on the server\nrm -rf x")
+        let risky = req("r", ["summary": "run a command on the server", "preview": "rm -rf x", "warnings": [["kind": "irreversible", "text": "Can't be undone"]]])
+        #expect(posts(p.handle(.approvalRequested(risky), ctx())).first?.body == "Can't be undone. Run a command on the server\nrm -rf x")
+    }
+}
+
+@Suite("Rules that end")
+struct RuleEndTests {
+    func rule(_ more: [String: Any] = [:]) -> ApprovalRule {
+        var j: [String: Any] = ["id": "r", "match": ["kind": "execute"], "action": "allow", "description": "x", "createdAt": "2026-07-01T10:00:00Z", "hits": 0]
+        j.merge(more) { $1 }
+        return try! AcornJSON.decoder.decode(ApprovalRule.self, from: JSONSerialization.data(withJSONObject: j))
+    }
+
+    @Test func words() {
+        let now = RFC3339.parse("2026-07-01T10:00:00Z")!
+        func text(_ r: ApprovalRule, _ now: Date = now) -> String? { r.endText(now: now, locale: Locale(identifier: "en_GB"), timeZone: .gmt) }
+        #expect(text(rule()) == nil && !rule().hasEnded())
+        let hour = rule(["ends": ["from": "2026-07-01T10:00:00Z", "at": "2026-07-01T11:00:00Z"]])
+        #expect(text(hour) == "Ends 11:00" && text(hour, now + 3600) == "Ended")
+        // Midnight is still today.
+        #expect(["Ends 0:00", "Ends 00:00"].contains(text(rule(["ends": ["at": "2026-07-02T00:00:00Z"]]))))
+        #expect(text(rule(["ends": ["at": "2026-07-03T09:00:00Z"]])) == "Ends Fri 09:00")
+        #expect(text(rule(["ends": ["taskId": "t"]])) == "Until its task ends" && text(rule(["ends": ["turnId": "t"]])) == "Until its answer is done")
+        let ended = rule(["ends": ["taskId": "t"], "endedAt": "2026-07-01T09:00:00Z"])
+        #expect(text(ended) == "Ended" && [ended, hour].endedLast(now: now) == [hour, ended])
+    }
+
+    @Test func previewWords() throws {
+        func preview(_ j: String) throws -> RulePreview { try AcornJSON.decoder.decode(RulePreview.self, from: Data(j.utf8)) }
+        let p = try preview(#"{"days":30,"matched":2,"unclear":1,"unlisted":true,"requests":[{"id":"a","at":"2026-07-01T10:00:00Z","botId":"b","kind":"execute","title":"t","summary":"s","preview":"\n git push\nmore","state":"allowed","asked":true},{"id":"c","at":"2026-07-01T10:00:00Z","kind":"mcp","summary":"Create an issue","state":"new state"}]}"#)
+        #expect(p.headline == "Would have matched 2 requests in the last 30 days" && p.gaps?.hasPrefix("1 long request was") == true)
+        #expect(p.requests[0].what == "git push" && p.requests[0].isCommand && p.requests[0].outcome == "Asked you · allowed")
+        #expect(p.requests[1].what == "Create an issue" && p.requests[1].outcome.hasPrefix("Did not ask"))
+        #expect(try preview(#"{"days":30}"#).gaps == nil && preview(#"{"days":30}"#).headline.contains("nothing"))
+    }
+
+    @Test func aRuleWithoutAnEndSendsNone() throws {
+        let scope = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(RuleScope(choice: "exact"))) as? [String: Any]
+        #expect(scope?.keys.sorted() == ["allBots", "choice"])
     }
 }

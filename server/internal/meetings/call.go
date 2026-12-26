@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/meetings/attendee"
 	"acorn/internal/store"
 )
@@ -19,12 +21,13 @@ const earlyBy = 60 * time.Second
 
 // JoinRequest asks for a bot in a call.
 type JoinRequest struct {
-	URL     string     `json:"url"`
-	BotID   string     `json:"botId"`
-	Title   string     `json:"title"`
-	JoinAt  *time.Time `json:"joinAt"`
-	EventID string     `json:"eventId"`
+	URL    string     `json:"url"`
+	BotID  string     `json:"botId"`
+	Title  string     `json:"title"`
+	JoinAt *time.Time `json:"joinAt"`
 
+	// What the calendar knows, for a call it has.
+	eventID  string
 	eventEnd *time.Time
 	people   []string
 }
@@ -32,11 +35,9 @@ type JoinRequest struct {
 // Join sends a bot to a call, now or later. made is false when one is on its
 // way there already.
 func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, made bool, err error) {
-	l, ok := FindLink(req.URL)
+	l, ok := linkOf(req.URL)
 	if !ok {
-		if l, ok = ParseLink(req.URL); !ok {
-			return m, false, fault(400, "not_a_meeting_link", "This is not a link to a call that a bot can join.", "Use a link from Google Meet, Microsoft Teams, Zoom or Webex.")
-		}
+		return m, false, httpx.Err(400, "not_a_meeting_link", "This is not a link to a call that a bot can join.", "Use a link from Google Meet, Microsoft Teams, Zoom or Webex.")
 	}
 	if err := s.canJoin(ctx, l.Platform); err != nil {
 		return m, false, err
@@ -47,22 +48,22 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 	}
 	s.makeMu.Lock()
 	defer s.makeMu.Unlock()
-	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Open: true})
+	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
 		return m, false, err
 	}
 	later := req.JoinAt != nil && req.JoinAt.After(s.Now().Add(earlyBy))
 	for _, r := range open {
-		if r.Source != domain.MeetingBot || r.URL != l.URL && (req.EventID == "" || r.EventID != req.EventID) {
+		if r.Source != domain.MeetingBot || r.URL != l.URL && (req.eventID == "" || r.EventID != req.eventID) {
 			continue
 		}
 		if r.State != domain.MeetingScheduled {
-			if later && r.EventID != req.EventID {
+			if later && r.EventID != req.eventID {
 				continue // the next date of a call that repeats under one link
 			}
 			return r.Meeting, false, nil
 		}
-		sameEvent := req.EventID != "" && r.EventID == req.EventID
+		sameEvent := req.eventID != "" && r.EventID == req.eventID
 		if later && !sameEvent && r.JoinAt != nil && !r.JoinAt.Equal(*req.JoinAt) {
 			continue
 		}
@@ -80,12 +81,9 @@ func (s *Service) Join(ctx context.Context, req JoinRequest) (m domain.Meeting, 
 		s.watch(r.ID)
 		return out.Meeting, false, err
 	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = PlatformName(l.Platform) + " call"
-	}
-	r := s.newRecord(bot.ID, title, domain.MeetingBot)
-	r.Platform, r.URL, r.EventID = l.Platform, l.URL, req.EventID
+	r := s.newRecord(bot.ID, titleOr(req.Title, l.Platform), domain.MeetingBot)
+	r.Work.AutoTitle = strings.TrimSpace(req.Title) == ""
+	r.Platform, r.URL, r.EventID = l.Platform, l.URL, req.eventID
 	r.Work.EventEnd, r.Work.People = req.eventEnd, req.people
 	r.State, r.Detail = domain.MeetingJoining, "Starting"
 	if later {
@@ -102,16 +100,16 @@ func (s *Service) canJoin(ctx context.Context, platform string) error {
 	case !s.on(ctx):
 		return errOff()
 	case platform == domain.PlatformCal:
-		return fault(409, "cal_link", "A bot cannot join Cal.com Video.", "Record the call with Acorn on your Mac, or connect Cal.com in Settings › Meetings to get its recordings.")
+		return httpx.Err(409, "cal_link", "A bot cannot join Cal.com Video.", "Record the call with Acorn on your Mac, or connect Cal.com in Settings › Meetings to get its recordings.")
 	case !joinable(platform):
-		return fault(409, "cannot_join", "A bot cannot join this kind of call.", "Record it with Acorn on your Mac.")
+		return httpx.Err(409, "cannot_join", "A bot cannot join this kind of call.", "Record it with Acorn on your Mac.")
 	}
 	j := s.joiner()
 	if j == nil {
-		return fault(409, "joiner_not_set_up", "Joining calls is not set up yet.", "Open Settings › Meetings and set it up.")
+		return httpx.Err(409, "joiner_not_set_up", "Joining calls is not set up yet.", "Open Settings › Meetings and set it up.")
 	}
 	if platform == domain.PlatformZoom && j.own && !s.setup.zoomReady() {
-		return fault(409, "needs_zoom_keys", "Zoom lets a bot in only with keys of your own Zoom app.", "Add them in Settings › Meetings. It takes about five minutes.")
+		return httpx.Err(409, "needs_zoom_keys", "Zoom lets a bot in only with keys of your own Zoom app.", "Add them in Settings › Meetings. It takes about five minutes.")
 	}
 	return nil
 }
@@ -129,7 +127,7 @@ func (s *Service) stepScheduled(ctx context.Context, r store.MeetingRecord) time
 	if r.Work.EventEnd != nil {
 		end = r.Work.EventEnd.Add(-2 * time.Minute)
 	}
-	_, err := s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
+	_, err := s.insist(ctx, r.ID, func(r *store.MeetingRecord) error {
 		if r.State != domain.MeetingScheduled {
 			return errSame
 		}
@@ -142,7 +140,7 @@ func (s *Service) stepScheduled(ctx context.Context, r store.MeetingRecord) time
 		return nil
 	})
 	if err != nil {
-		return 10 * time.Second
+		return 0
 	}
 	return time.Millisecond
 }
@@ -157,6 +155,47 @@ func (s *Service) joinName(ctx context.Context, botID string) string {
 		name = b.Name
 	}
 	return domain.Truncate(name, 60) + " · notetaker"
+}
+
+// spec is the order for a bot. captions: nobody can write the speech down, so
+// it takes the captions of the call.
+func (s *Service) spec(ctx context.Context, r store.MeetingRecord, j *joiner) (spec attendee.Spec, captions bool) {
+	set := s.Settings(ctx)
+	wait := set.WaitMinutes * 60
+	spec = attendee.Spec{
+		MeetingURL: r.URL, BotName: s.joinName(ctx, r.BotID),
+		Recording: attendee.RecordingSpec{Format: "mp3"},
+		Metadata:  map[string]string{"acorn_meeting": r.ID},
+		Key:       sendKey(r),
+		Leave: attendee.LeaveSpec{WaitingRoom: wait, NoHost: wait, Alone: 90, Silence: 1800, MaxUptime: 12 * 3600,
+			BotKeywords: []string{"notetaker", "recorder", "otter", "fireflies", "fathom", "tl;dv", "read.ai"}},
+	}
+	captions = !j.own || !s.setup.reachesAcorn() || !s.Speech.Ready(ctx)
+	if captions {
+		cc := &attendee.CaptionsSpec{}
+		switch r.Platform {
+		case domain.PlatformMeet:
+			// Meet takes English unless it is told.
+			cc.MeetLanguage = captionLanguage(r.Platform, cmp.Or(set.Language, s.likelyLanguage(ctx)))
+		case domain.PlatformTeams:
+			// The choice is the same for everybody in the call: no guess.
+			cc.TeamsLanguage = captionLanguage(r.Platform, set.Language)
+		}
+		spec.Transcription.Captions = cc
+	} else {
+		spec.Transcription.Callback = &attendee.CallbackSpec{Headers: map[string]string{"Authorization": "Bearer " + j.callbackKey}, FormData: map[string]string{"meeting": r.ID}}
+	}
+	switch r.Platform {
+	case domain.PlatformMeet:
+		// Plain clicks: Acorn does not pretend to be a person.
+		spec.Meet = &attendee.MeetSpec{InteractionMode: "robotic"}
+	case domain.PlatformZoom:
+		spec.Zoom = &attendee.ZoomSpec{SDK: "web"}
+	}
+	if set.Announce != "" {
+		spec.ChatMessage = &attendee.ChatMessage{To: "everyone", Message: domain.Truncate(set.Announce, 1000)}
+	}
+	return spec, captions
 }
 
 // send makes the bot at Attendee.
@@ -177,64 +216,13 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 		return min(5*time.Second, 10*s.Poll)
 	}
 	if err := s.canJoin(ctx, r.Platform); err != nil {
-		return fail(problemOf(err, "", ""))
+		return fail(problemOf(err, "cannot_join", "The bot cannot join this call now."))
 	}
 	j := s.joiner()
-	set := s.Settings(ctx)
-	wait := set.WaitMinutes
-	if wait <= 0 {
-		wait = defaultWait
+	if j == nil {
+		return min(5*time.Second, 10*s.Poll) // removed in this moment: the next look says so
 	}
-	speech := map[string]any{}
-	captions := !j.own || !s.setup.reachesAcorn() || !s.Speech.Ready(ctx)
-	lang := set.Language
-	if lang == "" && r.Platform == domain.PlatformMeet {
-		// Meet takes English unless it is told. In Teams the choice is the
-		// same for everybody in the call, so a guess stays away from it.
-		lang = s.likelyLanguage(ctx)
-	}
-	if captions {
-		cc := map[string]any{}
-		if l := captionLanguage(r.Platform, lang); l != "" {
-			switch r.Platform {
-			case domain.PlatformMeet:
-				cc["google_meet_language"] = l
-			case domain.PlatformTeams:
-				cc["teams_language"] = l
-			}
-		}
-		speech["meeting_closed_captions"] = cc
-	} else {
-		speech["custom_async_v2"] = map[string]any{
-			"headers":   map[string]string{"Authorization": "Bearer " + j.callbackKey},
-			"form_data": map[string]string{"meeting": r.ID},
-		}
-	}
-	spec := map[string]any{
-		"meeting_url": r.URL, "bot_name": s.joinName(ctx, r.BotID),
-		"recording_settings":     map[string]any{"format": "mp3"},
-		"transcription_settings": speech,
-		"metadata":               map[string]string{"acorn_meeting": r.ID},
-		"deduplication_key":      sendKey(r),
-		"automatic_leave_settings": map[string]any{
-			"waiting_room_timeout_seconds":                   wait * 60,
-			"wait_for_host_to_start_meeting_timeout_seconds": wait * 60,
-			"only_participant_in_meeting_timeout_seconds":    90,
-			"silence_timeout_seconds":                        1800,
-			"max_uptime_seconds":                             12 * 3600,
-			"bot_keywords":                                   []string{"notetaker", "recorder", "otter", "fireflies", "fathom", "tl;dv", "read.ai"},
-		},
-	}
-	switch r.Platform {
-	case domain.PlatformMeet:
-		// Plain clicks: Acorn does not pretend to be a person.
-		spec["google_meet_settings"] = map[string]any{"ui_interaction_mode": "robotic"}
-	case domain.PlatformZoom:
-		spec["zoom_settings"] = map[string]any{"sdk": "web"}
-	}
-	if t := strings.TrimSpace(set.Announce); t != "" {
-		spec["bot_chat_message"] = map[string]any{"to": "everyone", "message": domain.Truncate(t, 1000)}
-	}
+	spec, captions := s.spec(ctx, r, j)
 	// A cancel must not break this off half-way: the bot could be there, and
 	// nobody would know. Only the end of the server does.
 	cctx, cancel := context.WithTimeout(s.runCtx(), time.Minute)
@@ -243,7 +231,7 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 	if attendee.StatusOf(err) == 400 && strings.Contains(err.Error(), "eduplication") {
 		// The bot is there; the answer with its id got lost.
 		if b, err = j.client.ByKey(cctx, sendKey(r)); err == nil && (b.ID == "" || b.Over()) {
-			_, _ = s.change(ctx, r.ID, func(r *store.MeetingRecord) error { r.Work.Tries++; return nil })
+			_, _ = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error { r.Work.Tries++; return nil })
 			return min(time.Second, 10*s.Poll)
 		}
 	}
@@ -269,7 +257,7 @@ func (s *Service) send(ctx context.Context, r store.MeetingRecord) time.Duration
 		return min(5*time.Second, 100*s.Poll)
 	}
 	late := false
-	_, err = s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
+	_, err = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error {
 		if r.State != domain.MeetingJoining {
 			late = true
 			return errSame
@@ -299,7 +287,7 @@ func cleanBody(err error) string {
 }
 
 // stepCall looks at a bot that is on its way or in a call.
-func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord) time.Duration {
+func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord, f *follower) time.Duration {
 	if r.Work.JoinerID == "" {
 		return s.send(ctx, r)
 	}
@@ -315,7 +303,7 @@ func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord) time.Dura
 			return 0
 		}
 		if attendee.StatusOf(err) == 404 {
-			_, _ = s.change(ctx, r.ID, func(r *store.MeetingRecord) error { r.Work.JoinerGone = true; return nil })
+			_, _ = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error { r.Work.JoinerGone = true; return nil })
 			s.end(ctx, r.ID, problem("lost", "The program that joins calls does not know this call any more.", "", true))
 			return 0
 		}
@@ -330,14 +318,14 @@ func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord) time.Dura
 		}
 		return 5 * time.Second
 	}
-	s.lines(ctx, &r, j, b)
+	s.lines(ctx, r, j, b, f)
 	if j.own && b.State == attendee.Joining {
 		// Attendee says "joining" before a seat has taken the bot.
 		if queued, err := j.client.Queued(ctx, b.ID); err == nil && queued {
 			b.State = attendee.Ready
 		}
 	}
-	r, err = s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
+	r, err = s.insist(ctx, r.ID, func(r *store.MeetingRecord) error {
 		if r.Work.JoinerID != b.ID || domain.MeetingEnded(r.State) || ctx.Err() != nil {
 			return errSame
 		}
@@ -362,7 +350,7 @@ func (s *Service) stepCall(ctx context.Context, r store.MeetingRecord) time.Dura
 
 // apply brings a meeting to where its bot is.
 func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
-	set := func(state, detail string) { r.State, r.Detail = state, detail }
+	set := func(state domain.MeetingState, detail string) { r.State, r.Detail = state, detail }
 	start := func() {
 		if r.StartedAt != nil {
 			return
@@ -391,7 +379,7 @@ func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
 		set(domain.MeetingWaiting, "In the call. Waiting for the permission to record")
 	case attendee.PermissionDenied:
 		set(domain.MeetingWaiting, "In the call. The host has not allowed recording")
-	case attendee.Recording, "joining_breakout_room", "leaving_breakout_room":
+	case attendee.Recording, attendee.JoiningBreakout, attendee.LeavingBreakout:
 		start()
 		set(domain.MeetingLive, "Live")
 	case attendee.RecordingPaused:
@@ -399,9 +387,7 @@ func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
 		set(domain.MeetingPaused, "Paused")
 	case attendee.Leaving:
 		r.Detail = "Leaving"
-	case attendee.PostProcessing:
-		s.over(r, b)
-	case attendee.Ended, attendee.DataDeleted, attendee.FatalError:
+	case attendee.PostProcessing, attendee.Ended, attendee.DataDeleted, attendee.FatalError:
 		s.over(r, b)
 	}
 	if r.StartedAt != nil && r.EndedAt == nil {
@@ -411,7 +397,7 @@ func (s *Service) apply(r *store.MeetingRecord, b attendee.Bot) {
 
 // over ends the call part. What was recorded goes on to be worked on.
 func (s *Service) over(r *store.MeetingRecord, b attendee.Bot) {
-	if r.StartedAt != nil || b.RecordingState != "" && b.RecordingState != "not_started" {
+	if r.StartedAt != nil || b.RecordingState != "" && b.RecordingState != attendee.NotStarted {
 		if r.StartedAt == nil {
 			at := r.CreatedAt
 			if e := b.Event("joined_meeting"); e != nil {
@@ -489,7 +475,7 @@ func joinProblem(sub, platform string) *domain.Problem {
 
 // end closes a meeting that cannot go on.
 func (s *Service) end(ctx context.Context, id string, p *domain.Problem) {
-	r, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
+	r, err := s.insist(ctx, id, func(r *store.MeetingRecord) error {
 		if domain.MeetingEnded(r.State) {
 			return errSame
 		}
@@ -523,14 +509,14 @@ func (s *Service) afterEnd(ctx context.Context, r store.MeetingRecord) {
 // tell puts news about a meeting into the inbox, once.
 func (s *Service) tell(ctx context.Context, id, title, body string) {
 	first := false
-	r, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
+	r, err := s.insist(ctx, id, func(r *store.MeetingRecord) error {
 		if r.Work.Told {
 			return errSame
 		}
 		first, r.Work.Told = true, true
 		return nil
 	})
-	if err != nil || !first || s.Notify == nil {
+	if err != nil || !first {
 		return
 	}
 	if err := s.Notify(context.WithoutCancel(ctx), r.BotID, title, body, domain.StrPtr(r.CardItemID)); err != nil {
@@ -539,176 +525,58 @@ func (s *Service) tell(ctx context.Context, id, title, body string) {
 }
 
 // lines fetches what was said since the last look, and who is there.
-func (s *Service) lines(ctx context.Context, r *store.MeetingRecord, j *joiner, b attendee.Bot) {
-	if b.RecordingState == "" || b.RecordingState == "not_started" || r.StartedAt == nil {
+func (s *Service) lines(ctx context.Context, r store.MeetingRecord, j *joiner, b attendee.Bot, f *follower) {
+	if b.RecordingState == "" || b.RecordingState == attendee.NotStarted || r.StartedAt == nil {
 		return
 	}
 	asked := s.Now()
-	us, err := j.client.Transcript(ctx, b.ID, s.sinceFor(r.ID))
+	us, err := j.client.Transcript(ctx, b.ID, f.since)
 	if err != nil {
 		return // the next look brings it
 	}
-	s.sawUntil(r.ID, asked)
-	parts, perr := j.client.Participants(ctx, b.ID)
-	evs, eerr := j.client.ParticipantEvents(ctx, b.ID)
-	mine := s.joinName(ctx, r.BotID)
-	known := s.meNames(ctx)
-	var ids map[string]string
-	fresh, err := s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
-		if perr == nil && eerr == nil {
-			here := map[string]bool{}
-			for _, e := range evs {
-				switch e.Type {
-				case "join":
-					here[e.Name] = true
-				case "leave":
-					here[e.Name] = false
-				}
-			}
-			for i := range r.Speakers {
-				r.Speakers[i].Here = false
-			}
-			for _, p := range parts {
-				if p.Name == "" || p.Name == mine {
-					continue
-				}
-				sp := speakerFor(&r.Meeting, p.Name, known)
-				sp.Here = sp.Here || here[p.Name]
-			}
+	people, perr := j.client.Participants(ctx, b.ID)
+	moves, merr := j.client.ParticipantEvents(ctx, b.ID)
+	bot, known := s.joinName(ctx, r.BotID), s.meNames(ctx)
+	_, err = s.writeLines(ctx, r.ID, false, func(r *store.MeetingRecord) ([]domain.MeetingSegment, error) {
+		if perr == nil && merr == nil {
+			people = slices.DeleteFunc(people, func(p attendee.Participant) bool { return p.Name == "" || p.Name == bot })
+			markHere(r, people, moves, known)
 		}
-		ids = map[string]string{}
-		for _, u := range us {
-			ids[u.SpeakerName] = speakerFor(&r.Meeting, u.SpeakerName, known).ID
-		}
-		return nil
+		return utteranceLines(r, us, known), nil
 	})
 	if err != nil {
+		if ctx.Err() == nil && !errors.Is(err, store.ErrNotFound) {
+			s.Log.Error("meetings: write lines", "err", err)
+		}
 		return
 	}
-	segs := utteranceLines(us, ids, zeroFor(fresh.Work))
-	if len(segs) == 0 {
-		return
-	}
-	c, err := s.putSegments(ctx, r.ID, segs, false)
-	if err != nil {
-		s.Log.Error("meetings: write lines", "err", err)
-		s.forgetSince(r.ID)
-		return
-	}
-	_, _ = s.change(ctx, r.ID, func(r *store.MeetingRecord) error { r.Transcript.Segments = c.Count; return nil })
+	// A line is written down some seconds after it was said, and the other
+	// clock can be different: the next look goes back a little.
+	f.since = asked.Add(-2 * time.Minute)
 }
 
-// speakerFor finds the speaker that has a name at the source, or adds one.
-func speakerFor(m *domain.Meeting, label string, me []string) *domain.MeetingSpeaker {
-	for i := range m.Speakers {
-		if m.Speakers[i].Label == label {
-			return &m.Speakers[i]
+// markHere marks who is in the call now.
+func markHere(r *store.MeetingRecord, people []attendee.Participant, moves []attendee.ParticipantEvent, me []string) {
+	here := map[string]bool{}
+	for _, e := range moves {
+		switch e.Type {
+		case "join":
+			here[e.Name] = true
+		case "leave":
+			here[e.Name] = false
 		}
 	}
-	name := strings.TrimSpace(label)
-	if name == "" {
-		name = "Somebody"
+	nobodyHere(r)
+	for _, p := range people {
+		sp := speakerFor(r, domain.SpeakerPerson, p.Name, me)
+		sp.Here = sp.Here || here[p.Name]
 	}
-	n := len(m.Speakers) + 1
-	id := fmt.Sprintf("s%d", n)
-	for m.Speaker(id) != nil {
-		n++
-		id = fmt.Sprintf("s%d", n)
-	}
-	m.Speakers = append(m.Speakers, domain.MeetingSpeaker{ID: id, Name: name, Label: label, IsMe: slices.Contains(me, strings.ToLower(name))})
-	return &m.Speakers[len(m.Speakers)-1]
 }
 
-const lineLength = 320
-
-// captionLag is how long after the first word a caption shows (measured in a
-// Teams call: 1.4 to 2 s). A jump to a line must not miss its beginning.
-const captionLag = 1500
-
-func zeroFor(w store.MeetingWork) int64 {
-	if w.Captions {
-		return w.ZeroMs + captionLag
+func nobodyHere(r *store.MeetingRecord) {
+	for i := range r.Speakers {
+		r.Speakers[i].Here = false
 	}
-	return w.ZeroMs
-}
-
-// utteranceLines turns utterances into lines. A long one is cut at the end
-// of a sentence, so that the reader can jump into it.
-func utteranceLines(us []attendee.Utterance, ids map[string]string, zeroMs int64) []domain.MeetingSegment {
-	var out []domain.MeetingSegment
-	for _, u := range us {
-		if u.Transcription == nil {
-			continue
-		}
-		text := strings.TrimSpace(u.Transcription.Transcript)
-		if text == "" {
-			continue
-		}
-		key := fmt.Sprintf("%s:%d", u.SpeakerUUID, u.TimestampMs)
-		start := max(0, u.TimestampMs-zeroMs)
-		g := domain.MeetingSegment{Key: key, SpeakerID: ids[u.SpeakerName], StartMs: start, EndMs: start + max(u.DurationMs, 200), Text: text, Final: true}
-		w := u.Transcription.Words
-		if len(text) <= lineLength || len(w) < 8 {
-			out = append(out, g)
-			continue
-		}
-		var words []timedWord
-		for _, x := range w {
-			words = append(words, timedWord{x.Word, start + int64(x.Start*1000), start + int64(x.End*1000)})
-		}
-		for i, p := range cutWords(words) {
-			g.Key = fmt.Sprintf("%s:%d", key, i)
-			if i == 0 {
-				g.Key = key
-			}
-			g.Text, g.StartMs, g.EndMs = p.text, p.start, p.end
-			out = append(out, g)
-		}
-	}
-	return out
-}
-
-type timedWord struct {
-	text       string
-	start, end int64
-}
-
-type piece struct {
-	text       string
-	start, end int64
-}
-
-// cutWords joins words to pieces that end with a sentence.
-func cutWords(words []timedWord) []piece {
-	var out []piece
-	var b strings.Builder
-	var p piece
-	flush := func() {
-		if t := strings.TrimSpace(b.String()); t != "" {
-			p.text = t
-			out = append(out, p)
-		}
-		b.Reset()
-		p = piece{}
-	}
-	for _, w := range words {
-		t := strings.TrimSpace(w.text)
-		if t == "" {
-			continue
-		}
-		if b.Len() == 0 {
-			p.start = w.start
-		} else {
-			b.WriteByte(' ')
-		}
-		b.WriteString(t)
-		p.end = w.end
-		if n := b.Len(); n > lineLength/2 && strings.ContainsAny(t[len(t)-1:], ".?!") || n > 2*lineLength {
-			flush()
-		}
-	}
-	flush()
-	return out
 }
 
 // --- what the user can do with a call ---
@@ -723,7 +591,7 @@ func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) 
 		return r.Meeting, nil
 	}
 	if r.Source != domain.MeetingBot {
-		return r.Meeting, fault(409, "recorded_on_device", "This call is recorded on a device.", "Stop the recording there.")
+		return r.Meeting, httpx.Err(409, "recorded_on_device", "This call is recorded on a device.", "Stop the recording there.")
 	}
 	j := s.joiner()
 	queued := r.Work.JoinerID == ""
@@ -756,12 +624,15 @@ func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) 
 		return out.Meeting, err
 	}
 	if j == nil {
-		return r.Meeting, fault(409, "joiner_not_set_up", "Joining calls is not set up.", "Open Settings › Meetings.")
+		return r.Meeting, httpx.Err(409, "joiner_not_set_up", "Joining calls is not set up.", "Open Settings › Meetings.")
 	}
 	if err := j.client.Leave(ctx, r.Work.JoinerID); err != nil {
 		st := attendee.StatusOf(err)
+		if st == 401 || st == 403 {
+			return r.Meeting, httpx.Err(502, "joiner_refused", "The program that joins calls did not accept Acorn's key, so the bot is still in the call.", "Set it up again in Settings › Meetings. You can also remove the bot in the call itself.")
+		}
 		if st == 0 || st >= 500 {
-			return r.Meeting, fault(502, "joiner_unreachable", "The program that joins calls does not answer.", "Try again. You can also remove the bot in the call itself.")
+			return r.Meeting, httpx.Err(502, "joiner_unreachable", "The program that joins calls does not answer.", "Try again. You can also remove the bot in the call itself.")
 		}
 		// It is leaving, or gone: the next look shows it.
 	}
@@ -770,36 +641,45 @@ func (s *Service) Leave(ctx context.Context, id string) (domain.Meeting, error) 
 	return out.Meeting, err
 }
 
-// Pause and Resume stop and go on with the recording.
-func (s *Service) Pause(ctx context.Context, id string, on bool) (domain.Meeting, error) {
+// Pause stops the recording.
+func (s *Service) Pause(ctx context.Context, id string) (domain.Meeting, error) {
+	return s.record(ctx, id, domain.MeetingLive, domain.MeetingPaused, "Paused", (*attendee.Client).Pause)
+}
+
+// Resume goes on with the recording.
+func (s *Service) Resume(ctx context.Context, id string) (domain.Meeting, error) {
+	return s.record(ctx, id, domain.MeetingPaused, domain.MeetingLive, "Live", (*attendee.Client).Resume)
+}
+
+// record brings the recording from one state to the other; tell does it at the
+// joiner.
+func (s *Service) record(ctx context.Context, id string, from, to domain.MeetingState, detail string, tell func(*attendee.Client, context.Context, string) error) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
 	if err != nil {
 		return r.Meeting, err
-	}
-	from, to, detail := domain.MeetingLive, domain.MeetingPaused, "Paused"
-	if !on {
-		from, to, detail = domain.MeetingPaused, domain.MeetingLive, "Live"
 	}
 	if r.State == to {
 		return r.Meeting, nil
 	}
 	if r.State != from {
-		return r.Meeting, fault(409, "not_live", "This call is not being recorded now.", "")
+		return r.Meeting, httpx.Err(409, "not_live", "This call is not being recorded now.", "")
 	}
 	if r.Source == domain.MeetingBot {
 		j := s.joiner()
 		if j == nil {
-			return r.Meeting, fault(409, "joiner_not_set_up", "Joining calls is not set up.", "Open Settings › Meetings.")
+			return r.Meeting, httpx.Err(409, "joiner_not_set_up", "Joining calls is not set up.", "Open Settings › Meetings.")
 		}
-		do := j.client.Pause
-		if !on {
-			do = j.client.Resume
-		}
-		if err := do(ctx, r.Work.JoinerID); err != nil {
-			return r.Meeting, fault(502, "joiner_refused", "The recording could not be changed.", "Try again.")
+		if err := tell(j.client, ctx, r.Work.JoinerID); err != nil {
+			return r.Meeting, httpx.Err(502, "joiner_refused", "The recording could not be changed.", "Try again.")
 		}
 	}
-	out, err := s.change(ctx, id, func(r *store.MeetingRecord) error { r.State, r.Detail = to, detail; return nil })
+	out, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
+		if r.State != from {
+			return errSame // the call ended meanwhile
+		}
+		r.State, r.Detail = to, detail
+		return nil
+	})
 	return out.Meeting, err
 }
 

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/meetings/attendee"
 	"acorn/internal/store"
 )
@@ -33,10 +33,9 @@ type calAccount struct {
 
 const calHost = "https://api.cal.com"
 
-func (s *Service) calAccount(ctx context.Context) (calAccount, bool) {
-	raw, _ := s.Store.OpenSetting(ctx, keyCal)
-	a, ok := decode[calAccount](raw)
-	return a, ok && a.Key != ""
+// calAccount returns the account at Cal.com; without a Key there is none.
+func (s *Service) calAccount(ctx context.Context) (calAccount, error) {
+	return load[calAccount](ctx, s.Store.OpenSetting, keyCal)
 }
 
 type calError struct {
@@ -80,18 +79,18 @@ func (s *Service) ConnectCal(ctx context.Context, key, address string) error {
 	}
 	a.URL = strings.TrimSuffix(a.URL, "/v2")
 	if u, err := url.Parse(a.URL); err != nil || u.Host == "" {
-		return fault(400, "invalid", "This is not an address.", "Leave it empty for cal.com.")
+		return httpx.Invalid("This is not an address.", "Leave it empty for cal.com.")
 	}
 	if a.Key == "" {
-		return fault(400, "invalid", "The key is missing.", "Make one in Cal.com under Settings › Developer › API keys.")
+		return httpx.Invalid("The key is missing.", "Make one in Cal.com under Settings › Developer › API keys.")
 	}
 	var me struct{}
 	if err := a.get(ctx, "/v2/me", "", &me); err != nil {
 		var ce *calError
 		if errors.As(err, &ce) && (ce.Status == 401 || ce.Status == 403) {
-			return fault(400, "cal_refused", "Cal.com does not accept this key.", "Make a new one in Cal.com under Settings › Developer › API keys.")
+			return httpx.Err(400, "cal_refused", "Cal.com does not accept this key.", "Make a new one in Cal.com under Settings › Developer › API keys.")
 		}
-		return fault(502, "cal_unreachable", "Cal.com does not answer.", "Try again later.")
+		return httpx.Err(502, "cal_unreachable", "Cal.com does not answer.", "Try again later.")
 	}
 	if err := s.Store.SealSetting(ctx, keyCal, string(domain.MustJSON(a))); err != nil {
 		return err
@@ -162,11 +161,13 @@ func (a calAccount) recordings(ctx context.Context, uid string) ([]calRecording,
 
 // importCal looks for new recordings at Cal.com.
 func (s *Service) importCal(ctx context.Context) {
-	a, ok := s.calAccount(ctx)
-	if !ok {
-		return
+	a, err := s.calAccount(ctx)
+	if err == nil {
+		if a.Key == "" {
+			return
+		}
+		err = s.importFrom(ctx, a)
 	}
-	err := s.importFrom(ctx, a)
 	if ctx.Err() != nil {
 		return
 	}
@@ -187,12 +188,22 @@ func (s *Service) importCal(ctx context.Context) {
 const keyCalSeen = "meetings_cal_seen"
 
 func (s *Service) importFrom(ctx context.Context, a calAccount) error {
+	bot, err := s.botFor(ctx, "")
+	if errors.Is(err, errNoBot) {
+		return nil // the calls come when there is one
+	}
+	if err != nil {
+		return err
+	}
 	now := s.Now()
 	// A recording is ready some minutes after the call; after two days
 	// without one there was none. The two days count from the last look that
 	// worked: the server can have been off.
 	after := a.Since
-	seen, _ := s.Store.Setting(ctx, keyCalSeen)
+	seen, err := s.Store.Setting(ctx, keyCalSeen)
+	if err != nil {
+		return err
+	}
 	if since, last, _ := strings.Cut(seen, " "); since == a.Since.Format(time.RFC3339) {
 		if at, err := time.Parse(time.RFC3339, last); err == nil {
 			after = at.Add(-48 * time.Hour)
@@ -227,7 +238,7 @@ func (s *Service) importFrom(ctx context.Context, a calAccount) error {
 				return err
 			}
 			for _, r := range recs {
-				if err := s.takeCal(ctx, b, r); err != nil {
+				if err := s.takeCal(ctx, bot, b, r); err != nil {
 					return err
 				}
 			}
@@ -239,7 +250,7 @@ func (s *Service) importFrom(ctx context.Context, a calAccount) error {
 	return s.Store.SetSetting(ctx, keyCalSeen, a.Since.Format(time.RFC3339)+" "+now.UTC().Format(time.RFC3339))
 }
 
-func (s *Service) takeCal(ctx context.Context, b calBooking, rec calRecording) error {
+func (s *Service) takeCal(ctx context.Context, bot domain.Bot, b calBooking, rec calRecording) error {
 	client := "cal:" + b.UID + ":" + rec.ID
 	if rec.ID == "" || rec.Status != "" && rec.Status != "finished" {
 		return nil
@@ -249,11 +260,8 @@ func (s *Service) takeCal(ctx context.Context, b calBooking, rec calRecording) e
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	bot, err := s.botFor(ctx, "")
-	if err != nil {
-		return nil // no bot yet: it comes when there is one
-	}
-	r := s.newRecord(bot.ID, titleOr(b.Title, Link{Platform: domain.PlatformCal}), domain.MeetingCal)
+	r := s.newRecord(bot.ID, titleOr(b.Title, domain.PlatformCal), domain.MeetingCal)
+	r.Work.AutoTitle = strings.TrimSpace(b.Title) == ""
 	r.Platform, r.State, r.Detail, r.ClientID = domain.PlatformCal, domain.MeetingProcessing, "Fetching the recording", client
 	r.Work.CalUID = b.UID + " " + rec.ID
 	start := b.Start.UTC()
@@ -267,15 +275,18 @@ func (s *Service) takeCal(ctx context.Context, b calBooking, rec calRecording) e
 			r.Work.People = append(r.Work.People, p.Name)
 		}
 	}
-	_, err = s.create(ctx, r)
+	_, err := s.create(ctx, r)
 	return err
 }
 
 // fetchCal brings a recording from Cal.com into the meeting's folder.
 func (s *Service) fetchCal(ctx context.Context, r store.MeetingRecord) error {
-	a, ok := s.calAccount(ctx)
-	if !ok {
-		return fault(409, "cal_not_connected", "Cal.com is not connected any more.", "Connect it in Settings › Meetings, then try again.")
+	a, err := s.calAccount(ctx)
+	if err != nil {
+		return err
+	}
+	if a.Key == "" {
+		return httpx.Err(409, "cal_not_connected", "Cal.com is not connected any more.", "Connect it in Settings › Meetings, then try again.")
 	}
 	uid, rid, _ := strings.Cut(r.Work.CalUID, " ")
 	recs, err := a.recordings(ctx, uid) // links are good for one hour only
@@ -286,100 +297,94 @@ func (s *Service) fetchCal(ctx context.Context, r store.MeetingRecord) error {
 	if i < 0 || recs[i].Link == "" {
 		return attendee.ErrNoRecording
 	}
-	if err := os.MkdirAll(s.Dir(r.ID), 0o700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(s.Dir(r.ID), "cal.mp4.part")
-	defer os.Remove(tmp)
-	w, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, n, err := (&attendee.Client{}).Download(ctx, attendee.File{URL: recs[i].Link}, &audioFile{f: w, dir: s.DataDir})
-	if err == nil {
-		err = w.Sync()
-	}
-	if cerr := w.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	kind := "video/mp4"
-	if from, ok := onlySound(ctx, tmp); ok {
-		tmp, kind = from, "audio/mp4"
-		if st, err := os.Stat(tmp); err == nil {
-			n = st.Size()
+	return s.saveMix(ctx, r.ID, func(path string) (string, error) {
+		if err := s.download(ctx, &attendee.Client{}, attendee.File{URL: recs[i].Link}, path); err != nil {
+			return "", err
 		}
-	}
-	if err := os.Rename(tmp, s.PartPath(r.ID, PartMix, kind)); err != nil {
-		return err
-	}
-	_, err = s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
-		r.Audio = &domain.MeetingAudio{Bytes: n, ContentType: kind}
-		r.Work.Parts = map[string]store.MeetingPart{PartMix: {Bytes: n, ContentType: kind}}
-		return nil
-	})
-	if err == nil && !s.Speech.Ready(ctx) {
-		s.calTranscript(ctx, a, uid, r)
-	}
-	return err
+		if onlySound(ctx, path) {
+			return "audio/mp4", nil
+		}
+		return "video/mp4", nil
+	}, func(*store.MeetingRecord) {})
 }
 
-// onlySound takes the sound out of a video, when ffmpeg is there: an hour is
+// onlySound takes the picture out of a video, when ffmpeg is there: an hour is
 // then 60 MB and not 600.
-func onlySound(ctx context.Context, video string) (string, bool) {
+func onlySound(ctx context.Context, path string) bool {
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		return "", false
+		return false
 	}
-	out := video + ".m4a"
+	out := path + ".m4a"
+	defer os.Remove(out)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	if err := exec.CommandContext(ctx, ff, "-nostdin", "-y", "-loglevel", "error", "-i", video, "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-f", "ipod", out).Run(); err != nil {
-		_ = os.Remove(out)
-		return "", false
+	if err := exec.CommandContext(ctx, ff, "-nostdin", "-y", "-loglevel", "error", "-i", path, "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-f", "ipod", out).Run(); err != nil {
+		return false
 	}
-	return out, true
+	return os.Rename(out, path) == nil
 }
 
-// calTranscript takes the transcript that Cal.com wrote, for users without
-// an ElevenLabs key.
-func (s *Service) calTranscript(ctx context.Context, a calAccount, uid string, r store.MeetingRecord) {
+// calTranscript takes the transcript that Cal.com wrote, for users without an
+// ElevenLabs key. found is false when Cal.com has none.
+func (s *Service) calTranscript(ctx context.Context, r store.MeetingRecord) (found bool, err error) {
+	a, err := s.calAccount(ctx)
+	if err != nil || a.Key == "" {
+		return false, err
+	}
+	uid, _, _ := strings.Cut(r.Work.CalUID, " ")
 	var links struct {
 		Data []string `json:"data"`
 	}
 	if err := a.get(ctx, "/v2/bookings/"+url.PathEscape(uid)+"/transcripts", "2026-02-25", &links); err != nil || len(links.Data) == 0 {
-		return
+		var ce *calError
+		if errors.As(err, &ce) && ce.Status == 404 {
+			return false, nil
+		}
+		return false, err
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", links.Data[0], nil)
+	raw, err := readSigned(ctx, links.Data[0])
 	if err != nil {
-		return
+		return false, err
+	}
+	cues := parseVTT(raw)
+	if len(cues) == 0 {
+		return false, nil
+	}
+	me := s.meNames(ctx)
+	_, err = s.again(ctx, func() (store.MeetingRecord, error) {
+		return s.writeLines(ctx, r.ID, true, func(r *store.MeetingRecord) (segs []domain.MeetingSegment, _ error) {
+			for i, c := range cues {
+				segs = append(segs, domain.MeetingSegment{Key: "c" + strconv.Itoa(i), SpeakerID: speakerFor(r, domain.SpeakerPerson, c.speaker, me).ID, StartMs: c.start, EndMs: c.end, Text: c.text, Final: true})
+			}
+			r.Transcript.State, r.Transcript.Source, r.Transcript.Problem = domain.PartFinal, domain.TranscriptCal, nil
+			return segs, nil
+		})
+	})
+	return true, err
+}
+
+// readSigned loads a file from a link that needs no key. Errors do not hold
+// the link: whoever has it can load the file.
+func readSigned(ctx context.Context, link string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", link, nil)
+	if err != nil {
+		return "", errors.New("the link to the transcript is not valid")
 	}
 	res, err := calClient.Do(req)
 	if err != nil {
-		return
+		var u *url.Error
+		if errors.As(err, &u) {
+			err = u.Err
+		}
+		return "", fmt.Errorf("load the transcript: %w", err)
 	}
 	defer res.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, 16<<20))
-	cues := parseVTT(string(raw))
-	if res.StatusCode != 200 || len(cues) == 0 {
-		return
+	if res.StatusCode != 200 {
+		return "", &calError{res.StatusCode, "the transcript is not given"}
 	}
-	var segs []domain.MeetingSegment
-	known := s.meNames(ctx)
-	_, err = s.change(ctx, r.ID, func(r *store.MeetingRecord) error {
-		segs = nil
-		for i, c := range cues {
-			sp := speakerFor(&r.Meeting, c.speaker, known)
-			segs = append(segs, domain.MeetingSegment{Key: "c" + strconv.Itoa(i), SpeakerID: sp.ID, StartMs: c.start, EndMs: c.end, Text: c.text, Final: true})
-		}
-		r.Transcript.State, r.Transcript.Source, r.Transcript.Segments = domain.PartFinal, domain.TranscriptCal, len(segs)
-		return nil
-	})
-	if err == nil {
-		_, _ = s.putSegments(ctx, r.ID, segs, true)
-	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	return string(raw), err
 }
 
 type cue struct {

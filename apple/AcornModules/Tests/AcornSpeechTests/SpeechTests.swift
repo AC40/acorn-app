@@ -27,6 +27,7 @@ struct SpeechTextTests {
         Done!
         """)
         #expect(SpeechText.plain("```\nx") == "There is code here, on your screen.")
+        #expect(SpeechText.plain("```ls```\nThen wait.").hasSuffix("Then wait."))
         #expect(SpeechText.plain("👍") == "")
         #expect(SpeechText.plain("2 * 3 * 4 = 24") == "2 * 3 * 4 = 24.")
     }
@@ -60,7 +61,60 @@ struct SpeechTextTests {
         #expect(SystemVoice.choose(from: voices, language: "en", device: "de-DE", wanted: voices[3])?.id == "d")
         #expect(SystemVoice.choose(from: voices, language: nil, device: "de-DE", wanted: voices[3])?.id == "d")
         #expect(SystemVoice.choose(from: voices, language: "en", device: "en-GB", wanted: nil)?.id == "d")
+        // A better voice wins over the country of the user.
+        let premium = voices + [SystemVoice(id: "z", name: "Zoe", language: "en-US", quality: 3)]
+        #expect(SystemVoice.choose(from: premium, language: "en", device: "en-GB", wanted: nil)?.id == "z")
         #expect(SystemVoice.choose(from: voices, language: "ja", device: "en-GB", wanted: nil)?.id != nil)
+    }
+}
+
+struct VoiceFileTests {
+    /// What a bot said must not stay behind as a sound file.
+    @Test(.timeLimit(.minutes(1))) func aStoppedVoiceLeavesNoFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "acorn-voice-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func files() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] }
+        let text = String(repeating: "This is a long text that takes the voice a while. ", count: 400)
+        let making = Task { try await VoiceFile.make(text, voice: nil, in: folder) }
+        while files().isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        making.cancel()
+        await #expect(throws: CancellationError.self) { try await making.value }
+        // The voice of the system may still deliver what it had begun.
+        for _ in 0..<20 {
+            #expect(files().isEmpty)
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    @Test func aTaskThatIsCancelledAlreadyMakesNothing() async {
+        let making = Task { withUnsafeCurrentTask { $0?.cancel() }; return try await VoiceFile.make("Hello.", voice: nil) }
+        await #expect(throws: CancellationError.self) { try await making.value }
+    }
+}
+
+struct MeterTests {
+    private func sine(_ format: AVAudioCommonFormat) -> AVAudioPCMBuffer {
+        let b = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(commonFormat: format, sampleRate: 48000, channels: 1, interleaved: false)!, frameCapacity: 4800)!
+        b.frameLength = 4800
+        for i in 0..<4800 {
+            let v = 0.1 * sin(Float(i) / 10)
+            if let f = b.floatChannelData { f[0][i] = v } else { b.int16ChannelData![0][i] = Int16(v * 32767) }
+        }
+        return b
+    }
+
+    /// The microphone gives floats, a call gives whole numbers.
+    @Test func bothKindsOfSoundAreAsLoud() {
+        let a = Meter(), b = Meter(), quiet = Meter(curve: 1.4)
+        a.hear(sine(.pcmFormatFloat32))
+        b.hear(sine(.pcmFormatInt16))
+        quiet.hear(sine(.pcmFormatInt16))
+        let level = a.read()
+        #expect(level > 0.5 && level < 1 && abs(level - b.read()) < 0.01)
+        #expect(quiet.read() < level)
+        // Without sound it sinks.
+        #expect(a.read() < level)
     }
 }
 
@@ -76,7 +130,7 @@ struct AudioDevicesTests {
         s.systemInput = "mac"
         s.systemOutput = "spk"
         let hw = StandInHardware(s)
-        let d = UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")!
+        let d = scratchDefaults()
         return (AudioDevices(hardware: hw, defaults: d), hw, d)
     }
 
@@ -90,22 +144,22 @@ struct AudioDevicesTests {
         #expect(a.usedName(.input) == "AirPods" && calls == 2)
         // The headset is gone.
         hw.state.inputs = [mac]
-        #expect(a.resolution(.input) == .init(device: nil, isMissing: true))
+        #expect(a.resolution(.input) == .missing)
         #expect(a.usedName(.input) == "Mac Microphone")
         #expect(a.notice == "AirPods is gone. Using Mac Microphone.")
-        #expect(a.inputChoice == pods && calls == 3)
+        #expect(a.choice(.input) == pods && calls == 3)
         // Another start of the app knows the choice, too.
-        #expect(AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d).inputChoice == pods)
+        #expect(AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d).choice(.input) == pods)
         hw.state.inputs = [mac, pods]
         #expect(a.notice == "AirPods is back." && a.usedName(.input) == "AirPods" && calls == 4)
         a.choose(nil, .input)
-        #expect(a.usedName(.input) == "Mac Microphone" && AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d).inputChoice == nil)
+        #expect(a.usedName(.input) == "Mac Microphone" && AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d).choice(.input) == nil)
     }
 
     @Test func aDeviceWithANewIdIsFoundByItsName() {
         let usb = AudioDevice(id: "usb-1", name: "Desk Mic")
         #expect(AudioDevices.resolve(choice: usb, available: [mac, .init(id: "usb-2", name: "Desk Mic")]).device?.id == "usb-2")
-        #expect(AudioDevices.resolve(choice: usb, available: [.init(id: "usb-2", name: "Desk Mic"), .init(id: "usb-3", name: "Desk Mic")]).isMissing)
+        #expect(AudioDevices.resolve(choice: usb, available: [.init(id: "usb-2", name: "Desk Mic"), .init(id: "usb-3", name: "Desk Mic")]) == .missing)
     }
 
     @Test func readingStopsWhenTheHeadphonesGo() async throws {
@@ -122,6 +176,55 @@ struct AudioDevicesTests {
         #expect(r.phase == .playing)
         r.stop()
     }
+
+    /// The first sound takes seconds: the headset can go in the meantime.
+    @Test func headphonesThatGoWhileItLoadsKeepItSilent() async throws {
+        let (a, hw, d) = make()
+        a.choose(podsOut, .output)
+        let player = SilentPlayer(duration: 30), loaded = AsyncStream<Void>.makeStream()
+        let r = SpeechReader(devices: a, defaults: d) { _ in player }
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in
+            for await _ in loaded.stream { break }
+            return .init(data: Data([1]), name: "Lily")
+        }))
+        #expect(r.phase == .loading)
+        hw.state.outputs = [speaker]
+        loaded.continuation.yield()
+        try await until { r.phase != .loading }
+        #expect(r.phase == .paused && player.time == 0)
+        r.toggle()
+        #expect(r.phase == .playing)
+        r.stop()
+    }
+
+    /// The headphones that the Mac uses by itself go away.
+    @Test func automaticHeadphonesThatGoPauseToo() async throws {
+        let (a, hw, d) = make()
+        hw.state.systemOutput = "pods"
+        let r = SpeechReader(devices: a, defaults: d) { _ in SilentPlayer(duration: 30) }
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily") }))
+        try await until { r.phase == .playing }
+        hw.state.outputs = [speaker]
+        #expect(r.phase == .paused)
+        r.stop()
+    }
+
+    /// An iPhone never lists what it plays through, so a new route is no loss.
+    private final class Phone: StandInHardware {
+        var route = AudioDevice(id: "built-in", name: "Speaker") { didSet { onChange?() } }
+        override func current(_ direction: AudioDirection) -> AudioDevice? { route }
+    }
+
+    @Test func newHeadphonesOnAPhoneDoNotPause() async throws {
+        let d = scratchDefaults(), phone = Phone(SpeechStandIn())
+        phone.state.outputs = [speaker]
+        let r = SpeechReader(devices: AudioDevices(hardware: phone, defaults: d), defaults: d) { _ in SilentPlayer(duration: 30) }
+        r.read("Hello there.", item: "m", title: "Ada", voice: SpeechVoice(server: { _ in .init(data: Data([1]), name: "Lily") }))
+        try await until { r.phase == .playing }
+        phone.route = podsOut
+        #expect(r.phase == .playing)
+        r.stop()
+    }
 }
 
 @MainActor
@@ -130,7 +233,7 @@ struct SpeechReaderTests {
     struct Broke: LocalizedError { var errorDescription: String? { "The ElevenLabs account has no credits left." } }
 
     func reader(_ log: Log, seconds: Double = 0.05) -> SpeechReader {
-        let d = UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")!
+        let d = scratchDefaults()
         return SpeechReader(devices: AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: d), defaults: d) { _ in
             log.players.append(SilentPlayer(duration: seconds))
             return log.players.last!
@@ -195,7 +298,8 @@ struct SpeechReaderTests {
 struct DictationTests {
     final class FakeInput: DictationInput {
         var starts = 0, restarts = 0, stops = 0, broken = false
-        func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws { starts += 1 }
+        var fail: (@MainActor (any Error) -> Void)?
+        func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) throws { starts += 1; fail = onFailure }
         func restart() throws { restarts += 1; if broken { throw SpeechProblem.noMicrophone } }
         func stop() { stops += 1 }
     }
@@ -205,19 +309,20 @@ struct DictationTests {
         var last: String?
         var error: SpeechProblem?
         func prepare(onStep: @escaping @MainActor (String) -> Void) async throws { if let error { throw error } }
-        func start(onWords: @escaping @MainActor (String, Bool) -> Void) async throws { say = onWords }
+        var breakOff: (@MainActor (any Error) -> Void)?
+        func start(onWords: @escaping @MainActor (String, Bool) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) async throws { say = onWords; breakOff = onFailure }
         nonisolated func feed(_ buffer: AVAudioPCMBuffer) {}
         func finish() async throws { if let last { say?(last, true) } }
         func cancel() {}
     }
 
     @Test func wordsComeLiveAndBecomeFinal() async {
-        let hw = StandInHardware(SpeechStandIn()), devices = AudioDevices(hardware: hw, defaults: UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")!)
+        let hw = StandInHardware(SpeechStandIn()), devices = AudioDevices(hardware: hw, defaults: scratchDefaults())
         let d = Dictation(devices: devices), input = FakeInput(), rec = FakeRecognizer()
         var seen: [String] = [], ended = 0
         d.onText = { seen.append($0) }
         d.onEnd = { ended += 1 }
-        await d.start(rec, input, [SpokenTerm(term: "Nguyen", heard: ["when"])]) {}
+        await d.start(rec, input, [SpokenTerm(term: "Nguyen", heard: ["when"])])
         #expect(d.phase == .listening && input.starts == 1)
         rec.say?("Call", false)
         rec.say?("Call when", false)
@@ -235,9 +340,9 @@ struct DictationTests {
     }
 
     @Test func aLostMicrophoneKeepsTheWords() async throws {
-        let hw = StandInHardware(SpeechStandIn()), devices = AudioDevices(hardware: hw, defaults: UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")!)
+        let hw = StandInHardware(SpeechStandIn()), devices = AudioDevices(hardware: hw, defaults: scratchDefaults())
         let d = Dictation(devices: devices), input = FakeInput(), rec = FakeRecognizer()
-        await d.start(rec, input, []) {}
+        await d.start(rec, input, [])
         rec.say?("Half a", false)
         rec.last = "Half a sentence"
         input.broken = true
@@ -246,13 +351,46 @@ struct DictationTests {
         #expect(d.problem == .noMicrophone && d.text == "Half a sentence")
     }
 
+    private func dictation(_ state: SpeechStandIn = .init(), quietLimit: Duration = .seconds(45)) -> Dictation {
+        Dictation(devices: AudioDevices(hardware: StandInHardware(state), defaults: scratchDefaults()), quietLimit: quietLimit)
+    }
+
+    /// The same microphone cannot start again: nobody chose another one.
+    @Test func aMicrophoneThatStopsByItselfEndsIt() async throws {
+        let d = dictation(), input = FakeInput(), rec = FakeRecognizer()
+        await d.start(rec, input, [])
+        rec.say?("Half a", false)
+        rec.last = "Half a sentence"
+        input.fail?(SpeechProblem.microphoneFailed("busy"))
+        try await until { d.phase == .idle }
+        #expect(d.problem == .microphoneFailed("busy") && d.text == "Half a sentence" && input.stops > 0)
+    }
+
+    @Test func recognitionThatBreaksOffEndsItAtOnce() async {
+        let d = dictation(), input = FakeInput(), rec = FakeRecognizer()
+        await d.start(rec, input, [])
+        rec.say?("What I said", false)
+        rec.breakOff?(SpeechProblem.recognitionFailed("busy"))
+        #expect(d.phase == .idle && d.problem == .recognitionFailed("busy") && d.text == "What I said" && input.stops > 0)
+    }
+
+    @Test func aForgottenMicrophoneCloses() async throws {
+        let d = dictation(quietLimit: .milliseconds(120)), input = FakeInput()
+        await d.start(FakeRecognizer(), input, [])
+        #expect(d.phase == .listening)
+        try await until { d.phase == .idle }
+        #expect(input.stops > 0 && d.problem == nil)
+    }
+
     @Test func problemsHaveWords() async {
-        let d = Dictation(devices: AudioDevices(hardware: StandInHardware(SpeechStandIn()), defaults: UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")!))
-        let rec = FakeRecognizer()
-        await d.start(rec, FakeInput(), []) { throw SpeechProblem.microphoneDenied }
-        #expect(d.phase == .idle && d.problem == .microphoneDenied && d.problem?.settingsURL != nil)
+        var denied = SpeechStandIn()
+        denied.permission = .denied
+        let refused = dictation(denied), rec = FakeRecognizer()
+        await refused.start(rec, FakeInput(), [])
+        #expect(refused.phase == .idle && refused.problem == .microphoneDenied && refused.problem?.settingsURL != nil)
+        let d = dictation()
         rec.error = .languageMissing("Klingon")
-        await d.start(rec, FakeInput(), []) {}
+        await d.start(rec, FakeInput(), [])
         #expect(d.problem == .languageMissing("Klingon") && d.problem?.settingsURL == nil)
     }
 
@@ -263,11 +401,86 @@ struct DictationTests {
     }
 }
 
+func scratchDefaults() -> UserDefaults { UserDefaults(suiteName: "acorn.test.\(UUID().uuidString)")! }
+
 @MainActor
 func until(_ limit: Double = 30, _ cond: () -> Bool) async throws {
     let end = ContinuousClock.now + .seconds(limit)
     while !cond() {
         try #require(ContinuousClock.now < end)
         try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+@MainActor
+struct VoiceRecorderTests {
+    /// Gives out sound at once: a tone, or silence.
+    final class Tone: DictationInput {
+        var volume: Float, stops = 0
+        private var give: (@Sendable (AVAudioPCMBuffer) -> Void)?
+        var fail: (@MainActor (any Error) -> Void)?
+        init(volume: Float) { self.volume = volume }
+        func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) throws { give = onBuffer; fail = onFailure }
+        func restart() throws {}
+        func stop() { stops += 1 }
+        func play(seconds: Int) {
+            let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+            for _ in 0..<(seconds * 10) {
+                let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800)!
+                b.frameLength = 4800
+                for i in 0..<4800 { b.floatChannelData![0][i] = volume * sin(Float(i) * 0.05) }
+                give?(b)
+            }
+        }
+    }
+
+    private func recorder(_ state: SpeechStandIn = .init()) -> VoiceRecorder {
+        VoiceRecorder(devices: AudioDevices(hardware: StandInHardware(state), defaults: scratchDefaults()))
+    }
+
+    @Test func enoughSpeechMakesARecording() async throws {
+        let r = recorder(), input = Tone(volume: 0.3)
+        await r.start(input)
+        #expect(r.phase == .recording)
+        input.play(seconds: 10)
+        try await until { r.seconds > 9 }
+        #expect(r.phase == .recording && r.sound == nil)
+        input.play(seconds: 11)
+        try await until { r.phase == .done }
+        let sound = try #require(r.sound)
+        #expect(sound.prefix(4) == Data("RIFF".utf8) && input.stops == 1)
+        // 21 seconds, 16 kHz, 16 bits, and the 44 bytes of the header.
+        #expect(abs(sound.count - 44 - 21 * 32000) < 3200)
+    }
+
+    @Test func silenceDoesNotCount() async throws {
+        let r = recorder(), input = Tone(volume: 0)
+        await r.start(input)
+        input.play(seconds: 30)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(r.seconds == 0 && r.phase == .recording)
+        r.cancel()
+        #expect(r.phase == .idle && r.sound == nil && input.stops == 1)
+    }
+
+    /// Nobody can teach a voice to a microphone that is gone.
+    @Test func aMicrophoneThatStopsByItselfEndsIt() async {
+        let r = recorder(), first = Tone(volume: 0.3), second = Tone(volume: 0.3)
+        await r.start(first)
+        first.fail?(SpeechProblem.microphoneFailed("busy"))
+        #expect(r.phase == .idle && r.problem == .microphoneFailed("busy") && r.sound == nil && first.stops == 1)
+        await r.start(second)
+        // Too late: this is another recording.
+        first.fail?(SpeechProblem.microphoneFailed("busy"))
+        #expect(r.phase == .recording && r.problem == nil)
+        r.cancel()
+    }
+
+    @Test func aDeniedMicrophoneIsAProblem() async {
+        var denied = SpeechStandIn()
+        denied.permission = .denied
+        let r = recorder(denied)
+        await r.start(Tone(volume: 0))
+        #expect(r.phase == .idle && r.problem == .microphoneDenied)
     }
 }

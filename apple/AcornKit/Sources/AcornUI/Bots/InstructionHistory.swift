@@ -82,9 +82,9 @@ struct BotInstructionsSection: View {
     }
 
     private var status: String? {
-        if saver.isSaving { return "Saving…" }
-        if hasEdits { return changedElsewhere || saver.error != nil ? "Not saved" : nil }
-        return saver.hasSaved ? "Saved" : nil
+        if saver.isSaving { return String(localized: "Saving…") }
+        if hasEdits { return changedElsewhere || saver.error != nil ? String(localized: "Not saved") : nil }
+        return saver.hasSaved ? String(localized: "Saved") : nil
     }
 
     private func save(closing: Bool = false) {
@@ -107,30 +107,46 @@ struct InstructionHistoryGroup: View {
     var tick: Int
     var onRestore: (Bot) -> Void
     @Environment(AcornStore.self) private var store
-    @State private var versions: [InstructionVersion]?
+    @State private var entries: [Entry]?
     @State private var error: AcornError?
     @State private var showsAll = false
     @State private var open: InstructionVersion?
 
     private static let first = 5
 
+    /// A version with what it did to the one before. Worked out once per
+    /// load: the page is drawn again with every letter that is written on it.
+    nonisolated struct Entry: Identifiable, Sendable {
+        var version: InstructionVersion
+        var change: String
+        var id: InstructionVersion.ID { version.id }
+
+        /// `versions`: newest first. Away from the main thread: a hundred long
+        /// texts take long enough to be felt while writing.
+        @concurrent static func list(_ versions: [InstructionVersion]) async -> [Entry] {
+            versions.enumerated().map { i, v in
+                let before = versions.dropFirst(i + 1).first
+                let change = v.restoredFrom.map { String(localized: "Brought back version \($0)") }
+                    ?? before.map { TextChanges(from: $0.text, to: v.text).summary } ?? String(localized: "First version")
+                return Entry(version: v, change: change)
+            }
+        }
+    }
+
     var body: some View {
-        SettingsGroup("History", footer: "Every saved version, also those that other bots wrote. Open one to compare it or to bring it back.") {
-            if let versions {
-                let shown = showsAll ? versions : Array(versions.prefix(Self.first))
-                if versions.isEmpty {
+        SettingsGroup(String(localized: "History"), footer: String(localized: "Every saved version, also those that other bots wrote. Open one to compare it or to bring it back.")) {
+            if let entries {
+                let shown = showsAll ? entries : Array(entries.prefix(Self.first))
+                if entries.isEmpty {
                     Text("No versions yet. The first one is kept when you save.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12)
                 }
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, v in
+                ForEach(Array(shown.enumerated()), id: \.element.id) { i, e in
                     if i > 0 { RowDivider(inset: 50) }
-                    row(v, before: versions.first { $0.version < v.version })
+                    row(e, isNow: i == 0)
                 }
-                if versions.count > shown.count {
+                if entries.count > shown.count {
                     RowDivider(inset: 50)
-                    Button("Show All \(versions.count) Versions") { Motion.toggle(opening: true) { showsAll = true } }
-                        .buttonStyle(.acornLink(.acornCallout))
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    FoldRow(title: String(localized: "Show All \(entries.count) Versions"), inset: 12) { Motion.toggle(opening: true) { showsAll = true } }
                 }
             } else if let error {
                 ErrorMessageView(error) { Task { await load() } }.padding(12)
@@ -140,24 +156,24 @@ struct InstructionHistoryGroup: View {
         }
         .task(id: "\(bot.id) \(tick)") { await load() }
         .sheet(item: $open) { v in
-            InstructionVersionSheet(bot: bot, versions: versions ?? [v], version: v) { restored in
+            InstructionVersionSheet(bot: bot, versions: entries?.map(\.version) ?? [v], version: v) { restored in
                 onRestore(restored)
                 Task { await load() }
             }
         }
     }
 
-    private func row(_ v: InstructionVersion, before: InstructionVersion?) -> some View {
-        let isNow = v.version == versions?.first?.version
+    private func row(_ e: Entry, isNow: Bool) -> some View {
+        let v = e.version
         return Button { open = v } label: {
             HStack(spacing: 10) {
                 InstructionAuthorIcon(author: v.author).frame(width: textScaled(28), height: textScaled(28))
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(v.author.title(store: store)).font(.acornBody).foregroundStyle(AcornColor.ink).lineLimit(1)
-                        if isNow { Tag("Now", tint: AcornColor.moss) }
+                        if isNow { Tag(String(localized: "Now"), tint: AcornColor.moss) }
                     }
-                    Text(detail(v, before: before)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text(e.change).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
@@ -176,19 +192,13 @@ struct InstructionHistoryGroup: View {
         .accessibilityIdentifier("instructions.version.\(v.version)")
     }
 
-    private func detail(_ v: InstructionVersion, before: InstructionVersion?) -> String {
-        if let r = v.restoredFrom { return "Brought back version \(r)" }
-        guard let before else { return "First version" }
-        return TextChanges(from: before.text, to: v.text).summary
-    }
-
     private func load() async {
         do {
-            versions = try await store.api.instructionHistory(bot: bot.id)
+            entries = await Entry.list(try await store.api.instructionHistory(bot: bot.id))
             error = nil
         } catch {
-            // The server of an older version has no history.
-            if versions == nil { self.error = AcornError.from(error) }
+            // A list that is on screen stays.
+            if entries == nil { self.error = AcornError.from(error) }
         }
     }
 }
@@ -196,9 +206,9 @@ struct InstructionHistoryGroup: View {
 extension InstructionVersion.Writer {
     func title(store: AcornStore) -> String {
         switch kind {
-        case .user: "You"
-        case .bot: store.bot(id)?.name ?? name ?? "A bot"
-        case .unknown: "Before the history began"
+        case .user: String(localized: "You")
+        case .bot: store.bot(id)?.name ?? name ?? String(localized: "A bot")
+        case .unknown: String(localized: "Before the history began")
         }
     }
 }
@@ -226,9 +236,9 @@ struct InstructionVersionSheet: View {
         case change, now, text
         var title: String {
             switch self {
-            case .change: "Changes"
-            case .now: "Against now"
-            case .text: "Whole text"
+            case .change: String(localized: "Changes")
+            case .now: String(localized: "Against now")
+            case .text: String(localized: "Whole text")
             }
         }
     }
@@ -247,8 +257,8 @@ struct InstructionVersionSheet: View {
     private var modes: [Mode] { Mode.allCases.filter { ($0 != .now || !isNow) && ($0 != .change || before != nil) } }
 
     var body: some View {
-        SheetScaffold("Version \(version.version)", size: CGSize(width: 620, height: 560), cancelTitle: "Close",
-                      confirm: isNow ? nil : SheetConfirm(restoring ? "Restoring…" : "Restore This Version", disabled: restoring, action: restore)) {
+        SheetScaffold(String(localized: "Version \(version.version)"), size: CGSize(width: 620, height: 560), cancelTitle: String(localized: "Close"),
+                      confirm: isNow ? nil : SheetConfirm(restoring ? String(localized: "Restoring…") : String(localized: "Restore This Version"), disabled: restoring, action: restore)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
@@ -258,12 +268,12 @@ struct InstructionVersionSheet: View {
                             Text(version.createdAt.formatted(date: .abbreviated, time: .shortened)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         }
                         Spacer()
-                        if isNow { Tag("Now", tint: AcornColor.moss) }
+                        if isNow { Tag(String(localized: "Now"), tint: AcornColor.moss) }
                     }
                     .accessibilityElement(children: .combine)
                     if let error { ErrorMessageView(error) }
                     if modes.count > 1 {
-                        SegmentedChoice("Show", selection: $mode, options: modes) { $0.title }
+                        SegmentedChoice(String(localized: "Show"), selection: $mode, options: modes) { $0.title }
                     }
                     content
                     if !isNow {
@@ -284,7 +294,7 @@ struct InstructionVersionSheet: View {
         // From what is there now to what a restore gives.
         case .now: TextChangesView(changes: TextChanges(from: bot.instructions, to: version.text))
         case .text:
-            Text(version.text.isEmpty ? "No instructions." : version.text).font(.acornBody)
+            Text(version.text.isEmpty ? String(localized: "No instructions.") : version.text).font(.acornBody)
                 .foregroundStyle(version.text.isEmpty ? AcornColor.inkSecondary : AcornColor.ink)
                 .textSelection(.enabled)
                 .padding(12)
@@ -328,8 +338,8 @@ struct TextChangesView: View {
     @ViewBuilder private func line(_ row: TextChanges.Row) -> some View {
         switch row {
         case .same(let text): textLine(" ", [.init(text: text, changed: false)], AcornColor.ink, nil, "")
-        case .removed(let pieces): textLine("−", pieces, AcornColor.rust, AcornColor.rust, "Removed: ")
-        case .added(let pieces): textLine("+", pieces, AcornColor.moss, AcornColor.moss, "Added: ")
+        case .removed(let pieces): textLine("−", pieces, AcornColor.rust, AcornColor.rust, String(localized: "Removed:") + " ")
+        case .added(let pieces): textLine("+", pieces, AcornColor.moss, AcornColor.moss, String(localized: "Added:") + " ")
         case .skipped(let n):
             Text("\(n) lines are the same").font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
                 .padding(.vertical, 4).padding(.leading, 32)

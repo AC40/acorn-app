@@ -22,24 +22,39 @@ const systemData = "/var/lib/acorn/data"
 // shell shows the address the service really uses.
 const placeFile = "server.json"
 
+// domainAddr is where a server with a domain listens for this machine.
+const domainAddr = "127.0.0.1:7777"
+
 type place struct {
 	Addr   string `json:"addr,omitempty"`
 	URL    string `json:"url,omitempty"`
 	Domain string `json:"domain,omitempty"`
 }
 
-func readPlace(data string) place {
+// readPlace returns an empty place for a server that saved none yet.
+func readPlace(data string) (place, error) {
 	var p place
-	if b, err := os.ReadFile(filepath.Join(data, placeFile)); err == nil {
-		_ = json.Unmarshal(b, &p)
+	file := filepath.Join(data, placeFile)
+	b, err := os.ReadFile(file)
+	if errors.Is(err, iofs.ErrNotExist) {
+		return p, nil
 	}
-	return p
+	if errors.Is(err, iofs.ErrPermission) {
+		return p, notYours(data)
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &p)
+	}
+	if err != nil {
+		return p, fmt.Errorf("the address of the server cannot be read from %s: %w\n  Correct the file, or delete it and name the address again (--addr, --url or --domain)", file, err)
+	}
+	return p, nil
 }
 
 func (c common) savePlace() error {
 	p := place{Addr: c.addr, URL: c.url, Domain: c.domain}
-	if p == readPlace(c.data) {
-		return nil
+	if old, err := readPlace(c.data); err != nil || p == old {
+		return err
 	}
 	b, _ := json.MarshalIndent(p, "", "  ")
 	tmp := filepath.Join(c.data, "."+placeFile)
@@ -69,14 +84,23 @@ func (c *common) resolve() error {
 		}
 	}
 	c.data = d
-	if err := becomeOwner(d); err != nil {
+	p, err := readPlace(d)
+	if err != nil {
 		return err
 	}
-	p := readPlace(d)
 	if !given(c.fs, "domain", "ACORN_DOMAIN") {
 		c.domain = p.Domain
 	}
 	c.domain = strings.ToLower(strings.TrimSpace(c.domain))
+	if p.Domain != "" && c.domain == "" {
+		// The domain was taken away: what came with it goes, too.
+		if p.URL == "https://"+p.Domain {
+			p.URL = ""
+		}
+		if p.Addr == domainAddr {
+			p.Addr = ""
+		}
+	}
 	if !given(c.fs, "url", "ACORN_PUBLIC_URL") {
 		c.url = p.URL
 	}
@@ -89,7 +113,7 @@ func (c *common) resolve() error {
 			c.addr = p.Addr
 		case c.domain != "":
 			// The world comes in over https; this door is for the bots.
-			c.addr = "127.0.0.1:7777"
+			c.addr = domainAddr
 		}
 	}
 	return nil
@@ -100,29 +124,32 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// needsDocker: this command works with containers. Root started it, so it
-// keeps the right to use Docker, which the server itself does not have.
-var needsDocker bool
+func notYours(data string) error {
+	return fmt.Errorf("the data folder %s belongs to another user. Run: sudo acorn %s", data, strings.Join(os.Args[1:], " "))
+}
 
 // becomeOwner makes a command that root runs on another user's data folder
 // go on as that user. Files that root makes there would lock the server out.
-func becomeOwner(data string) error {
+// A file that the caller named must be open before: the owner of the data may
+// not reach it. With docker the process keeps the right to use Docker, which
+// the server itself does not have.
+func becomeOwner(data string, docker bool) error {
 	fi, err := os.Stat(data)
 	if errors.Is(err, iofs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("the data folder %s belongs to another user. Run: sudo acorn %s", data, strings.Join(os.Args[1:], " "))
+		return notYours(data)
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) == os.Geteuid() {
 		return nil
 	}
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("the data folder %s belongs to another user. Run: sudo acorn %s", data, strings.Join(os.Args[1:], " "))
+		return notYours(data)
 	}
 	groups := []int{int(st.Gid)}
-	if needsDocker {
+	if docker {
 		if g, err := user.LookupGroup("docker"); err == nil {
 			if id, err := strconv.Atoi(g.Gid); err == nil {
 				groups = append(groups, id)
@@ -155,7 +182,11 @@ func cmdWhere(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(map[string]string{"addr": c.addr, "url": serverURL(c), "data": c.data}, "", "  ")
+	b, err := json.MarshalIndent(struct {
+		Addr string `json:"addr"`
+		URL  string `json:"url"`
+		Data string `json:"data"`
+	}{c.addr, serverURL(c), c.data}, "", "  ")
 	fmt.Println(string(b))
 	return err
 }

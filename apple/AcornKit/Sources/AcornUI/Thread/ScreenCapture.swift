@@ -9,7 +9,7 @@ public enum ScreenGrab {
     enum Kind: String, Identifiable, Sendable {
         case window, area
         var id: String { rawValue }
-        var title: String { self == .window ? "Capture a Window" : "Capture Part of the Screen" }
+        var title: String { self == .window ? String(localized: "Capture a Window") : String(localized: "Capture Part of the Screen") }
     }
 
     /// Off-screen checks set this; nil asks macOS.
@@ -42,7 +42,7 @@ public enum ScreenGrab {
             p.terminationHandler = { _ in c.resume() }
             do { try p.run() } catch {
                 p.terminationHandler = nil
-                c.resume(throwing: AcornError(code: "capture", message: "Couldn't start the screenshot.", hint: "Take it with ⇧⌘4 and drop the file here."))
+                c.resume(throwing: AcornError(code: "capture", message: String(localized: "Couldn't start the screenshot."), hint: String(localized: "Take it with ⇧⌘4 and drop the file here.")))
             }
         }
         return try? Data(contentsOf: url)
@@ -55,12 +55,20 @@ public enum ScreenGrab {
 
     /// Starts a new Acorn and ends this one: macOS gives the permission only
     /// to an app that was started after it was turned on.
-    static func reopen() {
+    static func reopen() throws {
+        do { try opener(pid: ProcessInfo.processInfo.processIdentifier, path: Bundle.main.bundlePath).run() } catch {
+            throw AcornError(code: "reopen", message: String(localized: "Couldn't reopen Acorn."), hint: String(localized: "Quit it with ⌘Q and open it again. Your draft stays."))
+        }
+        NSApp.terminate(nil)
+    }
+
+    /// Opens `path` once the process `pid` has ended. `open` before that
+    /// only brings the app that is ending to the front.
+    static func opener(pid: Int32, path: String, open: String = "/usr/bin/open") -> Process {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
-        try? p.run()
-        NSApp.terminate(nil)
+        p.arguments = ["-c", "while /bin/kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; \"$1\" \"$2\"", String(pid), open, path]
+        return p
     }
 }
 
@@ -86,13 +94,13 @@ struct ScreenAccessSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                step(1, "Open System Settings › Privacy & Security › Screen & System Audio Recording.")
+                step(1, String(localized: "Open System Settings › Privacy & Security › Screen & System Audio Recording."))
                 RowDivider(inset: 44)
-                step(2, "Turn on Acorn in the list.")
+                step(2, String(localized: "Turn on Acorn in the list."))
                 RowDivider(inset: 44)
-                step(3, "Reopen Acorn. Your draft stays in the message field.")
+                step(3, String(localized: "Reopen Acorn. Your draft stays in the message field."))
             }
-            .acornSurface()
+            .acornSurface(radius: Radius.l)
             Label("Acorn takes a picture only when you choose a window or an area yourself. It goes into your draft, and nowhere until you send it.",
                   systemImage: "lock.fill")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)

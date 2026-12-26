@@ -3,12 +3,14 @@ package usage
 import (
 	"context"
 	"math"
+	"net/http"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
@@ -26,41 +28,66 @@ func TestPriceOf(t *testing.T) {
 		{"anthropic/claude-sonnet-5-5", 2, true},
 		{"gpt-5-mini", 0.25, true},
 		{"gpt-5", 1.25, true},
-		{"gpt-5.1", 1.25, true}, // a point release falls back to its family
+		{"gpt-5-2025-08-07", 1.25, true},
+		{"claude-opus-5@20260915", 5, true},
+		{"claude-sonnet-4-5-20250929", 3, true},
+		{"claude-opus-4-0", 15, true}, // the other name of claude-opus-4
+		{"claude-sonnet-4-0", 3, true},
+		{"claude-3-5-haiku-latest", 0.80, true},
+		{"claude-opus-5.5", 4, true},
+		{"gemini-2.0-flash-001", 0.10, true},
+		// A relative with another name can cost ten times as much.
+		{"gpt-5-pro", 0, false},
+		{"gpt-5-pro-2025-10-06", 0, false},
+		{"o3-pro", 0, false},
+		{"gpt-5.1", 0, false},
+		{"claude-opus-5-9", 0, false},
 		{"gpt-50", 0, false},
 		{"models/gemini-2.5-flash", 0.30, true},
 		{"gemini-2.5-flash-lite", 0.10, true},
 		{"llama-4", 0, false},
 		{"", 0, false},
 	}
+	l := builtIn(t)
 	for _, c := range cases {
-		p, ok := PriceOf(c.model)
+		p, ok := l.of(c.model)
 		if ok != c.ok || !near(p.Input, c.want) {
-			t.Errorf("PriceOf(%q) = %v, %v; want input %v, %v", c.model, p.Input, ok, c.want, c.ok)
+			t.Errorf("of(%q) = %v, %v; want input %v, %v", c.model, p.Input, ok, c.want, c.ok)
 		}
 	}
 }
 
 func TestEstimate(t *testing.T) {
+	l := builtIn(t)
 	// Opus 5.5: $4 in, $20 out, $0.20 cache read, $5 cache write per 1M.
-	c, ok := Estimate("claude-opus-5-5", 1_000_000, 100_000, 2_000_000, 10_000)
+	c, ok := l.estimate("claude-opus-5-5", 1_000_000, 100_000, 2_000_000, 10_000)
 	want := 4.0 + 2.0 + 0.4 + 0.05
 	if !ok || !near(c, want) {
 		t.Fatalf("Estimate = %v, %v; want %v", c, ok, want)
 	}
 	// No cache price: cache tokens cost input price.
-	c, _ = Estimate("gpt-5", 0, 0, 0, 1_000_000)
+	c, _ = l.estimate("gpt-5", 0, 0, 0, 1_000_000)
 	if !near(c, 1.25) {
 		t.Fatalf("cache write without a price = %v", c)
 	}
-	if _, ok := Estimate("unknown-model", 1, 1, 0, 0); ok {
+	if _, ok := l.estimate("unknown-model", 1, 1, 0, 0); ok {
 		t.Fatal("unknown model has a price")
 	}
 }
 
+// builtIn is the table of this version, without a list from the internet.
+func builtIn(t *testing.T) *Prices {
+	t.Helper()
+	return NewPrices(PriceDeps{File: filepath.Join(t.TempDir(), "prices.json"), Client: http.DefaultClient, On: func(context.Context) bool { return false }})
+}
+
+func noNote(context.Context, string, string, string) error { return nil }
+
+func utc(context.Context) *time.Location { return time.UTC }
+
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "a.db"), nil)
+	st, err := store.Open(context.Background(), storetest.File(t, filepath.Join(t.TempDir(), "a.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,12 +97,12 @@ func openStore(t *testing.T) *store.Store {
 
 func TestRecordCosts(t *testing.T) {
 	st := openStore(t)
-	s := New(st, nil, nil)
+	s := New(Deps{Store: st, Zone: utc, Notify: noNote, Prices: builtIn(t)})
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
-	s.SetNow(func() time.Time { return now })
+	s.now = func() time.Time { return now }
 	ctx := context.Background()
 	var got []store.UsageRecord
-	s.OnRecorded = func(r store.UsageRecord) { got = append(got, r) }
+	s.of.Recorded = func(r store.UsageRecord) { got = append(got, r) }
 
 	// API key, priced model: estimate from the table; input without cache.
 	s.Record(ctx, Event{BotID: "b1", BotName: "Ada", Brain: runtime.Brain{Kind: "api", Provider: "anthropic", Model: "claude-opus-5-5"},
@@ -149,8 +176,8 @@ func TestRecordCosts(t *testing.T) {
 	}
 
 	// One bot only.
-	rep, _ = s.Report(ctx, Query{Range: RangeToday, BotID: "b2", GroupBy: []string{"bot"}})
-	if rep.Totals.Turns != 2 || len(rep.ByModel) != 0 || len(rep.Days) != 0 {
+	rep, _ = s.Report(ctx, Query{Range: RangeToday, BotID: "b2"})
+	if rep.Totals.Turns != 2 || len(rep.ByBot) != 1 || rep.ByBot[0].ID != "b2" {
 		t.Fatalf("filtered report = %+v", rep)
 	}
 }
@@ -162,34 +189,34 @@ func TestBoundsAndDays(t *testing.T) {
 	}
 	// 23:30 UTC on Dec 18 is 00:30 on Dec 19 in Berlin.
 	now := time.Date(2026, 12, 18, 23, 30, 0, 0, time.UTC)
-	from, to, err := Bounds(RangeToday, now, berlin)
+	from, to, err := bounds(RangeToday, now, berlin)
 	if err != nil || from.In(berlin).Day() != 19 || to.Sub(from) != 24*time.Hour {
 		t.Fatalf("today = %v..%v %v", from, to, err)
 	}
-	from, _, _ = Bounds(Range7d, now, berlin)
+	from, _, _ = bounds(Range7d, now, berlin)
 	if from.In(berlin).Day() != 13 {
 		t.Fatalf("7d from = %v", from.In(berlin))
 	}
-	from, _, _ = Bounds(Range30d, now, berlin)
+	from, _, _ = bounds(Range30d, now, berlin)
 	if got := from.In(berlin); got.Month() != 11 || got.Day() != 20 {
 		t.Fatalf("30d from = %v", got)
 	}
-	from, _, _ = Bounds(RangeMonth, now, berlin)
+	from, _, _ = bounds(RangeMonth, now, berlin)
 	if got := from.In(berlin); got.Month() != 12 || got.Day() != 1 || got.Hour() != 0 {
 		t.Fatalf("month from = %v", got)
 	}
-	if _, _, err := Bounds("year", now, berlin); err != ErrBadRange {
+	if _, _, err := bounds("year", now, berlin); err == nil {
 		t.Fatalf("bad range err = %v", err)
 	}
 
 	// Records fall into local days; empty days are listed.
-	from, to, _ = Bounds(Range7d, now, berlin)
+	from, to, _ = bounds(Range7d, now, berlin)
 	cost := 1.0
 	recs := []store.UsageRecord{
 		{At: time.Date(2026, 12, 18, 23, 10, 0, 0, time.UTC), BotID: "b", InputTokens: 10, BrainKind: "api", CostUSD: &cost, CostSource: "estimate"},
 		{At: time.Date(2026, 12, 18, 22, 50, 0, 0, time.UTC), BotID: "b", InputTokens: 5, BrainKind: "acp"},
 	}
-	rep := Summarize(recs, Query{Range: Range7d}, from, to, berlin)
+	rep := summarize(recs, Query{Range: Range7d}, from, to, berlin)
 	if len(rep.Days) != 7 || rep.Days[0].Date != "2026-12-13" || rep.Days[6].Date != "2026-12-19" {
 		t.Fatalf("days = %+v", rep.Days)
 	}
@@ -203,7 +230,7 @@ func TestBoundsAndDays(t *testing.T) {
 
 func TestRecordSummarySource(t *testing.T) {
 	st := openStore(t)
-	s := New(st, nil, nil)
+	s := New(Deps{Store: st, Zone: utc, Notify: noNote, Prices: builtIn(t)})
 	ctx := context.Background()
 	s.Record(ctx, Event{BotID: "b", Brain: runtime.Brain{Kind: "api", Provider: "openai", Model: "gpt-5"},
 		Usage: runtime.Usage{InputTokens: 100, OutputTokens: 10, Source: "summary"}})

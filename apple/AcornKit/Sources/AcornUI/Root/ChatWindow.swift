@@ -30,7 +30,7 @@ public struct ChatWindowContent: View {
                 .environment(store)
                 .id(store.account.id)
         } else {
-            EmptyStateView(symbol: "bubble.left", title: "Not connected", message: "Open Acorn and connect to your server.")
+            EmptyStateView(symbol: "bubble.left", title: String(localized: "Not connected"), message: String(localized: "Open Acorn and connect to your server."))
                 .acornThemed(window: true)
         }
     }
@@ -52,25 +52,12 @@ private struct ChatWindowBody: View {
     var body: some View {
         @Bindable var model = model
         MainChrome {
-            switch store.chat(chatId) {
-            case .bot(let bot):
-                ThreadView(bot: bot).id(bot.id)
-                    .navigationTitle(bot.name)
-                    .toolbar { title("Bot settings", open: { model.botSettings = .init(botId: bot.id) }) { MacThreadTitle(bot: bot) } menu: {
-                        ChatMenuItems(chat: .bot(bot))
-                    } }
-            case .group(let group):
-                ThreadView(group: group, standIn: store.standIn(for: group)).id(group.id)
-                    .navigationTitle(group.name)
-                    .toolbar { title("Edit group", open: { model.editGroup = .init(groupId: group.id) }) { MacGroupTitle(group: group) } menu: {
-                        ChatMenuItems(chat: .group(group))
-                    } }
-            case nil:
-                if store.hasLoaded {
-                    EmptyStateView(symbol: "questionmark", title: "Chat not found", message: "It may have been deleted.")
-                } else {
-                    SkeletonRows(count: 4).padding(24).frame(maxHeight: .infinity, alignment: .top)
-                }
+            if let chat = store.chat(chatId) {
+                MacChatPage(chat: chat)
+            } else if store.hasLoaded {
+                ChatNotFound()
+            } else {
+                SkeletonRows(count: 4).padding(24).frame(maxHeight: .infinity, alignment: .top)
             }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -79,7 +66,7 @@ private struct ChatWindowBody: View {
         .acornWindowBackground()
         .background { WindowSizeReader { size = $0 } }
         .background { WindowRegister(model: model) }
-        .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: model.notice) }
+        .overlay(alignment: .bottom) { NoticeToast() }
         .undoToasts(bottom: 92)
         .chatSheets()
         .modifier(SideSheet())
@@ -87,8 +74,7 @@ private struct ChatWindowBody: View {
             BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(model).environment(\.macWindowSize, size)
         }
         .sheet(item: $model.editGroup) { req in GroupEditor(groupId: req.groupId).environment(store).environment(model).environment(\.macWindowSize, size) }
-        // On a name change the row in the sidebar turns into a field; here a name is typed in a dialog.
-        .modifier(RenameInWindow())
+        .renameDialog()
         // The title and the actions come from this window's own model.
         .publishesMenuState(model)
         .environment(model)
@@ -100,33 +86,6 @@ private struct ChatWindowBody: View {
             // The window was restored before the bots were loaded.
             if there, model.selection == nil { model.adoptWindowChat() }
         }
-    }
-
-    @ToolbarContentBuilder
-    private func title(_ help: String, open: @escaping () -> Void, @ViewBuilder label: () -> some View, @ViewBuilder menu: @escaping () -> some View) -> some ToolbarContent {
-        let label = label()
-        ToolbarItem(placement: .principal) {
-            Button(action: open) { label }
-                .help(help)
-                .contextMenu { menu() }
-                .accessibilityIdentifier("thread.title")
-        }
-    }
-}
-
-private struct RenameInWindow: ViewModifier {
-    @Environment(AppModel.self) private var app
-    @Environment(AcornStore.self) private var store
-    @State private var name = ""
-
-    func body(content: Content) -> some View {
-        content
-            .alert("Rename", isPresented: Binding(get: { app.renamingChat != nil }, set: { if !$0 { app.renamingChat = nil } }), presenting: store.chat(app.renamingChat)) { chat in
-                TextField("Name", text: $name)
-                Button("Cancel", role: .cancel) {}
-                Button("Save") { app.rename(chat, to: name) }
-            }
-            .onChange(of: app.renamingChat) { _, id in if let chat = store.chat(id) { name = chat.name } }
     }
 }
 

@@ -83,23 +83,23 @@ struct SignInCard: View {
     @State private var busy = false
     @State private var error: AcornError?
 
-    private var name: String { data.connectionName.isEmpty ? "the connection" : data.connectionName }
+    private var name: String { data.connectionName.isEmpty ? String(localized: "the connection") : data.connectionName }
 
     var body: some View {
         switch data.state {
         case .waiting: card
         case .done:
             RoutineCardLine(symbol: "checkmark", tint: AcornColor.moss,
-                            text: "Signed in to \(name) again" + (data.resumed ? (data.routineName.map { " · \($0) runs again" } ?? " · \(bot.name.isolated) goes on") : ""),
+                            text: String(localized: "Signed in to \(name) again") + (data.resumed ? " · " + (data.routineName.map { String(localized: "\($0) runs again") } ?? String(localized: "\(bot.name.isolated) goes on")) : ""),
                             routineId: data.routineId)
         case .dismissed:
-            RoutineCardLine(symbol: "minus", tint: AcornColor.inkTertiary, text: "\(bot.name) went on without \(name)", routineId: data.routineId)
+            RoutineCardLine(symbol: "minus", tint: AcornColor.inkTertiary, text: String(localized: "\(bot.name) went on without \(name)"), routineId: data.routineId)
         }
     }
 
     private var card: some View {
         RoutineCardFrame(symbol: "person.badge.key.fill", tint: AcornColor.amber,
-                         line: data.routineName ?? "\(bot.name) needs you", title: "Sign in to \(name) again", date: item.createdAt) {
+                         line: data.routineName ?? String(localized: "\(bot.name) needs you"), title: String(localized: "Sign in to \(name) again"), date: item.createdAt) {
             Text(explanation).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             if let error { ErrorMessageView(error) }
         } actions: {
@@ -110,10 +110,10 @@ struct SignInCard: View {
     }
 
     private var explanation: String {
-        let expired = "Your sign-in has expired."
-        if !data.paused { return expired + " \(bot.name) waits a few minutes for you and then goes on without it." }
-        if let routine = data.routineName { return expired + " The run ended without it. Once you sign in, \(routine) runs again." }
-        return expired + " \(bot.name) went on without it. Once you sign in, \(bot.name) picks the work up again."
+        let expired = String(localized: "Your sign-in has expired.")
+        if !data.paused { return expired + " " + String(localized: "\(bot.name) waits a few minutes for you and then goes on without it.") }
+        if let routine = data.routineName { return expired + " " + String(localized: "The run ended without it. Once you sign in, \(routine) runs again.") }
+        return expired + " " + String(localized: "\(bot.name) went on without it. Once you sign in, \(bot.name) picks the work up again.")
     }
 
     private func signIn() {
@@ -157,15 +157,15 @@ struct RoutineSuggestionCard: View {
         switch data.state {
         case .open: card
         case .added:
-            RoutineCardLine(symbol: "checkmark", tint: AcornColor.moss, text: "Added the routine \(data.routine.name)", routineId: data.routineId)
+            RoutineCardLine(symbol: "checkmark", tint: AcornColor.moss, text: String(localized: "Added the routine \(data.routine.name)"), routineId: data.routineId)
         case .dismissed:
-            RoutineCardLine(symbol: "minus", tint: AcornColor.inkTertiary, text: "Not added: \(data.routine.name)", routineId: nil)
+            RoutineCardLine(symbol: "minus", tint: AcornColor.inkTertiary, text: String(localized: "Not added: \(data.routine.name)"), routineId: nil)
         }
     }
 
     private var card: some View {
         let r = data.routine
-        return RoutineCardFrame(symbol: "clock.arrow.circlepath", tint: AcornColor.sky, line: "\(bot.name.isolated) suggests a routine", title: r.name, date: item.createdAt) {
+        return RoutineCardFrame(symbol: "clock.arrow.circlepath", tint: AcornColor.sky, line: String(localized: "\(bot.name.isolated) suggests a routine"), title: r.name, date: item.createdAt) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(([data.whenText] + words).filter { !$0.isEmpty }.joined(separator: " · "), systemImage: r.triggers?.first?.type.symbol ?? "calendar.badge.clock")
                     .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
@@ -187,14 +187,16 @@ struct RoutineSuggestionCard: View {
                 .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
                 // Adding the routine allows its command: it shows in full.
                 ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
-                    CodeBlockView(code: command, language: "sh", label: "Command it watches", maxHeight: 220, wraps: true)
+                    CodeBlockView(code: command, language: "sh", label: String(localized: "Command it watches"), maxHeight: 220, wraps: true)
                 }
                 if let error { ErrorMessageView(error) }
             }
         } actions: {
-            Button("Add") { add() }.buttonStyle(.acornPrimary(small: true)).disabled(busy)
-            Button("Edit…") { app.routineSheet = .suggestion(item) }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
-            Button("No Thanks") { dismiss() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
+            if store.maySetUp {
+                Button("Add") { add() }.buttonStyle(.acornPrimary(small: true)).disabled(busy)
+                Button("Edit…") { app.routineSheet = .suggestion(item) }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
+                Button("No Thanks") { dismiss() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
+            } else { LimitedLine(String(localized: "Add it on a device that may do everything.")) }
         }
     }
 
@@ -205,9 +207,9 @@ struct RoutineSuggestionCard: View {
         let o = data.routine.options
         var parts: [String] = []
         if let b = o.brain { parts.append(store.modelName(for: b) ?? store.sourceName(for: b)) }
-        if o.beside { parts.append("beside the chat") }
+        if o.beside { parts.append(String(localized: "beside the chat")) }
         if let end = o.endsAt { parts.append("until " + end.formatted(date: .abbreviated, time: .omitted)) }
-        if o.maxRuns > 0 { parts.append(o.maxRuns == 1 ? "one run" : "\(o.maxRuns) runs") }
+        if o.maxRuns > 0 { parts.append(o.maxRuns == 1 ? String(localized: "one run") : String(localized: "\(o.maxRuns) runs")) }
         return parts
     }
 
@@ -244,7 +246,7 @@ struct RoutineNoticeCard: View {
         case .paused where routine.map(stillPaused) == true: paused(routine!)
         case .missed where routine?.missedRuns.map({ $0.itemId == nil || $0.itemId == item.id }) == true: missed(routine!)
         case .ended:
-            RoutineCardLine(symbol: "flag.checkered", tint: AcornColor.inkTertiary, text: item.text ?? "\(data.routineName) ended", routineId: data.routineId)
+            RoutineCardLine(symbol: "flag.checkered", tint: AcornColor.inkTertiary, text: item.text ?? String(localized: "\(data.routineName) ended"), routineId: data.routineId)
         default:
             // Taken care of, or the routine is gone.
             RoutineCardLine(symbol: data.event == .paused ? "pause" : "clock", tint: AcornColor.inkTertiary,
@@ -257,7 +259,7 @@ struct RoutineNoticeCard: View {
     }
 
     private func paused(_ r: Routine) -> some View {
-        RoutineCardFrame(symbol: "pause.fill", tint: AcornColor.rust, line: r.name, title: "Paused after failed runs", date: item.createdAt) {
+        RoutineCardFrame(symbol: "pause.fill", tint: AcornColor.rust, line: r.name, title: String(localized: "Paused after failed runs"), date: item.createdAt) {
             VStack(alignment: .leading, spacing: 8) {
                 if let reason = data.reason, !reason.isEmpty {
                     Text("The last error: \(reason)").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(6)
@@ -273,13 +275,13 @@ struct RoutineNoticeCard: View {
 
     private func missed(_ r: Routine) -> some View {
         RoutineCardFrame(symbol: "clock.badge.exclamationmark.fill", tint: AcornColor.amber, line: r.name,
-                         title: r.missedText ?? "Missed a run", date: item.createdAt) {
+                         title: r.missedText ?? String(localized: "Missed a run"), date: item.createdAt) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("The server was off at that time.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 if let error { ErrorMessageView(error) }
             }
         } actions: {
-            Button { act { try await store.runRoutine(r.id) } } label: { Label("Run Now", systemImage: "play.fill") }
+            Button { act { try await store.api.runRoutine(r.id) } } label: { Label("Run Now", systemImage: "play.fill") }
                 .buttonStyle(.acornPrimary(small: true)).disabled(busy || r.running)
             open(r)
         }

@@ -13,18 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"acorn/internal/approvals"
-	"acorn/internal/auth"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/events"
 	"acorn/internal/files"
-	"acorn/internal/memory"
-	"acorn/internal/notify"
+	"acorn/internal/groups"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
-	"acorn/internal/threads"
+	"acorn/internal/store/storetest"
 )
 
 // crew is a fake brain for a bot and its tasks. The main session starts the
@@ -50,17 +47,29 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 		r.Say(s)
 		return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: s}, nil
 	}
-	if cfg.Env["ACORN_TASK_ID"] == "" {
+	if fakeruntime.SessionOf(cfg).TaskID() == "" {
 		c.mu.Lock()
 		c.main = append(c.main, text)
 		c.mu.Unlock()
 		for word, st := range c.specs {
 			if strings.Contains(text, word) && !strings.Contains(text, "tasks have ended") {
-				st.OwnerID, st.GroupID = cfg.BotID, cfg.Env["ACORN_GROUP_ID"]
+				st.OwnerID, st.GroupID = cfg.BotID, fakeruntime.SessionOf(cfg).GroupID()
 				if _, err := c.eng.StartTasks(ctx, st); err != nil {
 					return say("start failed: " + err.Error())
 				}
 				return say("started")
+			}
+		}
+		if strings.Contains(text, "BREAK") {
+			return runtime.TurnResult{}, errors.New("the model broke")
+		}
+		if strings.Contains(text, "LISTEN") {
+			c.mu.Lock()
+			gate := c.gate
+			c.mu.Unlock()
+			select {
+			case <-gate:
+			case <-ctx.Done():
 			}
 		}
 		if strings.Contains(text, "tasks have ended") {
@@ -95,11 +104,7 @@ func (c *crew) script(ctx context.Context, r *fakeruntime.Runtime, req runtime.P
 	case strings.Contains(text, "expired before I could answer"):
 		return say("asked once more")
 	case strings.Contains(text, "GIVEUP"): // the agent does not wait for the answer
-		// Long enough for the card to be written, also on a busy machine.
-		short, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		r.Host().RequestPermission(short, runtime.PermissionRequest{ToolCall: runtime.ToolCall{ID: "x", Title: "Delete it", Kind: "delete"},
-			Options: []runtime.PermissionOption{{ID: "y", Kind: "allow_once"}, {ID: "n", Kind: "reject_once"}}})
+		askAndGiveUp(ctx, c.eng.Store, r)
 		return say("gave up")
 	case strings.Contains(text, "ASK"):
 		d := r.Host().RequestPermission(ctx, runtime.PermissionRequest{ToolCall: runtime.ToolCall{ID: "x", Title: "Delete it", Kind: "delete"},
@@ -141,7 +146,7 @@ func (c *crew) mains() []string {
 type taskEnv struct {
 	*env
 	crew *crew
-	dir  string
+	dir  string // of all servers after each other
 	bus  *events.Bus
 }
 
@@ -159,23 +164,19 @@ func newTaskEnv(t *testing.T, specs map[string]engine.TaskStart, sink engine.Rou
 func (te *taskEnv) start(t *testing.T, sink engine.RoutineSink) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(te.dir, "a.db"), store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(te.dir, "a.db")), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	bus := events.NewBus(8192)
-	w := threads.New(st, bus)
-	appr := approvals.New(st, bus, w, nil)
-	appr.DefaultTimeout = 5 * time.Second
+	ref := new(engine.Ref)
+	deps := testDeps(st, bus, ref, te.dir)
 	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: te.crew.script, Resume: true}
-	deps := engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr, Memory: memory.New(st), Files: files.New(te.dir),
-		Tokens: auth.NewBotTokens([]byte("k"), st), Notify: notify.New(st, bus)}
 	if sink != nil {
 		deps.Routines = sink
 	}
-	eng := engine.New(deps, engine.Config{BaseURL: "http://127.0.0.1:1", CancelGrace: 200 * time.Millisecond})
-	eng.Register(fake)
-	te.env = &env{t: t, ctx: ctx, store: st, bus: bus, appr: appr, eng: eng, fake: fake}
+	eng := engine.New(ref, deps, engine.Config{Factories: []runtime.Factory{fake}, BaseURL: "http://127.0.0.1:1", CancelGrace: 200 * time.Millisecond})
+	te.env = &env{t: t, ctx: ctx, dir: te.dir, store: st, bus: bus, appr: deps.Approvals, eng: eng, groups: groups.New(st, bus, deps.Approvals, eng), fake: fake}
 	te.crew.eng = eng
 	te.bus = bus
 	if err := eng.Start(ctx); err != nil {
@@ -187,13 +188,6 @@ func (te *taskEnv) restart(sink engine.RoutineSink) {
 	te.eng.Stop()
 	te.store.Close()
 	te.start(te.t, sink)
-}
-
-func (te *taskEnv) say(b domain.Bot, text string) {
-	te.t.Helper()
-	if _, err := te.eng.SendUserMessage(te.ctx, b.ID, engine.MessageInput{Text: text}); err != nil {
-		te.t.Fatal(err)
-	}
 }
 
 func (te *taskEnv) all(b domain.Bot) []domain.Task {
@@ -208,7 +202,7 @@ func (te *taskEnv) all(b domain.Bot) []domain.Task {
 func (te *taskEnv) states(b domain.Bot) string {
 	var s []string
 	for _, t := range te.all(b) {
-		s = append(s, t.State)
+		s = append(s, string(t.State))
 	}
 	return strings.Join(s, ",")
 }
@@ -224,7 +218,15 @@ func (te *taskEnv) woken() []string {
 	return out
 }
 
-func (te *taskEnv) settle() { time.Sleep(150 * time.Millisecond) }
+// settle waits until nothing more happens by itself.
+func (te *taskEnv) settle() {
+	te.t.Helper()
+	ctx, cancel := context.WithTimeout(te.ctx, 30*time.Second)
+	defer cancel()
+	if !te.eng.Quiet(ctx) {
+		te.t.Fatal("the bots do not come to rest")
+	}
+}
 
 func prompts(ps ...string) []domain.TaskSpec {
 	var out []domain.TaskSpec
@@ -235,6 +237,7 @@ func prompts(ps ...string) []domain.TaskSpec {
 }
 
 func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("alpha WAIT", "beta WAIT", "gamma FAIL")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "please split")
@@ -272,7 +275,7 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 	// Their agent processes are closed.
 	te.waitFor("closed", func() bool {
 		for _, r := range te.fake.Runtimes() {
-			if r.Config().Env["ACORN_TASK_ID"] != "" && !r.Closed() {
+			if fakeruntime.SessionOf(r.Config()).TaskID() != "" && !r.Closed() {
 				return false
 			}
 		}
@@ -283,25 +286,27 @@ func TestTasksRunBesideTheChatAndWakeOnce(t *testing.T) {
 // Tasks that end before the turn that started them: the marker still stands
 // where the bot reads the results, not above what it said before.
 func TestResultsMarkerStandsWhereTheyAreRead(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("alpha", "beta")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "please split")
 	te.waitFor("wake", func() bool { return len(te.woken()) == 1 && te.idle(b) })
 	te.settle()
-	var order []string
+	var order []domain.ItemKind
 	for _, it := range te.items(b) {
 		switch it.Kind {
 		case domain.KindTaskResults, domain.KindAssistantMessage, domain.KindTurnSummary:
 			order = append(order, it.Kind)
 		}
 	}
-	want := []string{domain.KindAssistantMessage, domain.KindTurnSummary, domain.KindTaskResults, domain.KindAssistantMessage, domain.KindTurnSummary}
+	want := []domain.ItemKind{domain.KindAssistantMessage, domain.KindTurnSummary, domain.KindTaskResults, domain.KindAssistantMessage, domain.KindTurnSummary}
 	if !slices.Equal(order, want) {
 		t.Fatalf("order %v", order)
 	}
 }
 
 func TestTaskSessionIsMarkedAndSeparate(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "With chat", Prompt: "alpha", Context: "chat"}}}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "the door is blue; split")
@@ -309,11 +314,11 @@ func TestTaskSessionIsMarkedAndSeparate(t *testing.T) {
 	task := te.all(b)[0]
 	var cfg runtime.SessionConfig
 	for _, r := range te.fake.Runtimes() {
-		if r.Config().Env["ACORN_TASK_ID"] == task.ID {
+		if fakeruntime.SessionOf(r.Config()).TaskID() == task.ID {
 			cfg = r.Config()
 		}
 	}
-	if cfg.MCPServers[0].Headers[engine.TaskHeader] != task.ID || !strings.Contains(cfg.SystemPrompt, "This session is a background task") {
+	if !strings.Contains(cfg.SystemPrompt, "This session is a background task") {
 		t.Fatalf("config %+v", cfg)
 	}
 	if p := te.crew.jobs()[0]; !strings.Contains(p, "the door is blue") || !strings.HasSuffix(p, "alpha") {
@@ -330,6 +335,7 @@ func TestTaskSessionIsMarkedAndSeparate(t *testing.T) {
 }
 
 func TestTaskResultIsTheLastMessageAndTitleIsShort(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Prompt: "TWOSTEP please find out how many lamps there are, in the house"}}}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -344,6 +350,7 @@ func TestTaskResultIsTheLastMessageAndTitleIsShort(t *testing.T) {
 }
 
 func TestTaskReportEach(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("alpha", "beta WAIT"), Report: domain.ReportEach}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -356,6 +363,7 @@ func TestTaskReportEach(t *testing.T) {
 }
 
 func TestTaskLimitsQueueTheRest(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT", "c WAIT", "d WAIT", "e WAIT", "f WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -368,6 +376,7 @@ func TestTaskLimitsQueueTheRest(t *testing.T) {
 }
 
 func TestStopTasks(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT", "c WAIT", "d WAIT", "e WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -394,6 +403,7 @@ func TestStopTasks(t *testing.T) {
 }
 
 func TestStopOneTaskStillWakesForTheOthers(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -408,6 +418,7 @@ func TestStopOneTaskStillWakesForTheOthers(t *testing.T) {
 }
 
 func TestRedirectRunningTask(t *testing.T) {
+	t.Parallel()
 	for _, steer := range []bool{true, false} {
 		t.Run(fmt.Sprintf("steer=%v", steer), func(t *testing.T) {
 			te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
@@ -439,6 +450,7 @@ func TestRedirectRunningTask(t *testing.T) {
 // The agent has the message and ends its turn before it answers that it has
 // it: the task must end, and the bot must learn what the user wrote.
 func TestRedirectAnsweredAfterTheTurn(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
 	te.fake.Steerable, te.fake.SteerAnswer = true, 300*time.Millisecond
 	b := te.bot("ada", taskPerms)
@@ -457,6 +469,7 @@ func TestRedirectAnsweredAfterTheTurn(t *testing.T) {
 }
 
 func TestMoreWorkForAnEndedTask(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -482,6 +495,7 @@ func TestMoreWorkForAnEndedTask(t *testing.T) {
 }
 
 func TestTaskWaitsForApprovalAndFreesItsPlace(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a ASK", "b WAIT", "c WAIT", "d WAIT", "e WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -505,6 +519,7 @@ func TestTaskWaitsForApprovalAndFreesItsPlace(t *testing.T) {
 }
 
 func TestTasksSurviveARestart(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b", "c WAIT", "d WAIT", "e WAIT", "f WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -527,6 +542,7 @@ func TestTasksSurviveARestart(t *testing.T) {
 }
 
 func TestResultsThatWaitedSurviveARestart(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -551,6 +567,7 @@ func TestResultsThatWaitedSurviveARestart(t *testing.T) {
 }
 
 func TestTaskThatEndsWhileTheServerStopsIsNotRunAgain(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a LASTMOMENT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -564,6 +581,7 @@ func TestTaskThatEndsWhileTheServerStopsIsNotRunAgain(t *testing.T) {
 }
 
 func TestResultsReadWhileTheServerStopsAreNotReadAgain(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a SLOWREAD")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -576,10 +594,11 @@ func TestResultsReadWhileTheServerStopsAreNotReadAgain(t *testing.T) {
 }
 
 func TestCommandThatWaitedForApprovalAsksAgainAfterARestart(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "Mark", Command: "echo made"}}}}, nil)
 	b := te.bot("ada", taskPerms)
 	b.ApprovalPreset = domain.PresetCareful
-	if err := te.store.UpdateBot(te.ctx, b); err != nil {
+	if err := te.store.UpdateBot(te.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	te.say(b, "split")
@@ -591,7 +610,7 @@ func TestCommandThatWaitedForApprovalAsksAgainAfterARestart(t *testing.T) {
 		te.waitFor("waiting again", func() bool { return te.states(b) == "waiting" })
 	}
 	task := te.all(b)[0]
-	if calls, _ := te.store.ItemsByKind(te.ctx, task.ThreadID, []string{domain.KindToolCall}, 0, 50); len(calls) != 1 || calls[0].Status != domain.ItemStreaming {
+	if calls, _ := te.store.ItemsByKind(te.ctx, task.ThreadID, []domain.ItemKind{domain.KindToolCall}, 0, 50); len(calls) != 1 || calls[0].Status != domain.ItemStreaming {
 		t.Fatalf("the waiting command: %+v", calls)
 	}
 	if *task.ApprovalID == first || len(te.woken()) != 0 {
@@ -601,13 +620,14 @@ func TestCommandThatWaitedForApprovalAsksAgainAfterARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.waitFor("done", func() bool { return te.states(b) == "done" && len(te.woken()) == 1 })
-	calls, err := te.store.ItemsByKind(te.ctx, task.ThreadID, []string{domain.KindToolCall}, 0, 50)
+	calls, err := te.store.ItemsByKind(te.ctx, task.ThreadID, []domain.ItemKind{domain.KindToolCall}, 0, 50)
 	if err != nil || len(calls) != 1 || calls[0].Status != domain.ItemDone {
 		t.Fatalf("the command stands %d times in its thread: %+v %v", len(calls), calls, err)
 	}
 }
 
 func TestTaskGivenUpAfterManyRestarts(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -624,6 +644,7 @@ func TestTaskGivenUpAfterManyRestarts(t *testing.T) {
 }
 
 func TestRoutineRunWaitsForItsTasks(t *testing.T) {
+	t.Parallel()
 	s := &sink{}
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT")}}, s)
 	b := te.bot("ada", taskPerms)
@@ -653,6 +674,7 @@ func TestRoutineRunWaitsForItsTasks(t *testing.T) {
 }
 
 func TestStopRoutineRunStopsItsTasks(t *testing.T) {
+	t.Parallel()
 	s := &sink{}
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT")}}, s)
 	b := te.bot("ada", taskPerms)
@@ -671,6 +693,7 @@ func TestStopRoutineRunStopsItsTasks(t *testing.T) {
 }
 
 func TestBotGetsTheAnswerAfterTheTasks(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
 	a, b := te.bot("ada", taskPerms), te.bot("bob", taskPerms)
 	if _, err := te.eng.SendBotMessage(te.ctx, a.ID, b.ID, "split", true); err != nil {
@@ -692,6 +715,7 @@ func TestBotGetsTheAnswerAfterTheTasks(t *testing.T) {
 }
 
 func TestTaskForAnotherBot(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "Ask Bob", Prompt: "a", Bot: "@bob"}}}}, nil)
 	a, bob := te.bot("ada", taskPerms), te.bot("bob", taskPerms)
 	te.say(a, "split")
@@ -701,7 +725,7 @@ func TestTaskForAnotherBot(t *testing.T) {
 		t.Fatalf("task %+v, bob's chat %v", task, kinds(te.items(bob)))
 	}
 	for _, r := range te.fake.Runtimes() {
-		if c := r.Config(); c.Env["ACORN_TASK_ID"] != "" && (c.BotID != bob.ID || !strings.Contains(c.SystemPrompt, "@ada (Ada) gave it to you")) {
+		if c := r.Config(); fakeruntime.SessionOf(c).TaskID() != "" && (c.BotID != bob.ID || !strings.Contains(c.SystemPrompt, "@ada (Ada) gave it to you")) {
 			t.Fatalf("session of %s", c.BotID)
 		}
 	}
@@ -713,6 +737,7 @@ func TestTaskForAnotherBot(t *testing.T) {
 }
 
 func TestDeletedBotEndsItsTasks(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "x", Prompt: "a WAIT", Bot: "bob"}}}}, nil)
 	a, bob := te.bot("ada", taskPerms), te.bot("bob", taskPerms)
 	te.say(a, "split")
@@ -726,6 +751,7 @@ func TestDeletedBotEndsItsTasks(t *testing.T) {
 }
 
 func TestUserStartsATask(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
 	b := te.bot("ada", taskPerms)
 	ts, err := te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: b.ID, Specs: prompts("look it up"), ByUser: true})
@@ -749,6 +775,7 @@ func TestUserStartsATask(t *testing.T) {
 }
 
 func TestRetryTask(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a FAIL")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -763,9 +790,10 @@ func TestRetryTask(t *testing.T) {
 }
 
 func TestTaskResultsInAGroup(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT")}}, nil)
 	a, b := te.bot("ada", taskPerms), te.bot("bob", taskPerms)
-	g, err := te.eng.CreateGroup(te.ctx, domain.GroupInput{MemberIDs: []string{a.ID, b.ID}})
+	g, err := te.groups.Create(te.ctx, domain.GroupInput{MemberIDs: []string{a.ID, b.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -789,14 +817,14 @@ func TestTaskResultsInAGroup(t *testing.T) {
 }
 
 func TestCommandTask(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{
 		{Title: "Good", Command: "echo one; echo two; pwd > where"},
 		{Title: "Bad", Command: "echo oops >&2; exit 3"},
 		{Title: "Long", Command: "sleep 60 & sleep 60"}}}}, nil)
 	b := te.bot("ada", taskPerms)
-	te.appr.DefaultTimeout = 5 * time.Second
 	b.ApprovalPreset = domain.PresetAutonomous
-	if err := te.store.UpdateBot(te.ctx, b); err != nil {
+	if err := te.store.UpdateBot(te.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	te.say(b, "split")
@@ -827,10 +855,11 @@ func TestCommandTask(t *testing.T) {
 
 // The clients drop an event that is older than what they have.
 func TestTaskEventsNeverLookOlder(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: []domain.TaskSpec{{Title: "Count", Command: "for i in 1 2 3; do echo step $i; sleep 1.1; done"}}}}, nil)
 	b := te.bot("ada", taskPerms)
 	b.ApprovalPreset = domain.PresetAutonomous
-	if err := te.store.UpdateBot(te.ctx, b); err != nil {
+	if err := te.store.UpdateBot(te.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	sub, _, _, _ := te.bus.Subscribe(0, 4096)
@@ -867,6 +896,7 @@ func TestTaskEventsNeverLookOlder(t *testing.T) {
 }
 
 func TestTaskValidation(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, nil, nil)
 	b := te.bot("ada", domain.BotPermissions{MessageBots: true})
 	many := make([]domain.TaskSpec, domain.TaskMaxPerCall+1)
@@ -886,6 +916,7 @@ func TestTaskValidation(t *testing.T) {
 }
 
 func TestDeleteTask(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a WAIT", "b WAIT")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -904,6 +935,7 @@ func TestDeleteTask(t *testing.T) {
 // An app that got no answer sends its message again: the task gets it once,
 // with the quotes in it.
 func TestTaskMessageComesOnceWithItsQuotes(t *testing.T) {
+	t.Parallel()
 	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("a")}}, nil)
 	b := te.bot("ada", taskPerms)
 	te.say(b, "split")
@@ -931,5 +963,118 @@ func TestTaskMessageComesOnceWithItsQuotes(t *testing.T) {
 	}
 	if _, err := te.eng.MessageTask(te.ctx, "", task.ID, engine.MessageInput{Text: " "}); err == nil {
 		t.Fatal("an empty message was taken")
+	}
+}
+
+// A turn that failed told nobody anything: the next one hears of the task.
+func TestEndedTaskIsToldAgainAfterAFailedTurn(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, nil, nil)
+	b := te.bot("ada", taskPerms)
+	if _, err := te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: b.ID, Specs: prompts("look it up"), ByUser: true}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("done", func() bool { return te.states(b) == "done" })
+	told := func() bool {
+		m := te.crew.mains()
+		return strings.Contains(m[len(m)-1], "result of look it up")
+	}
+	te.say(b, "BREAK")
+	te.waitFor("the error", func() bool {
+		return count(te.items(b), domain.KindError) == 1 && te.eng.StatusOf(b).CurrentTurnID == nil
+	})
+	if !told() {
+		t.Fatalf("not told: %q", te.crew.mains())
+	}
+	te.talk(b, "and?")
+	if !told() {
+		t.Fatalf("the turn after the failed one does not know of the task: %q", te.crew.mains())
+	}
+	te.talk(b, "thanks")
+	if told() {
+		t.Fatal("told again after a turn that has read it")
+	}
+}
+
+// The user gives a task more work while the bot is in the turn that was told of
+// its first result. The second result is news for the next turn.
+func TestSecondResultDuringATurnIsToldToTheNextOne(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, nil, nil)
+	b := te.bot("ada", taskPerms)
+	ts, err := te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: b.ID, Specs: prompts("look it up"), ByUser: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("done", func() bool { return te.states(b) == "done" })
+	te.say(b, "LISTEN")
+	te.waitFor("the turn", func() bool { return len(te.crew.mains()) == 1 })
+	if _, err := te.eng.MessageTask(te.ctx, "", ts[0].ID, engine.MessageInput{Text: "count it"}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("done again", func() bool { return te.states(b) == "done" && len(te.crew.jobs()) == 2 })
+	te.crew.open()
+	te.waitFor("the end of the turn", func() bool { return te.idle(b) })
+	te.talk(b, "and?")
+	if m := te.crew.mains(); !strings.Contains(m[0], "result of look it up") || !strings.Contains(m[1], "result of count it") {
+		t.Fatalf("the second result is not told: %q", m)
+	}
+}
+
+func TestAWholeResultIsNotCalledCut(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts(strings.Repeat("ж", 5000))}}, nil)
+	b := te.bot("ada", taskPerms)
+	te.say(b, "split")
+	te.waitFor("wake", func() bool { return len(te.woken()) == 1 })
+	if w := te.woken()[0]; strings.Contains(w, "(cut;") || !strings.Contains(w, strings.Repeat("ж", 5000)) {
+		t.Fatal("a result of 5000 letters is said to be cut")
+	}
+}
+
+// What is not in the store never reaches the task, so nobody may hear that
+// it was sent.
+func TestTaskMessageThatCannotBeSavedIsAnError(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, nil, nil)
+	b := te.bot("ada", taskPerms)
+	start := func() ([]domain.Task, error) {
+		return te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: b.ID, Specs: prompts("look it up", "count it"), ByUser: true})
+	}
+	ts, err := start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("done", func() bool { return te.states(b) == "done,done" })
+	te.inStore("CREATE TRIGGER refuse BEFORE INSERT ON items WHEN NEW.kind = 'user_message' AND NEW.text <> 'look it up' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	if it, err := te.eng.MessageTask(te.ctx, "", ts[0].ID, engine.MessageInput{Text: "and more"}); err == nil {
+		t.Errorf("sent as %+v", it)
+	}
+	if more, err := start(); err == nil {
+		t.Errorf("started without their prompts: %+v", more)
+	}
+	if n := len(te.crew.jobs()); n != 2 || te.states(b) != "done,done" {
+		t.Errorf("%d turns, tasks %s", n, te.states(b))
+	}
+}
+
+// A task whose messages cannot be read does not go on with a story about a
+// restart that never was.
+func TestTaskWhoseMessagesCannotBeReadFails(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, nil, nil)
+	b := te.bot("ada", taskPerms)
+	ts, err := te.eng.StartTasks(te.ctx, engine.TaskStart{OwnerID: b.ID, Specs: prompts("look it up"), ByUser: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("done", func() bool { return te.states(b) == "done" })
+	te.inStore("UPDATE items SET created_at = 'unreadable' WHERE thread_id = '" + ts[0].ThreadID + "' AND kind = 'user_message'")
+	if _, err := te.eng.RetryTask(te.ctx, ts[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("ended", func() bool { return te.states(b) == "failed" || len(te.crew.jobs()) > 1 })
+	if jobs := te.crew.jobs(); len(jobs) != 1 {
+		t.Fatalf("it ran with %q", jobs[1])
 	}
 }

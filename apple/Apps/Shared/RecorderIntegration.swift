@@ -46,6 +46,7 @@ final class AppRecorder: MeetingRecording {
                 RecordedSegment(key: $0.key, startMs: $0.startMs, endMs: $0.endMs, speaker: $0.speaker == .me ? .me : .others, text: $0.text, final: $0.final)
             }))
         case .finished(let f): out.yield(.finished(Self.files(f)))
+        case .state(.failed(let p)): out.yield(.failed(meetingId: recording, Self.words(p.errorDescription, p.recoverySuggestion)))
         case .state, .notice, .noticeOver: break // read from the recorder
         }
     }
@@ -112,6 +113,7 @@ final class AppRecorder: MeetingRecording {
     }
 
     func pause() { Task { await recorder.pause() } }
+    // What goes wrong is in `warning`.
     func resume() { Task { try? await recorder.resume() } }
     func stop() { Task { _ = try? await recorder.stop() } }
 

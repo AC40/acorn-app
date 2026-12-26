@@ -6,10 +6,11 @@ import Foundation
 /// app plays, before the volume and whatever the output is. It changes nothing
 /// of what the user hears: not muted, not played again, not made quieter.
 @MainActor
-final class CallSoundTap: SoundSource {
-    private let what: CallSound
-    /// Only for the check tool: hears this process and keeps the loudspeaker quiet.
-    private let test: pid_t?
+package final class CallSoundTap: SoundSource {
+    private enum Target: Equatable { case app(String), everything, process(pid_t) }
+    private let what: Target
+    /// Keeps the loudspeaker quiet, for the check tool.
+    private let mute: Bool
     private let queue = DispatchQueue(label: "app.acorn.recorder.sound", qos: .userInteractive)
     private let system = CAListener(queue: .main)
     private let own = CAListener(queue: .main)
@@ -28,43 +29,59 @@ final class CallSoundTap: SoundSource {
     /// next try gives it the output of the Mac as its clock.
     private var withOutput = false
     private var opened = 0.0
+    /// The app has not opened its sound. Any other reason for no tap is a
+    /// failure, and the recorder opens it again.
+    private var waiting = false
 
-    init(_ what: CallSound, test: pid_t? = nil) { self.what = what; self.test = test }
+    init(_ sound: CallSound) {
+        what = switch sound {
+        case .app(let id): .app(id)
+        case .everything: .everything
+        }
+        mute = false
+    }
+
+    /// Hears one process that nobody else hears then.
+    package init(muted process: pid_t) { what = .process(process); mute = true }
 
     private var looked: (at: Double, playing: Bool) = (-10, false)
 
-    var health: SoundHealth {
+    package var health: SoundHealth {
         // Going through all processes is work: only until the first sound, and
         // every two seconds.
-        if heard.isSet { return SoundHealth(playing: true, heard: true, waiting: tap == nil) }
+        if heard.isSet { return SoundHealth(playing: true, heard: true, waiting: waiting) }
         let now = HostClock.real.now()
         if now - looked.at >= 2 { looked = (now, playsNow()) }
-        return SoundHealth(playing: looked.playing, heard: false, waiting: tap == nil)
+        return SoundHealth(playing: looked.playing, heard: false, waiting: waiting)
     }
 
     private func playsNow() -> Bool {
         let own = CA.ownProcess()
         return AudioProcess.all().contains { p in
             guard p.output, p.object != own else { return false }
-            if case .app(let id) = what, test == nil { return p.app == id }
-            return true
+            return switch what {
+            case .app(let id): p.app == id
+            case .process(let pid): p.pid == pid
+            case .everything: true
+            }
         }
     }
 
-    func start(sound: @escaping @Sendable (Sound) -> Void, news: @escaping @Sendable (SourceNews) -> Void) throws {
+    package func start(sound: @escaping @Sendable (Sound) -> Void, news: @escaping @Sendable (SourceNews) -> Void) throws {
         self.sound = { [heard] s in
             if !heard.isSet, s.samples.contains(where: { $0 != 0 }) { heard.set() }
             sound(s)
         }
         self.news = news
-        try open()
         system.add(CA.system, kAudioHardwarePropertyProcessObjectList) { [weak self] in MainActor.assumeIsolated { self?.look() } }
         system.add(CA.system, kAudioHardwarePropertyDefaultOutputDevice) { [weak self] in
             MainActor.assumeIsolated { if self?.withOutput == true { self?.look(changed: true) } }
         }
+        // Last: also when it fails now, the changes are heard.
+        try open()
     }
 
-    func restart() throws {
+    package func restart() throws {
         // It was open and gave nothing: the other way.
         if reader != nil, HostClock.real.now() - opened > 2, !gave.isSet { withOutput.toggle() }
         close()
@@ -72,7 +89,7 @@ final class CallSoundTap: SoundSource {
     }
     private var gave = Flag()
 
-    func stop() {
+    package func stop() {
         change?.cancel()
         system.removeAll()
         close()
@@ -81,8 +98,8 @@ final class CallSoundTap: SoundSource {
 
     /// The processes to hear (one app) or not to hear (everything).
     private func find() -> [AudioObjectID] {
-        if let test { return AudioProcess.all().filter { $0.pid == test }.map(\.object) }
         switch what {
+        case .process(let pid): return AudioProcess.all().filter { $0.pid == pid }.map(\.object)
         case .app(let id): return AudioProcess.all().filter { $0.app == id }.map(\.object).sorted()
         case .everything:
             // Acorn with its helpers (it may read an answer aloud).
@@ -94,24 +111,20 @@ final class CallSoundTap: SoundSource {
     private func open() throws {
         guard let sound else { return }
         processes = find()
-        if case .app = what {
-            tellApp(!processes.isEmpty)
-            // The app has not opened its sound: `look` comes back.
-            if processes.isEmpty { return }
-        }
-        let d = switch what {
-        case .app: CATapDescription(stereoMixdownOfProcesses: processes)
-        case .everything: CATapDescription(stereoGlobalTapButExcludeProcesses: processes)
-        }
+        if case .app = what { tellApp(!processes.isEmpty) }
+        waiting = processes.isEmpty && what != .everything
+        // `look` comes back.
+        if waiting { return }
+        let d = what == .everything ? CATapDescription(stereoGlobalTapButExcludeProcesses: processes) : CATapDescription(stereoMixdownOfProcesses: processes)
         d.name = "Acorn"
         d.uuid = UUID()
         d.isPrivate = true
-        d.muteBehavior = test == nil ? .unmuted : .muted
+        d.muteBehavior = mute ? .muted : .unmuted
         // A helper that starts again is heard again.
         d.isProcessRestoreEnabled = true
         var t = AudioObjectID(0)
         let status = AudioHardwareCreateProcessTap(d, &t)
-        guard status == noErr, t != 0 else { throw RecorderProblem.soundFailed("Core Audio error \(status).") }
+        guard status == noErr, t != 0 else { throw RecorderProblem.soundFailed(String(localized: "Core Audio error \(String(status)).")) }
         tap = t
         description = d
         do {
@@ -129,7 +142,7 @@ final class CallSoundTap: SoundSource {
             }
             var a = AudioObjectID(0)
             let made = AudioHardwareCreateAggregateDevice(parts as CFDictionary, &a)
-            guard made == noErr, a != 0 else { throw RecorderProblem.soundFailed("Core Audio error \(made).") }
+            guard made == noErr, a != 0 else { throw RecorderProblem.soundFailed(String(localized: "Core Audio error \(String(made)).")) }
             device = a
             let gave = Flag()
             self.gave = gave
@@ -181,9 +194,9 @@ final class CallSoundTap: SoundSource {
                 }
             }
             mustOpen = false
-            // On a problem the recorder sees that no sound comes, and tries again.
             close()
-            try? open()
+            // The recorder says it and tries again.
+            do { try open() } catch { news?(.lost) }
         }
     }
 }

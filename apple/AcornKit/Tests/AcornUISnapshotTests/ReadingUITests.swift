@@ -1,6 +1,7 @@
 import AcornKit
 import Foundation
 import Testing
+import WebKit
 @testable import AcornUI
 
 @MainActor
@@ -21,7 +22,7 @@ struct ReadingUITests {
         #expect(!ThreadLayout.rows(for: talk, newAfter: 5).contains(.newMessages))
         #expect(!ThreadLayout.rows(for: talk).contains(.newMessages))
         // Nothing above it: no line.
-        #expect(!ThreadLayout.rows(for: talk, newAfter: 0).map(\.id).prefix(1).contains(ThreadRow.newMessagesId))
+        #expect(!ThreadLayout.rows(for: Array(talk.dropFirst()), newAfter: 0).contains(.newMessages))
     }
 
     @Test func questionsBeforeAndAfter() {
@@ -45,6 +46,13 @@ struct ReadingUITests {
         #expect(linked("`a/b.md` and `a/c.md`") == ["a/b.md"])
         #expect(linked("in /srv/c.txt, not /srv/c.txt2") == ["/srv/c.txt"])
         #expect(linked("`@ada`") == [])
+        // One path is the start or the end of another: each opens its own file.
+        func at(_ path: String) -> FoundFile { FoundFile(path: path, root: "shared", file: FileEntry(name: path, path: path)) }
+        let alike = TextLinks(files: Dictionary(uniqueKeysWithValues: ["/srv/report", "/srv/report.md", "/a/b.md", "~/a/b.md"].map { ($0, at($0)) }))
+        let text = alike.apply(to: MarkdownCache.shared.attributed("See /srv/report.md, /srv/report. Then ~/a/b.md and /a/b.md"))
+        let opened = text.runs.compactMap { run in run.link.flatMap(FileLink.source).map { (String(text[run.range].characters), $0.source.path) } }
+        #expect(opened.map(\.0) == ["/srv/report.md", "/srv/report", "~/a/b.md", "/a/b.md"])
+        #expect(opened.allSatisfy { $0.0 == $0.1 })
         let back = FileLink.source(FileLink.url(file))
         #expect(back?.source == file.source && back?.isDir == false)
         #expect(FileLink.source(URL(string: "https://open?root=a&path=b")!) == nil)
@@ -88,6 +96,28 @@ struct ReadingUITests {
         #expect((try? next.get()) != nil)
     }
 
+    /// A web view that went away says nothing about the text: the next look draws it again.
+    @Test func anInterruptedDrawingIsNotKept() async {
+        let drawings = Drawings(), look = Drawings.Look(.light)
+        let job = Drawings.Job.html("<p>Hello</p>", width: 300)
+        var result: Result<Drawing, DrawingError>?
+        let work = Task { result = await drawings.draw(job, look) }
+        while result == nil {
+            drawings.drop()
+            await Task.yield()
+        }
+        await work.value
+        #expect(result == .failure(.interrupted) && drawings.cached(job, look) == nil)
+        #expect((try? await drawings.draw(job, look).get()) != nil)
+    }
+
+    /// A script that throws would throw at each look, and hold up the drawings behind it.
+    @Test func onlyAPassingFaultIsTriedAgain() {
+        #expect(DrawingError(WKError(.javaScriptExceptionOccurred)) != .interrupted)
+        #expect(DrawingError(WKError(.webContentProcessTerminated)) == .interrupted)
+        #expect(DrawingError(DrawingError.source("Too long.")) == .source("Too long."))
+    }
+
     #if os(macOS)
     /// SwiftUI's own reports about the details panel do not change it.
     @Test func onlyAHandClosesThePanel() {
@@ -114,8 +144,10 @@ struct ReadingUITests {
         #expect(ThreadRow.approvals([item("p1", 4, .approval), item("p2", 9, .approval)]).lastSeq == 4)
     }
 
-    @Test func anAddressUnderALineIsACard() {
-        #expect(MarkdownParser.parse("The site:\nhttps://go.dev\nMore words.") == [.paragraph("The site:"), .paragraph("https://go.dev"), .paragraph("More words.")])
+    @Test func anAddressUnderALineIsACard() throws {
+        let link = MarkdownBlock.link(try #require(LinkLine("https://go.dev")))
+        #expect(MarkdownParser.parse("The site:\nhttps://go.dev\nMore words.") == [.paragraph("The site:"), link, .paragraph("More words.")])
+        #expect(MarkdownParser.parse("- [ ] https://go.dev") == [.list(ordered: false, start: 0, items: [MarkdownListItem(checked: false, blocks: [link])])])
         #expect(MarkdownParser.parse("See https://go.dev\nMore.") == [.paragraph("See https://go.dev\nMore.")])
     }
 }

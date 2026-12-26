@@ -12,7 +12,7 @@ public enum AppleKind: String, Codable, CaseIterable, Hashable, Identifiable, Se
 }
 
 /// What the system says about Acorn's access to a kind.
-public enum ApplePermission: String, Codable, Hashable, Sendable {
+public enum ApplePermission: String, OpenEnum {
     case granted
     /// Only the contacts the user chose.
     case limited
@@ -21,9 +21,7 @@ public enum ApplePermission: String, Codable, Hashable, Sendable {
     case notAsked = "not_asked"
     case denied
 
-    public init(from decoder: any Decoder) throws {
-        self = ApplePermission(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .notAsked
-    }
+    public static var unknownValue: Self { .notAsked }
 
     public var canRead: Bool { self == .granted || self == .limited || self == .asked }
 }
@@ -163,14 +161,14 @@ extension APIClient {
 extension ToolTitle {
     /// The tools for Apple data, in the words people use.
     static let appleTools: [String: String] = [
-        "apple_data_status": "Check your Apple data",
-        "calendar_list": "List your calendars", "calendar_events": "Look at your calendar", "calendar_event_read": "Open an event", "calendar_free": "Find free time",
-        "calendar_event_create": "Add an event", "calendar_event_update": "Change an event", "calendar_event_delete": "Delete an event",
-        "reminders_list": "Look at your reminders", "reminder_create": "Add a reminder", "reminder_update": "Change a reminder", "reminder_delete": "Delete a reminder",
-        "contact_find": "Look in your contacts", "contact_read": "Open a contact", "contact_create": "Add a contact", "contact_update": "Change a contact",
-        "note_search": "Search your notes", "note_read": "Read a note", "note_create": "Add a note",
-        "mail_mailboxes": "List your mailboxes", "mail_search": "Search your mail", "mail_read": "Read a mail", "mail_send": "Send a mail",
-        "message_chats": "List your chats", "message_read": "Read a chat", "message_search": "Search your messages", "message_send": "Send a message",
-        "location_current": "Look up where you are", "health_read": "Look at your Health data",
+        "apple_data_status": String(localized: "Check your Apple data"),
+        "calendar_list": String(localized: "List your calendars"), "calendar_events": String(localized: "Look at your calendar"), "calendar_event_read": String(localized: "Open an event"), "calendar_free": String(localized: "Find free time"),
+        "calendar_event_create": String(localized: "Add an event"), "calendar_event_update": String(localized: "Change an event"), "calendar_event_delete": String(localized: "Delete an event"),
+        "reminders_list": String(localized: "Look at your reminders"), "reminder_create": String(localized: "Add a reminder"), "reminder_update": String(localized: "Change a reminder"), "reminder_delete": String(localized: "Delete a reminder"),
+        "contact_find": String(localized: "Look in your contacts"), "contact_read": String(localized: "Open a contact"), "contact_create": String(localized: "Add a contact"), "contact_update": String(localized: "Change a contact"),
+        "note_search": String(localized: "Search your notes"), "note_read": String(localized: "Read a note"), "note_create": String(localized: "Add a note"),
+        "mail_mailboxes": String(localized: "List your mailboxes"), "mail_search": String(localized: "Search your mail"), "mail_read": String(localized: "Read a mail"), "mail_send": String(localized: "Send a mail"),
+        "message_chats": String(localized: "List your chats"), "message_read": String(localized: "Read a chat"), "message_search": String(localized: "Search your messages"), "message_send": String(localized: "Send a message"),
+        "location_current": String(localized: "Look up where you are"), "health_read": String(localized: "Look at your Health data"),
     ]
 }

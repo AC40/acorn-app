@@ -36,9 +36,16 @@ public enum SectionNaming: Hashable, Sendable {
     case rename(ChatSection)
 }
 
-/// Something to delete. All but a busy bot goes at once, with an undo.
+/// Something to delete. All but a busy chat goes at once, with an undo.
 public enum Deletion: Hashable, Sendable {
     case bot(Bot), group(BotGroup), routine(Routine), memory(Memory), rule(ApprovalRule), secret(Secret), notes([AcornNotification]), meeting(Meeting)
+
+    static func chat(_ chat: ChatEntry) -> Deletion {
+        switch chat {
+        case .bot(let b): .bot(b)
+        case .group(let g): .group(g)
+        }
+    }
 
     var kind: DeletedKind {
         switch self {
@@ -69,14 +76,14 @@ public enum Deletion: Hashable, Sendable {
     /// "Deleted Ada", "Forgot a memory".
     var doneText: String {
         switch self {
-        case .bot(let b): "Deleted \(b.name)"
-        case .group(let g): "Deleted \(g.name)"
-        case .routine(let r): "Deleted \(r.name)"
-        case .memory: "Forgot the memory"
-        case .rule: "Deleted the rule"
-        case .secret(let s): "Deleted \(s.name)"
-        case .notes(let n): n.count == 1 ? "Deleted the note" : "Deleted \(n.count) notes"
-        case .meeting(let m): "Deleted \(m.shownTitle)"
+        case .bot(let b): String(localized: "Deleted \(b.name)")
+        case .group(let g): String(localized: "Deleted \(g.name)")
+        case .routine(let r): String(localized: "Deleted \(r.name)")
+        case .memory: String(localized: "Forgot the memory")
+        case .rule: String(localized: "Deleted the rule")
+        case .secret(let s): String(localized: "Deleted \(s.name)")
+        case .notes(let n): n.count == 1 ? String(localized: "Deleted the note") : String(localized: "Deleted \(n.count) notes")
+        case .meeting(let m): String(localized: "Deleted \(m.shownTitle)")
         }
     }
 }
@@ -125,7 +132,7 @@ extension AppModel {
     public var chatLayout: ChatLayout {
         guard let store else { return ChatLayout() }
         var keep: Set<String> = []
-        if let id = isWide ? currentChat?.id : phonePath.last { keep.insert(id) }
+        if let id = isWide ? currentChat?.id : phonePath.last?.id { keep.insert(id) }
         let layout = ChatLayout(chats: store.chats, list: store.chatList, needsUser: store.chatsWithApprovals, unreadOnly: chatPrefs.unreadOnly, keep: keep,
                                 showsHidden: chatPrefs.showsHidden)
         return heldLayout.map(layout.ordered(like:)) ?? layout
@@ -193,29 +200,22 @@ extension AppModel {
             do {
                 let item = try await store.api.item(itemId)
                 // The reader went elsewhere meanwhile: leave them there.
-                guard (isWide ? currentChat?.id : phonePath.last) == openedChat else { return }
+                guard (isWide ? currentChat?.id : phonePath.last?.id) == openedChat else { return }
                 guard let chat = store.chats.first(where: { $0.threadId == item.threadId }) else { return }
                 if chat.id != openedChat { open(chat: chat.id) }
                 jumpTarget = JumpTarget(botId: chat.id, itemId: item.id, seq: item.seq)
             } catch {
-                // An older server cannot say it: the thread stays at its end.
-                if store.supportsChatList, AcornError.from(error).status == 404 {
-                    notice = Notice(text: "That message is no longer in the thread", symbol: "questionmark.circle")
-                }
+                if AcornError.from(error).status == 404 {
+                    notice = Notice(text: String(localized: "That message is no longer in the thread"), symbol: "questionmark.circle")
+                } else { store.report(error) }
             }
         }
     }
 
     // MARK: Changes to one chat
 
-    /// Runs a change and shows what went wrong, if anything.
-    func run(_ work: @escaping @MainActor (AcornStore) async throws -> Void) {
-        guard let store else { return }
-        Task { do { try await work(store) } catch { store.report(error) } }
-    }
-
     public func setPinned(_ id: String, _ pinned: Bool) {
-        run { try await $0.updateChat(id, ChatPlacePatch(pinned: pinned)) }
+        store?.attempt { try await $0.updateChat(id, ChatPlacePatch(pinned: pinned)) }
     }
 
     /// Moves a pinned chat up or down by one.
@@ -226,7 +226,7 @@ extension AppModel {
         let shown = chatLayout.parts.first { $0.kind == .pinned }?.entries.map(\.id) ?? []
         guard let at = shown.firstIndex(of: id), shown.indices.contains(at + delta), let j = pins.firstIndex(of: shown[at + delta]) else { return }
         pins.swapAt(i, j)
-        run { try await $0.setPins(pins) }
+        store.attempt { try await $0.setPins(pins) }
     }
 
     /// The new order after a drag among the pinned rows on screen.
@@ -235,42 +235,54 @@ extension AppModel {
         var ids = shown
         ids.move(fromOffsets: source, toOffset: target)
         let others = store.chatList.pins.filter { !ids.contains($0) }
-        run { try await $0.setPins(ids + others) }
+        store.attempt { try await $0.setPins(ids + others) }
     }
 
     public func move(_ id: String, toSection section: String?) {
-        run { try await $0.updateChat(id, ChatPlacePatch(sectionId: .some(section))) }
+        store?.attempt { try await $0.updateChat(id, ChatPlacePatch(sectionId: .some(section))) }
     }
 
     public func setMuted(_ id: String, _ muted: Bool) {
-        notice = store?.chat(id).map { Notice(text: muted ? "\($0.name) is muted" : "\($0.name) can notify you again", symbol: muted ? "bell.slash" : "bell") }
-        run { try await $0.setMuted(id, muted) }
+        notice = store?.chat(id).map { Notice(text: muted ? String(localized: "\($0.name) is muted") : String(localized: "\($0.name) can notify you again"), symbol: muted ? "bell.slash" : "bell") }
+        store?.attempt { try await $0.setMuted(id, muted) }
     }
 
     public func setHidden(_ id: String, _ hidden: Bool) {
-        run { [weak self] store in
+        store?.attempt { [weak self] store in
             try await store.updateChat(id, ChatPlacePatch(hidden: hidden))
             guard hidden, let self, let name = store.chat(id)?.name else { return }
-            self.offerUndo("\(name) is hidden", symbol: "eye.slash") { try await store.updateChat(id, ChatPlacePatch(hidden: false)) }
+            self.offerUndo(String(localized: "\(name) is hidden"), symbol: "eye.slash") { try await store.updateChat(id, ChatPlacePatch(hidden: false)) }
         }
     }
 
     public func markUnread(_ chat: ChatEntry) {
-        run { store in try await store.thread(for: chat).markUnread() }
+        store?.attempt { store in try await store.thread(for: chat).markUnread() }
     }
 
     public func markRead(_ chat: ChatEntry) {
-        run { store in try await store.thread(for: chat).markReadNow() }
+        store?.attempt { store in try await store.thread(for: chat).markReadNow() }
     }
 
     public func snooze(_ target: SnoozeTarget, until: Date?) {
-        run { [weak self] store in
-            for id in target.notes { try await store.snoozeNotification(id, until: until) }
-            guard let self, let until else { return }
-            let name = target.notes.count == 1 ? "Note" : "\(target.notes.count) notes"
-            self.offerUndo("\(name) snoozed until \(SnoozeText.end(until))", symbol: "moon.zzz") {
-                for id in target.notes { try await store.snoozeNotification(id, until: nil) }
+        store?.attempt { [weak self] store in
+            try await Self.oneByOne(target.notes) { try await store.snoozeNotification($0, until: until) } done: { ids in
+                guard let until else { return }
+                let name = ids.count == 1 ? String(localized: "Note") : String(localized: "\(ids.count) notes")
+                self?.offerUndo(String(localized: "\(name) snoozed until \(SnoozeText.end(until))"), symbol: "moon.zzz") {
+                    for id in ids { try await store.snoozeNotification(id, until: nil) }
+                }
             }
+        }
+    }
+
+    /// Works through a list. When one fails it stops and throws, but `done`
+    /// gets those before it: they can still be undone.
+    private static func oneByOne<T: Sendable>(_ list: [T], _ work: (T) async throws -> Void, done: ([T]) -> Void) async throws {
+        var ready: [T] = []
+        defer { if !ready.isEmpty { done(ready) } }
+        for x in list {
+            try await work(x)
+            ready.append(x)
         }
     }
 
@@ -278,7 +290,7 @@ extension AppModel {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         renamingChat = nil
         guard !name.isEmpty, name != chat.name else { return }
-        run { store in
+        store?.attempt { store in
             switch chat {
             case .bot(let b): try await store.updateBot(b.id, BotPatch(name: name))
             case .group(let g): try await store.updateGroup(g.id, GroupInput(name: name))
@@ -288,20 +300,21 @@ extension AppModel {
 
     // MARK: Delete and undo
 
-    /// A bot at work loses its work, and an older server cannot bring things
-    /// back: these two ask first. All else is deleted at once, with an undo.
-    public func mustConfirm(_ d: Deletion) -> Bool {
+    /// A bot at work loses its work, so that asks first. All else is deleted
+    /// at once, with an undo.
+    public func mustConfirm(_ chat: ChatEntry) -> Bool {
         guard let store else { return true }
-        switch d {
-        case .bot(let b): return !store.supportsChatList || store.isBusy(ownerId: b.id) || !store.openTasks(chat: b.id).isEmpty
-        case .group(let g): return !store.supportsChatList || store.isBusy(ownerId: g.id) || !store.openTasks(chat: g.id).isEmpty
-        case .rule, .secret, .routine, .memory, .notes, .meeting: return false
-        }
+        return store.isBusy(ownerId: chat.id) || !store.openTasks(chat: chat.id).isEmpty
     }
 
     /// From a menu: asks when it must, else deletes.
-    public func requestDelete(_ d: Deletion) {
-        if mustConfirm(d) { confirmingDelete = d } else { run { [weak self] _ in try await self?.delete(d) } }
+    public func requestDelete(_ chat: ChatEntry) {
+        if mustConfirm(chat) { confirmingDelete = chat } else { deleteAtOnce(.chat(chat)) }
+    }
+
+    /// For what can always be brought back.
+    public func deleteAtOnce(_ d: Deletion) {
+        store?.attempt { [weak self] _ in try await self?.delete(d) }
     }
 
     /// Deletes and offers an undo. `host`: where the toast shows (see `undoHost`).
@@ -315,16 +328,14 @@ extension AppModel {
         case .memory(let m): try await store.api.deleteMemory(m.id)
         case .rule(let r): try await store.deleteRule(r.id)
         case .secret(let s): try await store.deleteSecret(s.id)
-        case .notes(let list): for n in list { try await store.deleteNotification(n.id) }
+        case .notes(let list):
+            return try await Self.oneByOne(list) { try await store.deleteNotification($0.id) } done: { gone in
+                offerUndo(Deletion.notes(gone).doneText, host: host) { for n in gone { _ = try await store.restore(d.kind, id: n.id) } }
+            }
         case .meeting(let m): try await store.meetings.delete(m.id)
         }
-        guard store.supportsChatList else { return }
         let root = root
         root.offerUndo(d.doneText, host: host) { [weak root] in
-            if case .notes(let list) = d {
-                for n in list { _ = try await store.restore(d.kind, id: n.id) }
-                return
-            }
             let result = try await store.restore(d.kind, id: d.id)
             if !result.note.isEmpty { root?.notice = Notice(text: result.note, symbol: "arrow.uturn.backward") }
             if wasOpen { root?.open(chat: d.id) }
@@ -354,7 +365,7 @@ enum SnoozeText {
     static func end(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
         if calendar.isDate(date, inSameDayAs: now) { return time }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow \(time)" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return String(localized: "tomorrow \(time)") }
         if date.timeIntervalSince(now) < 6 * 86400 { return "\(date.formatted(.dateTime.weekday(.wide))) \(time)" }
         return "\(date.formatted(.dateTime.day().month(.abbreviated))) \(time)"
     }

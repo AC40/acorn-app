@@ -15,7 +15,7 @@ const unreadKinds = `('assistant_message','bot_message','approval','error','file
 // notQuiet leaves out the answers of a routine run that had nothing to
 // report, and notices that need nobody (data.quiet): they are in the
 // thread, but they are not news.
-const notQuiet = `(i.kind NOT IN ('assistant_message','routine_notice') OR COALESCE(i.data, '') NOT LIKE '%"quiet":true%')`
+const notQuiet = `(i.kind NOT IN ('assistant_message','routine_notice') OR NOT json_valid(i.data) OR json_extract(i.data, '$.quiet') IS NOT 1)`
 
 const botCols = `b.id, b.handle, b.name, b.role, b.avatar, b.instructions, b.brain, b.permissions,
 	b.approval_preset, b.connection_ids, b.secret_ids, b.thread_id, b.created_at, b.updated_at,
@@ -26,39 +26,21 @@ const botCols = `b.id, b.handle, b.name, b.role, b.avatar, b.instructions, b.bra
 		AND (i.kind IN ('user_message','assistant_message','bot_message') AND i.text IS NOT NULL AND i.text != ''
 			OR i.kind = 'files' AND json_valid(i.data))
 		AND ` + notQuiet + `
-		ORDER BY i.seq DESC LIMIT 1), b.voice`
+		ORDER BY i.seq DESC LIMIT 1), b.voice, b.limits`
 
-func scanBot(sc interface{ Scan(...any) error }) (domain.Bot, error) {
-	var b domain.Bot
-	var avatar, brain, perms, conns string
-	var secrets, preview, fallback, voice sql.NullString
-	var created, updated, activity int64
-	err := sc.Scan(&b.ID, &b.Handle, &b.Name, &b.Role, &avatar, &b.Instructions, &brain, &perms,
-		&b.ApprovalPreset, &conns, &secrets, &b.ThreadID, &created, &updated, &activity, &fallback,
-		&b.UnreadCount, &b.LastReadSeq, &preview, &voice)
-	if err != nil {
-		return b, notFound(err)
-	}
-	_ = fromJSON(avatar, &b.Avatar)
-	_ = fromJSON(brain, &b.Brain)
-	_ = fromJSON(perms, &b.Permissions)
+func scanBot(row scanner) (b domain.Bot, err error) {
 	b.ConnectionIDs = []string{}
-	_ = fromJSON(conns, &b.ConnectionIDs)
-	b.SecretIDs = idsFromNull(secrets)
-	b.Fallback = fallbackFrom(fallback)
-	if voice.Valid {
-		_ = fromJSON(voice.String, &b.Voice)
-	}
-	b.CreatedAt, b.UpdatedAt, b.LastActivityAt = fromMs(created), fromMs(updated), fromMs(activity)
-	if preview.Valid {
+	err = row.Scan(&b.ID, &b.Handle, &b.Name, &b.Role, asJSON(&b.Avatar), &b.Instructions, asJSON(&b.Brain), asJSON(&b.Permissions),
+		&b.ApprovalPreset, asJSON(&b.ConnectionIDs), asJSON(&b.SecretIDs), &b.ThreadID, asTime(&b.CreatedAt), asTime(&b.UpdatedAt),
+		asTime(&b.LastActivityAt), asJSON(&b.Fallback), &b.UnreadCount, &b.LastReadSeq, &b.LastItemPreview, asJSON(&b.Voice), asJSON(&b.Limits))
+	if b.LastItemPreview != nil {
 		// Enough for an app to find a line of prose after a table or a
 		// heading; the apps cut it down to what fits their list.
-		p := domain.Truncate(preview.String, 480)
-		b.LastItemPreview = &p
+		*b.LastItemPreview = domain.Truncate(*b.LastItemPreview, 480)
 	}
 	b.Avatar.Colors = domain.NonNil(b.Avatar.Colors)
 	b.Status = domain.BotStatus{State: domain.StateIdle}
-	return b, nil
+	return b, rowErr("bot", b.ID, err)
 }
 
 // CreateBot stores a bot and its thread.
@@ -69,50 +51,35 @@ func (s *Store) CreateBot(ctx context.Context, b domain.Bot) error {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO bots (id, handle, name, role, avatar, instructions, brain,
-			permissions, approval_preset, connection_ids, secret_ids, thread_id, created_at, updated_at, last_activity_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			permissions, approval_preset, connection_ids, secret_ids, fallback, voice, limits, thread_id, created_at, updated_at, last_activity_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			b.ID, b.Handle, b.Name, b.Role, toJSON(b.Avatar), b.Instructions, toJSON(b.Brain),
-			toJSON(b.Permissions), b.ApprovalPreset, toJSON(domain.NonNil(b.ConnectionIDs)), nullableIDs(b.SecretIDs),
-			b.ThreadID, ms(b.CreatedAt), ms(b.UpdatedAt), ms(b.CreatedAt))
-		if f := fallbackJSON(b.Fallback); err == nil && f != nil {
-			_, err = tx.ExecContext(ctx, `UPDATE bots SET fallback = ? WHERE id = ?`, f, b.ID)
-		}
-		if isUnique(err) {
-			return ErrConflict
-		}
-		if err == nil && b.Voice != nil {
-			err = setBotVoice(ctx, tx, b)
-		}
-		return err
+			toJSON(b.Permissions), b.ApprovalPreset, toJSON(domain.NonNil(b.ConnectionIDs)), jsonOrNull(b.SecretIDs),
+			fallbackJSON(b.Fallback), jsonOrNull(b.Voice), jsonOrNull(b.Limits), b.ThreadID, ms(b.CreatedAt), ms(b.UpdatedAt), ms(b.CreatedAt))
+		return conflict(err)
 	})
 }
 
-// setBotVoice stores the voice of a bot (nil = the one from Settings).
-func setBotVoice(ctx context.Context, db interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, b domain.Bot) error {
-	var v any
-	if b.Voice != nil {
-		v = toJSON(b.Voice)
-	}
-	_, err := db.ExecContext(ctx, `UPDATE bots SET voice = ? WHERE id = ?`, v, b.ID)
-	return err
-}
-
-// UpdateBot writes all editable fields of b.
-func (s *Store) UpdateBot(ctx context.Context, b domain.Bot) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE bots SET handle = ?, name = ?, role = ?, avatar = ?, instructions = ?,
-		brain = ?, permissions = ?, approval_preset = ?, connection_ids = ?, secret_ids = ?, fallback = ?, updated_at = ?
-		WHERE id = ? AND deleted_at IS NULL`,
-		b.Handle, b.Name, b.Role, toJSON(b.Avatar), b.Instructions, toJSON(b.Brain), toJSON(b.Permissions),
-		b.ApprovalPreset, toJSON(domain.NonNil(b.ConnectionIDs)), nullableIDs(b.SecretIDs), fallbackJSON(b.Fallback), ms(b.UpdatedAt), b.ID)
-	if isUnique(err) {
-		return ErrConflict
-	}
-	if err != nil {
-		return err
-	}
-	return setBotVoice(ctx, s.db, b)
+// UpdateBot changes the editable fields of a live bot. change gets the bot as it
+// is stored at that moment, and no other change comes between; its error
+// stores nothing.
+func (s *Store) UpdateBot(ctx context.Context, id string, change func(b *domain.Bot) error) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		b, err := scanBot(tx.QueryRowContext(ctx, `SELECT `+botCols+` FROM bots b WHERE b.id = ? AND b.deleted_at IS NULL`, id))
+		if err != nil {
+			return err
+		}
+		if err := change(&b); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE bots SET handle = ?, name = ?, role = ?, avatar = ?, instructions = ?,
+			brain = ?, permissions = ?, approval_preset = ?, connection_ids = ?, secret_ids = ?, fallback = ?, voice = ?, limits = ?, updated_at = ?
+			WHERE id = ?`,
+			b.Handle, b.Name, b.Role, toJSON(b.Avatar), b.Instructions, toJSON(b.Brain), toJSON(b.Permissions),
+			b.ApprovalPreset, toJSON(domain.NonNil(b.ConnectionIDs)), jsonOrNull(b.SecretIDs), fallbackJSON(b.Fallback),
+			jsonOrNull(b.Voice), jsonOrNull(b.Limits), ms(b.UpdatedAt), id)
+		return conflict(err)
+	})
 }
 
 // Bot returns a live bot by id or handle.
@@ -128,22 +95,11 @@ func (s *Store) BotByThread(ctx context.Context, threadID string) (domain.Bot, e
 }
 
 // Bots lists live bots, most recently active first.
-func (s *Store) Bots(ctx context.Context) ([]domain.Bot, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+botCols+` FROM bots b WHERE b.deleted_at IS NULL
+func (s *Store) Bots(ctx context.Context) ([]domain.Bot, error) { return liveBots(ctx, s.db) }
+
+func liveBots(ctx context.Context, q queryer) ([]domain.Bot, error) {
+	return list(ctx, q, scanBot, `SELECT `+botCols+` FROM bots b WHERE b.deleted_at IS NULL
 		ORDER BY b.last_activity_at DESC, b.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Bot{}
-	for rows.Next() {
-		b, err := scanBot(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
 }
 
 // TouchBotActivity sets last_activity_at.
@@ -167,16 +123,16 @@ func (s *Store) MarkRead(ctx context.Context, threadID string, seq int64) error 
 // shows one unread message (more when more were unread already). It returns
 // false when the thread has no such message.
 func (s *Store) MarkUnread(ctx context.Context, threadID string) (bool, error) {
-	var seq sql.NullInt64
+	var seq *int64
 	if err := s.db.QueryRowContext(ctx, `SELECT MAX(i.seq) FROM items i WHERE i.thread_id = ? AND i.kind IN `+unreadKinds+` AND `+notQuiet,
 		threadID).Scan(&seq); err != nil {
 		return false, err
 	}
-	if !seq.Valid {
+	if seq == nil {
 		return false, nil
 	}
 	for _, table := range []string{"bots", "groups"} {
-		if _, err := s.db.ExecContext(ctx, `UPDATE `+table+` SET last_read_seq = MIN(last_read_seq, ?) WHERE thread_id = ?`, seq.Int64-1, threadID); err != nil {
+		if _, err := s.db.ExecContext(ctx, `UPDATE `+table+` SET last_read_seq = MIN(last_read_seq, ?) WHERE thread_id = ?`, *seq-1, threadID); err != nil {
 			return false, err
 		}
 	}
@@ -190,7 +146,9 @@ func (s *Store) BotTokenGen(ctx context.Context, id string) (int64, error) {
 	return g, notFound(err)
 }
 
-// RotateBotToken increments the token generation, invalidating old tokens.
-func (s *Store) RotateBotToken(ctx context.Context, id string) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE bots SET token_gen = token_gen + 1 WHERE id = ?`, id))
+func fallbackJSON(f *domain.Fallback) any {
+	if f == nil || f.Mode == "" || f.Mode == domain.FallbackDefault {
+		return nil
+	}
+	return toJSON(f)
 }

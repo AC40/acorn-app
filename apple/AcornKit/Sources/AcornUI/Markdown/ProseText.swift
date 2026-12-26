@@ -2,7 +2,7 @@ import AcornBlob
 import SwiftUI
 
 /// The message a text on screen belongs to. Set by `MessageChrome`; text that
-/// has one can be selected across paragraphs and quoted in part.
+/// has one can be quoted in part.
 struct QuoteSource: Equatable {
     var itemId: String
     var seq: Int
@@ -29,6 +29,10 @@ struct TextPick: Equatable {
 
 extension EnvironmentValues {
     @Entry var quoteSource: QuoteSource? = nil
+    /// The text of a message on the Mac: one text view, to select across
+    /// paragraphs. Also while the message is on its way and cannot be quoted
+    /// yet: its text would be built a second time when the server has it.
+    @Entry var isMessageText = false
     /// Text can be selected where it stands. Off in a message on the phone:
     /// a long press there opens the message's menu for the whole message,
     /// and "Select Text…" in it selects parts.
@@ -55,10 +59,10 @@ extension MarkdownBlock {
     var isProse: Bool {
         switch self {
         case .heading: true
-        case .paragraph(let t): LinkLine(t) == nil
+        case .paragraph: true
         case .list(_, _, let items): items.allSatisfy { $0.blocks.allSatisfy(\.isProse) }
-        case .quote(let blocks): MarkdownBlock.quotedCode(blocks) == nil && blocks.allSatisfy(\.isProse)
-        case .code, .table, .rule, .math: false
+        case .quote(let blocks): blocks.allSatisfy(\.isProse)
+        case .link, .code, .command, .mermaid, .chart, .html, .pageBlock, .table, .rule, .math: false
         }
     }
 
@@ -87,13 +91,13 @@ import AcornKit
 import AppKit
 
 /// What a `ProseText` shows. Compared to decide whether to lay out again.
-struct ProseContent: Equatable {
-    enum Body: Equatable {
+struct ProseContent: Hashable {
+    enum Body: Hashable {
         case blocks([MarkdownBlock])
         case code(String, language: String?)
     }
     var body: Body
-    var size: CGFloat = 14
+    var size: CGFloat = MacPoints.message
     var color: Color = AcornColor.ink
     var tokens: MessageTokens?
     var links = TextLinks()
@@ -101,6 +105,35 @@ struct ProseContent: Equatable {
     var markCurrent = false
     /// Formulas by their LaTeX, as far as they are drawn.
     var drawings: [String: Drawing] = [:]
+
+    /// The words tell texts apart; the rest is compared.
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(body)
+        hasher.combine(size)
+    }
+}
+
+/// A text as AppKit shows it, with the sizes it had. A chat that is opened
+/// again builds new views for the same messages: they find it here, and only
+/// what is drawn is set in lines once more.
+@MainActor final class ProseMade {
+    let text: NSAttributedString
+    fileprivate var sizes: [CGFloat: CGSize] = [:]
+
+    private init(_ text: NSAttributedString) { self.text = text }
+
+    private struct Key: Hashable { var content: ProseContent; var theme: AcornTheme; var scale: CGFloat }
+    private static var made: [Key: ProseMade] = [:]
+
+    static func of(_ content: ProseContent) -> ProseMade {
+        let key = Key(content: content, theme: .current, scale: TextScale.points(100))
+        if let done = made[key] { return done }
+        let done = ProseMade(ProseBuilder.build(content))
+        // A text that is being written is a new one with each word.
+        if made.count > 400 { made.removeAll() }
+        made[key] = done
+        return done
+    }
 }
 
 /// The running text of a message on the Mac, in one AppKit text view. A
@@ -113,6 +146,7 @@ struct ProseText: View {
 
     @Environment(\.quoteSource) private var source
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
+    @Environment(\.workBotId) private var filesOwner
     @State private var origin = CGPoint.zero
 
     var body: some View {
@@ -126,7 +160,7 @@ struct ProseText: View {
         } onQuote: {
             focus?.quotePick()
         } onLink: {
-            focus?.opener.open($0) ?? false
+            focus?.opener.open($0, of: filesOwner ?? "") ?? false
         } keeps: {
             focus?.pickBarFrame.contains($0) ?? false
         }
@@ -134,12 +168,12 @@ struct ProseText: View {
         .onGeometryChange(for: CGPoint.self) { $0.frame(in: .named(TextPick.space)).origin } action: { origin = $0 }
         .modifier(hit)
         // A heading's own space above it; the text view has none before its first line.
-        .padding(.top, startsWithHeading ? 6 : 0)
+        .padding(.top, startsWithHeading ? MarkdownMetrics.aboveHeading : 0)
     }
 
     private var hit: MarksHit {
         guard content.markCurrent, let marks = content.marks else { return MarksHit(score: nil) { _ in 0 } }
-        let text = ProseBuilder.build(content).string
+        let text = ProseMade.of(content).text.string
         guard let best = marks.best(in: text) else { return MarksHit(score: nil) { _ in 0 } }
         let content = content
         return MarksHit(score: best.score) { ProseTextView.top(of: NSRange(best.range, in: text), in: content, width: $0.width) }
@@ -198,14 +232,19 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
 
     // The text view does not own its storage.
     private let storage = NSTextStorage()
-    /// A layout of its own for measuring. SwiftUI asks for the size at several
-    /// widths while the view still has another one (a side panel opens, the
-    /// window is resized); with one layout for both, a height from the old
-    /// width was kept and the row was too low or too high for its text.
-    private let ruler = NSLayoutManager()
-    private let rulerBox = NSTextContainer(size: CGSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+    /// A layout of its own for measuring at a width the view does not have.
+    /// SwiftUI asks for such sizes while a side panel opens or the window is
+    /// resized; with one layout for both, a height from the old width was kept
+    /// and the row was too low or too high for its text.
+    private lazy var ruler = {
+        let ruler = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: 400, height: CGFloat.greatestFiniteMagnitude))
+        box.lineFragmentPadding = 0
+        ruler.addTextContainer(box)
+        storage.addLayoutManager(ruler)
+        return (layout: ruler, box: box)
+    }()
     private var shown: ProseContent?
-    private var sizes: [CGFloat: CGSize] = [:]
+    private var made: ProseMade?
     private var clickMonitor: Any?
     private var hasPick = false
 
@@ -216,9 +255,6 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
-        rulerBox.lineFragmentPadding = 0
-        ruler.addTextContainer(rulerBox)
-        storage.addLayoutManager(ruler)
         super.init(frame: .zero, textContainer: container)
         isEditable = false
         isSelectable = true
@@ -244,28 +280,36 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
         shown = content
         let kept = selectedRange()
         let before = (string as NSString)
-        let text = ProseBuilder.build(content)
+        let made = ProseMade.of(content), text = made.text
+        self.made = made
         // While the bot writes, the text only grows: a selection stays.
         let keep = kept.length > 0 && NSMaxRange(kept) <= text.length
             && before.substring(with: kept) == (text.string as NSString).substring(with: kept)
         storage.setAttributedString(text)
-        sizes = [:]
         if keep { super.setSelectedRanges([NSValue(range: kept)], affinity: .downstream, stillSelecting: true) } else if kept.length > 0 { clearSelection() }
         needsDisplay = true
     }
 
     func size(width: CGFloat) -> CGSize {
-        if let s = sizes[width] { return s }
-        if rulerBox.size.width != width { rulerBox.size = CGSize(width: width, height: .greatestFiniteMagnitude) }
-        ruler.ensureLayout(for: rulerBox)
-        var used = ruler.usedRect(for: rulerBox)
+        if let s = made?.sizes[width] { return s }
+        let (ruler, box) = layout(for: width)
+        if box.size.width != width { box.size = CGSize(width: width, height: .greatestFiniteMagnitude) }
+        ruler.ensureLayout(for: box)
+        var used = ruler.usedRect(for: box)
         // The used rect of a line that ends its paragraph reaches to the edge
         // of the container: the words themselves say how wide the text is.
-        used.size.width = ruler.boundingRect(forGlyphRange: ruler.glyphRange(for: rulerBox), in: rulerBox).maxX
+        used.size.width = ruler.boundingRect(forGlyphRange: ruler.glyphRange(for: box), in: box).maxX
         // No line spacing under the last line.
         let s = CGSize(width: ceil(used.width), height: ceil(max(0, used.height - ProseBuilder.lineSpacing)))
-        sizes[width] = s
+        made?.sizes[width] = s
         return s
+    }
+
+    /// The view's own lines when they are as wide, or when it has no size yet:
+    /// what is measured then is drawn next.
+    private func layout(for width: CGFloat) -> (NSLayoutManager, NSTextContainer) {
+        guard let layoutManager, let textContainer, frame.width == 0 || textContainer.size.width == width else { return (ruler.layout, ruler.box) }
+        return (layoutManager, textContainer)
     }
 
     /// How far down some characters are.
@@ -375,7 +419,7 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard onSelection(event) else { return nil }
         let menu = super.menu(for: event) ?? NSMenu()
-        let quote = NSMenuItem(title: "Quote", action: #selector(quoteSelection(_:)), keyEquivalent: "")
+        let quote = NSMenuItem(title: String(localized: "Quote"), action: #selector(quoteSelection(_:)), keyEquivalent: "")
         quote.target = self
         quote.image = NSImage(systemSymbolName: "text.quote", accessibilityDescription: nil)
         menu.insertItem(quote, at: 0)
@@ -388,19 +432,18 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     /// The bar beside a quotation.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard let layoutManager, let textContainer else { return }
+        guard let layoutManager else { return }
         var bars: [Int: CGRect] = [:]
         storage.enumerateAttribute(ProseBuilder.quoteBars, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
             guard let list = value as? [ProseBuilder.Bar] else { return }
             let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
                 for bar in list {
-                    let r = CGRect(x: bar.x, y: used.minY, width: 3, height: used.height - ProseBuilder.lineSpacing)
+                    let r = CGRect(x: bar.x, y: used.minY, width: MarkdownMetrics.quoteBar, height: used.height - ProseBuilder.lineSpacing)
                     bars[bar.id] = bars[bar.id]?.union(r) ?? r
                 }
             }
         }
-        _ = textContainer
         ProseBuilder.bar.setFill()
         for r in bars.values { NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5).fill() }
     }
@@ -411,14 +454,14 @@ final class ProseTextView: NSTextView, NSTextViewDelegate {
     }
 }
 
-/// Markdown blocks as one attributed string, with the same sizes, spaces and
-/// colours as `MarkdownBlockView`.
+/// Markdown blocks as one attributed string, with the sizes and spaces of
+/// `MarkdownBlockView` (`MarkdownMetrics`).
 enum ProseBuilder {
     struct Bar: Hashable { var id: Int; var x: CGFloat }
     static let quoteBars = NSAttributedString.Key("acorn.quoteBars")
     /// The LaTeX a formula was written as.
     static let formula = NSAttributedString.Key("acorn.formula")
-    static let lineSpacing: CGFloat = 3
+    static let lineSpacing = MarkdownMetrics.lines
 
     // They follow the theme and light or dark by themselves.
     static let ink = NSColor(AcornColor.ink)
@@ -428,23 +471,17 @@ enum ProseBuilder {
     static let moss = NSColor(AcornColor.moss)
     static let bar = NSColor(AcornColor.hairlineStrong)
 
-    static func size(of font: Font) -> CGFloat {
-        if font == .acornBody { return TextScale.points(13.5) }
-        if font == .acornCallout { return TextScale.points(12.5) }
-        return TextScale.points(14)
-    }
-
     static func build(_ content: ProseContent) -> NSAttributedString {
         switch content.body {
         case .blocks(let blocks):
             var run = Run(content: content)
-            run.add(blocks, gap: 10, indent: 0, color: NSColor(content.color))
+            run.add(blocks, gap: MarkdownMetrics.blocks, indent: 0, color: NSColor(content.color))
             return run.out
         case .code(let code, let language):
             let font = NSFont.monospacedSystemFont(ofSize: TextScale.points(12), weight: .regular)
             let style = NSMutableParagraphStyle()
             style.lineSpacing = lineSpacing
-            let styled = language.map { $0.isEmpty ? AttributedString(code) : CodeHighlighter.highlight(code, language: $0) } ?? AttributedString(code)
+            let styled = language.map { CodeHighlighter.highlight(code, language: $0) } ?? AttributedString(code)
             let out = NSMutableAttributedString(attributedString: inline(styled, font: font, color: ink, tokenFont: { .monospacedSystemFont(ofSize: TextScale.points(12), weight: .semibold) }))
             out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length))
             return out
@@ -537,7 +574,7 @@ enum ProseBuilder {
             return s
         }
 
-        struct Marker { var text: NSAttributedString; var width: CGFloat; static let gap: CGFloat = 7 }
+        struct Marker { var text: NSAttributedString; var width: CGFloat; static let gap = MarkdownMetrics.afterMarker }
 
         /// One paragraph. `indent` is where its text starts; a marker sits
         /// right-aligned before it.
@@ -589,23 +626,23 @@ enum ProseBuilder {
                 let space = i == 0 ? (first ?? gap) : gap
                 switch block {
                 case .heading(let level, let text):
-                    let size: CGFloat = TextScale.points(level == 1 ? 17 : level == 2 ? 15.5 : 14)
-                    paragraph(words(text, font: .systemFont(ofSize: size, weight: .semibold), color: color), gap: space + 6, indent: indent, marker: marker)
+                    let size = TextScale.points(MarkdownMetrics.headingPoints(level))
+                    paragraph(words(text, font: .systemFont(ofSize: size, weight: .semibold), color: color), gap: space + MarkdownMetrics.aboveHeading, indent: indent, marker: marker)
                 case .paragraph(let text):
                     paragraph(words(text, font: base, color: color), gap: space, indent: indent, marker: marker)
                 case .list(let ordered, let start, let items):
                     let markers = items.enumerated().map { Self.marker($1, ordered: ordered, number: start + $0, font: base) }
-                    let width = markers.map(\.width).max() ?? 10
+                    let width = markers.map(\.width).max() ?? MarkdownMetrics.bulletWidth
                     for (j, item) in items.enumerated() {
-                        add(item.blocks, first: j == 0 ? space : 5, gap: 6, indent: indent + width + Marker.gap, color: color,
+                        add(item.blocks, first: j == 0 ? space : MarkdownMetrics.items, gap: MarkdownMetrics.blocksInItem, indent: indent + width + Marker.gap, color: color,
                             marker: Marker(text: markers[j].text, width: width))
                     }
                 case .quote(let inner):
                     bars.append(Bar(id: nextBar, x: indent))
                     nextBar += 1
-                    add(inner, first: space, gap: 8, indent: indent + 13, color: ProseBuilder.inkSecondary)
+                    add(inner, first: space, gap: MarkdownMetrics.blocksInQuote, indent: indent + MarkdownMetrics.quoteBar + MarkdownMetrics.afterQuoteBar, color: ProseBuilder.inkSecondary)
                     bars.removeLast()
-                case .code, .table, .rule, .math:
+                case .link, .code, .command, .mermaid, .chart, .html, .pageBlock, .table, .rule, .math:
                     break // not prose, see `isProse`
                 }
                 marker = nil
@@ -617,9 +654,9 @@ enum ProseBuilder {
             if let checked = item.checked {
                 (sign, color, least) = (checked ? "☑" : "☐", checked ? ProseBuilder.moss : ProseBuilder.inkTertiary, 14)
             } else if ordered {
-                (sign, color, least) = ("\(number).", ProseBuilder.inkSecondary, 18)
+                (sign, color, least) = ("\(number).", ProseBuilder.inkSecondary, MarkdownMetrics.numberWidth)
             } else {
-                (sign, color, least) = ("•", ProseBuilder.inkTertiary, 10)
+                (sign, color, least) = ("•", ProseBuilder.inkTertiary, MarkdownMetrics.bulletWidth)
             }
             let f = ordered ? NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular) : font
             let attributes: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: color]

@@ -1,45 +1,33 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"mime"
 	"net/http"
 	"os"
 	"strconv"
-	"time"
 
-	"acorn/internal/auth"
 	"acorn/internal/backup"
+	"acorn/internal/httpx"
 )
 
 func (s *Server) backupRoutes() {
-	r := func(pattern string, h handlerFunc) {
-		s.device(pattern, func(w http.ResponseWriter, r *http.Request) error {
-			if s.Backups == nil {
-				return ErrNotConfigured
-			}
-			return h(w, r)
-		})
-	}
-	r("GET /api/backups", s.listBackups)
-	r("POST /api/backups", s.startBackup)
-	r("PATCH /api/backups/settings", s.patchBackupSettings)
-	r("POST /api/backups/cancel", s.cancelBackup)
-	r("POST /api/backups/upload", s.uploadBackup)
-	r("DELETE /api/backups/{id}", s.deleteBackup)
-	r("POST /api/backups/{id}/download", s.downloadBackup)
-	r("POST /api/backups/{id}/unlock", s.unlockBackup)
-	r("POST /api/backups/{id}/restore", s.restoreBackup)
-	r("GET /api/storage", s.getStorage)
-}
-
-func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) error {
-	o, err := s.Backups.Overview(r.Context())
-	if err != nil {
-		return err
-	}
-	writeJSON(w, 200, o)
-	return nil
+	s.device("GET /api/backups", func(w http.ResponseWriter, r *http.Request) error { return s.backupsNow(w, r, 200) })
+	s.device("POST /api/backups", s.startBackup)
+	s.device("PATCH /api/backups/settings", s.patchBackupSettings)
+	s.device("POST /api/backups/cancel", s.cancelBackup)
+	s.device("POST /api/backups/upload", s.uploadBackup)
+	s.device("DELETE /api/backups/{id}", s.deleteBackup)
+	s.device("POST /api/backups/{id}/download", s.downloadBackup)
+	s.device("POST /api/backups/{id}/unlock", s.unlockBackup)
+	s.device("POST /api/backups/{id}/restore", s.restoreBackup)
+	s.device("GET /api/storage", s.getStorage)
+	s.device("PATCH /api/backups/offsite", s.patchOffsite)
+	s.device("POST /api/backups/offsite/test", s.testOffsite)
+	s.device("POST /api/backups/offsite/copy", s.copyOffsite)
+	s.device("GET /api/backups/offsite/files", s.listCopies)
+	s.device("POST /api/backups/offsite/files/{name}/fetch", s.fetchCopy)
 }
 
 func (s *Server) startBackup(w http.ResponseWriter, r *http.Request) error {
@@ -54,12 +42,15 @@ func (s *Server) backupsNow(w http.ResponseWriter, r *http.Request, status int) 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, status, o)
+	httpx.Write(w, status, o)
 	return nil
 }
 
 func (s *Server) patchBackupSettings(w http.ResponseWriter, r *http.Request) error {
-	in := s.Backups.Settings(r.Context())
+	in, err := s.Backups.Settings(r.Context())
+	if err != nil {
+		return err
+	}
 	if err := decode(r, &in); err != nil { // fields that are not sent stay
 		return err
 	}
@@ -71,9 +62,9 @@ func (s *Server) patchBackupSettings(w http.ResponseWriter, r *http.Request) err
 
 func (s *Server) cancelBackup(w http.ResponseWriter, r *http.Request) error {
 	if !s.Backups.Cancel() {
-		return errf(409, "nothing_to_cancel", "There is nothing to cancel.", "It may have ended already.")
+		return httpx.Err(409, "nothing_to_cancel", "There is nothing to cancel.", "It may have ended already.")
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	httpx.Write(w, 200, map[string]bool{"ok": true})
 	return nil
 }
 
@@ -82,13 +73,6 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.backupsNow(w, r, 200)
-}
-
-// longTransfer takes the deadlines off a request that moves a large file.
-func longTransfer(w http.ResponseWriter) {
-	c := http.NewResponseController(w)
-	_ = c.SetReadDeadline(time.Time{})
-	_ = c.SetWriteDeadline(time.Time{})
 }
 
 // downloadBackup is a POST so that the password never stands in an address.
@@ -120,7 +104,6 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		h.Set("X-Acorn-Size", strconv.FormatInt(fi.Size(), 10)) // about, for the progress
 	}
-	longTransfer(w)
 	if err := s.Backups.Send(w, id, in.Password); err != nil {
 		s.Log.Warn("api: a backup download broke off", "id", id, "err", err)
 		panic(http.ErrAbortHandler) // the client must not take half a file for a whole one
@@ -128,13 +111,20 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// cancelledErr has words for a request whose job was cancelled on the backup page.
+func cancelledErr(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return httpx.Err(409, "not_possible", "This was cancelled.", "Nothing was changed.")
+	}
+	return err
+}
+
 func (s *Server) uploadBackup(w http.ResponseWriter, r *http.Request) error {
-	longTransfer(w)
 	b, err := s.Backups.Upload(r.Context(), r.Body)
 	if err != nil {
-		return err
+		return cancelledErr(err)
 	}
-	writeJSON(w, 201, b)
+	httpx.Write(w, 201, b)
 	return nil
 }
 
@@ -147,9 +137,9 @@ func (s *Server) unlockBackup(w http.ResponseWriter, r *http.Request) error {
 	}
 	b, err := s.Backups.Unlock(r.Context(), r.PathValue("id"), in.Password)
 	if err != nil {
-		return err
+		return cancelledErr(err)
 	}
-	writeJSON(w, 200, b)
+	httpx.Write(w, 200, b)
 	return nil
 }
 
@@ -161,10 +151,9 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !in.Confirm {
-		return errf(400, "not_confirmed", "A restore replaces everything on the server.", "Send confirm: true.")
+		return httpx.Err(400, "not_confirmed", "A restore replaces everything on the server.", "Send confirm: true.")
 	}
-	by := auth.DeviceFrom(r.Context())
-	if err := s.Backups.Restore(r.Context(), r.PathValue("id"), by); err != nil {
+	if err := s.Backups.Restore(r.Context(), r.PathValue("id")); err != nil {
 		return err
 	}
 	return s.backupsNow(w, r, 202)
@@ -178,6 +167,6 @@ func (s *Server) getStorage(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	writeJSON(w, 200, st)
+	httpx.Write(w, 200, st)
 	return nil
 }

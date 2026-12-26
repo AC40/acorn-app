@@ -1,34 +1,9 @@
 package month
 
 import (
-	"embed"
 	"fmt"
 	"strings"
 )
-
-//go:embed sets
-var sets embed.FS
-
-// Load reads a set. The held set is stored packed, so that nobody reads it
-// by accident while working on Acorn (pack.go).
-func Load(name string) (*Script, error) {
-	if name == "held" {
-		b, err := sets.ReadFile("sets/held.packed")
-		if err != nil {
-			return nil, err
-		}
-		src, err := Unpack(b)
-		if err != nil {
-			return nil, err
-		}
-		return Parse(src)
-	}
-	b, err := sets.ReadFile("sets/" + name + ".month")
-	if err != nil {
-		return nil, fmt.Errorf("there is no set %q", name)
-	}
-	return Parse(string(b))
-}
 
 // gate is one line of the table: what is counted, what is asked for, and
 // whether a value passes.

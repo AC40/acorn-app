@@ -15,61 +15,31 @@ type triggerConfig struct {
 	Event    *domain.EventConfig `json:"event,omitempty"`
 }
 
-const triggerCols = `id, routine_id, type, config, paused, state, key_hint, signing_sealed IS NOT NULL, created_at`
+const triggerCols = `id, routine_id, type, config, paused, state, COALESCE(key_hint, ''), signing_sealed IS NOT NULL, created_at`
 
-func scanTrigger(sc interface{ Scan(...any) error }) (domain.Trigger, error) {
-	var t domain.Trigger
-	var config, state string
-	var paused, signed int
-	var hint sql.NullString
-	var created int64
-	if err := sc.Scan(&t.ID, &t.RoutineID, &t.Type, &config, &paused, &state, &hint, &signed, &created); err != nil {
-		return t, notFound(err)
-	}
+func scanTrigger(row scanner) (t domain.Trigger, err error) {
 	var c triggerConfig
-	_ = fromJSON(config, &c)
-	_ = fromJSON(state, &t.State)
+	var hint string
+	var signed bool
+	err = row.Scan(&t.ID, &t.RoutineID, &t.Type, asJSON(&c), &t.Paused, asJSON(&t.State), &hint, &signed, asTime(&t.CreatedAt))
 	t.Schedule, t.Watch, t.Event = c.Schedule, c.Watch, c.Event
 	if t.Event != nil {
-		t.Event.Signed = signed != 0
+		t.Event.Signed = signed
 	}
-	t.Paused = paused != 0
-	t.CreatedAt = fromMs(created)
 	if t.Type == domain.TriggerWebhook {
-		t.Webhook = &domain.WebhookConfig{KeyHint: hint.String, Signed: signed != 0}
+		t.Webhook = &domain.WebhookConfig{KeyHint: hint, Signed: signed}
 	}
-	return t, nil
-}
-
-func scanTriggers(rows *sql.Rows) ([]domain.Trigger, error) {
-	defer rows.Close()
-	out := []domain.Trigger{}
-	for rows.Next() {
-		t, err := scanTrigger(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+	return t, rowErr("trigger", t.ID, err)
 }
 
 // RoutineTriggers lists the triggers of one routine in their order.
 func (s *Store) RoutineTriggers(ctx context.Context, routineID string) ([]domain.Trigger, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+triggerCols+` FROM routine_triggers WHERE routine_id = ? ORDER BY position, created_at`, routineID)
-	if err != nil {
-		return nil, err
-	}
-	return scanTriggers(rows)
+	return list(ctx, s.db, scanTrigger, `SELECT `+triggerCols+` FROM routine_triggers WHERE routine_id = ? ORDER BY position, created_at`, routineID)
 }
 
 // AllRoutineTriggers returns the triggers of every routine, by routine id.
 func (s *Store) AllRoutineTriggers(ctx context.Context) (map[string][]domain.Trigger, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+triggerCols+` FROM routine_triggers ORDER BY routine_id, position, created_at`)
-	if err != nil {
-		return nil, err
-	}
-	ts, err := scanTriggers(rows)
+	ts, err := list(ctx, s.db, scanTrigger, `SELECT `+triggerCols+` FROM routine_triggers ORDER BY routine_id, position, created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -90,35 +60,17 @@ func (s *Store) RoutineTrigger(ctx context.Context, id string) (domain.Trigger, 
 // Keys, signing secrets and baselines of kept triggers stay.
 func (s *Store) SaveRoutineTriggers(ctx context.Context, routineID string, ts []domain.Trigger, now time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		keep := map[string]bool{}
+		var keep []string
 		for _, t := range ts {
-			keep[t.ID] = true
+			keep = append(keep, t.ID)
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM routine_triggers WHERE routine_id = ?`, routineID)
-		if err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM routine_triggers WHERE routine_id = ? AND id NOT`+inList, routineID, jsonList(keep)); err != nil {
 			return err
-		}
-		var drop []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			if !keep[id] {
-				drop = append(drop, id)
-			}
-		}
-		rows.Close()
-		for _, id := range drop {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM routine_triggers WHERE id = ?`, id); err != nil {
-				return err
-			}
 		}
 		for i, t := range ts {
 			config := toJSON(triggerConfig{Schedule: t.Schedule, Watch: t.Watch, Event: t.Event})
 			res, err := tx.ExecContext(ctx, `UPDATE routine_triggers SET position = ?, type = ?, config = ?, paused = ?, state = ?, updated_at = ?
-				WHERE id = ? AND routine_id = ?`, i, t.Type, config, boolInt(t.Paused), toJSON(t.State), ms(now), t.ID, routineID)
+				WHERE id = ? AND routine_id = ?`, i, t.Type, config, t.Paused, toJSON(t.State), ms(now), t.ID, routineID)
 			if err != nil {
 				return err
 			}
@@ -130,7 +82,7 @@ func (s *Store) SaveRoutineTriggers(ctx context.Context, routineID string, ts []
 				created = now
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO routine_triggers (id, routine_id, position, type, config, paused, state, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, routineID, i, t.Type, config, boolInt(t.Paused), toJSON(t.State), ms(created), ms(now)); err != nil {
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, routineID, i, t.Type, config, t.Paused, toJSON(t.State), ms(created), ms(now)); err != nil {
 				return err
 			}
 		}
@@ -140,27 +92,34 @@ func (s *Store) SaveRoutineTriggers(ctx context.Context, routineID string, ts []
 
 // UpdateTriggerState writes the server-kept state and the paused flag.
 func (s *Store) UpdateTriggerState(ctx context.Context, id string, paused bool, st domain.TriggerState, now time.Time) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE routine_triggers SET paused = ?, state = ?, updated_at = ? WHERE id = ?`,
-		boolInt(paused), toJSON(st), ms(now), id))
+	return updateTriggerState(ctx, s.db, id, paused, st, now)
+}
+
+func updateTriggerState(ctx context.Context, q queryer, id string, paused bool, st domain.TriggerState, now time.Time) error {
+	return checkAffected(q.ExecContext(ctx, `UPDATE routine_triggers SET paused = ?, state = ?, updated_at = ? WHERE id = ?`,
+		paused, toJSON(st), ms(now), id))
 }
 
 // TriggerBaseline returns what a watch saw at its last check ("" when none).
-func (s *Store) TriggerBaseline(ctx context.Context, id string) (string, error) {
-	var b sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT baseline FROM routine_triggers WHERE id = ?`, id).Scan(&b)
-	return b.String, notFound(err)
+func (s *Store) TriggerBaseline(ctx context.Context, id string) (b string, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(baseline, '') FROM routine_triggers WHERE id = ?`, id).Scan(&b)
+	return b, notFound(err)
 }
 
 // SetTriggerBaseline stores what a watch saw.
 func (s *Store) SetTriggerBaseline(ctx context.Context, id, baseline string) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE routine_triggers SET baseline = ? WHERE id = ?`, baseline, id))
+	return setBaseline(ctx, s.db, id, baseline)
+}
+
+func setBaseline(ctx context.Context, q queryer, id, baseline string) error {
+	return checkAffected(q.ExecContext(ctx, `UPDATE routine_triggers SET baseline = ? WHERE id = ?`, baseline, id))
 }
 
 // SaveTriggerCheck writes the state of a trigger and what it remembers in
 // one step.
 func (s *Store) SaveTriggerCheck(ctx context.Context, id string, paused bool, st domain.TriggerState, baseline string, now time.Time) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE routine_triggers SET paused = ?, state = ?, baseline = ?, updated_at = ? WHERE id = ?`,
-		boolInt(paused), toJSON(st), baseline, ms(now), id))
+		paused, toJSON(st), baseline, ms(now), id))
 }
 
 // SetTriggerKey seals and stores the key of a webhook trigger.

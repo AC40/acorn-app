@@ -16,8 +16,8 @@ const CalendarWindow = 60 * 24 * time.Hour
 // Appointment is a date in a calendar as a device gives it.
 type Appointment struct {
 	ID string
-	// Series is the same for all dates of a repeating event; ID when it
-	// does not repeat.
+	// Series is the same for all dates of a repeating event. "": the ID
+	// says it ("id@seconds"), or the event does not repeat.
 	Series   string
 	Title    string
 	Calendar string
@@ -37,6 +37,16 @@ type Appointment struct {
 	People    []string
 	MyAnswer  string
 	Cancelled bool
+	// Twin: another place that answered has this date too. It is remembered,
+	// because that place may be silent next time, but not told.
+	Twin bool
+}
+
+// PlaceDates are the dates that one place gave: a device or a calendar
+// account.
+type PlaceDates struct {
+	Place string
+	Dates []Appointment
 }
 
 func (a Appointment) hash() string {
@@ -70,8 +80,8 @@ func (a Appointment) event(name string, at time.Time) Event {
 }
 
 // CalendarMemory is what a calendar trigger remembers. It is kept as JSON.
-// Each device has its own part: the Mac and the iPhone name the same event
-// differently, and either can answer a check.
+// Each device and each calendar account has its own part: they name the same
+// event differently, and any of them can answer a check.
 type CalendarMemory struct {
 	Devices map[string]*DeviceMemory `json:"devices,omitempty"`
 	// Told has what was told already, by any device, until the time when it
@@ -88,8 +98,9 @@ type DeviceMemory struct {
 
 // Date is one known date.
 type Date struct {
-	Hash  string    `json:"hash"`
-	Start time.Time `json:"start"`
+	Hash   string    `json:"hash"`
+	Start  time.Time `json:"start"`
+	Series string    `json:"series,omitempty"` // as in Appointment
 }
 
 // Take compares the dates a device has between now and until with those of
@@ -106,6 +117,11 @@ func (m *CalendarMemory) Take(device string, list []Appointment, now, until time
 	for k, t := range m.Told {
 		if t.Before(now) {
 			delete(m.Told, k)
+		}
+	}
+	for k, d := range m.Devices { // all it knows is past: a place that is gone
+		if d.Until.Before(now) {
+			delete(m.Devices, k)
 		}
 	}
 	old := m.Devices[device]
@@ -133,18 +149,19 @@ func (m *CalendarMemory) Take(device string, list []Appointment, now, until time
 	}
 	known := map[string]bool{} // series that were there before
 	if old != nil {
-		for id := range old.Dates {
-			known[seriesOf(id)] = true
+		for id, d := range old.Dates {
+			known[cmp.Or(d.Series, seriesOf(id))] = true
 		}
 	}
 	done := map[string]bool{} // a series is told once in a check
 	for _, a := range list {
-		if a.Series == "" {
-			a.Series = seriesOf(a.ID)
-		}
 		h := a.hash()
 		was, seen := next.Dates[a.ID]
-		next.Dates[a.ID] = Date{Hash: h, Start: a.Start}
+		next.Dates[a.ID] = Date{Hash: h, Start: a.Start, Series: a.Series}
+		if a.Twin {
+			continue
+		}
+		a.Series = cmp.Or(a.Series, seriesOf(a.ID))
 		if lead > 0 && !a.AllDay && a.Start.After(now) && !a.Start.After(now.Add(lead)) {
 			tell("event.starts_soon", "soon|"+a.Title+"|"+a.Start.UTC().Format(time.RFC3339), a, a.Start.Add(time.Hour))
 		}

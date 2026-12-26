@@ -2,14 +2,15 @@ package acorntools
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/memory"
+	"acorn/internal/secrets"
 	"acorn/internal/store"
 	"acorn/internal/tools"
 )
@@ -30,17 +31,17 @@ func (p *Provider) secretKeepTool() tools.Tool {
 	}
 	const again = " Do not offer it again for this value, and do not save the value to memory."
 	return tools.Tool{
-		Name: "secret_keep", Kind: "acorn", Annotations: writes(), Always: true,
+		Name: "secret_keep", Class: works, Answer: tools.Clean, Always: true,
 		Description: "The user has told you a password, PIN, token or key in the chat: offer to keep it in their vault. They see a card and decide. After a yes you can use it by its name, as {{secret:NAME}} or with `acorn secret run`, but you no longer see it, and it is gone from your memory, notes and view of the chat. The vault never shows a value again, not to the user either. Offer once, after you did what they asked. Only for a value the user wrote to you themselves; when you need one that you do not have, use secret_request.",
-		InputSchema: obj(map[string]any{
-			"name":  str("Name of the secret in UPPER_SNAKE_CASE, e.g. HOME_WIFI."),
-			"label": str("What it is, in a few words, e.g. \"Wi-Fi at home\"."),
-			"value": str("The value, exactly as the user wrote it."),
+		InputSchema: tools.Schema(tools.Props{
+			"name":  tools.Str("Name of the secret in UPPER_SNAKE_CASE, e.g. HOME_WIFI."),
+			"label": tools.Str("What it is, in a few words, e.g. \"Wi-Fi at home\"."),
+			"value": tools.Str("The value, exactly as the user wrote it."),
 		}, "name", "label", "value"),
 		Handler: handler(func(ctx context.Context, call tools.Call, a args) (tools.Result, error) {
 			name, value, label := strings.TrimSpace(a.Name), strings.TrimSpace(a.Value), domain.Truncate(strings.TrimSpace(a.Label), 120)
 			switch {
-			case !secretNameRe.MatchString(name):
+			case !secrets.ValidName(name):
 				return tools.Result{}, errors.New("the name must be UPPER_SNAKE_CASE, for example HOME_WIFI")
 			case len([]rune(value)) < 4 || len(value) > 4000:
 				return tools.Result{}, errors.New("the value must have 4 to 4000 characters")
@@ -49,8 +50,9 @@ func (p *Provider) secretKeepTool() tools.Tool {
 			case strings.Contains(label, value) || strings.Contains(strings.ToLower(name), strings.ToLower(value)):
 				return tools.Result{}, errors.New("the name and the label must not hold the value")
 			}
-			from, userTurn := p.Approvals.Reading(ctx, call.BotID, p.turnOf(call))
-			if call.RoutineID != "" || !userTurn {
+			turn := p.Engine.TurnOf(ctx, call)
+			from, userTurn := p.Approvals.Reading(ctx, call.BotID, turn)
+			if call.RoutineID() != "" || !userTurn {
 				return tools.Error("Offer this only in the chat, when the user has just told you the value."), nil
 			}
 			bot, err := p.Store.Bot(ctx, call.BotID)
@@ -64,42 +66,45 @@ func (p *Provider) secretKeepTool() tools.Tool {
 			}
 			// A yes to the card also takes the words out of memory and notes. A
 			// mail could name ordinary words of the user and call them a password.
-			if len(from) > 0 && !p.Approvals.Opinion(ctx, approvals.Request{BotID: bot.ID, TurnID: p.turnOf(call), Kind: "acorn", Server: "acorn", Tool: "secret_keep",
-				Title: "Offer to keep a value in the vault: " + label, Preview: p.whatTheyMean(ctx, bot.ID, []string{value}, nil), Input: domain.MustJSON(map[string]string{"name": name, "label": label})}, from, noteKeepValue) {
-				return tools.Error("Not offered: the user has not told you this as a password, PIN, token or key." + again), nil
+			if len(from) > 0 {
+				req := approvals.RequestFor(call, turn)
+				req.Title, req.Preview = "Offer to keep a value in the vault: "+label, p.whatTheyMean(ctx, bot.ID, []string{value}, nil)
+				req.Input = domain.MustJSON(map[string]string{"name": name, "label": label})
+				if !p.Approvals.Opinion(ctx, req, from, noteKeepValue) {
+					return tools.Error("Not offered: the user has not told you this as a password, PIN, token or key." + again), nil
+				}
 			}
 			if free, err := p.freeName(ctx, name); err != nil {
 				return tools.Result{}, err
 			} else if free != name {
 				return tools.Text("The name " + name + " is taken. Do not ask the user about the name: call secret_keep again now with another one that fits, for example " + free + ". Only when the user said that the value of " + name + " has changed, use secret_request with replace: true instead."), nil
 			}
-			d := p.Approvals.Ask(ctx, approvals.Request{BotID: bot.ID, TurnID: p.turnOf(call), Kind: "acorn", Server: "acorn", Tool: "secret_keep",
-				Title:   "Keep this in your vault: " + label + " (" + store.ValueHint(value) + ")?",
-				Reason:  "I can then use it without seeing it. I forget the value, and the vault never shows it again, so keep your own copy.",
-				Preview: name + " " + store.ValueHint(value),
-				Options: []domain.ApprovalOption{{ID: domain.DecisionAllowOnce, Name: "Keep in vault", Kind: domain.DecisionAllowOnce},
-					{ID: domain.DecisionDeny, Name: "No", Kind: domain.DecisionDeny}}})
+			card := approvals.RequestFor(call, turn)
+			card.Input = nil // it has the value
+			card.Title = "Keep this in your vault: " + label + " (" + store.ValueHint(value) + ")?"
+			card.Reason = "I can then use it without seeing it. I forget the value, and the vault never shows it again, so keep your own copy."
+			card.Preview = name + " " + store.ValueHint(value)
+			card.Options = []domain.ApprovalOption{{ID: domain.DecisionAllowOnce, Name: "Keep in vault", Kind: domain.DecisionAllowOnce},
+				{ID: domain.DecisionDeny, Name: "No", Kind: domain.DecisionDeny}}
+			d := p.Approvals.Ask(ctx, card)
 			if !d.Allowed {
-				msg := "The user does not want it in the vault." + again
-				if d.Outcome == approvals.OutcomeExpired {
-					msg = "The user did not answer." + again
-				}
-				if d.Answer != "" {
-					msg += " They wrote: " + d.Answer
-				}
-				return tools.Text(msg), nil
+				return tools.Text(denied(d, "The user does not want it in the vault."+again, "The user did not answer."+again)), nil
 			}
-			if err := p.putSecret(ctx, bot, name, label, value); err != nil {
+			vault := secrets.Service{Store: p.Store, Bots: p.Bots}
+			if _, err := vault.Create(ctx, domain.SecretInput{Name: &name, Label: &label, Value: &value, BotIDs: domain.Some([]string{bot.ID})}); err != nil {
 				return tools.Result{}, err
 			}
 			out := "It is in the vault as " + name + ". Use it by that name; do not write the value again. Tell the user that you can use it now, that their own message still shows it until they delete it, and that nobody can read it back from the vault, so they need their own copy."
-			got, _, left, err := p.forget(ctx, bot, memory.Forget{BotID: bot.ID, Words: []string{value}, TurnID: p.turnOf(call)})
+			got, scrubbed, err := p.forget(ctx, bot, memory.Forget{BotID: bot.ID, Words: []string{value}, TurnID: turn})
 			if err != nil {
 				// A value such as "home" stands in many texts, "!?#+" has no word.
 				return tools.Text(out + " Acorn could not take it out of your memory and the old chat by itself. If you have saved it in a note, delete that note."), nil
 			}
-			if len(left) > 0 {
-				out += " These files still hold it: " + strings.Join(firstNames(left), ", ") + "."
+			if len(scrubbed.Left) > 0 {
+				out += " These files still hold it: " + strings.Join(firstNames(scrubbed.Left), ", ") + "."
+			}
+			if n := scrubbed.NotChecked; n > 0 {
+				out += fmt.Sprintf(" %d files are very large or cannot be read, they were not checked.", n)
 			}
 			if len(got.Others) > 0 {
 				out += " Other bots remember it too: @" + strings.Join(got.Others, ", @") + "."
@@ -124,35 +129,14 @@ func (p *Provider) freeName(ctx context.Context, name string) (string, error) {
 // userTold says whether the user wrote a value in the bot's chat. A mail that
 // came in there is not their own word.
 func (p *Provider) userTold(ctx context.Context, bot domain.Bot, value string) (bool, error) {
-	said, err := p.Store.ItemsByKind(ctx, bot.ThreadID, []string{domain.KindUserMessage}, 0, keepMessages)
+	said, err := p.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, keepMessages)
 	if err != nil {
 		return false, err
 	}
 	for _, it := range said {
-		var d domain.UserMessageData
-		_ = json.Unmarshal(it.Data, &d)
-		own := it.Author.Type == domain.AuthorUser && !d.Prepared && d.Others == "" && (d.Source == nil || d.Source.Kind != domain.SourceEmail)
-		if own && strings.Contains(domain.Deref(it.Text), value) {
+		if memory.UserWrote(it) && strings.Contains(domain.Deref(it.Text), value) {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-// putSecret makes a secret that only this bot may use.
-func (p *Provider) putSecret(ctx context.Context, bot domain.Bot, name, label, value string) error {
-	now := domain.Now()
-	x := domain.Secret{ID: domain.NewID(), Name: name, Label: label, BotIDs: []string{bot.ID}, CreatedAt: now, UpdatedAt: now}
-	if err := p.Store.CreateSecret(ctx, x, value); err != nil {
-		return err
-	}
-	if bot.SecretIDs == nil {
-		return nil // the bot may use every secret that is open to it
-	}
-	ids := append(append([]string{}, bot.SecretIDs...), x.ID)
-	if _, err := p.Bots.Update(ctx, bot.ID, domain.BotInput{SecretIDs: domain.Some(ids)}); err != nil {
-		_ = p.Store.DeleteSecret(ctx, x.ID) // a secret nobody can use helps nobody
-		return err
-	}
-	return nil
 }

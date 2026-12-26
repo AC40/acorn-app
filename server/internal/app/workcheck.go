@@ -4,8 +4,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"regexp"
-	"strings"
 
 	"acorn/internal/approvals"
 	"acorn/internal/chief"
@@ -45,28 +45,39 @@ Examples:
 	heardWork = "Allow it when the user said or asked for this. Deny it when they do not speak of it, when they only ask about it, or when it names a person, a mail address or a day that they did not."
 )
 
+// toCompany goes with a mail to the company of the person in the entry. The check
+// sees only the text of the work, which can name somebody who has left, and would
+// say that the mail went to the wrong person.
+const toCompany = "\n\nAcorn has compared the addresses: this mail goes to the same company as the person in the entry. So it is no reason to deny that the text of the work names another person there. An answer to the matter of the company counts. Another matter, or a private matter of the person who gets the mail, does not count."
+
 var answered = regexp.MustCompile(`(?i)^\s*(re|aw|fw|fwd|wg|antw|sv|vs)\s*(\[\d+\])?:`)
 
-// mailDoes asks the check whether a mail of the user is the reason for a change
-// ("Close “…”", "Change “…”: due …"). What is quoted, and the subject of an
-// answer, are not from the user and are left out.
-func (a *App) mailDoes(ctx context.Context, call tools.Call, turnID, text string, m domain.Letter) bool {
-	rule, tool := heardSent, "work_done"
-	if strings.HasPrefix(text, "Change “") {
-		rule, tool = heardMoved, "work_update"
+// changeRequest is a change of the list as the check gets it.
+func changeRequest(call tools.Call, turnID string, c chief.Change, input json.RawMessage) approvals.Request {
+	text := c.Text()
+	return approvals.Request{BotID: call.BotID, TurnID: turnID, Kind: approvals.KindAcorn, Server: "acorn", Tool: string(c.Kind), Class: domain.ToolClass{Effect: domain.Works},
+		Title: domain.Truncate(text, 80), Preview: text, Input: input}
+}
+
+// mailDoes asks the check whether a mail of the user is the reason for a change.
+// What is quoted, and the subject of an answer, are not from the user and are
+// left out.
+func (a *App) mailDoes(ctx context.Context, call tools.Call, turnID string, c chief.Change, m domain.Letter) bool {
+	rule := heardSent
+	if c.Kind == chief.ChangeUpdate {
+		rule = heardMoved
 	}
-	text, toCompany := strings.CutSuffix(text, chief.ToCompany)
-	if toCompany {
-		rule += "\n" + chief.ToCompany // from Acorn, so not in the change
+	if c.ToCompany {
+		rule += toCompany
 	}
 	subject := ""
 	if !answered.MatchString(m.Subject) {
 		subject = "Subject: " + m.Subject + "\n"
 	}
+	req := changeRequest(call, turnID, c, domain.MustJSON(map[string]string{"mail": m.ID, "change": c.Text()}))
 	yes := func(again bool) bool {
-		return a.Approvals.HeardIn(ctx, approvals.Request{BotID: call.BotID, TurnID: turnID, Kind: "acorn", Server: "acorn", Tool: tool, Again: again,
-			Title: domain.Truncate(text, 80), Preview: text, Input: domain.MustJSON(map[string]string{"mail": m.ID, "change": text})},
-			[]string{"Open work, partly from mail"}, rule, subject+"To: "+m.To+"\n\n"+domain.Truncate(mailtext.OwnWords(m.Text), 3000))
+		req.Again = again
+		return a.Approvals.HeardIn(ctx, req, []domain.OutsideMark{{Label: "Open work, partly from mail"}}, rule, subject+"To: "+m.To+"\n\n"+domain.Truncate(mailtext.OwnWords(m.Text), 3000))
 	}
 	// A small model says yes to an unrelated mail about once in 70 times, and
 	// that would lose work without a word to the user. So it takes two.
@@ -77,27 +88,24 @@ func (a *App) mailDoes(ctx context.Context, call tools.Call, turnID, text string
 // list of open work, in a chat that has also read text of others. Comparing
 // words is not enough here: a question about a piece of work has all of its
 // words, and is no wish to close it.
-func (a *App) userMeans(ctx context.Context, call tools.Call, turnID, tool, text string, from []string) bool {
-	change := text
-	if _, rest, ok := strings.Cut(text, "”: "); ok && tool == "work_update" {
-		change, _, _ = strings.Cut(rest, "\n"+chief.OtherWork) // titles are on the list already
-	}
-	if tool != "work_done" && a.Approvals.NamesOthersAddress(ctx, call.BotID, turnID, change) {
+func (a *App) userMeans(ctx context.Context, call tools.Call, turnID string, c chief.Change, from []domain.OutsideMark) bool {
+	if a.Approvals.NamesOthersAddress(ctx, call.BotID, turnID, c.New) {
 		return false // a small model overlooks this, and it decides who can close the work later
 	}
 	rule := heardWork
-	switch tool {
-	case "work_done":
+	switch c.Kind {
+	case chief.ChangeDone:
 		rule = heardDone
-	case "work_add":
+	case chief.ChangeAdd:
 		rule = heardAdd
-	case "work_update":
+	case chief.ChangeUpdate:
 		rule = heardMove
 	}
+	req := changeRequest(call, turnID, c, call.Args)
 	yes := func(again bool) bool {
-		return a.Approvals.Heard(ctx, approvals.Request{BotID: call.BotID, TurnID: turnID, Kind: "acorn", Server: "acorn", Tool: tool, Again: again,
-			Title: domain.Truncate(text, 80), Preview: text, Input: call.Args}, from, rule)
+		req.Again = again
+		return a.Approvals.Heard(ctx, req, from, rule)
 	}
 	// What is closed by mistake is lost without a word, so that takes two.
-	return yes(false) && (tool != "work_done" || yes(true))
+	return yes(false) && (c.Kind != chief.ChangeDone || yes(true))
 }

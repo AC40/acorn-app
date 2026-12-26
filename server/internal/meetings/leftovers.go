@@ -33,19 +33,28 @@ const keyLeftovers = "meetings_leftovers"
 // lostFor is how long a bot that nobody answered for is looked for.
 const lostFor = 2 * time.Minute
 
-func leftoversOf(ctx context.Context, st *store.Store) []leftover {
-	raw, _ := st.Setting(ctx, keyLeftovers)
-	list, _ := decode[[]leftover](raw)
-	return list
+func leftoversOf(ctx context.Context, st *store.Store) ([]leftover, error) {
+	return load[[]leftover](ctx, st.Setting, keyLeftovers)
 }
 
 func (s *Service) changeLeftovers(ctx context.Context, fn func([]leftover) []leftover) {
 	ctx = context.WithoutCancel(ctx)
 	s.leftMu.Lock()
 	defer s.leftMu.Unlock()
-	if err := s.Store.SetSetting(ctx, keyLeftovers, string(domain.MustJSON(domain.NonNil(fn(leftoversOf(ctx, s.Store)))))); err != nil {
-		s.Log.Error("meetings: write what is left at the joiner", "err", err)
+	list, err := leftoversOf(ctx, s.Store)
+	if err == nil {
+		err = s.Store.SetSetting(ctx, keyLeftovers, string(domain.MustJSON(domain.NonNil(fn(list)))))
 	}
+	if err != nil {
+		s.Log.Error("meetings: change what is left at the joiner", "err", err)
+	}
+}
+
+// forgetLeftovers is for the end of a joiner: the next one does not know them.
+func (s *Service) forgetLeftovers(ctx context.Context) error {
+	s.leftMu.Lock()
+	defer s.leftMu.Unlock()
+	return s.Store.SetSetting(ctx, keyLeftovers, "")
 }
 
 func (l leftover) same(o leftover) bool {
@@ -71,7 +80,11 @@ func (s *Service) clear(ctx context.Context, l leftover) {
 }
 
 func (s *Service) resumeLeftovers(ctx context.Context) {
-	for _, l := range leftoversOf(ctx, s.Store) {
+	list, err := leftoversOf(ctx, s.Store)
+	if err != nil {
+		s.Log.Error("meetings: read what is left at the joiner", "err", err)
+	}
+	for _, l := range list {
 		s.spawn(func(ctx context.Context) { s.workOff(ctx, l) })
 	}
 }
@@ -87,7 +100,7 @@ func (s *Service) workOff(ctx context.Context, l leftover) {
 			return
 		case <-time.After(wait):
 		}
-		if !slices.ContainsFunc(leftoversOf(ctx, s.Store), l.same) {
+		if list, err := leftoversOf(ctx, s.Store); err == nil && !slices.ContainsFunc(list, l.same) {
 			return // the joiner was removed
 		}
 	}
@@ -168,8 +181,7 @@ func (s *Service) clearStep(ctx context.Context, l *leftover) (done bool) {
 
 // keepRecording saves what a deleted meeting still had at the joiner.
 func (s *Service) keepRecording(ctx context.Context, l leftover, j *joiner) error {
-	ctx = context.WithValue(ctx, deletedToo{}, true)
-	r, err := s.record(ctx, l.Meeting)
+	r, err := s.Store.AnyMeeting(ctx, l.Meeting)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil // deleted for good meanwhile
 	}
@@ -182,39 +194,28 @@ func (s *Service) keepRecording(ctx context.Context, l leftover, j *joiner) erro
 	if err := s.fetch(ctx, r, j); err != nil && !errors.Is(err, attendee.ErrNoRecording) && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if r, err = s.record(ctx, l.Meeting); err == nil {
-		s.lastLines(ctx, r, j)
-	}
+	s.lastLines(ctx, r, j)
 	return nil
 }
 
 // gone notes that the joiner holds nothing of a meeting any more.
 func (s *Service) gone(ctx context.Context, l leftover) {
-	_, _ = s.change(context.WithValue(ctx, deletedToo{}, true), l.Meeting, func(r *store.MeetingRecord) error {
-		if r.Work.JoinerID != l.Joiner {
-			return errSame
-		}
-		r.Work.JoinerGone = true
-		return nil
+	_, _ = s.again(ctx, func() (store.MeetingRecord, error) {
+		return s.changeAny(ctx, l.Meeting, func(r *store.MeetingRecord) error {
+			if r.Work.JoinerID != l.Joiner {
+				return errSame
+			}
+			r.Work.JoinerGone = true
+			return nil
+		})
 	})
-}
-
-// deletedToo in a context lets record and change work on a deleted meeting.
-type deletedToo struct{}
-
-func (s *Service) record(ctx context.Context, id string) (store.MeetingRecord, error) {
-	r, err := s.Store.AnyMeeting(ctx, id)
-	if err == nil && r.Deleted && ctx.Value(deletedToo{}) == nil {
-		return store.MeetingRecord{}, store.ErrNotFound
-	}
-	return r, err
 }
 
 // InUse says what an end of the joiner would destroy: how many bots are on
 // their way, in a call or still saving, and how many recordings are only
 // there because fetching them failed.
 func InUse(ctx context.Context, st *store.Store) (calls, unsaved int, err error) {
-	open, err := st.Meetings(ctx, store.MeetingFilter{Open: true})
+	open, err := st.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
 		return 0, 0, err
 	}
@@ -223,7 +224,11 @@ func InUse(ctx context.Context, st *store.Store) (calls, unsaved int, err error)
 			calls++
 		}
 	}
-	for _, l := range leftoversOf(ctx, st) {
+	left, err := leftoversOf(ctx, st)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, l := range left {
 		if l.Keep {
 			calls++
 		}

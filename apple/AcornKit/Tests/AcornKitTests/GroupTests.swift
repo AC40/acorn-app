@@ -75,17 +75,15 @@ struct GroupTests {
         #expect(store.groups.isEmpty && store.group("g1") == nil)
     }
 
-    @Test @MainActor func snapshotKeepsGroupsAndReadsOldCaches() throws {
+    @Test @MainActor func theSnapshotKeepsGroupsAndTheList() throws {
         let store = Fixtures.store()
         store.apply(.groupUpdated(try group()))
+        store.apply(.chatListUpdated(ChatList(pins: ["g1"])))
         let data = try AcornJSON.encoder.encode(store.snapshot)
         let back = try AcornJSON.decoder.decode(AcornStore.Snapshot.self, from: data)
-        #expect(back.groups?.map(\.id) == ["g1"])
-        // A cache from before groups.
-        let old = try AcornJSON.decoder.decode(AcornStore.Snapshot.self, from: Data(#"{"bots":[],"approvals":[],"notifications":[],"routines":[],"brains":{"agents":[],"providers":[]}}"#.utf8))
         let fresh = Fixtures.store()
-        fresh.restore(old)
-        #expect(fresh.groups.isEmpty)
+        fresh.restore(back)
+        #expect(fresh.groups.map(\.id) == ["g1"] && fresh.chatList.isPinned("g1"))
     }
 
     @Test func groupLinks() {
@@ -98,7 +96,7 @@ struct GroupTests {
     // MARK: Notifications
 
     func ctx(focused: String? = nil) -> NotificationPolicy.Context {
-        NotificationPolicy.Context(now: NotificationPolicyTests.now, focusedBotId: focused,
+        NotificationPolicy.Context(now: testNow, focusedBotId: focused,
                                    botName: { ["b1": "Pip", "b2": "Scout"][$0] },
                                    botIdForThread: { ["t1": "b1"][$0] },
                                    groupForThread: { $0 == "tg" ? .init(id: "g1", name: "Trip") : nil })
@@ -107,12 +105,8 @@ struct GroupTests {
     func groupTurn(_ p: inout NotificationPolicy, bot: String = "b2", turn: String = "gt1", answer: String, c: NotificationPolicy.Context) -> [NotificationPolicy.Action] {
         _ = p.handle(.turnStarted(TurnEvent(threadId: "tg", botId: bot, turnId: turn, trigger: "group")), c)
         _ = p.handle(.itemCreated(Item(id: "a-" + turn, threadId: "tg", seq: 2, turnId: turn, kind: .assistantMessage,
-                                       author: Author(type: .bot, id: bot), createdAt: NotificationPolicyTests.now, status: .done, text: answer)), c)
+                                       author: Author(type: .bot, id: bot), createdAt: testNow, status: .done, text: answer)), c)
         return p.handle(.turnCompleted(TurnEvent(threadId: "tg", botId: bot, turnId: turn, trigger: "group", status: "completed")), c)
-    }
-
-    func posts(_ actions: [NotificationPolicy.Action]) -> [LocalAlert] {
-        actions.compactMap { if case .post(let a) = $0 { return a } else { return nil } }
     }
 
     @Test func memberAnswerNotifiesAsTheGroup() {
@@ -132,12 +126,9 @@ struct GroupTests {
         #expect(posts(groupTurn(&q, answer: "Flights are cheap.", c: ctx(focused: "b2"))).count == 1)
     }
 
-    @Test func approvalInAGroupNamesIt() throws {
+    @Test func approvalInAGroupNamesIt() {
         var p = NotificationPolicy()
-        let json: [String: Any] = ["id": "ap1", "botId": "b2", "threadId": "tg", "itemId": "it1", "turnId": "gt1", "title": "Run a command",
-                                   "kind": "execute", "risk": "low", "options": [], "state": "pending", "createdAt": RFC3339.format(NotificationPolicyTests.now)]
-        let a = try AcornJSON.decoder.decode(ApprovalRequest.self, from: JSONSerialization.data(withJSONObject: json))
-        let alert = posts(p.handle(.approvalRequested(a), ctx())).first
+        let alert = posts(p.handle(.approvalRequested(approval("ap1", bot: "b2", thread: "tg")), ctx())).first
         #expect(alert?.title == "Scout in Trip needs your OK")
         #expect(alert?.botId == "g1")
         #expect(alert?.link == .approval("ap1"))

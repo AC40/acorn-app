@@ -3,6 +3,7 @@ package routines
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"acorn/internal/domain"
 )
@@ -21,15 +22,20 @@ func (s *Service) RetryRun(ctx context.Context, runID string, prepare func(newRu
 	if err != nil {
 		return old, err
 	}
-	run := domain.RoutineRun{Trigger: old.Trigger, Detail: old.Detail, ScheduledFor: old.ScheduledFor}
+	run := domain.RoutineRun{Trigger: old.Trigger, Detail: old.Detail, ScheduledFor: old.ScheduledFor, Senders: old.Senders}
 	if old.ItemID != nil {
-		if it, err := s.store.Item(ctx, *old.ItemID); err == nil {
-			var d domain.RoutineRunData
-			_ = json.Unmarshal(it.Data, &d)
-			run.Context = domain.Deref(d.Context)
+		// Without its cause the bot would get only the prompt, and work on nothing.
+		it, err := s.store.Item(ctx, *old.ItemID)
+		if err != nil {
+			return old, fmt.Errorf("the cause of the run cannot be read: %w", err)
 		}
+		var d domain.RoutineRunData
+		if err := json.Unmarshal(it.Data, &d); err != nil {
+			return old, fmt.Errorf("the cause of the run cannot be read: %w", err)
+		}
+		run.Context = domain.Deref(d.Context)
 	}
 	run.ID = domain.NewID()
 	prepare(run.ID)
-	return s.fire(ctx, r, nil, run)
+	return s.fire(ctx, r, run, nil, effects{})
 }

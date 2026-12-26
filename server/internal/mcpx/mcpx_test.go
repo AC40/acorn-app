@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
 
@@ -23,12 +23,11 @@ type testProvider struct{ calls atomic.Int32 }
 var png1x1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 
 func (p *testProvider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
-	ro := true
 	ts := []tools.Tool{
 		{
 			Name: "echo", Description: "Echo text back.", Kind: "acorn",
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`),
-			Annotations: tools.Annotations{Title: "Echo", ReadOnlyHint: &ro},
+			Title:       "Echo", Class: domain.ToolClass{Effect: domain.Reads},
 			Handler: func(ctx context.Context, c tools.Call) (tools.Result, error) {
 				p.calls.Add(1)
 				var a struct{ Text string }
@@ -85,7 +84,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *testProvider) {
 	t.Helper()
 	p := &testProvider{}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp/bots/{botId}", NewHandler(p, testAuth, Options{Instructions: "Acorn tools."}))
+	mux.Handle("/mcp/bots/{botId}", NewHandler(p, testAuth, Options{}))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, p
@@ -110,9 +109,6 @@ func TestServeOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cs.Close()
-	if got := cs.InitializeResult().Instructions; got != "Acorn tools." {
-		t.Errorf("instructions %q", got)
-	}
 	lt, err := cs.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -190,72 +186,6 @@ func TestPerBotToolsAndAuth(t *testing.T) {
 	}
 }
 
-func TestBridge(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	srv, _ := newTestServer(t)
-
-	// client → bridge stdin, bridge stdout → client
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	done := make(chan error, 1)
-	go func() {
-		done <- RunBridge(ctx, srv.URL+"/mcp/bots/bot7", "tok-bot7", inR, outW)
-		outW.Close()
-	}()
-	c := mcp.NewClient(&mcp.Implementation{Name: "stdio-agent", Version: "1"}, nil)
-	cs, err := c.Connect(ctx, &mcp.IOTransport{Reader: outR, Writer: inW}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lt, err := cs.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(lt.Tools) != 4 {
-		t.Fatalf("tools via bridge: %d", len(lt.Tools))
-	}
-	// Parallel calls through the bridge.
-	errs := make(chan error, 5)
-	for i := 0; i < 5; i++ {
-		go func(i int) {
-			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"text": strings.Repeat("x", i)}})
-			if err == nil && res.Content[0].(*mcp.TextContent).Text != "bot7:"+strings.Repeat("x", i) {
-				err = errors.New("wrong echo")
-			}
-			errs <- err
-		}(i)
-	}
-	for i := 0; i < 5; i++ {
-		if err := <-errs; err != nil {
-			t.Fatal(err)
-		}
-	}
-	cs.Close() // closes inW → bridge sees EOF
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("bridge: %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal("bridge did not stop on EOF")
-	}
-}
-
-func TestBridgeBadToken(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	srv, _ := newTestServer(t)
-	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"x","version":"1"}}}` + "\n")
-	var out strings.Builder
-	if err := RunBridge(ctx, srv.URL+"/mcp/bots/bot1", "wrong", in, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), `"id":1`) || !strings.Contains(out.String(), "rejected the bot token") {
-		t.Fatalf("want JSON-RPC error, got %s", out.String())
-	}
-}
-
 type slowProvider struct{}
 
 func (slowProvider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, error) {
@@ -276,48 +206,45 @@ func (slowProvider) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, e
 func TestRunningToolCallSendsProgress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	h := NewHandler(slowProvider{}, testAuth, Options{})
+	h.progress = 50 * time.Millisecond
 	mux := http.NewServeMux()
-	mux.Handle("/mcp/bots/{botId}", NewHandler(slowProvider{}, testAuth, Options{ProgressInterval: 50 * time.Millisecond}))
+	mux.Handle("/mcp/bots/{botId}", h)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	var seen atomic.Int32
-	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ClientOptions{
-		ProgressNotificationHandler: func(ctx context.Context, r *mcp.ProgressNotificationClientRequest) {
-			if r.Params.ProgressToken == "tok-1" {
-				seen.Add(1)
-			}
-		},
-	})
-	cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:   srv.URL + "/mcp/bots/bot1",
-		HTTPClient: &http.Client{Transport: bearer{"tok-bot1", http.DefaultTransport}},
-		MaxRetries: -1,
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
+	// call runs the slow tool in a session of its own and returns how many
+	// progress notifications came.
+	call := func(params *mcp.CallToolParams) int32 {
+		var seen atomic.Int32
+		c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ClientOptions{
+			ProgressNotificationHandler: func(context.Context, *mcp.ProgressNotificationClientRequest) { seen.Add(1) },
+		})
+		cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint:   srv.URL + "/mcp/bots/bot1",
+			HTTPClient: &http.Client{Transport: bearer{"tok-bot1", http.DefaultTransport}},
+			MaxRetries: -1,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cs.Close()
+		res, err := cs.CallTool(ctx, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Content[0].(*mcp.TextContent).Text != "done" {
+			t.Fatalf("result %+v", res.Content[0])
+		}
+		return seen.Load()
 	}
-	defer cs.Close()
-
 	params := &mcp.CallToolParams{Name: "slow"}
 	params.SetProgressToken("tok-1")
-	res, err := cs.CallTool(ctx, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Content[0].(*mcp.TextContent).Text != "done" {
-		t.Fatalf("result %+v", res.Content[0])
-	}
-	if n := seen.Load(); n < 3 {
+	if n := call(params); n < 3 {
 		t.Fatalf("progress notifications: %d, want at least 3", n)
 	}
 	// Without a progress token the call works and nothing is sent.
-	time.Sleep(150 * time.Millisecond) // a last notification of the first call may still be on its way
-	seen.Store(0)
-	if _, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "slow"}); err != nil {
-		t.Fatal(err)
-	}
-	if n := seen.Load(); n != 0 {
+	if n := call(&mcp.CallToolParams{Name: "slow"}); n != 0 {
 		t.Fatalf("progress without a token: %d", n)
 	}
 }

@@ -77,7 +77,7 @@ func (e *Engine) causeOf(err error, b domain.Brain) string {
 		}
 	}
 	if errors.Is(err, ErrNoRuntime) {
-		if b.Kind == "api" {
+		if b.Kind == runtime.BrainAPI {
 			return domain.CauseKey
 		}
 		return domain.CauseNotInstalled
@@ -103,7 +103,7 @@ func (e *Engine) causeOf(err error, b domain.Brain) string {
 // sourceOf names the agent or the provider of a brain.
 func (e *Engine) sourceOf(ctx context.Context, b domain.Brain) domain.BrainSource {
 	s := domain.BrainSource{Kind: "agent", ID: b.AgentID, Name: usage.AgentName(b.AgentID)}
-	if b.Kind == "api" {
+	if b.Kind == runtime.BrainAPI {
 		s = domain.BrainSource{Kind: "provider", ID: b.Provider, Name: usage.ProviderName(b.Provider)}
 	}
 	if s.Name == s.ID && e.cfg.SourceName != nil {

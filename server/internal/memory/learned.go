@@ -29,7 +29,7 @@ func (s *Service) Learned(ctx context.Context, botID string, since time.Time, li
 	out := make([]Learned, 0, len(list))
 	for _, m := range list {
 		l := Learned{Memory: m, Change: "new"}
-		if m.CreatedAt.Before(since) || m.Past != "" {
+		if m.CreatedAt.Before(since) || len(m.Past) > 0 {
 			l.Change = "changed"
 		}
 		if m.Over != "" {
@@ -48,27 +48,31 @@ func (s *Service) Learned(ctx context.Context, botID string, since time.Time, li
 // settle is a correction by the user, in the app (byHand) or through the bot:
 // their word replaces the reports about a memory, and a report that they put
 // right takes the place of the older memory it was about. It returns the
-// memory without the new content, and what has to go.
-func (s *Service) settle(ctx context.Context, m domain.Memory, content string, byHand bool) (domain.Memory, []domain.Memory, error) {
-	gone, err := s.store.MemoriesOver(ctx, []string{m.ID})
+// memory as it is then, and the ids of what has to go.
+func (s *Service) settle(ctx context.Context, m domain.Memory, content string, byHand bool) (_ domain.Memory, gone []string, err error) {
+	if content, err = checkContent(content); err != nil {
+		return m, nil, err
+	}
+	reports, err := s.store.MemoriesOver(ctx, []string{m.ID})
 	if err != nil {
 		return m, nil, err
 	}
 	now := domain.Now()
-	past := ""
+	var past domain.Past
 	keep := func(old domain.Memory, until time.Time) {
 		if loses(old.Content, content) && !strings.Contains(old.Content, Gone) {
-			past = joinPast(past, addPast("", old, until))
+			past = joinPast(past, addPast(nil, old, until))
 		}
 		past = joinPast(past, old.Past)
 	}
 	first := now
-	for _, r := range gone {
+	for _, r := range reports {
 		keep(r, now)
 		first = r.CreatedAt
+		gone = append(gone, r.ID)
 	}
 	switch {
-	case len(gone) > 0:
+	case len(reports) > 0:
 		keep(m, first)
 	case byHand && !loses(content, m.Content): // only taken out: they want it gone
 		past = m.Past
@@ -76,9 +80,13 @@ func (s *Service) settle(ctx context.Context, m domain.Memory, content string, b
 		past = outlived(m, content, now)
 	}
 	if m.Over != "" {
-		if old, err := s.store.Memory(ctx, m.Over); err == nil {
+		old, err := s.store.Memory(ctx, m.Over)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return m, nil, err
+		}
+		if err == nil {
 			keep(old, m.CreatedAt)
-			gone = append(gone, old)
+			gone = append(gone, old.ID)
 			m.Pinned = m.Pinned || old.Pinned
 			if old.Kind == domain.MemoryCore {
 				m.Kind = old.Kind
@@ -90,7 +98,7 @@ func (s *Service) settle(ctx context.Context, m domain.Memory, content string, b
 	} else if m.Source == domain.SourceOutside {
 		m.Source = domain.SourceUser
 	}
-	m.SaidBy = ""
-	m.Over, m.Past = "", past
+	m.Content, m.UpdatedAt = content, now
+	m.SaidBy, m.Over, m.Past = "", "", past
 	return m, gone, nil
 }

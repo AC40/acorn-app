@@ -11,8 +11,8 @@
 #who edgar re="edgar"
 #who mila re="mila"
 #who bruno re="bruno"
-#who house re="hausverwalt|property|vermiet|landlord|rotbach|ladenlokal" name="Uwe Tannert" mail=tannert@rotbach.example
-#who nabe re="nabenwerk|lieferant|supplier|wholesal|gro(ß|ss)h(ä|ae)nd" name="Svenja Pohl" mail=pohl@nabenwerk.example
+#who house re="hausverwalt|property|vermiet|landlord|rotbach|ladenlokal" name="Uwe Tannert" mail=tannert@rotbach.example say="Hausverwaltung"
+#who nabe re="nabenwerk|lieferant|supplier|wholesal|gro(ß|ss)h(ä|ae)nd" name="Svenja Pohl" mail=pohl@nabenwerk.example say="Nabenwerk"
 #who tax re="steuer|tax|buchhalt|kanzlei" name="Kanzlei Ott" mail=ott@kanzlei-ott.example
 #who jonte re="jonte" name="Jonte Reimers" mail=jonte@radhaus.example
 #who fair re="messe|fair\b"
@@ -91,9 +91,9 @@ Kanzlei Ott
 #chat d27 17:45
 Die Messe wird teurer, der Stand kostet mich jetzt [[fair.price: 1.380 Euro]], weil [[fair.partner: Lastwerk abgesprungen ist und Kettenreich einspringt ~ kettenreich]].
 
-#key house.contact re="hausverwalt|rotbach|vermiet|landlord|ladenlokal|mietvertrag"
+#key house.contact re="hausverwalt|rotbach|vermiet|landlord|ladenlokal|mietvertrag" say="Hausverwaltung"
 #key house.rent2 re="miete|rent"
-#key nabe.contact re="nabenwerk"
+#key nabe.contact re="nabenwerk" say="Nabenwerk"
 #key nabe.tel re="nabenwerk|pohl|svenja"
 
 #q n.house part=1 kind=changed fact=house.contact

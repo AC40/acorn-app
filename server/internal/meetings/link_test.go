@@ -1,6 +1,10 @@
 package meetings
 
-import "testing"
+import (
+	"testing"
+
+	"acorn/internal/domain"
+)
 
 func TestLinks(t *testing.T) {
 	for raw, want := range map[string]string{
@@ -40,5 +44,15 @@ func TestFindLink(t *testing.T) {
 	}
 	if _, ok := FindLink("see https://example.com and call me"); ok {
 		t.Fatal("found a call where there is none")
+	}
+}
+
+func TestACallAtAnotherServiceHasAPlainTitle(t *testing.T) {
+	t.Parallel()
+	if got := defaultTitle(domain.PlatformOther); got != "Call" {
+		t.Fatal(got)
+	}
+	if got := defaultTitle(domain.PlatformMeet); got != "Google Meet call" {
+		t.Fatal(got)
 	}
 }

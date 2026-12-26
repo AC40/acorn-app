@@ -1,15 +1,17 @@
 package native
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 )
 
 // Base URLs of OpenAI-compatible providers.
@@ -20,15 +22,13 @@ const (
 )
 
 // OpenAICompat talks to a Chat Completions endpoint with streaming. It
-// serves OpenAI, OpenRouter, Google's OpenAI-compatible API and custom
-// endpoints.
+// serves OpenRouter, Google's OpenAI-compatible API and custom endpoints, and
+// what of OpenAI the Responses API does not (responses.go).
 type OpenAICompat struct {
 	Kind    string // openai|openrouter|google|openai_compatible
 	BaseURL string
 	APIKey  string
 	Client  *http.Client
-	// ExtraHeaders are sent on every request.
-	ExtraHeaders map[string]string
 }
 
 func (o *OpenAICompat) base() string {
@@ -36,9 +36,9 @@ func (o *OpenAICompat) base() string {
 		return strings.TrimRight(o.BaseURL, "/")
 	}
 	switch o.Kind {
-	case "openrouter":
+	case domain.ProviderOpenRouter:
 		return DefaultOpenRouterURL
-	case "google":
+	case domain.ProviderGoogle:
 		return DefaultGoogleURL
 	}
 	return DefaultOpenAIURL
@@ -49,19 +49,9 @@ func (o *OpenAICompat) headers(r *http.Request) {
 		r.Header.Set("Authorization", "Bearer "+o.APIKey)
 	}
 	r.Header.Set("Content-Type", "application/json")
-	if o.Kind == "openrouter" {
+	if o.Kind == domain.ProviderOpenRouter {
 		r.Header.Set("X-Title", "Acorn")
 	}
-	for k, v := range o.ExtraHeaders {
-		r.Header.Set(k, v)
-	}
-}
-
-func (o *OpenAICompat) client() *http.Client {
-	if o.Client != nil {
-		return o.Client
-	}
-	return http.DefaultClient
 }
 
 type oaToolCall struct {
@@ -136,189 +126,196 @@ func toOpenAI(system string, msgs []Message) []map[string]any {
 	return out
 }
 
+type oaRequest struct {
+	Model         string           `json:"model"`
+	Messages      []map[string]any `json:"messages"`
+	Stream        bool             `json:"stream"`
+	StreamOptions oaStreamOptions  `json:"stream_options"`
+	Tools         []oaTool         `json:"tools,omitempty"`
+	MaxTokens     int              `json:"max_completion_tokens,omitempty"`
+	// OpenRouter has its own form for the effort, and adds the real cost of the
+	// call to the usage when it is asked to.
+	Effort    string       `json:"reasoning_effort,omitempty"`
+	Reasoning *oaReasoning `json:"reasoning,omitempty"`
+	Usage     *oaUsage     `json:"usage,omitempty"`
+	Cache     *aType       `json:"cache_control,omitempty"` // for Claude (promptcache.go)
+}
+
+type oaStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+type oaReasoning struct {
+	Effort string `json:"effort"`
+}
+
+type oaUsage struct {
+	Include bool `json:"include"`
+}
+
+type oaTool struct {
+	Type     string     `json:"type"`
+	Function oaFunction `json:"function"`
+}
+
+type oaFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"parameters"`
+}
+
+func (o *OpenAICompat) request(req ChatRequest) oaRequest {
+	out := oaRequest{Model: req.Model, Messages: toOpenAI(req.System, req.Messages), Stream: true,
+		StreamOptions: oaStreamOptions{IncludeUsage: true}, MaxTokens: req.MaxTokens}
+	for _, t := range req.Tools {
+		out.Tools = append(out.Tools, oaTool{"function", oaFunction(t)})
+	}
+	effort := ""
+	if req.Effort != "" {
+		effort = clampEffort(req.Effort)
+	}
+	if o.Kind != domain.ProviderOpenRouter {
+		out.Effort = effort
+		return out
+	}
+	out.Usage = &oaUsage{Include: true}
+	if effort != "" {
+		out.Reasoning = &oaReasoning{effort}
+	}
+	if o.claudeOnOpenRouter(req.Model) {
+		markOpenRouter(&out, req.OneShot)
+	}
+	return out
+}
+
 // Chat implements Provider.
 func (o *OpenAICompat) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
-	body := map[string]any{
-		"model":          req.Model,
-		"messages":       toOpenAI(req.System, req.Messages),
-		"stream":         true,
-		"stream_options": map[string]any{"include_usage": true},
-	}
-	if o.Kind == "openrouter" {
-		// OpenRouter adds the real cost of the call to the usage.
-		body["usage"] = map[string]any{"include": true}
-	}
-	if len(req.Tools) > 0 {
-		var tools []map[string]any
-		for _, t := range req.Tools {
-			tools = append(tools, map[string]any{"type": "function", "function": map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Schema}})
-		}
-		body["tools"] = tools
-	}
-	if req.Effort != "" {
-		switch o.Kind {
-		case "openrouter":
-			body["reasoning"] = map[string]any{"effort": clampEffort(req.Effort)}
-		default:
-			body["reasoning_effort"] = clampEffort(req.Effort)
-		}
-	}
-	if req.MaxTokens > 0 {
-		body["max_completion_tokens"] = req.MaxTokens
-	}
-	b, err := json.Marshal(body)
+	resp, err := postStream(ctx, o.Client, o.base()+"/chat/completions", o.headers, o.request(req))
 	if err != nil {
 		return ChatResponse{}, err
 	}
-	resp, err := doWithRetry(ctx, o.client(), func() (*http.Request, error) {
-		r, err := http.NewRequestWithContext(ctx, "POST", o.base()+"/chat/completions", bytes.NewReader(b))
-		if err != nil {
-			return nil, err
-		}
-		o.headers(r)
-		r.Header.Set("Accept", "text/event-stream")
-		return r, nil
-	})
-	if err != nil {
-		return ChatResponse{}, err
-	}
-	defer resp.Body.Close()
+	return readAnswer(ctx, resp, &openaiStream{onEvent: onEvent, costs: o.Kind == domain.ProviderOpenRouter, calls: map[int]*oaPartial{}})
+}
 
-	var text, thinking strings.Builder
-	type call struct {
-		id, name string
-		args     strings.Builder
+// openaiStream puts an answer together from its chunks.
+type openaiStream struct {
+	onEvent        func(StreamEvent)
+	costs          bool // its costs are real, in dollars
+	text, thinking strings.Builder
+	calls          map[int]*oaPartial
+	usage          ChatUsage
+	finish         string
+	done           bool
+}
+
+type oaPartial struct {
+	id, name string
+	args     strings.Builder
+}
+
+type oaChunk struct {
+	Choices []struct {
+		Delta        oaDelta `json:"delta"`
+		FinishReason string  `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens     int `json:"cached_tokens"`
+			CacheWriteTokens int `json:"cache_write_tokens"`
+		} `json:"prompt_tokens_details"`
+		Cost *float64 `json:"cost"`
+	} `json:"usage"`
+	Error *wireError `json:"error"`
+}
+
+type oaDelta struct {
+	// Content is the text. While they think, the models of Mistral send a list
+	// of parts here instead.
+	Content          any          `json:"content"`
+	ReasoningContent string       `json:"reasoning_content"`
+	Reasoning        string       `json:"reasoning"`
+	ToolCalls        []oaToolCall `json:"tool_calls"`
+}
+
+func (s *openaiStream) handle(data string) (done bool, err error) {
+	if data == "[DONE]" {
+		s.done = true
+		return true, nil
 	}
-	calls := map[int]*call{}
-	var order []int
-	out := ChatResponse{Message: Message{Role: "assistant"}}
-	finish := ""
-	var streamErr error
-	err = readSSE(resp.Body, func(ev sseEvent) bool {
-		if ev.Data == "[DONE]" {
-			return false
-		}
-		var c struct {
-			Choices []struct {
-				Delta struct {
-					Content          *string      `json:"content"`
-					ReasoningContent string       `json:"reasoning_content"`
-					Reasoning        string       `json:"reasoning"`
-					ToolCalls        []oaToolCall `json:"tool_calls"`
-				} `json:"delta"`
-				FinishReason *string `json:"finish_reason"`
-			} `json:"choices"`
-			Usage *struct {
-				PromptTokens        int `json:"prompt_tokens"`
-				CompletionTokens    int `json:"completion_tokens"`
-				PromptTokensDetails *struct {
-					CachedTokens     int `json:"cached_tokens"`
-					CacheWriteTokens int `json:"cache_write_tokens"`
-				} `json:"prompt_tokens_details"`
-				Cost *float64 `json:"cost"`
-			} `json:"usage"`
-			Error *struct {
-				Message string `json:"message"`
-				Type    string `json:"type"`
-			} `json:"error"`
-		}
-		if json.Unmarshal([]byte(ev.Data), &c) != nil {
-			return true
-		}
-		if c.Error != nil {
-			streamErr = &APIError{Status: 200, Type: c.Error.Type, Message: c.Error.Message}
-			return false
-		}
-		if c.Usage != nil {
-			out.Usage = ChatUsage{InputTokens: c.Usage.PromptTokens, OutputTokens: c.Usage.CompletionTokens}
-			if d := c.Usage.PromptTokensDetails; d != nil {
-				out.Usage.CacheReadTokens, out.Usage.CacheWriteTokens = d.CachedTokens, d.CacheWriteTokens
-			}
-			if c.Usage.Cost != nil && o.Kind == "openrouter" {
-				out.Usage.CostUSD, out.Usage.CostKnown = *c.Usage.Cost, true
-			}
-		}
-		for _, ch := range c.Choices {
-			d := ch.Delta
-			if r := d.ReasoningContent + d.Reasoning; r != "" {
-				thinking.WriteString(r)
-				if onEvent != nil {
-					onEvent(StreamEvent{Type: "thinking", Text: r})
-				}
-			}
-			if d.Content != nil && *d.Content != "" {
-				text.WriteString(*d.Content)
-				if onEvent != nil {
-					onEvent(StreamEvent{Type: "text", Text: *d.Content})
-				}
-			}
-			for i, tc := range d.ToolCalls {
-				idx := i
-				if tc.Index != nil {
-					idx = *tc.Index
-				}
-				cur := calls[idx]
-				if cur == nil {
-					cur = &call{}
-					calls[idx] = cur
-					order = append(order, idx)
-				}
-				if tc.ID != "" {
-					cur.id = tc.ID
-				}
-				if tc.Function.Name != "" {
-					cur.name += tc.Function.Name
-				}
-				cur.args.WriteString(tc.Function.Arguments)
-			}
-			if ch.FinishReason != nil && *ch.FinishReason != "" {
-				finish = *ch.FinishReason
-			}
-		}
-		return true
-	})
-	if err == nil {
-		err = streamErr
+	var c oaChunk
+	if json.Unmarshal([]byte(data), &c) != nil {
+		return false, errBroken
 	}
-	if thinking.Len() > 0 {
-		out.Message.Parts = append(out.Message.Parts, Part{Type: "thinking", Text: thinking.String()})
+	if c.Error != nil {
+		return true, c.Error.inStream()
 	}
-	if text.Len() > 0 {
-		out.Message.Parts = append(out.Message.Parts, Part{Type: "text", Text: text.String()})
-	}
-	sort.Ints(order)
-	for n, idx := range order {
-		c := calls[idx]
-		args := strings.TrimSpace(c.args.String())
-		if args == "" {
-			args = "{}"
+	if u := c.Usage; u != nil {
+		s.usage = ChatUsage{InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens,
+			CacheReadTokens: u.PromptTokensDetails.CachedTokens, CacheWriteTokens: u.PromptTokensDetails.CacheWriteTokens}
+		if s.costs && u.Cost != nil {
+			s.usage.CostUSD, s.usage.CostKnown = *u.Cost, true
 		}
-		id := c.id
-		if id == "" {
-			id = fmt.Sprintf("call_%d", n)
-		}
-		out.Message.Parts = append(out.Message.Parts, Part{Type: "tool_use", ToolID: id, ToolName: c.name, Input: json.RawMessage(args)})
 	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		return out, err
+	for _, ch := range c.Choices {
+		s.add(ch.Delta)
+		s.finish = cmp.Or(ch.FinishReason, s.finish)
 	}
-	switch finish {
-	case "tool_calls", "function_call":
-		out.StopReason = "tool_use"
-	case "length":
+	return false, nil
+}
+
+func (s *openaiStream) add(d oaDelta) {
+	thought := d.ReasoningContent + d.Reasoning
+	s.thinking.WriteString(thought)
+	text, _ := d.Content.(string)
+	s.text.WriteString(text)
+	if s.onEvent != nil && thought != "" {
+		s.onEvent(StreamEvent{Type: "thinking", Text: thought})
+	}
+	if s.onEvent != nil && text != "" {
+		s.onEvent(StreamEvent{Type: "text", Text: text})
+	}
+	for i, tc := range d.ToolCalls {
+		if tc.Index != nil {
+			i = *tc.Index
+		}
+		c := s.calls[i]
+		if c == nil {
+			c = &oaPartial{}
+			s.calls[i] = c
+		}
+		c.id = cmp.Or(tc.ID, c.id)
+		c.name += tc.Function.Name
+		c.args.WriteString(tc.Function.Arguments)
+	}
+}
+
+// whole: some endpoints end with a reason only, some with [DONE] only.
+func (s *openaiStream) whole() bool { return s.done || s.finish != "" }
+
+func (s *openaiStream) response() ChatResponse {
+	out := ChatResponse{Message: Message{Role: "assistant"}, StopReason: "end_turn", Usage: s.usage}
+	add := func(p Part) { out.Message.Parts = append(out.Message.Parts, p) }
+	if s.thinking.Len() > 0 {
+		add(Part{Type: "thinking", Text: s.thinking.String()})
+	}
+	if s.text.Len() > 0 {
+		add(Part{Type: "text", Text: s.text.String()})
+	}
+	for n, i := range slices.Sorted(maps.Keys(s.calls)) {
+		c := s.calls[i]
+		add(Part{Type: "tool_use", ToolID: cmp.Or(c.id, fmt.Sprintf("call_%d", n)), ToolName: c.name, Input: toolInput(c.args.String())})
+	}
+	switch {
+	case s.finish == "length":
 		out.StopReason = "max_tokens"
-	case "content_filter":
+	case s.finish == "content_filter":
 		out.StopReason = "refusal"
-	default:
-		out.StopReason = "end_turn"
-		if len(order) > 0 {
-			out.StopReason = "tool_use"
-		}
+	case len(s.calls) > 0:
+		out.StopReason = "tool_use"
 	}
-	return out, nil
+	return out
 }
 
 func clampEffort(e string) string {
@@ -335,19 +332,7 @@ func clampEffort(e string) string {
 var nonChat = []string{"embedding", "whisper", "tts", "dall-e", "moderation", "davinci", "babbage", "transcribe", "image", "realtime", "audio", "search", "sora", "computer-use"}
 
 // Models implements Provider.
-func (o *OpenAICompat) Models(ctx context.Context) ([]acp.ModelInfo, error) {
-	resp, err := doWithRetry(ctx, o.client(), func() (*http.Request, error) {
-		r, err := http.NewRequestWithContext(ctx, "GET", o.base()+"/models", nil)
-		if err != nil {
-			return nil, err
-		}
-		o.headers(r)
-		return r, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+func (o *OpenAICompat) Models(ctx context.Context) ([]domain.ModelInfo, error) {
 	var body struct {
 		Data []struct {
 			ID            string   `json:"id"`
@@ -358,42 +343,31 @@ func (o *OpenAICompat) Models(ctx context.Context) ([]acp.ModelInfo, error) {
 			Supported     []string `json:"supported_parameters"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := askJSON(ctx, o.Client, o.base()+"/models", o.headers, nil, &body); err != nil {
 		return nil, err
 	}
-	var out []acp.ModelInfo
+	var out []domain.ModelInfo
 	for _, m := range body.Data {
 		id := strings.TrimPrefix(m.ID, "models/")
-		if o.Kind == "openai" || o.Kind == "google" {
-			skip := false
-			for _, n := range nonChat {
-				if strings.Contains(id, n) {
-					skip = true
-				}
-			}
-			if skip {
+		if o.Kind == domain.ProviderOpenAI || o.Kind == domain.ProviderGoogle {
+			if slices.ContainsFunc(nonChat, func(n string) bool { return strings.Contains(id, n) }) {
 				continue
 			}
 		}
-		if o.Kind == "openrouter" && len(m.Supported) > 0 && !contains(m.Supported, "tools") {
+		if o.Kind == domain.ProviderOpenRouter && len(m.Supported) > 0 && !slices.Contains(m.Supported, "tools") {
 			continue
 		}
-		mi := acp.ModelInfo{ID: id, Name: firstOf(m.Name, m.DisplayName, id), Options: []acp.ModelOption{}}
+		mi := domain.ModelInfo{ID: id, Name: cmp.Or(m.Name, m.DisplayName, id), Options: []domain.ModelOption{}}
 		if m.Description != "" {
-			d := m.Description
-			if len(d) > 300 {
-				d = d[:300] + "…"
-			}
+			d := domain.Truncate(m.Description, 300)
 			mi.Description = &d
 		}
 		if m.ContextLength > 0 {
 			w := m.ContextLength
 			mi.ContextWindow = &w
-		} else if w := defaultWindow(o.Kind, id); w > 0 {
-			mi.ContextWindow = &w
 		}
 		if reasoningModel(o.Kind, id, m.Supported) {
-			mi.Options = []acp.ModelOption{{ID: "effort", Name: "Effort", Values: []string{"low", "medium", "high"}}}
+			mi.Options = []domain.ModelOption{{ID: "effort", Name: "Effort", Values: []string{"low", "medium", "high"}}}
 		}
 		out = append(out, mi)
 	}
@@ -402,32 +376,14 @@ func (o *OpenAICompat) Models(ctx context.Context) ([]acp.ModelInfo, error) {
 }
 
 func reasoningModel(kind, id string, supported []string) bool {
-	if contains(supported, "reasoning") {
+	if slices.Contains(supported, "reasoning") {
 		return true
 	}
 	switch kind {
-	case "openai":
-		return strings.HasPrefix(id, "o") || strings.HasPrefix(id, "gpt-5")
-	case "google":
+	case domain.ProviderOpenAI:
+		return openAIReasons(id)
+	case domain.ProviderGoogle:
 		return strings.Contains(id, "2.5") || strings.Contains(id, "gemini-3")
 	}
 	return false
-}
-
-func contains(ss []string, s string) bool {
-	for _, x := range ss {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func firstOf(ss ...string) string {
-	for _, s := range ss {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
 }

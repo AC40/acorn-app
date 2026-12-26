@@ -8,6 +8,8 @@ public struct ServerAccount: Codable, Hashable, Identifiable, Sendable {
     public var deviceId: String
     public var serverName: String
     public var addedAt: Date
+    /// Its other addresses. Nil: only `serverURL`, which stays the name of the account.
+    public var addresses: ServerAddresses?
 
     public var id: String { serverURL.absoluteString + "#" + deviceId }
 
@@ -22,8 +24,32 @@ public struct ServerAccount: Codable, Hashable, Identifiable, Sendable {
 
 /// Where server URLs and device tokens are kept.
 public protocol CredentialStore: Sendable {
-    func loadAccounts() -> [ServerAccount]
+    /// Empty when there is no sign-in; throws when it can't be read now.
+    func readAccounts() throws -> [ServerAccount]
     func saveAccounts(_ accounts: [ServerAccount]) throws
+}
+
+extension CredentialStore {
+    /// For readers to whom "not signed in" and "can't be read now" are the same.
+    public func loadAccounts() -> [ServerAccount] { (try? readAccounts()) ?? [] }
+}
+
+/// What both keychain stores share.
+enum Keychain {
+    static func accounts(_ item: [String: Any]) throws -> [ServerAccount] {
+        var query = item
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let data = result as? Data else { throw failure(status, String(localized: "Couldn't read the sign-in from the keychain.")) }
+        return try AcornJSON.decoder.decode([ServerAccount].self, from: data)
+    }
+
+    static func failure(_ status: OSStatus, _ message: String) -> AcornError {
+        AcornError(code: "keychain_\(status)", message: message, hint: SecCopyErrorMessageString(status, nil) as String?)
+    }
 }
 
 /// Keychain storage (generic password item holding the account list as JSON).
@@ -42,14 +68,7 @@ public struct KeychainCredentialStore: CredentialStore {
          kSecAttrAccount as String: account]
     }
 
-    public func loadAccounts() -> [ServerAccount] {
-        var query = baseQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return [] }
-        return (try? AcornJSON.decoder.decode([ServerAccount].self, from: data)) ?? []
-    }
+    public func readAccounts() throws -> [ServerAccount] { try Keychain.accounts(baseQuery) }
 
     public func saveAccounts(_ accounts: [ServerAccount]) throws {
         let data = try AcornJSON.encoder.encode(accounts)
@@ -62,10 +81,7 @@ public struct KeychainCredentialStore: CredentialStore {
             add[kSecAttrLabel as String] = "Acorn servers"
             status = SecItemAdd(add as CFDictionary, nil)
         }
-        guard status == errSecSuccess else {
-            throw AcornError(code: "keychain_\(status)", message: "Couldn't save the server sign-in to the keychain.",
-                             hint: SecCopyErrorMessageString(status, nil) as String?)
-        }
+        guard status == errSecSuccess else { throw Keychain.failure(status, String(localized: "Couldn't save the server sign-in to the keychain.")) }
     }
 }
 
@@ -74,6 +90,6 @@ public final class InMemoryCredentialStore: CredentialStore, @unchecked Sendable
     private let lock = NSLock()
     private var accounts: [ServerAccount]
     public init(_ accounts: [ServerAccount] = []) { self.accounts = accounts }
-    public func loadAccounts() -> [ServerAccount] { lock.withLock { accounts } }
+    public func readAccounts() -> [ServerAccount] { lock.withLock { accounts } }
     public func saveAccounts(_ accounts: [ServerAccount]) throws { lock.withLock { self.accounts = accounts } }
 }

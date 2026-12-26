@@ -7,29 +7,26 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/engine"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
 )
 
-// --- background tasks ---
+func (s *Server) taskRoutes() {
+	s.device("GET /api/tasks", s.listTasks)
+	s.device("POST /api/tasks", s.startTask)
+	s.device("POST /api/tasks/stop", s.stopTasks)
+	s.device("GET /api/tasks/{id}", s.getTask)
+	s.device("DELETE /api/tasks/{id}", s.deleteTask)
+	s.device("POST /api/tasks/{id}/stop", s.stopTask)
+	s.device("POST /api/tasks/{id}/retry", s.retryTask)
+}
 
 func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f := store.TaskFilter{BatchID: q.Get("batchId"), Limit: 100, Live: true}
-	if id := q.Get("botId"); id != "" {
-		b, err := s.Store.Bot(r.Context(), id)
-		if err != nil {
-			return toNotFound(err, "bot")
-		}
-		f.BotID = b.ID
-	}
-	switch q.Get("state") {
-	case "", "all":
-	case "open":
-		f.States = []string{domain.TaskQueued, domain.TaskRunning}
-	case "ended":
-		f.States = []string{domain.TaskDone, domain.TaskFailed, domain.TaskStopped}
-	default:
-		return invalidErr("state must be open, ended or all")
+	var err error
+	if f.BotID, err = s.botID(r.Context(), q.Get("botId")); err != nil {
+		return err
 	}
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 500 {
 		f.Limit = n
@@ -38,7 +35,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, ts)
+	httpx.Write(w, 200, ts)
 	return nil
 }
 
@@ -68,12 +65,15 @@ func (s *Server) startTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return toNotFound(err, "bot")
 	}
+	if err := s.checkUploads(r, in.Attachments); err != nil {
+		return err
+	}
 	ts, err := s.Engine.StartTasks(r.Context(), engine.TaskStart{OwnerID: b.ID, Specs: []domain.TaskSpec{sp}, ByUser: true,
 		Message: &engine.MessageInput{Attachments: in.Attachments, Mentions: in.Mentions}})
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 201, ts[0])
+	httpx.Write(w, 201, ts[0])
 	return nil
 }
 
@@ -94,10 +94,14 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) error {
 		return toNotFound(err, "task")
 	}
 	d := taskDetail{Task: t}
-	if in, out, cost, err := s.Store.TaskUsage(r.Context(), t.ThreadID); err == nil && in+out > 0 {
+	in, out, cost, err := s.Store.TaskUsage(r.Context(), t.ThreadID)
+	if err != nil {
+		return err
+	}
+	if in+out > 0 {
 		d.Usage = &taskUsage{in, out, cost}
 	}
-	writeJSON(w, 200, d)
+	httpx.Write(w, 200, d)
 	return nil
 }
 
@@ -106,7 +110,7 @@ func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return toNotFound(err, "task")
 	}
-	writeJSON(w, 200, t)
+	httpx.Write(w, 200, t)
 	return nil
 }
 
@@ -115,7 +119,7 @@ func (s *Server) retryTask(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return toNotFound(err, "task")
 	}
-	writeJSON(w, 200, t)
+	httpx.Write(w, 200, t)
 	return nil
 }
 
@@ -131,18 +135,15 @@ func (s *Server) stopTasks(w http.ResponseWriter, r *http.Request) error {
 	if in.BotID == "" && in.BatchID == "" {
 		return invalidErr("botId or batchId is missing")
 	}
-	if in.BotID != "" {
-		b, err := s.Store.Bot(r.Context(), in.BotID)
-		if err != nil {
-			return toNotFound(err, "bot")
-		}
-		in.BotID = b.ID
-	}
-	n, err := s.Engine.StopTasks(r.Context(), store.TaskFilter{OwnerID: in.BotID, BatchID: in.BatchID}, "user")
+	owner, err := s.botID(r.Context(), in.BotID)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]int{"stopped": n})
+	n, err := s.Engine.StopTasks(r.Context(), store.TaskFilter{OwnerID: owner, BatchID: in.BatchID}, "user")
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, 200, map[string]int{"stopped": n})
 	return nil
 }
 

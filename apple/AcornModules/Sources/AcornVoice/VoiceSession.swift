@@ -26,33 +26,6 @@ public struct VoiceConnection: Sendable {
         self.join = join
         self.transcribe = transcribe
     }
-
-    /// For previews: never connects.
-    public static let offline = VoiceConnection(
-        join: { throw VoiceError.connectionFailed("Previews do not connect.") },
-        transcribe: { _ in "" })
-}
-
-/// One line of the conversation.
-public struct VoiceTurn: Identifiable, Sendable, Equatable {
-    public enum Role: Sendable, Equatable { case user, bot }
-    public let id: String
-    public var role: Role
-    public var text: String
-    /// The bot was cut off by the user.
-    public var interrupted: Bool
-
-    public init(id: String = UUID().uuidString, role: Role, text: String, interrupted: Bool = false) {
-        self.id = id
-        self.role = role
-        self.text = text
-        self.interrupted = interrupted
-    }
-}
-
-/// The result of a voice memo sent through `VoiceSession.send(voiceMemo:)`.
-public struct VoiceExchange: Sendable, Equatable {
-    public var userText: String
 }
 
 /// A voice conversation with a bot over LiveKit.
@@ -88,45 +61,55 @@ public final class VoiceSession {
 
     // MARK: Observable state
 
-    public private(set) var state: State = .idle
-    /// Extra text for the current state, for example "Connecting…" or what the bot is doing.
-    public private(set) var statusDetail: String?
+    /// State, words and mode, as the worker reports them.
+    var call = CallTranscript()
     /// Microphone level 0...1.
-    public private(set) var inputLevel: Double = 0
+    public internal(set) var inputLevel: Double = 0
     /// The bot's voice level 0...1.
-    public private(set) var outputLevel: Double = 0
-    /// What the user is saying right now (live).
-    public private(set) var partialTranscript = ""
-    /// The bot's current reply, as it is spoken.
-    public private(set) var replyText = ""
-    public private(set) var turns: [VoiceTurn] = []
+    public internal(set) var outputLevel: Double = 0
     /// A problem that stopped the session. Show `errorDescription` + `recoverySuggestion`.
-    public private(set) var error: VoiceError?
-    /// A non-blocking note from the server, for example "ElevenLabs could not speak".
-    public private(set) var notice: String?
-    public private(set) var inputMode: InputMode
-    /// Only by name: the bot was called, and the two are talking now (`acorn.open`).
-    public private(set) var inConversation = false
-    /// Only by name, and the server cannot tell whom a line is for: each line needs the name.
-    public private(set) var nameEachTime = false
-    /// True while push-to-talk is held.
-    public private(set) var isTalking = false
+    public internal(set) var error: VoiceError?
+    /// Why the last voice memo was not sent. The call goes on.
+    public internal(set) var memoProblem: String?
+    public private(set) var isSendingMemo = false
     public var isMuted = false {
         didSet {
             guard oldValue != isMuted else { return }
             if isMuted { inputLevel = 0 }
+            if isPhoneCall { phone?.setMuted(isMuted) }
             applyMicrophone()
         }
     }
 
+    public var state: State { call.state }
+    /// Extra text for the current state, for example "Connecting…" or what the bot is doing.
+    public var statusDetail: String? { call.statusDetail }
+    /// What the user is saying right now (live).
+    public var partialTranscript: String { call.partialTranscript }
+    /// The bot's current reply, as it is spoken.
+    public var replyText: String { call.reply?.text ?? "" }
+    public var turns: [VoiceTurn] { call.turns }
+    /// A non-blocking note from the server, for example "ElevenLabs could not speak".
+    public var notice: String? { call.notice }
+    public var inputMode: InputMode { call.inputMode }
+    /// Only by name: the bot was called, and the two are talking now (`acorn.open`).
+    public var inConversation: Bool { call.inConversation }
+    /// Only by name, and the server cannot tell whom a line is for: each line needs the name.
+    public var nameEachTime: Bool { call.nameEachTime }
+    /// True while push-to-talk is held.
+    public var isTalking: Bool { call.isTalking }
+    /// Another call of the phone is first. It goes on when that one ends.
+    public private(set) var isOnHold = false
+    /// Ended on the Lock Screen, in the Dynamic Island or on headphones.
+    public private(set) var endedOutside = false
     public var isActive: Bool { state != .idle }
-
-    /// Called with each finished user utterance.
-    public var onUserUtterance: ((String) -> Void)?
 
     // MARK: Internals
 
     @ObservationIgnored private let connection: VoiceConnection
+    /// Counts the starts and stops: what a call that is over still waits for
+    /// must not touch the next one.
+    @ObservationIgnored private var run = 0
     @ObservationIgnored private var room: Room?
     @ObservationIgnored private var events: RoomEvents?
     @ObservationIgnored private var agent: Participant.Identity?
@@ -134,24 +117,27 @@ public final class VoiceSession {
     @ObservationIgnored private var meters: LevelMeters?
     @ObservationIgnored private var levelTask: Task<Void, Never>?
     @ObservationIgnored private var waitTask: Task<Void, Never>?
-    @ObservationIgnored private var stopping = false
-    @ObservationIgnored private var activity = ""
-    @ObservationIgnored private var agentState: AgentState?
-    @ObservationIgnored private var replySegment: String?
-    /// The mode of this call, chosen here or by asking the bot. A new
-    /// connection starts in the one of the settings and gets this one again.
-    @ObservationIgnored private var chosenMode: InputMode?
 
     /// The microphones and speakers, also for the menu of the call.
     public let devices: AudioDevices
     @ObservationIgnored private let callDevices: CallDevices
 
-    public init(connection: VoiceConnection, inputMode: InputMode = .handsFree, devices: AudioDevices? = nil) {
+    /// The calls of the phone, the name a call has there, and whether the next
+    /// call is to be one of them.
+    @ObservationIgnored private let phone: PhoneCall?
+    @ObservationIgnored private let name: String
+    @ObservationIgnored private let wantsPhone: @MainActor () -> Bool
+    /// The system shows this call.
+    @ObservationIgnored private var isPhoneCall = false
+
+    public init(connection: VoiceConnection, devices: AudioDevices = .shared,
+                name: String = "", phone: PhoneCall? = nil, wantsPhone: @escaping @MainActor () -> Bool = { true }) {
         self.connection = connection
-        self.devices = devices ?? .shared
-        callDevices = CallDevices(self.devices)
-        self.inputMode = inputMode
-        if inputMode != .handsFree { chosenMode = inputMode }
+        self.name = name
+        self.phone = phone
+        self.wantsPhone = wantsPhone
+        self.devices = devices
+        callDevices = CallDevices(devices)
     }
 
     // MARK: Lifecycle
@@ -160,55 +146,70 @@ public final class VoiceSession {
     /// On failure `error` is set and the state goes back to `.idle`.
     public func start() async {
         guard state == .idle else { return }
-        error = nil
-        notice = nil
-        stopping = false
-        state = .preparing
+        run += 1
+        let mine = run
+        dismissError()
+        endedOutside = false
+        call.state = .preparing
+        var entered: Room?
+        /// Throws when the user ended this call in the meantime.
+        func goOn(_ step: String) throws {
+            guard mine == run else { throw CancellationError() }
+            call.prepare(step)
+        }
         do {
-            statusDetail = "Asking for the microphone…"
-            try await VoicePermissions.requestMicrophone()
-            statusDetail = "Connecting…"
+            try goOn(String(localized: "Asking for the microphone…"))
+            do { try await devices.askForMicrophone() } catch { throw VoiceError.microphoneDenied }
+            // Closed during the question: no phone call may start then.
+            try goOn(String(localized: "Connecting…"))
+            await startPhoneCall()
+            try goOn(String(localized: "Connecting…"))
             let join = try await connection.join()
-            if stopping { return }
-            let events = RoomEvents(session: self)
-            let room = Room(delegate: events)
+            try goOn(String(localized: "Connecting…"))
+            let events = RoomEvents(session: self), room = Room(delegate: events)
+            entered = room
             self.events = events
             self.room = room
-            try await room.registerTextStreamHandler(for: "lk.transcription") { [weak self] reader, identity in
-                await self?.read(transcript: reader, from: identity)
+            try await room.registerTextStreamHandler(for: "lk.transcription") { [weak self, weak room] reader, identity in
+                if let room { await self?.read(transcript: reader, from: identity, in: room) }
             }
             do {
                 try await room.connect(url: join.url, token: join.token)
             } catch {
                 throw VoiceError.connectionFailed(error.localizedDescription)
             }
-            if stopping { return }
-            statusDetail = "Starting the microphone…"
-            callDevices.start()
+            try goOn(String(localized: "Starting the microphone…"))
+            if !isPhoneCall { callDevices.start() }
             do {
                 try await room.localParticipant.setMicrophone(enabled: !isMuted)
             } catch {
                 throw VoiceError.audioEngine(error.localizedDescription)
             }
-            // iPhone: a microphone can be asked for only while one is open.
-            callDevices.apply()
+            try goOn(String(localized: "Waiting for the voice…"))
+            // iPhone: a microphone can be asked for only while one is open. In a
+            // phone call that is when the system gives the sound.
+            if !isPhoneCall { callDevices.apply() }
             startMeters()
-            statusDetail = "Waiting for the voice…"
             if let a = room.agentParticipants.values.first { agentJoined(a) }
             // The worker joins within a second; say so when it does not.
             waitTask = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(20))
-                guard let self, !Task.isCancelled, self.agent == nil, self.state == .preparing else { return }
+                guard let self, mine == self.run, self.agent == nil, self.state == .preparing else { return }
                 self.fail(VoiceError.agentUnavailable)
             }
         } catch {
-            fail(error)
+            if mine == run { fail(error) } else { await entered?.disconnect() }
         }
     }
 
     /// Ends the conversation: the worker stops the bot's turn when it is still running.
-    public func stop() {
-        stopping = true
+    public func stop() { close(failed: false) }
+
+    private func close(failed: Bool) {
+        run += 1
+        if isPhoneCall { phone?.end(failed: failed) }
+        isPhoneCall = false
+        isOnHold = false
         waitTask?.cancel()
         levelTask?.cancel()
         callDevices.stop()
@@ -220,39 +221,71 @@ public final class VoiceSession {
         room = nil
         events = nil
         agent = nil
-        agentState = nil
-        if !replyText.isEmpty, state == .speaking || state == .thinking {
-            recordReply(replyText, interrupted: true)
-        }
-        replyText = ""
-        replySegment = nil
-        partialTranscript = ""
-        isTalking = false
+        call.end()
+        memoProblem = nil
         inputLevel = 0
         outputLevel = 0
-        statusDetail = nil
-        state = .idle
     }
 
     public func toggleMute() { isMuted.toggle() }
 
+    /// Goes on with a call that is on hold.
+    public func resume() { phone?.resume() }
+
+    /// Before the room: LiveKit may start no sound of its own in a phone call.
+    private func startPhoneCall() async {
+        // Checks with made-up devices never touch real ones.
+        guard let phone, !devices.areMadeUp else { return }
+        guard wantsPhone() else { return phone.skip() }
+        callDevices.start()
+        // Set first: ending the call while the system is asked must reach it.
+        isPhoneCall = true
+        callDevices.isPhoneCall = true
+        let mine = run
+        let taken = await phone.start(name: name, isMuted: isMuted) { [weak self] in self?.phoneChanged($0) }
+        if !taken, mine == run { leavePhone() }
+    }
+
+    private func leavePhone() {
+        isPhoneCall = false
+        callDevices.isPhoneCall = false
+        isOnHold = false
+    }
+
+    func phoneChanged(_ change: PhoneCall.Change) {
+        switch change {
+        case .muted(let on): isMuted = on
+        case .held(let on):
+            // The bot is not stopped: it may be at work, and what it says now
+            // can be read in the chat.
+            if on { endTalking() }
+            isOnHold = on
+        case .soundOn: callDevices.apply()
+        case .soundFailed(let error): fail(VoiceError.audioEngine(error.localizedDescription))
+        case .left:
+            leavePhone()
+            callDevices.apply()
+        case .ended:
+            isPhoneCall = false
+            stop()
+            endedOutside = true
+        }
+    }
+
     public func setInputMode(_ mode: InputMode) {
         guard mode != inputMode else { return }
-        inputMode = mode
-        chosenMode = mode
-        isTalking = false
-        partialTranscript = ""
+        call.choose(mode)
         sendMode()
     }
 
     private func sendMode() {
-        call("acorn.mode", payload: #"{"mode":"\#(inputMode.rawValue)"}"#)
+        tell("acorn.mode", payload: #"{"mode":"\#(inputMode.rawValue)"}"#)
     }
 
     /// Stops the bot (speech and turn) and listens again.
     public func interrupt() {
         guard state == .thinking || state == .speaking else { return }
-        call("acorn.interrupt")
+        tell("acorn.interrupt")
     }
 
     /// Push-to-talk pressed. In the other modes it interrupts the bot.
@@ -262,178 +295,108 @@ public final class VoiceSession {
             interrupt()
             return
         }
-        isTalking = true
+        call.isTalking = true
         if isMuted { isMuted = false }
-        call("acorn.ptt.start")
+        tell("acorn.ptt.start")
     }
 
     /// Push-to-talk released: the turn ends now.
     public func endTalking() {
         guard isTalking else { return }
-        isTalking = false
-        call("acorn.ptt.end")
+        call.isTalking = false
+        tell("acorn.ptt.end")
     }
 
-    /// Sends a recorded voice memo: the server writes it down, and the bot
-    /// answers it aloud like a spoken turn.
-    public func send(voiceMemo url: URL) async throws -> VoiceExchange {
-        guard let room, agent != nil else { throw VoiceError.notConnected }
-        let text: String
+    /// Sends a voice memo (a sound file the user picked): the server writes it
+    /// down, and the bot answers it aloud like a spoken turn.
+    public func send(voiceMemo picked: URL) async {
+        let mine = run
+        isSendingMemo = true
+        memoProblem = nil
+        defer { isSendingMemo = false }
         do {
-            text = try await connection.transcribe(url).trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch let error as VoiceError {
-            throw error
+            guard let room, agent != nil else { throw VoiceError.notConnected }
+            let copy = try Self.copy(picked)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            let text = try await connection.transcribe(copy).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard mine == run else { return }
+            guard !text.isEmpty else { throw VoiceError.nothingHeard }
+            _ = try await room.localParticipant.sendText(text, for: "lk.chat")
+            call.turns.append(VoiceTurn(role: .user, text: text))
         } catch {
-            throw VoiceError.audioFileUnreadable(path: url.lastPathComponent, detail: error.localizedDescription)
+            if mine == run { memoProblem = String(localized: "Voice memo: \(error.localizedDescription)") }
         }
-        guard !text.isEmpty else { throw VoiceError.nothingHeard }
-        _ = try await room.localParticipant.sendText(text, for: "lk.chat")
-        turns.append(VoiceTurn(role: .user, text: text))
-        onUserUtterance?(text)
-        return VoiceExchange(userText: text)
+    }
+
+    /// The system lets the app read a picked file only for a moment.
+    private static func copy(_ picked: URL) throws -> URL {
+        let scoped = picked.startAccessingSecurityScopedResource()
+        defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
+        let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(picked.lastPathComponent)")
+        try FileManager.default.copyItem(at: picked, to: copy)
+        return copy
     }
 
     public func dismissError() {
         error = nil
-        notice = nil
+        memoProblem = nil
+        call.notice = nil
     }
 
     // MARK: Room events (main actor)
+
+    /// A room that was left still reports its end.
+    fileprivate func isOpen(_ room: Room) -> Bool { room === self.room }
 
     fileprivate func agentJoined(_ p: Participant) {
         guard p.isAgent, let id = p.identity else { return }
         agent = id
         waitTask?.cancel()
-        let chosen = chosenMode
-        update(attributes: p.attributes, of: p)
-        // The worker starts in the mode of the settings; keep the choice of this call.
-        if let chosen {
-            inputMode = chosen
-            chosenMode = chosen
-            sendMode()
-        }
+        if isPhoneCall { phone?.connected() }
+        if call.join(p.attributes) != nil { sendMode() }
     }
 
     fileprivate func participantLeft(_ p: Participant) {
-        guard let id = p.identity, id == agent, !stopping else { return }
-        fail(VoiceError.agentLeft)
+        if let id = p.identity, id == agent { fail(VoiceError.agentLeft) }
     }
 
     fileprivate func disconnected(_ error: LiveKitError?) {
-        guard !stopping, state != .idle else { return }
         fail(VoiceError.connectionLost(error?.localizedDescription))
     }
 
-    fileprivate func update(attributes: [String: String], of p: Participant) {
+    fileprivate func attributesChanged(of p: Participant) {
         guard p.isAgent else { return }
-        if agent == nil { agentJoined(p); return }
-        let all = p.attributes
-        if let s = all["lk.agent.state"], let st = AgentState(rawValue: s) { apply(agentState: st) }
-        activity = all["acorn.activity"] ?? ""
-        let err = all["acorn.error"] ?? ""
-        notice = err.isEmpty ? nil : err
-        inConversation = all["acorn.open"] == "1"
-        nameEachTime = all["acorn.open"] == "never"
-        if let mode = all["acorn.mode"].flatMap(InputMode.init), mode != inputMode, !isTalking {
-            inputMode = mode
-            chosenMode = mode
-        }
-        refreshDetail()
+        if agent == nil { agentJoined(p) } else { call.update(p.attributes) }
     }
 
-    private func apply(agentState st: AgentState) {
-        let old = agentState
-        agentState = st
-        switch st {
-        case .idle, .initializing:
-            if state != .preparing { state = .preparing }
-        case .listening:
-            if old == .speaking || old == .thinking, !replyText.isEmpty {
-                // Back to listening before the reply's final transcript: the user cut it off.
-                recordReply(replyText, interrupted: true)
-                replyText = ""
-                replySegment = nil
-            }
-            state = .listening
-        case .thinking:
-            state = .thinking
-            replyText = ""
-            replySegment = nil
-        case .speaking:
-            state = .speaking
-        }
-    }
-
-    private func refreshDetail() {
-        switch state {
-        // The bot can work in the background while the call goes on.
-        case .thinking, .listening: statusDetail = activity.isEmpty ? nil : activity
-        case .preparing: break
-        default: statusDetail = nil
-        }
-    }
-
-    private func read(transcript reader: TextStreamReader, from identity: Participant.Identity) async {
-        let attrs = reader.info.attributes
-        let segment = attrs["lk.segment_id"] ?? reader.info.id
-        let isFinal = attrs["lk.transcription_final"] == "true"
-        let fromUser = identity == room?.localParticipant.identity
+    private func read(transcript reader: TextStreamReader, from identity: Participant.Identity, in room: Room) async {
+        func isFinal() -> Bool { reader.info.attributes["lk.transcription_final"] == "true" }
+        let segment = reader.info.attributes["lk.segment_id"] ?? reader.info.id
+        let fromUser = identity == room.localParticipant.identity
         var last: TranscriptAssembler.Update?
         do {
             for try await chunk in reader where !chunk.isEmpty {
-                let u = transcripts.add(chunk, segment: segment, stream: reader.info.id, from: identity.stringValue, isFinal: isFinal)
-                last = u
-                show(u, fromUser: fromUser, final: false)
+                guard isOpen(room) else { return }
+                let words = transcripts.add(chunk, segment: segment, stream: reader.info.id, from: identity.stringValue)
+                last = words
+                call.hear(words, fromUser: fromUser, isFinal: false)
             }
         } catch {
             // The stream broke off (disconnect); keep what arrived.
         }
-        if let last {
-            show(last, fromUser: fromUser, final: isFinal || reader.info.attributes["lk.transcription_final"] == "true")
-        }
-    }
-
-    private func show(_ u: TranscriptAssembler.Update, fromUser: Bool, final: Bool) {
-        let text = u.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if fromUser {
-            if final {
-                partialTranscript = ""
-                guard !text.isEmpty else { return }
-                turns.append(VoiceTurn(id: u.segment, role: .user, text: text))
-                onUserUtterance?(text)
-            } else {
-                partialTranscript = text
-            }
-        } else {
-            replySegment = u.segment
-            replyText = text
-            if final {
-                recordReply(text, interrupted: false)
-                if state != .speaking && state != .thinking { replyText = "" }
-            }
-        }
-    }
-
-    private func recordReply(_ text: String, interrupted: Bool) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        if let i = turns.lastIndex(where: { $0.role == .bot }), i == turns.count - 1, turns[i].text == t || t.hasPrefix(turns[i].text) {
-            turns[i].text = t
-            turns[i].interrupted = turns[i].interrupted || interrupted
-        } else {
-            turns.append(VoiceTurn(role: .bot, text: t, interrupted: interrupted))
-        }
+        if let last, isOpen(room) { call.hear(last, fromUser: fromUser, isFinal: isFinal()) }
     }
 
     // MARK: Helpers
 
-    private func call(_ method: String, payload: String = "{}") {
+    /// Asks the worker to do something.
+    private func tell(_ method: String, payload: String = "{}") {
         guard let room, let agent else { return }
         Task {
             do {
                 _ = try await room.localParticipant.performRpc(destinationIdentity: agent, method: method, payload: payload)
             } catch {
-                self.notice = "The voice did not answer (\(method))."
+                self.call.notice = String(localized: "The voice did not answer (\(method)).")
             }
         }
     }
@@ -443,7 +406,7 @@ public final class VoiceSession {
         let enabled = !isMuted
         Task {
             do { try await room.localParticipant.setMicrophone(enabled: enabled) } catch {
-                self.notice = "The microphone could not be \(enabled ? "turned on" : "muted"): \(error.localizedDescription)"
+                self.call.notice = enabled ? String(localized: "The microphone could not be turned on: \(error.localizedDescription)") : String(localized: "The microphone could not be muted: \(error.localizedDescription)")
             }
         }
     }
@@ -455,7 +418,7 @@ public final class VoiceSession {
         levelTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(33))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 let (input, output) = m.read()
                 self.inputLevel = self.isMuted ? 0 : input
                 self.outputLevel = output
@@ -465,27 +428,8 @@ public final class VoiceSession {
 
     private func fail(_ error: Error) {
         let voiceError = (error as? VoiceError) ?? .connectionFailed(error.localizedDescription)
-        stop()
+        close(failed: true)
         self.error = voiceError
-    }
-
-    // MARK: Previews
-
-    func applyPreview(state: State, partialTranscript: String, replyText: String, turns: [VoiceTurn],
-                      inputLevel: Double, outputLevel: Double, isMuted: Bool, isTalking: Bool,
-                      error: VoiceError?, statusDetail: String?, inConversation: Bool = false, nameEachTime: Bool = false) {
-        self.state = state
-        self.inConversation = inConversation
-        self.nameEachTime = nameEachTime
-        self.partialTranscript = partialTranscript
-        self.replyText = replyText
-        self.turns = turns
-        self.inputLevel = inputLevel
-        self.outputLevel = outputLevel
-        self.isMuted = isMuted
-        self.isTalking = isTalking
-        self.error = error
-        self.statusDetail = statusDetail
     }
 }
 
@@ -500,21 +444,25 @@ private final class RoomEvents: NSObject, RoomDelegate, @unchecked Sendable {
     }
 
     func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
-        Task { @MainActor [weak self] in
-            if participant.isAgent { self?.session?.agentJoined(participant) }
-        }
+        pass(room) { $0.agentJoined(participant) }
     }
 
     func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
-        Task { @MainActor [weak self] in self?.session?.participantLeft(participant) }
+        pass(room) { $0.participantLeft(participant) }
     }
 
     func room(_ room: Room, participant: Participant, didUpdateAttributes attributes: [String: String]) {
-        Task { @MainActor [weak self] in self?.session?.update(attributes: attributes, of: participant) }
+        pass(room) { $0.attributesChanged(of: participant) }
     }
 
     func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
-        Task { @MainActor [weak self] in self?.session?.disconnected(error) }
+        pass(room) { $0.disconnected(error) }
+    }
+
+    private func pass(_ room: Room, _ event: @escaping @MainActor (VoiceSession) -> Void) {
+        Task { @MainActor [weak self] in
+            if let session = self?.session, session.isOpen(room) { event(session) }
+        }
     }
 }
 
@@ -522,81 +470,24 @@ private final class RoomEvents: NSObject, RoomDelegate, @unchecked Sendable {
 
 /// Microphone and bot voice levels from LiveKit's audio (mic after echo
 /// cancellation; all remote audio, which is the bot's voice).
-final class LevelMeters: @unchecked Sendable {
-    private let lock = NSLock()
-    private var input: Double = 0
-    private var output: Double = 0
-    private lazy var inputRenderer = Renderer { [weak self] v in self?.set(input: v) }
-    private lazy var outputRenderer = Renderer { [weak self] v in self?.set(output: v) }
+@MainActor
+private final class LevelMeters {
+    private let input = Renderer(), output = Renderer()
 
     func attach() {
-        AudioManager.shared.add(localAudioRenderer: inputRenderer)
-        AudioManager.shared.add(remoteAudioRenderer: outputRenderer)
+        AudioManager.shared.add(localAudioRenderer: input)
+        AudioManager.shared.add(remoteAudioRenderer: output)
     }
 
     func detach() {
-        AudioManager.shared.remove(localAudioRenderer: inputRenderer)
-        AudioManager.shared.remove(remoteAudioRenderer: outputRenderer)
+        AudioManager.shared.remove(localAudioRenderer: input)
+        AudioManager.shared.remove(remoteAudioRenderer: output)
     }
 
-    /// The latest levels; they decay when no audio comes.
-    func read() -> (Double, Double) {
-        lock.lock()
-        defer { lock.unlock() }
-        let r = (input, output)
-        input *= 0.85
-        output *= 0.85
-        return r
-    }
+    func read() -> (input: Double, output: Double) { (input.meter.read(), output.meter.read()) }
 
-    private func set(input v: Double) {
-        lock.lock()
-        input = max(v, input * 0.7)
-        lock.unlock()
-    }
-
-    private func set(output v: Double) {
-        lock.lock()
-        output = max(v, output * 0.7)
-        lock.unlock()
-    }
-
-    final class Renderer: NSObject, AudioRenderer, @unchecked Sendable {
-        let onLevel: @Sendable (Double) -> Void
-        init(onLevel: @escaping @Sendable (Double) -> Void) { self.onLevel = onLevel }
-        func render(pcmBuffer: AVAudioPCMBuffer) {
-            onLevel(VoiceLevel.normalized(VoiceLevel.rmsDecibels(pcmBuffer)))
-        }
-    }
-}
-
-// MARK: - Transcripts
-
-/// Puts LiveKit's transcript streams back together: chunks of one stream
-/// append; a new stream for the same segment replaces the text (interim
-/// results); a new segment from the same speaker starts fresh.
-struct TranscriptAssembler {
-    struct Update: Equatable {
-        var segment: String
-        var text: String
-    }
-
-    private struct Key: Hashable {
-        var segment: String
-        var speaker: String
-    }
-
-    private var texts: [Key: (stream: String, text: String)] = [:]
-
-    mutating func add(_ chunk: String, segment: String, stream: String, from speaker: String, isFinal: Bool) -> Update {
-        let key = Key(segment: segment, speaker: speaker)
-        var text = chunk
-        if let cur = texts[key] {
-            text = cur.stream == stream ? cur.text + chunk : chunk
-        } else {
-            texts = texts.filter { $0.key.speaker != speaker }
-        }
-        texts[key] = (stream, text)
-        return Update(segment: segment, text: text)
+    private final class Renderer: NSObject, AudioRenderer, Sendable {
+        let meter = Meter(curve: 1.4)
+        func render(pcmBuffer: AVAudioPCMBuffer) { meter.hear(pcmBuffer) }
     }
 }

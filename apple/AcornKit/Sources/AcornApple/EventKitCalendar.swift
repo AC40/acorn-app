@@ -2,7 +2,7 @@
 import Foundation
 
 extension RepeatRule {
-    init?(_ r: EKRecurrenceRule) {
+    init?(_ r: EKRecurrenceRule, in zone: TimeZone) {
         let unit: Unit? = switch r.frequency {
         case .daily: .day
         case .weekly: .week
@@ -13,7 +13,7 @@ extension RepeatRule {
         guard let unit else { return nil }
         self.init(every: unit, interval: r.interval, weekdays: unit == .week ? (r.daysOfTheWeek ?? []).map(\.dayOfTheWeek.rawValue) : [])
         if let end = r.recurrenceEnd {
-            if let d = end.endDate { until = Day(d, in: .current) } else if end.occurrenceCount > 0 { count = end.occurrenceCount }
+            if let d = end.endDate { until = Day(d, in: zone) } else if end.occurrenceCount > 0 { count = end.occurrenceCount }
         }
     }
 
@@ -25,8 +25,8 @@ extension RepeatRule {
         case .year: .yearly
         }
         let end = until.map { d in
-            // The last day counts whole.
-            EKRecurrenceEnd(end: d.start(in: zone).addingTimeInterval(86400 - 1))
+            // The last day counts whole. It can have 23 or 25 hours.
+            EKRecurrenceEnd(end: Day(year: d.year, month: d.month, day: d.day + 1).start(in: zone).addingTimeInterval(-1))
         } ?? count.map { EKRecurrenceEnd(occurrenceCount: $0) }
         let days = weekdays.compactMap { EKWeekday(rawValue: $0).map { EKRecurrenceDayOfWeek($0) } }
         return EKRecurrenceRule(recurrenceWith: frequency, interval: interval, daysOfTheWeek: days.isEmpty ? nil : days,
@@ -34,28 +34,11 @@ extension RepeatRule {
     }
 }
 
-/// The system's store. One that was made before the user allowed access stays
-/// empty until the app starts again, so a change of the permission makes a
-/// new one.
-private final class EventAccess {
-    private let type: EKEntityType
-    private var made: (store: EKEventStore, status: EKAuthorizationStatus)?
-
-    init(_ type: EKEntityType) { self.type = type }
-
-    var store: EKEventStore {
-        let now = EKEventStore.authorizationStatus(for: type)
-        if let made, made.status == now { return made.store }
-        let store = EKEventStore()
-        made = (store, now)
-        return store
-    }
-}
-
 /// The system's calendars (EventKit).
 public actor EventKitCalendar: CalendarSource {
-    private let access = EventAccess(.event)
-    private var store: EKEventStore { access.store }
+    /// Made at the first request, which comes after the user allowed access:
+    /// a store from before that stays empty until the app starts again.
+    private lazy var store = EKEventStore()
     public init() {}
 
     public func calendars() -> [CalendarInfo] {
@@ -110,7 +93,7 @@ public actor EventKitCalendar: CalendarSource {
         r.organizer = e.organizer.map { $0.name ?? Self.address($0) } ?? ""
         r.attendees = (e.attendees ?? []).map { .init(name: $0.name ?? "", email: Self.address($0), answer: Self.answer($0.participantStatus)) }
         r.myAnswer = e.attendees?.first(where: \.isCurrentUser).map { Self.answer($0.participantStatus) } ?? ""
-        r.repeats = e.recurrenceRules?.first.flatMap(RepeatRule.init)?.text ?? (e.isDetached ? "one changed date of a repeating event" : "")
+        r.repeats = e.recurrenceRules?.first.flatMap { RepeatRule($0, in: e.timeZone ?? .current) }?.text ?? (e.isDetached ? "one changed date of a repeating event" : "")
         r.status = switch e.status { case .tentative: "tentative"; case .canceled: "cancelled"; default: "" }
         r.free = e.availability == .free
         r.readOnly = !(e.calendar?.allowsContentModifications ?? false) || invited
@@ -165,7 +148,7 @@ public actor EventKitCalendar: CalendarSource {
         if let v = d.notes { e.notes = v.isEmpty ? nil : v }
         if let v = d.url { e.url = v.isEmpty ? nil : URL(string: v) }
         if let v = d.alarmMinutes { e.alarms = v.map { EKAlarm(relativeOffset: -Double($0) * 60) } }
-        if let v = d.repeats { e.recurrenceRules = [v.rule(in: d.zone ?? .current)] }
+        if let v = d.repeats { e.recurrenceRules = [v.rule(in: e.timeZone ?? .current)] }
         if let name = d.calendar, name != e.calendar?.title { e.calendar = try calendar(name) }
     }
 
@@ -202,20 +185,22 @@ public actor EventKitCalendar: CalendarSource {
 
 /// The system's reminders (EventKit).
 public actor EventKitReminders: ReminderSource {
-    private let access = EventAccess(.reminder)
-    private var store: EKEventStore { access.store }
+    /// Made at the first request (see EventKitCalendar).
+    private lazy var store = EKEventStore()
     public init() {}
 
     public func lists() -> [String] { store.calendars(for: .reminder).map(\.title).sorted() }
 
-    public func reminders(done: Bool?) async -> [ReminderRecord] {
+    public func reminders(done: Bool?) async throws -> [ReminderRecord] {
         let predicate = switch done {
         case nil: store.predicateForReminders(in: nil)
         case true?: store.predicateForCompletedReminders(withCompletionDateStarting: nil, ending: nil, calendars: nil)
         case false?: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         }
-        return await withCheckedContinuation { c in
-            _ = store.fetchReminders(matching: predicate) { c.resume(returning: ($0 ?? []).map(Self.record)) }
+        return try await withCheckedThrowingContinuation { c in
+            _ = store.fetchReminders(matching: predicate) { found in
+                if let found { c.resume(returning: found.map(Self.record)) } else { c.resume(throwing: AppleDataError(.failed, "Reminders could not be read.")) }
+            }
         }
     }
 
@@ -237,7 +222,7 @@ public actor EventKitReminders: ReminderSource {
         o.done = r.isCompleted
         o.doneAt = r.completionDate
         o.priority = switch r.priority { case 1...4: "high"; case 5: "medium"; case 6...9: "low"; default: "" }
-        o.repeats = r.recurrenceRules?.first.flatMap(RepeatRule.init)?.text ?? ""
+        o.repeats = r.recurrenceRules?.first.flatMap { RepeatRule($0, in: r.dueDateComponents?.timeZone ?? .current) }?.text ?? ""
         o.readOnly = !(r.calendar?.allowsContentModifications ?? false)
         return o
     }
@@ -247,7 +232,6 @@ public actor EventKitReminders: ReminderSource {
         if let v = d.notes { r.notes = v.isEmpty ? nil : v }
         if let v = d.url { r.url = v.isEmpty ? nil : URL(string: v) }
         if let v = d.priority { r.priority = ["high": 1, "medium": 5, "low": 9][v] ?? 0 }
-        var zone = TimeZone.current
         switch d.due {
         case nil: break
         case .some(.none):
@@ -258,7 +242,6 @@ public actor EventKitReminders: ReminderSource {
             r.dueDateComponents = DateComponents(year: day.year, month: day.month, day: day.day)
             r.alarms = nil
         case .at(let at, let z):
-            zone = z
             var c = Day.calendar(z).dateComponents([.year, .month, .day, .hour, .minute], from: at)
             c.calendar = Day.calendar(z)
             c.timeZone = z
@@ -266,7 +249,7 @@ public actor EventKitReminders: ReminderSource {
             // Without an alarm the Reminders app shows the time but stays silent.
             r.alarms = [EKAlarm(absoluteDate: at)]
         }
-        if let v = d.repeats { r.recurrenceRules = [v.rule(in: zone)] }
+        if let v = d.repeats { r.recurrenceRules = [v.rule(in: r.dueDateComponents?.timeZone ?? .current)] }
         if let v = d.done { r.isCompleted = v }
         if let name = d.list, name != r.calendar?.title { r.calendar = try list(name) }
     }

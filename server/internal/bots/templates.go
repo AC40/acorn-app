@@ -32,7 +32,7 @@ func Templates() []domain.BotTemplate {
 			Avatar:       domain.Avatar{Emoji: emoji("📬"), Colors: palettes[8], Seed: 44, Shape: "bird"},
 			Permissions:  perms,
 			SuggestedRoutines: []domain.RoutineInput{{Name: "Morning inbox check", Prompt: "Check my inboxes for anything new that needs me today and summarize it.",
-				Schedule: domain.Schedule{Type: domain.ScheduleCron, Cron: "0 8 * * 1-5", Timezone: "UTC"}, Enabled: true, Notify: domain.NotifyOnFindings}},
+				Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleCron, Cron: "0 8 * * 1-5", Timezone: "UTC"}}}, Enabled: true, Notify: domain.NotifyOnFindings}},
 		},
 		{
 			ID: "manager", Name: "Team Lead", Role: "Coordinates other bots",

@@ -1,14 +1,17 @@
 package mailaccounts
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -16,10 +19,13 @@ import (
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
+	"acorn/internal/events"
 	"acorn/internal/files"
 	"acorn/internal/mailbox"
 	"acorn/internal/mailbox/mailtest"
+	"acorn/internal/outside"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/tools"
 )
 
@@ -32,6 +38,7 @@ type desk struct {
 	st   *store.Store
 	s    *Service
 	mail *mailtest.Server
+	pace timing
 	ada  domain.Bot // has the accounts
 	bob  domain.Bot // has none
 
@@ -39,12 +46,20 @@ type desk struct {
 	asked  []approvals.Request
 	answer func(approvals.Request) approvals.Decision
 	notes  []string
+	marks  []outside.Source
 	reads  []string // who reads along
+	seal   func()   // runs once, before the next secret is written
 	log    bytes.Buffer
 }
 
+func (d *desk) MarkOutside(_ context.Context, src outside.Source) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.marks = append(d.marks, src)
+}
+
 func (d *desk) Check(_ context.Context, r approvals.Request) approvals.Decision {
-	if r.ReadOnly != nil && *r.ReadOnly {
+	if r.Class.Effect == domain.Reads {
 		return approvals.Decision{Allowed: true}
 	}
 	d.mu.Lock()
@@ -80,6 +95,25 @@ func (d *desk) Readers(_ context.Context, call tools.Call) ([]string, error) {
 	return append([]string{call.BotID}, d.reads...), nil
 }
 
+// TurnOf: the calls of these tests name their turn themselves.
+func (d *desk) TurnOf(_ context.Context, call tools.Call) string { return call.TurnID }
+
+type slowSealer struct {
+	store.Sealer
+	d *desk
+}
+
+func (x slowSealer) Seal(b []byte) ([]byte, error) {
+	x.d.mu.Lock()
+	f := x.d.seal
+	x.d.seal = nil
+	x.d.mu.Unlock()
+	if f != nil {
+		f()
+	}
+	return x.Sealer.Seal(b)
+}
+
 type locked struct{ d *desk }
 
 func (l locked) Write(b []byte) (int, error) {
@@ -94,9 +128,9 @@ var quick = timing{retry: []time.Duration{20 * time.Millisecond}, signIn: []time
 func newDesk(t *testing.T) *desk {
 	t.Helper()
 	t.Parallel()
-	d := &desk{t: t, ctx: t.Context(), dir: t.TempDir(), mail: mailtest.New(t)}
+	d := &desk{t: t, ctx: t.Context(), dir: t.TempDir(), mail: mailtest.New(t), pace: quick}
 	var err error
-	if d.st, err = store.Open(d.ctx, filepath.Join(d.dir, "a.db"), store.NewDevSealer()); err != nil {
+	if d.st, err = store.Open(d.ctx, storetest.File(t, filepath.Join(d.dir, "a.db")), slowSealer{store.NewDevSealer(), d}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.st.Close() })
@@ -118,11 +152,16 @@ func newDesk(t *testing.T) *desk {
 // open starts the service; again after a stop of the server.
 func (d *desk) open() {
 	d.t.Helper()
-	s, err := New(d.ctx, d.st, d.dir, slog.New(slog.NewTextHandler(locked{d}, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	s, err := New(d.ctx, Deps{Store: d.st, Bus: events.NewBus(100), Notify: d, Approvals: d, Engine: d, Files: files.New(d.dir), DataDir: d.dir,
+		Log: slog.New(slog.NewTextHandler(locked{d}, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		Hidden: func(context.Context, string) (func(time.Time, string) string, error) {
+			return func(_ time.Time, text string) string { return text }, nil
+		},
+		Arrived: func(string) {}})
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	s.timing, s.Notify, s.Approvals, s.Readers, s.Files = quick, d, d, d, files.New(d.dir)
+	s.timing = d.pace
 	s.Finder = nowhere() // never the internet
 	d.s = s
 	if err := s.Start(d.ctx); err != nil {
@@ -196,7 +235,7 @@ func (d *desk) callAs(b domain.Bot, name string, args map[string]any) tools.Resu
 	for _, x := range ts {
 		if x.Name == name {
 			raw, _ := json.Marshal(args)
-			r, err := x.Handler(d.ctx, tools.Call{BotID: b.ID, TurnID: "turn", Args: raw})
+			r, err := x.Handler(d.ctx, tools.Call{Session: domain.ChatSession(b.ID), TurnID: "turn", Args: raw})
 			if err != nil {
 				d.t.Fatal(err)
 			}
@@ -267,4 +306,98 @@ func without(t *testing.T, s string, no ...string) {
 			t.Fatalf("%q must not be in:\n%s", w, s)
 		}
 	}
+}
+
+// gate is a line to the IMAP server that can hold back a command.
+type gate struct {
+	port int
+	held chan struct{} // a command waits
+	free chan struct{} // lets it go on
+	word string
+}
+
+// gate puts one in front of the server. Commands with the word wait until
+// somebody sends on free.
+func (d *desk) gate(word string) *gate {
+	d.t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	d.t.Cleanup(func() { l.Close() })
+	g := &gate{port: l.Addr().(*net.TCPAddr).Port, held: make(chan struct{}), free: make(chan struct{}), word: word}
+	server := net.JoinHostPort(d.mail.Host, strconv.Itoa(d.mail.IMAPPort))
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go g.pass(d.ctx, c, server)
+		}
+	}()
+	return g
+}
+
+func (g *gate) pass(ctx context.Context, c net.Conn, server string) {
+	defer c.Close()
+	s, err := net.Dial("tcp", server)
+	if err != nil {
+		return
+	}
+	defer s.Close()
+	go func() { _, _ = io.Copy(c, s); c.Close() }()
+	r := bufio.NewReader(c)
+	for {
+		line, err := r.ReadString('\n')
+		if strings.Contains(line, g.word) {
+			select {
+			case g.held <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-g.free:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if _, werr := io.WriteString(s, line); werr != nil || err != nil {
+			return
+		}
+	}
+}
+
+// during makes a call while a command waits, and lets one command after the
+// other pass until the call is done.
+func (g *gate) during(call func() string) string {
+	done := make(chan string, 1)
+	go func() { done <- call() }()
+	for {
+		select {
+		case out := <-done:
+			return out
+		case <-time.After(20 * time.Millisecond): // it needs a command to pass
+		}
+		g.free <- struct{}{}
+		select {
+		case out := <-done:
+			return out
+		case <-g.held:
+		}
+	}
+}
+
+// open lets everything pass from now on.
+func (g *gate) open(ctx context.Context) {
+	close(g.free)
+	go func() {
+		for {
+			select {
+			case <-g.held:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
 }

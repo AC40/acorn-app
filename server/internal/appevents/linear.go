@@ -191,15 +191,21 @@ func FromLinearWebhook(body []byte) ([]Event, error) {
 	return nil, nil
 }
 
-// LinearQuery asks for what changed since $since (GraphQL, one request for
-// a check).
-const LinearQuery = `query AcornEvents($since: DateTimeOrDuration!) {
-  issues(first: 50, orderBy: updatedAt, filter: {updatedAt: {gte: $since}}) { nodes { ...issue
+// LinearQuery asks for what changed since $since (GraphQL). One request does
+// for a check, unless more happened than fits on a page.
+const LinearQuery = `query AcornEvents($since: DateTimeOrDuration!, $issues: String, $comments: String, $moreIssues: Boolean!, $moreComments: Boolean!) {
+  issues(first: 50, after: $issues, orderBy: updatedAt, filter: {updatedAt: {gte: $since}}) @include(if: $moreIssues) { pageInfo { hasNextPage endCursor } nodes { ...issue
     history(first: 20) { nodes { createdAt actor { name } toState { name } toAssignee { name } } } } }
-  comments(first: 50, orderBy: createdAt, filter: {createdAt: {gte: $since}}) { nodes { id body url createdAt user { name } issue { ...issue } } }
+  comments(first: 50, after: $comments, orderBy: createdAt, filter: {createdAt: {gte: $since}}) @include(if: $moreComments) { pageInfo { hasNextPage endCursor } nodes { id body url createdAt user { name } issue { ...issue } } }
 }
 fragment issue on Issue { id identifier title description url priorityLabel createdAt updatedAt creator { name }
   team { key name } project { name } state { name } assignee { name } labels { nodes { name } } }`
+
+// liPage says whether a list goes on.
+type liPage struct {
+	HasNextPage bool   `json:"hasNextPage"`
+	EndCursor   string `json:"endCursor"`
+}
 
 // FromLinearAnswer reads the answer to LinearQuery: what happened at since
 // or later, oldest first.
@@ -213,15 +219,9 @@ func FromLinearAnswer(body []byte, since time.Time) ([]Event, error) {
 				Nodes []liComment `json:"nodes"`
 			} `json:"comments"`
 		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
 	}
 	if err := json.Unmarshal(body, &res); err != nil {
 		return nil, fmt.Errorf("Linear sent an answer Acorn cannot read: %w", err)
-	}
-	if len(res.Errors) > 0 {
-		return nil, fmt.Errorf("Linear: %s", res.Errors[0].Message)
 	}
 	var out []Event
 	for _, i := range res.Data.Issues.Nodes {

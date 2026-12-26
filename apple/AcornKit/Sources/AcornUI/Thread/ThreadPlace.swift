@@ -52,7 +52,14 @@ public enum ThreadWidth: String, CaseIterable, Identifiable, Sendable {
 
     public static let key = "threadWidth"
     public var id: String { rawValue }
-    public var title: String { rawValue.capitalized }
+    public var title: String {
+        switch self {
+        case .narrow: String(localized: "Narrow")
+        case .normal: String(localized: "Normal")
+        case .wide: String(localized: "Wide (text)", defaultValue: "Wide")
+        case .full: String(localized: "Full")
+        }
+    }
 
     public var points: CGFloat {
         #if os(macOS)

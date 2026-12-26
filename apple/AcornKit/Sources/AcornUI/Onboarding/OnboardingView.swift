@@ -23,8 +23,34 @@ public final class OnboardingModel {
     public var createdBot: Bot?
     /// The code came with a link and has too many letters for the six boxes.
     var hasLinkCode: Bool { code.count > 6 && DeepLink.pairingCode(code) != nil }
+    var canPair: Bool { !connecting && ServerAddress.normalize(serverText) != nil && DeepLink.pairingCode(code) != nil }
 
     public init() {}
+
+    /// A link from `acorn pair --link` in the address field fills in both.
+    func takeLink() {
+        guard let url = URL(string: serverText.trimmingCharacters(in: .whitespacesAndNewlines)), case .pair(let server, let code?) = DeepLink(url: url) else { return }
+        serverText = ServerAddress.display(server)
+        self.code = code
+    }
+
+    /// A code counts once, so a second Return while the first one is on its way does nothing.
+    func pair(using app: AppModel) async {
+        guard canPair, let code = DeepLink.pairingCode(code), let url = ServerAddress.normalize(serverText) else { return }
+        connecting = true
+        error = nil
+        defer { connecting = false }
+        do { server = try await app.pair(server: url, code: code).server } catch {
+            withAnimation(Motion.standard) { self.error = AcornError.from(error) }
+            Haptics.error()
+            return
+        }
+        Haptics.success()
+        // Only a server that says it has no bots gets a first one. A read that
+        // failed says nothing, and the app reads them again by itself.
+        let bots = try? await app.store?.api.bots()
+        step = bots?.isEmpty == true && app.store?.maySetUp != false ? .brain : .done
+    }
 }
 
 /// Welcome → connect → choose a brain → first bot → done.
@@ -59,7 +85,7 @@ public struct OnboardingView: View {
                 .id(model.step)
             }
         }
-        .animation(Motion.gentle(Motion.page), value: model.step)
+        .animation(Motion.page, value: model.step)
     }
 
     /// The dots and the way to say that something is wrong, in a row of their
@@ -104,6 +130,7 @@ struct StepDots: View {
         }
         .animation(Motion.quick, value: step)
         .accessibilityLabel("Step \(step.rawValue) of 3")
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -160,7 +187,16 @@ struct WelcomeStep: View {
             .buttonStyle(.acornPrimary)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("onboarding.start")
-            Text("Acorn needs a server: a computer of yours that stays on, or one that somebody runs for you. [How to set one up](\(AcornRelease.guides.appendingPathComponent("SELF-HOSTING.md").absoluteString))")
+            if app.canLookAround {
+                Button("Look Around First") { app.startDemo() }
+                    .buttonStyle(.acornLink(.acornBody))
+                    .accessibilityHint("Opens Acorn with made-up bots, without a server")
+                    .accessibilityIdentifier("onboarding.demo")
+            }
+            VStack(spacing: 4) {
+                Text("Acorn needs a server: a computer of yours that stays on, or one that somebody runs for you.")
+                Text("[How to set one up](\(AcornRelease.guides.appendingPathComponent("SELF-HOSTING.md").absoluteString))")
+            }
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).multilineTextAlignment(.center)
                 .tint(AcornColor.accent)
                 .fixedSize(horizontal: false, vertical: true)
@@ -175,144 +211,57 @@ struct WelcomeStep: View {
 
 struct ConnectStep: View {
     @Environment(AppModel.self) private var app
-    @FocusState private var focus: Field?
-    @State private var showsScanner = false
-
-    enum Field { case server, code }
-
-    #if os(iOS)
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// At the largest text sizes the buttons need more room than the keyboard
-    /// leaves: they lie in the page then, under the fields.
-    private var buttonsInPage: Bool { typeSize.isAccessibilitySize }
+    @FocusState private var focus: ConnectFields.Field?
+    /// A phone with little height; never set on the Mac.
     @State private var short = false
+
     /// A small phone: the heading is small there from the start, so that both
     /// fields are seen above the buttons when the keyboard is up.
     private var tight: Bool { short && !typeSize.isAccessibilitySize }
 
-    private var phoneButtons: some View {
-        VStack(spacing: 12) {
-            connectButton.frame(maxWidth: .infinity)
-            // Side by side where both fit in one line, else one under the other.
-            ViewThatFits(in: .horizontal) {
-                HStack { scanButton.lineLimit(1).fixedSize(); Spacer(); backButton.lineLimit(1).fixedSize() }
-                VStack(alignment: .leading, spacing: 12) { scanButton; backButton }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+    /// At the largest text sizes the buttons need more room than the keyboard
+    /// leaves: they lie in the page then, under the fields. On the Mac they always do.
+    private var buttonsInPage: Bool {
+        #if os(macOS)
+        true
+        #else
+        typeSize.isAccessibilitySize
+        #endif
     }
-
-    private var scanButton: some View {
-        Button { showsScanner = true } label: { Label("Scan QR Code", systemImage: "qrcode.viewfinder") }
-            .buttonStyle(.acornSecondary)
-    }
-
-    private var backButton: some View {
-        Button("Back") { app.onboarding.step = .welcome }.buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
-    }
-    #endif
-
-    #if os(macOS)
-    private let tight = false
-    #endif
 
     var body: some View {
-        @Bindable var model = app.onboarding
-        // The bar with the buttons is drawn with this view: without a read
-        // here it kept saying "Connecting…" next to the error.
-        let _ = model.connecting
+        let model = app.onboarding
         ScrollViewReader { page in
-        ScrollView {
-        VStack(alignment: .leading, spacing: tight ? 14 : 22) {
-            if !tight { Spacer(minLength: 20) }
-            VStack(alignment: .leading, spacing: 8) {
-                if !tight { Image(systemName: "server.rack").font(.system(size: 26)).foregroundStyle(AcornColor.accent) }
-                // With an error the small phone has no room for the title too.
-                if !tight || model.error == nil {
-                    Text("Connect to your server").font(.acornDisplay(tight ? 22 : 30))
+            ScrollView {
+                VStack(alignment: .leading, spacing: tight ? 14 : 22) {
+                    if !tight { Spacer(minLength: 20) }
+                    ConnectHeading(tight: tight)
+                    ConnectFields(focus: $focus)
+                    if !tight, let error = model.error { ErrorMessageView(error).transition(.opacity).id("error") }
+                    if buttonsInPage { ConnectButtons() }
                 }
-                // On a small phone what went wrong takes the place of the
-                // hint: under the code it was behind the buttons.
-                if tight, let error = model.error {
-                    ErrorMessageView(error).transition(.opacity)
-                } else {
-                    Text("Enter its address and the 6-digit code that `acorn pair` shows on the server. Did you get a link? Paste it as the address.")
-                        .font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .padding(.horizontal, 28).padding(.top, tight ? 8 : 28).padding(.bottom, tight ? 20 : 28)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Server address").acornSectionLabel()
-                TextField("my-server:7777", text: $model.serverText)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 16, design: .monospaced))
-                    .padding(12)
-                    .acornSurface(radius: Radius.m, stroke: focus == .server ? AcornColor.accent : AcornColor.hairline)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    #endif
-                    .focused($focus, equals: .server)
-                    .onSubmit { focus = .code }
-                    .onChange(of: model.serverText) { _, text in takeLink(text) }
-                    .accessibilityIdentifier("onboarding.server")
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Pairing code").acornSectionLabel()
-                if model.hasLinkCode {
-                    HStack {
-                        Label("From your link", systemImage: "link").font(.acornBody).foregroundStyle(AcornColor.ink)
-                        Spacer()
-                        Button("Enter a Code Instead") { model.code = "" }.buttonStyle(.acornSecondary(small: true))
-                    }
-                    .padding(12)
-                    .acornSurface(radius: Radius.m)
-                } else {
-                    PairingCodeField(code: $model.code)
-                        .focused($focus, equals: .code)
-                        .onSubmit(connect)
-                }
-            }
-            .id(Field.code)
-            if !tight, let error = model.error {
-                ErrorMessageView(error).transition(.opacity).id("error")
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
             #if os(iOS)
-            if buttonsInPage { phoneButtons }
-            #else
-            HStack(spacing: 12) {
-                connectButton
-                Spacer()
-                Button("Back") { model.step = .welcome }.buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
+            // On a small phone, or with large text, the keyboard and the buttons
+            // leave little room: the code (and what went wrong) must be in it.
+            // The code field is not a plain text field, so iOS does not do it.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if focus == .code { showCode(page) } }
+            // The keyboard can be up already, from the address.
+            .onChange(of: focus) { _, now in if now == .code { showCode(page) } }
+            .onChange(of: model.error != nil) { _, failed in
+                guard failed else { return }
+                if tight { showCode(page) } else { withAnimation(Motion.page) { page.scrollTo("error", anchor: .bottom) } }
             }
             #endif
-        }
-        .padding(.horizontal, 28).padding(.top, tight ? 8 : 28).padding(.bottom, tight ? 20 : 28)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollDismissesKeyboard(.interactively)
-        #if os(iOS)
-        // On a small phone, or with large text, the keyboard and the buttons
-        // leave little room: the code (and what went wrong) must be in it.
-        // The code field is not a plain text field, so iOS does not do it.
-        .task(id: focus) {
-            guard focus == .code else { return }
-            try? await Task.sleep(for: .milliseconds(350)) // the keyboard comes up
-            guard !Task.isCancelled else { return }
-            withAnimation(Motion.gentle(Motion.page)) { page.scrollTo(Field.code, anchor: .bottom) }
-        }
-        .onChange(of: model.error != nil) { _, failed in
-            guard failed else { return }
-            withAnimation(Motion.gentle(Motion.page)) {
-                if tight { page.scrollTo(Field.code, anchor: .bottom) } else { page.scrollTo("error", anchor: .bottom) }
-            }
-        }
-        #endif
         }
         #if os(iOS)
         // The buttons stay above the keyboard: in the page they were under it.
         .safeAreaBar(edge: .bottom) {
-            if !buttonsInPage { phoneButtons.padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 10) }
+            if !buttonsInPage { ConnectButtons(hidesConnect: tight && focus == .server && !model.canPair).padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 10) }
         }
         // The page's height without the keyboard: 703 points on a 375-point
         // iPhone, 753 on a 402-point one, 835 on the largest. Only the last
@@ -323,26 +272,125 @@ struct ConnectStep: View {
                 .ignoresSafeArea(.keyboard)
         }
         #endif
-        .onAppear {
-            focus = model.serverText.isEmpty ? .server : .code
-            if model.autoConnect { model.autoConnect = false; connect() }
+        .onAppear { focus = model.serverText.isEmpty ? .server : .code }
+        // A link can also come while this page is on screen.
+        .onChange(of: model.autoConnect, initial: true) { _, on in
+            guard on else { return }
+            model.autoConnect = false
+            Task { await model.pair(using: app) }
         }
-        #if os(iOS)
+    }
+
+    #if os(iOS)
+    private func showCode(_ page: ScrollViewProxy) {
+        withAnimation(Motion.page) { page.scrollTo(ConnectFields.Field.code, anchor: .bottom) }
+    }
+    #endif
+}
+
+private struct ConnectHeading: View {
+    var tight: Bool
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let error = tight ? app.onboarding.error : nil
+        VStack(alignment: .leading, spacing: 8) {
+            if !tight { Image(systemName: "server.rack").font(.system(size: 26)).foregroundStyle(AcornColor.accent).accessibilityHidden(true) }
+            if let error {
+                // On a small phone what went wrong takes the place of the title
+                // and the hint: under the code it was behind the buttons.
+                ErrorMessageView(error).transition(.opacity)
+            } else {
+                Text("Connect to your server").font(.acornDisplay(tight ? 22 : 30))
+                Text("Enter its address and the 6-digit code that `acorn pair` shows on the server. Did you get a link? Paste it as the address.")
+                    .font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+/// The address and the code, one under the other in the stack of the page.
+private struct ConnectFields: View {
+    enum Field { case server, code }
+    var focus: FocusState<Field?>.Binding
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var model = app.onboarding
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Server address").acornSectionLabel()
+            TextField("my-server:7777", text: $model.serverText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 16, design: .monospaced))
+                .padding(12)
+                .acornSurface(radius: Radius.m, stroke: focus.wrappedValue == .server ? AcornColor.accent : AcornColor.hairline)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                #endif
+                .focused(focus, equals: .server)
+                .onSubmit { focus.wrappedValue = .code }
+                .onChange(of: model.serverText) { model.takeLink() }
+                .accessibilityIdentifier("onboarding.server")
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Pairing code").acornSectionLabel()
+            if model.hasLinkCode {
+                HStack {
+                    Label("From your link", systemImage: "link").font(.acornBody).foregroundStyle(AcornColor.ink)
+                    Spacer()
+                    Button("Enter a Code Instead") { model.code = "" }.buttonStyle(.acornSecondary(small: true))
+                }
+                .padding(12)
+                .acornSurface(radius: Radius.m)
+            } else {
+                PairingCodeField(code: $model.code)
+                    .focused(focus, equals: .code)
+                    .onSubmit { Task { await model.pair(using: app) } }
+            }
+        }
+        .id(Field.code)
+    }
+}
+
+private struct ConnectButtons: View {
+    /// While the address is typed on a small phone, the code boxes need this
+    /// room; without a code there is nothing to connect with yet.
+    var hidesConnect = false
+    @Environment(AppModel.self) private var app
+    #if os(iOS)
+    @State private var showsScanner = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        HStack(spacing: 12) { connect; Spacer(); back }
+        #else
+        VStack(spacing: 12) {
+            if !hidesConnect { connect.frame(maxWidth: .infinity) }
+            // Side by side where both fit in one line, else one under the other.
+            ViewThatFits(in: .horizontal) {
+                HStack { scan.lineLimit(1).fixedSize(); Spacer(); back.lineLimit(1).fixedSize() }
+                VStack(alignment: .leading, spacing: 12) { scan; back }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
         .sheet(isPresented: $showsScanner) {
             QRScannerSheet { url in
                 showsScanner = false
                 app.handle(url: url)
-                if app.onboarding.autoConnect { app.onboarding.autoConnect = false; connect() }
             }
         }
         #endif
     }
 
-    private var connectButton: some View {
-        Button(action: connect) {
+    private var connect: some View {
+        let model = app.onboarding
+        return Button { Task { await model.pair(using: app) } } label: {
             HStack(spacing: 8) {
-                if app.onboarding.connecting { ProgressView().controlSize(.small).tint(AcornColor.onAccent) }
-                Text(app.onboarding.connecting ? "Connecting…" : "Connect")
+                if model.connecting { ProgressView().controlSize(.small).tint(AcornColor.onAccent) }
+                Text(model.connecting ? "Connecting…" : "Connect")
             }
             .frame(minWidth: 140)
             #if os(iOS)
@@ -350,45 +398,20 @@ struct ConnectStep: View {
             #endif
         }
         .buttonStyle(.acornPrimary)
-        .disabled(!canConnect || app.onboarding.connecting)
+        .disabled(!model.canPair)
         .keyboardShortcut(.defaultAction)
         .accessibilityIdentifier("onboarding.connect")
     }
 
-    var canConnect: Bool {
-        ServerAddress.normalize(app.onboarding.serverText) != nil && DeepLink.pairingCode(app.onboarding.code) != nil
+    private var back: some View {
+        Button("Back") { app.onboarding.step = .welcome }.buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
     }
 
-    /// A link from `acorn pair --link` in the address field fills in both.
-    private func takeLink(_ text: String) {
-        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)), case .pair(let server, let code?) = DeepLink(url: url) else { return }
-        app.onboarding.serverText = ServerAddress.display(server)
-        app.onboarding.code = code
+    #if os(iOS)
+    private var scan: some View {
+        Button { showsScanner = true } label: { Label("Scan QR Code", systemImage: "qrcode.viewfinder") }.buttonStyle(.acornSecondary)
     }
-
-    func connect() {
-        let model = app.onboarding
-        guard let code = DeepLink.pairingCode(model.code), let url = ServerAddress.normalize(model.serverText) else { return }
-        model.connecting = true
-        model.error = nil
-        Task {
-            do {
-                let response = try await app.pair(server: url, code: code)
-                model.server = response.server
-                Haptics.success()
-                // A second device on a set-up server can skip straight to the end.
-                let bots = (try? await app.store?.api.bots()) ?? []
-                model.step = bots.isEmpty ? .brain : .done
-            } catch {
-                withAnimation(Motion.gentle(Motion.standard)) {
-                    model.error = AcornError.from(error)
-                    model.connecting = false
-                }
-                Haptics.error()
-            }
-            model.connecting = false
-        }
-    }
+    #endif
 }
 
 /// Six boxes for the pairing code.
@@ -444,9 +467,6 @@ struct PairingCodeField: View {
 
 struct BrainStep: View {
     @Environment(AppModel.self) private var app
-    @State private var signingIn: AgentInfo?
-    @State private var keyFor: String?
-    @State private var keyKind: ProviderKind = .anthropic
 
     var body: some View {
         if let store = app.store {
@@ -455,18 +475,18 @@ struct BrainStep: View {
     }
 
     func content(_ store: AcornStore) -> some View {
-        let ready = store.brains.agents + []
+        let ready = store.readyBrains
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(systemName: "brain").font(.system(size: 26)).foregroundStyle(AcornColor.plum)
+                    Image(systemName: "brain").font(.system(size: 26)).foregroundStyle(AcornColor.plum).accessibilityHidden(true)
                     Text("Choose a brain").font(.acornDisplay(30))
                     Text("Your bots can think with an agent you already pay for, or with an API key. You can switch any time.")
                         .font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
                 }
-                if !ready.isEmpty || !store.brains.providers.isEmpty {
-                    SettingsGroup("Ready") {
-                        ForEach(Array((store.brains.agents.map { Brain.acp($0.id, model: $0.models.first?.id) } + store.brains.providers.map { Brain.api($0.id, model: $0.models.first?.id) }).enumerated()), id: \.offset) { idx, brain in
+                if !ready.isEmpty {
+                    SettingsGroup(String(localized: "Ready")) {
+                        ForEach(Array(ready.enumerated()), id: \.offset) { idx, brain in
                             if idx > 0 { RowDivider(inset: 52) }
                             Button {
                                 app.onboarding.brain = brain
@@ -499,14 +519,11 @@ struct BrainStep: View {
                     Button("Back") { app.onboarding.step = .connect }.buttonStyle(.plain).foregroundStyle(AcornColor.inkSecondary)
                     Spacer()
                     Button("Continue") {
-                        if app.onboarding.brain == nil {
-                            app.onboarding.brain = store.brains.agents.first.map { .acp($0.id, model: $0.models.first?.id) }
-                                ?? store.brains.providers.first.map { .api($0.id, model: $0.models.first?.id) }
-                        }
+                        if app.onboarding.brain == nil { app.onboarding.brain = ready.first }
                         app.onboarding.step = .bot
                     }
                     .buttonStyle(.acornPrimary)
-                    .disabled(store.brains.agents.isEmpty && store.brains.providers.isEmpty)
+                    .disabled(ready.isEmpty)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("onboarding.brain.continue")
                 }
@@ -515,10 +532,7 @@ struct BrainStep: View {
         }
         .task {
             await store.refreshAgents()
-            if app.onboarding.brain == nil {
-                app.onboarding.brain = store.brains.agents.first.map { .acp($0.id, model: $0.models.first?.id) }
-                    ?? store.brains.providers.first.map { .api($0.id, model: $0.models.first?.id) }
-            }
+            if app.onboarding.brain == nil { app.onboarding.brain = store.readyBrains.first }
         }
     }
 }
@@ -533,11 +547,7 @@ struct FirstBotStep: View {
     #else
     private let isCompact = false
     #endif
-    @State private var name = ""
-    @State private var role = ""
-    @State private var instructions = ""
-    @State private var avatar = Avatar(colors: AcornColor.blobPalettes[0], seed: 4242, shape: "fox")
-    @State private var template: BotTemplate?
+    @State private var draft = BotDraft(avatar: Avatar(colors: AcornColor.blobPalettes[0], seed: 4242, shape: "fox"))
     @State private var creating = false
     @State private var error: AcornError?
 
@@ -558,7 +568,7 @@ struct FirstBotStep: View {
                 if !store.templates.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
                         ForEach(store.templates) { t in
-                            Button { apply(t) } label: { TemplateCard(template: t, selected: template?.id == t.id) }.buttonStyle(.acornTile(Radius.l))
+                            Button { Haptics.selection(); withAnimation(Motion.standard) { draft.apply(t) } } label: { TemplateCard(template: t, selected: draft.template?.id == t.id) }.buttonStyle(.acornTile(Radius.l))
                         }
                     }
                 }
@@ -567,14 +577,14 @@ struct FirstBotStep: View {
                     ? AnyLayout(VStackLayout(alignment: .center, spacing: 18))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
                 editorLayout {
-                    BlobEditor(avatar: $avatar, size: 110).frame(width: 290)
+                    BlobEditor(avatar: $draft.avatar, size: 110).frame(width: 290)
                     VStack(alignment: .leading, spacing: 10) {
-                        TextField("Name", text: $name, prompt: Text("Pip"))
+                        TextField("Name", text: $draft.name, prompt: Text("Pip"))
                             .textFieldStyle(.plain).font(.acornDisplay(24))
                             .padding(10)
                             .acornSurface(radius: Radius.m)
                             .accessibilityIdentifier("onboarding.botName")
-                        TextField("Role", text: $role, prompt: Text("My personal assistant"), axis: .vertical)
+                        TextField("Role", text: $draft.role, prompt: Text("My personal assistant"), axis: .vertical)
                             .textFieldStyle(.plain).font(.acornBody).lineLimit(2...3)
                             .padding(10)
                             .acornSurface(radius: Radius.m)
@@ -593,11 +603,11 @@ struct FirstBotStep: View {
                     Button(action: { create(store) }) {
                         HStack(spacing: 8) {
                             if creating { ProgressView().controlSize(.small) }
-                            Text("Create \(name.isEmpty ? "Bot" : name)")
+                            Text("Create \(draft.name.isEmpty ? String(localized: "Bot") : draft.name)")
                         }
                     }
                     .buttonStyle(.acornPrimary)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || creating)
+                    .disabled(!draft.isReady || creating)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("onboarding.createBot")
                 }
@@ -606,36 +616,16 @@ struct FirstBotStep: View {
         }
         .task {
             await store.loadTemplates()
-            if template == nil, name.isEmpty, let first = store.templates.first { apply(first) }
+            if draft.template == nil, draft.name.isEmpty, let first = store.templates.first { withAnimation(Motion.standard) { draft.apply(first) } }
         }
     }
-
-    func apply(_ t: BotTemplate) {
-        Haptics.selection()
-        withAnimation(Motion.gentle(Motion.standard)) {
-            template = t
-            if name.isEmpty || store(isTemplateName: name) { name = t.name }
-            role = t.role
-            instructions = t.instructions
-            avatar = t.avatar
-        }
-    }
-
-    func store(isTemplateName n: String) -> Bool { app.store?.templates.contains { $0.name == n } ?? false }
 
     func create(_ store: AcornStore) {
         creating = true
         error = nil
         Task {
             do {
-                let bot = try await store.createBot(BotInput(name: name.trimmingCharacters(in: .whitespaces), role: role, avatar: avatar,
-                                                             instructions: instructions, brain: app.onboarding.brain, permissions: template?.permissions))
-                for r in template?.suggestedRoutines ?? [] {
-                    var input = r
-                    input.botId = bot.id
-                    _ = try? await store.saveRoutine(id: nil, input)
-                }
-                app.onboarding.createdBot = bot
+                app.onboarding.createdBot = try await draft.create(in: store, brain: app.onboarding.brain)
                 Haptics.success()
                 app.onboarding.step = .done
             } catch {
@@ -670,6 +660,7 @@ struct DoneStep: View {
     @Environment(AppModel.self) private var app
     @State private var bounce = false
     @State private var showsCalls = false
+    @State private var imports = false
 
     /// Calls can be set up here, but nobody has to.
     private var offersCalls: Bool {
@@ -684,7 +675,7 @@ struct DoneStep: View {
             if let bot {
                 BlobView(avatar: bot.avatar, mood: bounce ? .speaking : .idle, audioLevel: 0.5).frame(width: 150, height: 150)
                 Text("Say hi to \(bot.name)").font(.acornDisplay(32))
-                Text("\(bot.name) lives on \(app.onboarding.server?.name ?? "your server") now. Ask for anything: it can remember, schedule routines and work while you're away.")
+                Text("\(bot.name) lives on \(app.onboarding.server?.name ?? String(localized: "your server")) now. Ask for anything: it can remember, schedule routines and work while you're away.")
                     .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                 if offersCalls, let store = app.store {
                     Button { showsCalls = true } label: {
@@ -696,11 +687,21 @@ struct DoneStep: View {
                     .transition(.opacity)
                     .sheet(isPresented: $showsCalls) { CallSetupSheet(bot: bot).environment(store) }
                 }
+                if let store = app.store, store.maySetUp {
+                    Button { imports = true } label: {
+                        Label("Coming from another assistant? Bring what it knows", systemImage: "tray.and.arrow.down").font(.acornCallout).foregroundStyle(AcornColor.accent)
+                            .frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("onboarding.memories")
+                    .sheet(isPresented: $imports) { MemoryImportSheet(botId: bot.id).environment(store) }
+                }
             } else {
                 AcornMark().frame(width: 110, height: 110)
                 Text("You're connected").font(.acornDisplay(32))
-                Text("This device is paired with \(app.onboarding.server?.name ?? "your server").")
+                Text("This device is paired with \(app.onboarding.server?.name ?? String(localized: "your server")).")
                     .font(.acornBody).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
+                if let rights = app.store?.deviceRights, rights != .all { LimitedLine(String(localized: "This device may: \(rights.title.afterOtherWords).")) }
             }
             Spacer()
             NumbersQuestion()
@@ -712,16 +713,18 @@ struct DoneStep: View {
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("onboarding.finish")
             #if os(macOS)
-            Button("Put Acorn on Your iPhone…") {
-                app.isOnboarding = false
-                app.openSettings(.init(.phone))
+            if app.store?.maySetUp != false {
+                Button("Put Acorn on Your iPhone…") {
+                    app.isOnboarding = false
+                    app.openSettings(.init(.phone))
+                }
+                .buttonStyle(.acornSecondary)
             }
-            .buttonStyle(.acornSecondary)
             #endif
             Color.clear.frame(height: 12)
         }
         .padding(28)
-        .animation(Motion.gentle(Motion.standard), value: offersCalls)
+        .animation(Motion.standard, value: offersCalls)
         .task { if let store = app.store, bot != nil { await SpeechCenter.shared.loadInfo(store) } }
         .onAppear {
             Haptics.success()

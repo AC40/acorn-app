@@ -1,0 +1,338 @@
+#if os(macOS)
+import AcornFixtures
+import AcornKit
+import AppKit
+import SwiftUI
+import Testing
+@testable import AcornUI
+
+/// The shared parts and main screens, compared with the accepted pictures in
+/// `Accepted/`. A difference fails with the name of the picture and writes
+/// accepted, new and difference side by side.
+///
+///     apple/Tools/pictures.sh          compare
+///     apple/Tools/pictures.sh accept   take what the app draws now as right
+///
+/// It needs a program of its own, because the theme and the text size are one
+/// for the whole program: `test.sh` and `pictures.sh` give it one, and in a
+/// plain `swift test` it does nothing.
+@MainActor
+@Suite("Accepted pictures", .serialized)
+struct AcceptedPictures {
+    static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Accepted")
+    /// All pictures together, so that the repository stays small.
+    static let mostBytes = 3_000_000
+
+    struct Look: Hashable {
+        var theme: AcornTheme
+        var dark: Bool
+        var name: String { "\(theme.rawValue)-\(dark ? "dark" : "light")" }
+        static let acorn = Look(theme: .acorn, dark: false), acornDark = Look(theme: .acorn, dark: true)
+        static let quiet = Look(theme: .quiet, dark: false), quietDark = Look(theme: .quiet, dark: true)
+        static let glass = Look(theme: .glass, dark: false), glassDark = Look(theme: .glass, dark: true)
+        static let all = [acorn, acornDark, quiet, quietDark, glass, glassDark]
+    }
+
+    struct Shot {
+        var name: String
+        var size: CGSize
+        var looks: [Look]
+        /// Called once for each look: no two pictures share what a view changes.
+        var view: @MainActor () async -> AnyView
+
+        init(_ name: String, _ width: CGFloat, _ height: CGFloat, _ looks: [Look], _ view: @escaping @MainActor () async -> some View) {
+            self.name = name
+            size = CGSize(width: width, height: height)
+            self.looks = looks
+            self.view = { AnyView(await view()) }
+        }
+    }
+
+    private static func page(fresh: Bool = false, after change: (AppModel) -> Void, @ViewBuilder _ view: (AppModel) -> some View) async -> some View {
+        let app = await Steady.app(fresh: fresh)
+        app.showsInspector = false
+        change(app)
+        return view(app).environment(app).environment(app.store!)
+    }
+
+    private static func page(@ViewBuilder _ view: (AppModel) -> some View) async -> some View {
+        await page(after: { _ in }, view)
+    }
+
+    private static func window(_ change: (AppModel) -> Void) async -> some View {
+        await page(after: change) { _ in FlatRoot() }
+    }
+
+    static func section(_ name: String, _ section: SettingsSection, _ looks: [Look], height: CGFloat = 620) -> Shot {
+        Shot("settings-\(name)", 640, height, looks) { await page { _ in NavigationStack { SettingsSectionView(section) }.background(AcornColor.canvas) } }
+    }
+
+    static func bot(_ section: BotSettingsSection) -> Shot {
+        Shot("bot-\(section.rawValue)", 860, 600, section == .access ? [.acorn, .glass] : []) { await page { _ in BotSettingsView(botId: "bot_pip", section: section) } }
+    }
+
+    private static func step(_ name: String, _ step: OnboardingModel.Step, _ looks: [Look], _ change: @escaping (AppModel) -> Void = { _ in }) -> Shot {
+        Shot("setup-\(name)", 760, 600, looks) {
+            await page(fresh: true, after: { app in
+                app.isOnboarding = true
+                app.onboarding.step = step
+                change(app)
+            }) { _ in OnboardingView() }
+        }
+    }
+
+    /// One line for each screen, with the looks it is drawn in. A shared part
+    /// is in all six, a screen in one to four, so that every look has some of
+    /// each kind. Left out: what shows the real time (the week of the routines,
+    /// meetings).
+    static let shots = parts + chats + library + settings + setup
+
+    private static let parts: [Shot] = [
+        Shot("parts", 620, 640, Look.all) { PartsPicture() },
+        Shot("parts-list", 620, 560, Look.all) { await page { PartsListPicture(store: $0.store!) } },
+        Shot("answer", 620, 660, [.acorn, .quietDark, .glass]) {
+            MarkdownView(CalmAnswerTests.answer).padding(20).frame(maxHeight: .infinity, alignment: .top)
+        },
+    ]
+
+    private static let chats: [Shot] = [
+        Shot("chat", 960, 680, [.acorn, .glassDark]) { await window { $0.open(bot: "bot_pip") } },
+        Shot("chat-work", 720, 680, [.acornDark, .glass]) { await window { $0.open(bot: "bot_scout") } },
+        Shot("chat-error", 720, 680, [.quietDark]) { await window { $0.open(bot: "bot_fern") } },
+        Shot("sidebar", 260, 680, [.acorn, .quietDark, .glass]) { await page(after: { $0.open(bot: "bot_pip") }) { _ in Sidebar() } },
+        Shot("details", 320, 680, [.acorn, .quietDark]) { await page { BotInspector(bot: $0.store!.bot("pip")!) } },
+        Shot("inbox", 720, 680, [.quiet, .glassDark]) { await page { _ in InboxView() } },
+        Shot("approvals", 560, 700, [.acorn, .acornDark, .glass]) {
+            await page { app in
+                ScrollView { VStack(alignment: .leading, spacing: 14) { ApprovalList(approvals: app.store!.pendingApprovals, showsBot: true) }.padding(16) }
+            }
+        },
+    ]
+
+    private static let library: [Shot] = [
+        Shot("files", 720, 600, [.acorn, .glassDark]) { await page { _ in FilesView() } },
+        Shot("files-narrow", 400, 600, [.quiet]) { await page { _ in FilesView() } },
+        Shot("routines", 720, 600, [.acorn, .quietDark]) { await page { _ in ScrollView { RoutinesView().padding(20) }.background(AcornColor.canvas) } },
+        Shot("routine", 560, 680, [.glass]) { await page { _ in RoutineDetail(routineId: "rtn_health") } },
+        Shot("routine-editor", 560, 680, [.acornDark]) { await page { RoutineEditor(routine: $0.store!.routines.first { $0.id == "rtn_health" }, botId: "bot_fern") } },
+        Shot("brains", 480, 520, [.quiet]) { await page { BrainPicker(current: $0.store!.bot("pip")!.brain) { _ in } } },
+        Shot("commands", 720, 520, [.glassDark]) { await window { $0.open(bot: "bot_scout"); $0.showsCommandPalette = true } },
+    ]
+
+    private static let settings: [Shot] = [
+        section("overview", .overview, [.acorn, .glassDark]),
+        section("access", .access, [.quiet]),
+        section("connections", .connections, [.glass]),
+        section("rules", .rules, [.acornDark]),
+        section("agents", .agents, [.quietDark]),
+        section("appearance", .appearance, [.quiet]),
+        bot(.access),
+    ]
+
+    private static let setup: [Shot] = [
+        step("welcome", .welcome, [.acorn]),
+        step("connect-error", .connect, [.acornDark]) { app in
+            app.onboarding.serverText = "home-server:7777"
+            app.onboarding.code = "000000"
+            app.onboarding.error = AcornError(code: "invalid_code", message: "That pairing code isn't valid.", hint: "Codes expire after 10 minutes. Run `acorn pair` on the server for a new one.")
+        },
+        step("brain", .brain, [.quiet]),
+        step("bot", .bot, [.acorn]),
+    ]
+
+    @Test func namesAreGivenOnce() {
+        #expect(Set(Self.shots.map(\.name)).count == Self.shots.count)
+        let count = Self.shots.reduce(0) { $0 + $1.looks.count }
+        #expect((40...60).contains(count), "\(count) pictures")
+    }
+
+    @Test func theAppLooksAsAccepted() async throws {
+        guard Steady.isAlone else { return }
+        let accepts = ProcessInfo.processInfo.environment["ACORN_PICTURES"] == "accept", files = FileManager.default
+        defer { Steady.leave() }
+        Steady.settle(theme: .acorn)
+        let note = Self.folder.appendingPathComponent("machine.txt")
+        let machine = Steady.machine, accepted = (try? String(contentsOf: note, encoding: .utf8)) ?? ""
+        if !accepts, accepted != machine {
+            print("""
+            Pictures: not compared, because text and controls look different here.
+            Accepted on:
+            \(accepted.isEmpty ? "(nothing yet)\n" : accepted)This Mac:
+            \(machine)Look at the app, then run apple/Tools/pictures.sh accept
+            """)
+            return
+        }
+        let out = try Snapshot.output("differences")
+        try? files.removeItem(at: out)
+        if accepts { try files.createDirectory(at: Self.folder, withIntermediateDirectories: true) }
+
+        var names: Set<String> = [], changed: [String] = []
+        for theme in AcornTheme.allCases {
+            for (name, picture) in try await draw(theme) {
+                names.insert(name)
+                let file = Self.folder.appendingPathComponent(name + ".png")
+                let before = Picture(png: file)
+                let diff = before.map { PictureDiff($0, picture) }
+                if diff?.isSame == true { continue }
+                changed.append(name)
+                if let before, let diff, let sheet = diff.sheet(before, picture).png {
+                    try files.createDirectory(at: out, withIntermediateDirectories: true)
+                    try sheet.write(to: out.appendingPathComponent(name + ".png"))
+                }
+                if accepts {
+                    try #require(picture.png).write(to: file)
+                } else if let diff {
+                    Issue.record("\(name): \(diff.words). See \(out.path)/\(name).png")
+                } else {
+                    Issue.record("\(name): there is no accepted picture. Run apple/Tools/pictures.sh accept")
+                }
+            }
+        }
+
+        let kept = ((try? files.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []).filter { $0.pathExtension == "png" }
+        for file in kept where !names.contains(file.deletingPathExtension().lastPathComponent) {
+            if accepts { try files.removeItem(at: file) } else { Issue.record("\(file.lastPathComponent) belongs to no screen any more. Run apple/Tools/pictures.sh accept") }
+        }
+        if accepts { try machine.write(to: note, atomically: true, encoding: .utf8) }
+        let bytes = kept.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        #expect(bytes < Self.mostBytes, "The accepted pictures take \(bytes) bytes")
+        print("Pictures: \(names.count) drawn, \(changed.count) \(accepts ? "accepted anew" : "differ")\(changed.isEmpty ? "" : ": " + changed.sorted().joined(separator: ", "))")
+    }
+
+    private final class Drawing {
+        let name: String
+        let window: Steady.Window
+        var last: Picture?
+        var isDone = false
+
+        init(name: String, window: Steady.Window) {
+            self.name = name
+            self.window = window
+        }
+    }
+
+    /// All pictures of a theme at once: most of the time goes into waiting for
+    /// views to load and rest. A picture is done when it stays the same.
+    private func draw(_ theme: AcornTheme) async throws -> [(String, Picture)] {
+        Steady.settle(theme: theme)
+        var waiting: [Drawing] = []
+        for shot in Self.shots {
+            for look in shot.looks where look.theme == theme {
+                waiting.append(Drawing(name: "\(shot.name)-\(look.name)", window: Steady.window(await shot.view(), size: shot.size, dark: look.dark)))
+            }
+        }
+        var done: [(String, Picture)] = []
+        await Snapshot.spin(0.6)
+        for _ in 0..<12 where !waiting.isEmpty {
+            await Snapshot.spin(0.3)
+            for w in waiting {
+                let now = try #require(Steady.picture(of: w.window), "\(w.name) cannot be drawn")
+                if now == w.last {
+                    done.append((w.name, now.coarser))
+                    w.isDone = true
+                    w.window.contentView = nil
+                }
+                w.last = now
+            }
+            waiting.removeAll(where: \.isDone)
+        }
+        for w in waiting { Issue.record("\(w.name) never comes to rest: something in it moves or shows the time") }
+        return done
+    }
+}
+
+/// The shared parts of docs/DESIGN.md that are no rows.
+private struct PartsPicture: View {
+    @State private var text = "invoice"
+    @State private var choice = "Week"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeader("Shared parts", "Each part once, on the page and on a card.") { Button("Add") {}.buttonStyle(.acornPrimary(small: true)) }
+            HStack(spacing: 10) {
+                Button("Save") {}.buttonStyle(.acornPrimary)
+                Button("Cancel") {}.buttonStyle(.acornSecondary)
+                Button("Delete") {}.buttonStyle(.acornPrimary(small: true, danger: true))
+                Button("Not Now") {}.buttonStyle(.acornSecondary(small: true)).disabled(true)
+                Button("Show All") {}.buttonStyle(.acornLink)
+                Button {} label: { Image(systemName: "paperclip") }.buttonStyle(.acornIcon()).accessibilityLabel("Attach")
+            }
+            HStack(spacing: 8) {
+                Chip("Balanced", icon: "slider.horizontal.3")
+                Chip("Chosen", isOn: true)
+                KeyCap("⌘K")
+                Tag("Now", tint: AcornColor.moss)
+                CountBadge(3)
+                CountBadge(2, .waiting)
+                CountBadge(8, .quiet)
+                RiskBadge(.low)
+                RiskBadge(.medium)
+                RiskBadge(.high)
+            }
+            HStack(spacing: 8) {
+                ForEach(Array([AcornColor.accent, AcornColor.moss, AcornColor.amber, AcornColor.rust, AcornColor.sky, AcornColor.plum].enumerated()), id: \.offset) { _, tint in
+                    SymbolTile("folder.fill", tint: tint)
+                    IconTile(symbol: "bell.fill", tint: tint)
+                }
+            }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("On a card").font(.acornHeadline).foregroundStyle(AcornColor.ink)
+                    Text("Second line").font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
+                    Text("Third line").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).acornCard()
+                Text("let x = 42").font(.acornMono).foregroundStyle(AcornColor.ink).padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading).acornSurface(AcornColor.sunken, radius: Radius.m)
+                Text("Floats").font(.acornBody).foregroundStyle(AcornColor.ink).padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading).acornFloating()
+                Text("Outline").font(.acornBody).foregroundStyle(AcornColor.ink).padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading).acornOutline(stroke: AcornColor.accent, lineWidth: 1.5)
+            }
+            SearchField("Search", text: $text)
+            SegmentedChoice("Range", selection: $choice, options: ["Today", "Week", "Month"]) { $0 }
+            ErrorMessageView(AcornError(code: "x", message: "The server does not answer.", hint: "Is it on? Run `acorn status` there."), retry: {})
+            ActionBar {
+                Button {} label: { Image(systemName: "doc.on.doc") }.buttonStyle(.acornIcon(size: 24)).accessibilityLabel("Copy")
+                ActionBarDivider()
+                Button {} label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }.buttonStyle(.acornBar)
+            }
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// The rows of settings and of lists.
+private struct PartsListPicture: View {
+    var store: AcornStore
+    @State private var on = true
+    @State private var off = false
+    @State private var model = "Fast"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsGroup("Group", footer: "One line below the group says what it does.") {
+                SettingsRow(icon: "bell.fill", iconTint: AcornColor.moss, title: "A switch that is on", subtitle: "What it does, in a few words.") {
+                    Toggle("A switch that is on", isOn: $on).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
+                }
+                RowDivider()
+                SettingsRow(title: "A switch that is off") { Toggle("A switch that is off", isOn: $off).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss) }
+                RowDivider()
+                SettingsRow(title: "A choice") { PopUpPicker("A choice", selection: $model) { ForEach(["Fast", "Careful"], id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize() }
+                RowDivider()
+                Button {} label: { SettingsRow(icon: "folder.fill", iconTint: AcornColor.sky, title: "A row that opens a page") { RowChevron() } }.buttonStyle(.acornRow)
+                RowDivider()
+                AddRow("Add a Row") {}
+            }
+            HStack(spacing: 14) {
+                ForEach(store.bots.prefix(5)) { BotAvatar(bot: $0, size: 40, showsStatus: true) }
+                BotFaces(bots: Array(store.bots.prefix(3)))
+            }
+            SkeletonRows(count: 2)
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+#endif

@@ -25,9 +25,9 @@ func TestResetOf(t *testing.T) {
 		"opus window, model n/k": {[]Window{opus}, "", nil},
 		"no reset time":          {[]Window{{ID: "extra_usage", UsedPercent: 100}}, "haiku", nil},
 	} {
-		s := NewLimits(func(context.Context) []Source {
+		s := NewLimits(LimitsDeps{OnChange: func([]Limits) {}, MonthSpend: func(context.Context) map[string]float64 { return nil }, Sources: func(context.Context) []Source {
 			return []Source{{ID: "claude-acp", Read: func(context.Context) (Limits, error) { return Limits{Windows: x.ws}, nil }}}
-		}, nil)
+		}})
 		got := s.ResetOf(context.Background(), "claude-acp", x.model)
 		if (got == nil) != (x.want == nil) || got != nil && !got.Equal(*x.want) {
 			t.Errorf("%s: got %v want %v", name, got, x.want)

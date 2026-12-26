@@ -56,13 +56,19 @@ public struct GlanceApproval: Codable, Hashable, Identifiable, Sendable {
     public var text: String
     @Lenient public var isQuestion: Bool
     @Lenient public var isSerious: Bool
+    /// What it is about (the command, the address), when `text` does not say it.
+    public var target: String?
+    /// What to be careful about.
+    public var note: String?
+    /// `text`, `target` and `note` are complete, and a yes or no is enough.
+    @Lenient public var canAnswer: Bool
     public var createdAt: Date
     public var expiresAt: Date?
     /// A line of its own, below the bot's name.
-    public var line: String { isQuestion ? text : "Wants to " + text }
+    public var line: String { isQuestion ? text : String(localized: "Wants to \(text)") }
 
     public init(id: String, chatId: String, botName: String, avatar: Avatar?, text: String, isQuestion: Bool = false, isSerious: Bool = false,
-                createdAt: Date, expiresAt: Date? = nil) {
+                target: String? = nil, note: String? = nil, canAnswer: Bool = false, createdAt: Date, expiresAt: Date? = nil) {
         self.id = id
         self.chatId = chatId
         self.botName = botName
@@ -70,6 +76,9 @@ public struct GlanceApproval: Codable, Hashable, Identifiable, Sendable {
         self.text = text
         self.isQuestion = isQuestion
         self.isSerious = isSerious
+        self.target = target
+        self.note = note
+        self.canAnswer = canAnswer
         self.createdAt = createdAt
         self.expiresAt = expiresAt
     }
@@ -114,13 +123,17 @@ public struct Glance: Codable, Hashable, Sendable {
     @Lenient public var approvals: [GlanceApproval]
     /// By their next run; those without one come last.
     @Lenient public var routines: [GlanceRoutine]
+    /// This device may answer requests from a widget. Only the server knows,
+    /// so it is nil in what the app saves.
+    public var mayApprove: Bool?
 
-    public init(accountId: String, date: Date = Date(), chats: [GlanceChat] = [], approvals: [GlanceApproval] = [], routines: [GlanceRoutine] = []) {
+    public init(accountId: String, date: Date = Date(), chats: [GlanceChat] = [], approvals: [GlanceApproval] = [], routines: [GlanceRoutine] = [], mayApprove: Bool? = nil) {
         self.accountId = accountId
         self.date = date
         self.chats = chats
         self.approvals = approvals
         self.routines = routines
+        self.mayApprove = mayApprove
     }
 
     /// Chats with news, without the hidden ones.
@@ -131,6 +144,11 @@ public struct Glance: Codable, Hashable, Sendable {
     /// Routines that will run by themselves, the next one first.
     public func upcoming(at now: Date = Date()) -> [GlanceRoutine] {
         routines.filter { $0.isOn && ($0.isRunning || ($0.nextRunAt.map { $0 > now } ?? false)) }
+    }
+
+    /// Requests that wait for the user. One that ran out waits for nobody.
+    public func openApprovals(at now: Date) -> [GlanceApproval] {
+        approvals.filter { ($0.expiresAt ?? .distantFuture) > now }
     }
 
     /// The same things are shown, also when it was made at another time.
@@ -164,7 +182,7 @@ extension Glance {
                         preview: Self.line(b.lastItemPreview), activeAt: b.lastActivityAt, away: away(b.id)), b.sortDate)
         }
         list += groups.map { g in
-            (GlanceChat(id: g.id, isGroup: true, name: g.name, role: "Group of \(g.memberIds.count) bots",
+            (GlanceChat(id: g.id, isGroup: true, name: g.name, role: String(localized: "Group of \(g.memberIds.count) bots"),
                         avatars: g.memberIds.prefix(3).compactMap { byId[$0]?.avatar }, threadId: g.threadId,
                         state: state(g.status.state, g.threadId), detail: g.status.detail, unread: g.unreadCount,
                         preview: Self.line(g.lastItemPreview), activeAt: g.lastActivityAt, away: away(g.id)), g.sortDate)
@@ -173,9 +191,12 @@ extension Glance {
         self.init(accountId: accountId, date: date,
                   chats: list.sorted { $0.date > $1.date }.map(\.chat),
                   approvals: waiting.sorted { $0.createdAt < $1.createdAt }.map { a in
-                      GlanceApproval(id: a.id, chatId: chatOfThread[a.threadId]?.id ?? a.botId, botName: byId[a.botId]?.name ?? "A bot",
+                      GlanceApproval(id: a.id, chatId: chatOfThread[a.threadId]?.id ?? a.botId, botName: byId[a.botId]?.name ?? String(localized: "A bot"),
                                      avatar: byId[a.botId]?.avatar, text: Self.line(a.isPermission ? a.wish : a.title) ?? "",
-                                     isQuestion: !a.isPermission, isSerious: a.isSerious, createdAt: a.createdAt, expiresAt: a.expiresAt)
+                                     isQuestion: !a.isPermission, isSerious: a.isSerious,
+                                     target: Self.line(a.widgetTarget), note: Self.line(a.widgetNote),
+                                     canAnswer: a.canAnswerInWidget && [a.wish, a.widgetTarget, a.widgetNote].allSatisfy { ($0?.count ?? 0) <= Self.lineLength },
+                                     createdAt: a.createdAt, expiresAt: a.expiresAt)
                   },
                   routines: routines.map { r in
                       GlanceRoutine(id: r.id, name: r.name, botId: r.botId, botName: byId[r.botId]?.name ?? "", avatar: byId[r.botId]?.avatar,
@@ -184,10 +205,11 @@ extension Glance {
     }
 
     /// One short line: the files stay small, and a widget shows no more.
+    static let lineLength = 180
     static func line(_ text: String?) -> String? {
         guard let text else { return nil }
         let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return flat.isEmpty ? nil : String(flat.prefix(180))
+        return flat.isEmpty ? nil : String(flat.prefix(lineLength))
     }
 }
 
@@ -211,7 +233,7 @@ public enum GlanceResult: Hashable, Sendable {
     case refused
     /// The app lock hides everything.
     case hidden
-    /// No server, and nothing saved.
+    /// No server or no way to the sign-in, and nothing saved.
     case unreachable
 
     public var glance: Glance? {
@@ -234,14 +256,20 @@ public struct GlanceLoader: Sendable {
 
     public func load(now: Date = Date()) async -> GlanceResult {
         guard !space.settings.lock.hidesOutside else { return .hidden }
-        guard let account = SharedAccount.active(in: space, credentials: credentials) else {
+        let account: ServerAccount
+        do {
+            guard let active = try SharedAccount.active(in: space, credentials: credentials) else { return .signedOut }
+            account = active
+        } catch {
             // The keychain is closed until the first unlock after a restart.
-            return saved(space.settings.activeAccount) ?? .signedOut
+            return saved(space.settings.activeAccount) ?? .unreachable
         }
         do {
-            let glance = try await Self.fetch(account, transport: transport, now: now)
+            var glance = try await Self.fetch(account, transport: transport, now: now)
             // The user may have turned the lock on meanwhile.
             guard !space.settings.lock.hidesOutside else { return .hidden }
+            // With the app lock on, a decision needs the unlocked app.
+            if space.settings.lock.isOn { glance.mayApprove = false }
             space.write(glance, to: .glance)
             return .ready(glance, isLive: true)
         } catch {
@@ -255,16 +283,26 @@ public struct GlanceLoader: Sendable {
         return .ready(g, isLive: false)
     }
 
-    /// Reads the lists. The bots must arrive; an older server may not have the rest.
+    /// Reads the lists, all or none: a missing one would look like an empty one.
     public static func fetch(_ account: ServerAccount, transport: any HTTPTransport, now: Date = Date()) async throws -> Glance {
-        let api = APIClient(baseURL: account.serverURL, token: account.token, transport: transport)
-        async let groups = try? api.groups()
+        let api = APIClient(account: account, transport: transport)
+        async let groups = api.groups()
         async let approvals = api.approvals(state: "pending")
-        async let routines = try? api.routines()
-        async let arranged = try? api.chatList()
-        let bots = try await api.bots()
-        return Glance(accountId: account.id, date: now, bots: bots, groups: await groups ?? [], approvals: try await approvals,
-                      routines: await routines ?? [], chatList: await arranged ?? ChatList())
+        async let routines = routines(api)
+        async let chatList = api.chatList()
+        async let mayApprove = mayApprove(api, device: account.deviceId)
+        async let bots = api.bots()
+        var glance = try await Glance(accountId: account.id, date: now, bots: bots, groups: groups, approvals: approvals, routines: routines, chatList: chatList)
+        glance.mayApprove = await mayApprove
+        return glance
+    }
+
+    /// Empty on a device that may only chat: it has no routines.
+    private static func routines(_ api: APIClient) async throws -> [Routine] {
+        do { return try await api.routines() } catch {
+            guard AcornError.from(error).isDeviceLimit else { throw error }
+            return []
+        }
     }
 }
 

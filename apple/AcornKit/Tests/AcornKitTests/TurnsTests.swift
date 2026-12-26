@@ -32,9 +32,6 @@ nonisolated struct TurnsTransport: HTTPTransport {
 @Suite("Turns, fallback and sessions")
 @MainActor
 struct TurnsTests {
-    private func event(_ type: String, _ data: String) throws -> ServerEvent {
-        try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"\#(type)","seq":1,"data":\#(data)}"#.utf8)).event
-    }
     private func item(_ kind: String, _ data: String) throws -> Item {
         try AcornJSON.decoder.decode(Item.self, from: Data(#"{"id":"i1","threadId":"t1","seq":3,"kind":"\#(kind)","author":{"type":"system"},"createdAt":"2026-12-22T10:00:00Z","updatedAt":"2026-12-22T10:00:00Z","status":"done","text":"Failed","data":\#(data)}"#.utf8))
     }
@@ -68,6 +65,11 @@ struct TurnsTests {
         #expect(back.mode == .fallbackEnd && back.paid == nil)
         guard case .compaction(let c) = try item("compaction", #"{"reason":"manual","before":31000,"after":6000}"#).payload else { throw CancellationError() }
         #expect(c.before == 31000 && c.after == 6000 && c.error == nil)
+    }
+
+    @Test func aMessageFromTheSideSaysSo() throws {
+        guard case .userMessage(let moved) = try item("user_message", #"{"side":"sd1"}"#).payload, case .userMessage(let plain) = try item("user_message", "{}").payload else { throw CancellationError() }
+        #expect(moved.side == "sd1" && plain.side == nil)
     }
 
     @Test func theShareIsOnlyThereWithAKnownWindow() {
@@ -110,9 +112,10 @@ struct TurnsTests {
         #expect(store.turnSettings == TurnSettings(autoResume: true))
     }
 
-    @Test func anOldServerSaysNothingAboutASwitch() async throws {
+    /// "Nothing is lost" would switch the brain without the question.
+    @Test func aSwitchWithoutAnAnswerIsAnError() async throws {
         let store = await loaded()
-        #expect(try await store.previewSwitch(botId: "b", to: Brain(kind: .api, provider: "p", model: "m")) == nil)
+        await #expect(throws: AcornError.self) { try await store.previewSwitch(botId: "b", to: Brain(kind: .api, provider: "p", model: "m")) }
     }
 
     /// The first question opens the side chat; its message is there at once
@@ -125,7 +128,8 @@ struct TurnsTests {
         // As the thread view asks for it: by the stand-in.
         let thread = store.thread(for: store.standIn(for: draft))
         #expect(thread.loaded && thread.items.isEmpty)
-        try await thread.send(text: "why?")
+        try thread.post(MessageDraft(text: "why?"))
+        await store.outbox.flush()
         let side = store.side(of: bot.id)
         #expect(!side.isDraft && side.threadId == "th-side" && thread.items.isEmpty)
         #expect(store.thread(for: side).items.map(\.text) == ["why?"])
@@ -136,6 +140,15 @@ struct TurnsTests {
         #expect(try await store.moveSide(store.side(of: bot.id)).itemId == "it-new")
         #expect(store.side(of: bot.id).isDraft)
         store.apply(try event("side.updated", #"{"botId":"\#(bot.id)","side":null}"#))
+        #expect(store.sides.isEmpty)
+    }
+
+    /// The bot was deleted while this app was offline: its side chat is not asked for, which would be an error.
+    @Test func aSideChatEndsWithItsBot() async throws {
+        let store = await loaded()
+        store.apply(try event("side.updated", #"{"botId":"gone","side":\#(TurnsTransport.side.replacingOccurrences(of: "BOT", with: "gone"))}"#))
+        #expect(store.sides.count == 1)
+        await store.resync()
         #expect(store.sides.isEmpty)
     }
 }

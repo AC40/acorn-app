@@ -8,7 +8,7 @@ import AcornFixtures
 /// Pictures of Meetings in every state, at the sizes that are tight.
 /// `ACORN_MEETING_LOOKS=all` draws every theme and the larger text.
 @MainActor
-@Suite("Meeting pictures", .serialized)
+@Suite("Meeting pictures", .serialized, .pictures)
 struct MeetingSnapshots {
     let p = Snapshot.platform
     #if os(macOS)
@@ -21,24 +21,12 @@ struct MeetingSnapshots {
 
     private var all: Bool { ProcessInfo.processInfo.environment["ACORN_MEETING_LOOKS"] == "all" }
 
-    /// Each look of the app, then back to the usual one.
+    /// Each look of the app.
     private func looks(_ name: String, _ size: CGSize, settle: Double = 0.9, @ViewBuilder _ view: () -> some View) async {
-        let before = (AcornTheme.current, TextScale.current)
-        // The window's root reads the look from the settings: settings of our own, not those another test left.
-        let suite = "acorn.meeting.looks.\(ProcessInfo.processInfo.processIdentifier)"
-        let settings = UserDefaults(suiteName: suite)!
-        defer {
-            (AcornTheme.current, TextScale.current) = before
-            settings.removePersistentDomain(forName: suite)
-        }
         var list: [(String, AcornTheme, CGFloat, Snapshot.Schemes)] = [("", .acorn, 1, .both)]
         if all { list += [("-quiet", .quiet, 1, .both), ("-glass", .glass, 1, .both), ("-text", .acorn, 1.2, .light)] }
-        for (look, theme, scale, schemes) in list {
-            AcornTheme.current = theme
-            TextScale.current = scale
-            settings.set(theme.rawValue, forKey: AcornTheme.key)
-            settings.set(Int(scale * 100), forKey: "textScale")
-            await Snapshot.record("\(p)-meet-\(name)\(look)", size: size, schemes: schemes, settle: settle) { view().font(TextScale.font(size: 13, weight: nil, design: nil)).defaultAppStorage(settings).dynamicTypeSize(scale > 1 ? .xLarge : .large) }
+        for (suffix, theme, scale, schemes) in list {
+            await Snapshot.record("\(p)-meet-\(name)\(suffix)", size: size, schemes: schemes, settle: settle, look: Look(theme: theme, scale: scale)) { view().font(TextScale.font(size: 13, weight: nil, design: nil)).dynamicTypeSize(scale > 1 ? .xLarge : .large) }
         }
     }
 
@@ -57,7 +45,7 @@ struct MeetingSnapshots {
 
     @ViewBuilder private func screen(_ app: AppModel, _ item: SidebarItem) -> some View {
         #if os(macOS)
-        AcornRootView().environment(app).acornFlatChrome().onAppear { app.selection = item }
+        FlatWindow().environment(app).environment(app.store!).onAppear { app.selection = item }
         #else
         NavigationStack {
             switch item {
@@ -72,22 +60,22 @@ struct MeetingSnapshots {
 
     @Test func list() async {
         let (app, _, _) = await stage()
-        for (n, s) in sizes { await looks("list\(n)", s) { screen(app, .meetings) } }
+        for (n, s) in sizes { await looks("list\(n)", s) { screen(app, .library(.meetings)) } }
         #if os(iOS)
-        await looks("list-tall", CGSize(width: 402, height: 2100)) { screen(app, .meetings) }
+        await looks("list-tall", CGSize(width: 402, height: 2100)) { screen(app, .library(.meetings)) }
         #else
-        await looks("list-tall", CGSize(width: 960, height: 1700)) { screen(app, .meetings) }
+        await looks("list-tall", CGSize(width: 960, height: 1700)) { screen(app, .library(.meetings)) }
         #endif
     }
 
     @Test func firstMeeting() async {
         let (app, _, _) = await stage(fresh: true)
-        for (n, s) in sizes { await looks("first\(n)", s) { screen(app, .meetings) } }
+        for (n, s) in sizes { await looks("first\(n)", s) { screen(app, .library(.meetings)) } }
     }
 
-    @Test func donePage() async {
+    @Test func donePage() async throws {
         let (app, store, _) = await stage()
-        try? await store.meetings.open("mtg_kitchen")
+        try await store.meetings.open("mtg_kitchen")
         for (n, s) in sizes {
             app.meetingTarget = nil
             await looks("notes\(n)", s) { screen(app, .meeting("mtg_kitchen")) }
@@ -113,7 +101,7 @@ struct MeetingSnapshots {
     @Test func strips() async {
         let (app, _, r) = await stage()
         let size = p == "macos" ? CGSize(width: 960, height: 300) : CGSize(width: 402, height: 420)
-        func shot(_ name: String) async { await looks("strip-\(name)", size) { screen(app, p == "macos" ? .inbox : .meetings) } }
+        func shot(_ name: String) async { await looks("strip-\(name)", size) { screen(app, p == "macos" ? .inbox : .library(.meetings)) } }
         if p == "macos" {
             r.call = DetectedCall(id: "c", app: "Slack", appId: "x")
             await shot("call")
@@ -183,7 +171,7 @@ struct MeetingSnapshots {
     @Test func deleted() async throws {
         let (app, store, _) = await stage()
         let id = "mtg_deleted"
-        _ = try? await store.meetings.open(id)
+        await #expect(throws: AcornError.self) { try await store.meetings.open(id) }
         await looks("page-deleted", sizes[p == "macos" ? 1 : 0].1) { screen(app, .meeting(id)) }
         await looks("page-gone", sizes[p == "macos" ? 1 : 0].1) { screen(app, .meeting("mtg_long_gone")) }
         let bot = store.bots[0]

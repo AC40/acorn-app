@@ -14,12 +14,13 @@ import (
 	"acorn/internal/store"
 )
 
-// The kinds of page buttons. A new kind is one more ActionRunner registered
-// here.
-func (a *App) addPageActions() {
-	a.Pages.AddAction("routine", routineAction{a.Store, a.Routines})
-	a.Pages.AddAction("message", messageAction{a.Store, a.Engine})
-	a.Pages.AddAction("task", taskAction{a.Store, a.Engine})
+// pageActions are the kinds of page buttons. A new kind is one more here.
+func (a *App) pageActions() map[string]pages.ActionRunner {
+	return map[string]pages.ActionRunner{
+		"routine": routineAction{a.Store, a.Routines},
+		"message": messageAction{a.Store, a.Engine},
+		"task":    taskAction{a.Store, a.Engine},
+	}
 }
 
 // routineAction starts one of the routines of the page's bot.
@@ -115,11 +116,11 @@ func (m messageAction) Status(ctx context.Context, id string) (string, string, e
 		return "", "", err
 	}
 	switch t.Status {
-	case "running":
+	case domain.TurnRunning:
 		return domain.ActionRunning, "", nil
-	case "completed":
+	case domain.TurnCompleted:
 		return domain.ActionDone, "", nil
-	case "cancelled":
+	case domain.TurnCancelled:
 		return domain.ActionFailed, "It was stopped.", nil
 	}
 	return domain.ActionFailed, "The bot had a problem. Its chat says what happened.", nil
@@ -171,5 +172,3 @@ func (a taskAction) Status(ctx context.Context, id string) (string, string, erro
 	}
 	return domain.ActionRunning, "", nil
 }
-
-var _ = []pages.ActionRunner{routineAction{}, messageAction{}, taskAction{}}

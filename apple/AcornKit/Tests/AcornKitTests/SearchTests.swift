@@ -20,8 +20,6 @@ struct SearchQueryTests {
         let q = SearchQuery(#"deplo "new server" cafe"#)
         let found = q.matches(in: text).map { String(text[$0]) }
         #expect(found == ["deployment", "NEW server", "Café"])
-        #expect(q.isMatched(by: text))
-        #expect(!SearchQuery("deplo zebra").isMatched(by: text))
         // A word matches only at its start.
         #expect(SearchQuery("ploy").matches(in: text).isEmpty)
     }
@@ -81,7 +79,7 @@ struct ReactionTests {
         it.kind = .toolCall
         #expect(!it.isMessage)
         it.kind = .userMessage
-        it.id = "local-x"
+        it.id = Item.localId("x")
         #expect(!it.isMessage)
     }
 
@@ -112,6 +110,36 @@ struct ReactionTests {
         let m = try #require(t2.items.first { $0.isMessage })
         await #expect(throws: (any Error).self) { try await t2.toggleReaction(itemId: m.id, emoji: "❤️") }
         #expect(t2.item(m.id)?.reactions == m.reactions)
+    }
+
+    /// "Not there" is what the server said; a lost connection says nothing.
+    @Test @MainActor func aLookForAnOldMessageTellsAFailureFromNothing() async throws {
+        let store = AcornStore(account: Fixtures.account, transport: OldPagesTransport(fails: true))
+        let thread = ThreadStore(threadId: "t", botId: "b", store: store)
+        await thread.loadInitial()
+        #expect(try await thread.loadUntil(seq: 100) == "i100")
+        await #expect(throws: AcornError.self) { try await thread.loadUntil(seq: 7) }
+        // A load that failed is over: the next one asks again.
+        for _ in 0..<2 { await #expect(throws: AcornError.self) { try await thread.loadOlder() } }
+        #expect(thread.hasMoreBefore)
+
+        let other = AcornStore(account: Fixtures.account, transport: OldPagesTransport(fails: false))
+        let short = ThreadStore(threadId: "t", botId: "b", store: other)
+        await short.loadInitial()
+        #expect(try await short.loadUntil(seq: 7) == nil)
+        withExtendedLifetime((store, other)) {}
+    }
+}
+
+/// Message 100, and before it nothing or an error.
+nonisolated private struct OldPagesTransport: HTTPTransport {
+    var fails: Bool
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = request.url!, older = url.query?.contains("before=") == true
+        let item = #"{"id":"i100","threadId":"t","seq":100,"kind":"assistant_message","author":{"type":"bot"},"createdAt":"2026-12-18T12:00:00Z","status":"done","text":"x"}"#
+        let json = older ? (fails ? #"{"error":{"code":"invalid_input","message":"No."}}"# : #"{"items":[],"hasMore":false}"#) : #"{"items":[\#(item)],"hasMore":true}"#
+        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: older && fails ? 400 : 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
     }
 }
 

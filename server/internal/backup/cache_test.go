@@ -3,6 +3,7 @@ package backup
 import "testing"
 
 func TestIsCache(t *testing.T) {
+	t.Parallel()
 	for rel, want := range map[string]bool{
 		"bots/ada/home/.cache":               true,
 		"bots/ada/home/.t3/runtime":          true,

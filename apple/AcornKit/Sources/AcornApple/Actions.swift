@@ -3,7 +3,7 @@ import Foundation
 
 /// The actions of PROTOCOL.md ("Apple data"): the kind each one needs and
 /// what the list on the device calls it.
-enum AppleAction: String, CaseIterable {
+enum AppleAction: String {
     case calendarList = "calendar_list", calendarEvents = "calendar_events", calendarEvent = "calendar_event"
     case calendarCreate = "calendar_event_create", calendarUpdate = "calendar_event_update", calendarDelete = "calendar_event_delete"
     case remindersList = "reminders_list", reminder, reminderCreate = "reminder_create", reminderUpdate = "reminder_update", reminderDelete = "reminder_delete"
@@ -160,8 +160,9 @@ struct AppleActions: Sendable {
             new.people = [Person(name: await source.name(of: address), address: address)]
             return try JSONValue(encoding: new)
         case .messageSend:
-            guard p.has("chat") || p.has("address"), !p.text("text").isEmpty else { throw AppleDataError(.invalid, "Recipient or text is missing.") }
-            try await need(sources.messages).send(p.text("text"), chat: p.text("chat"), address: Self.plainAddress(p.text("address")))
+            let text = p.text("text"), chat = p.text("chat"), address = Self.plainAddress(p.text("address"))
+            guard !text.isEmpty, !chat.isEmpty || !address.isEmpty else { throw AppleDataError(.invalid, "Recipient or text is missing.") }
+            try await need(sources.messages).send(text, to: chat.isEmpty ? .address(address) : .chat(chat))
             return .object([:])
 
         case .location: return try await JSONValue(encoding: need(sources.location).current())

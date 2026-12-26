@@ -2,40 +2,45 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"slices"
-	"strconv"
 	"time"
 
 	"acorn/internal/api"
+	"acorn/internal/doctor"
 	"acorn/internal/release"
+	"acorn/internal/selfupdate"
 )
 
 // cmdUpdate installs the newest release: a backup, the new program, a
 // restart. When the new one does not come up, the old program and the database
 // from before go back.
-func cmdUpdate(args []string) error {
+func cmdUpdate(args []string) (err error) {
 	fs := flag.NewFlagSet("update", flag.ExitOnError)
 	var c common
 	c.register(fs)
 	checkOnly := fs.Bool("check", false, "only say whether there is a new version")
 	force := fs.Bool("force", false, "install the release also when it is not newer")
+	name := fs.String("service", "", "the service that runs the server (default: the one of the installer)")
+	report := fs.String("report", "", "a file that says how far it is, for the app")
 	fs.Parse(args)
+	app := selfupdate.Reporter{Path: *report}
+	app.Begin(api.Version)
+	defer func() { app.End(err) }()
 
 	ctx := context.Background()
-	src := release.From(os.Getenv("ACORN_RELEASE_URL"))
-	latest, err := src.Latest(ctx)
+	if os.Getenv("ACORN_IN_IMAGE") != "" && !*checkOnly {
+		return fmt.Errorf("this Acorn runs in Docker, where the image is updated. Run this next to compose.yaml: docker compose pull && docker compose up -d")
+	}
+	found, err := release.From(os.Getenv("ACORN_RELEASE_URL"), os.Getenv("ACORN_RELEASE_KEY")).Latest(ctx)
 	if err != nil {
 		return err
 	}
+	latest := found.Version
 	if !release.Newer(latest, api.Version) && !*force {
 		fmt.Printf("Acorn %s is the newest version.\n", api.Version)
 		return nil
@@ -45,9 +50,7 @@ func cmdUpdate(args []string) error {
 		fmt.Println("Install it with: acorn update")
 		return nil
 	}
-	if os.Getenv("ACORN_IN_IMAGE") != "" {
-		return fmt.Errorf("this Acorn runs in Docker. Get the new image instead; see docs/SELF-HOSTING.md")
-	}
+	app.Found(latest)
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -56,15 +59,16 @@ func cmdUpdate(args []string) error {
 		return err
 	}
 
-	// Commands of their own: they go on as the owner of the data, and this one
-	// keeps the right to change the program.
-	var at place
-	if out, err := exec.Command(exe, append([]string{"where"}, dataFlag(fs)...)...).Output(); err != nil || json.Unmarshal(out, &at) != nil {
-		return fmt.Errorf("cannot find out where this server listens: %v", err)
+	if err := c.resolve(); err != nil {
+		return err
 	}
+	// A command of its own goes on as the owner of the data. This one keeps
+	// the right to change the program.
+	acorn := func(args ...string) *exec.Cmd { return exec.Command(exe, append(args, "--data", c.data)...) }
 
 	fmt.Println("Downloading…")
-	next, err := src.Download(ctx, exe, latest)
+	app.Step("Downloading Acorn " + latest)
+	next, err := found.Download(ctx, exe)
 	if os.IsPermission(err) {
 		return fmt.Errorf("this user may not change %s. Run: sudo acorn update", exe)
 	}
@@ -73,70 +77,94 @@ func cmdUpdate(args []string) error {
 	}
 	defer os.Remove(next)
 
-	b := exec.Command(exe, append([]string{"backup"}, dataFlag(fs)...)...)
+	app.Step("Making a backup")
+	b := acorn("backup")
 	b.Stdout, b.Stderr = os.Stdout, os.Stderr
 	if err := b.Run(); err != nil {
 		return fmt.Errorf("the backup failed, so nothing was changed: %w", err)
 	}
-
-	database := func(what string) error {
-		return run(append([]string{exe, "database", what}, dataFlag(fs)...))
+	s := findService(c.data)
+	if *name != "" {
+		s = namedService(*name)
 	}
-	before := exe + ".previous"
-	if err := copyFile(exe, before); err != nil {
-		return err
-	}
-	stop, start := serviceCommands()
-	if stop != nil {
-		fmt.Println("Restarting the server…")
-		err := stop()
-		if err == nil {
-			err = database("save")
+	if s.kind == noService {
+		if err := copyFile(exe, exe+".previous"); err != nil {
+			return err
 		}
-		if err != nil {
-			_ = start()
-			return fmt.Errorf("nothing was changed: %w", err)
+		if err := os.Rename(next, exe); err != nil {
+			return err
 		}
-	}
-	if err := os.Rename(next, exe); err != nil {
-		if stop != nil {
-			_ = start()
-		}
-		return err
-	}
-	if stop == nil {
 		fmt.Printf("  ✓ Acorn %s is installed. Restart the server to use it.\n", latest)
 		return nil
 	}
-	rerr := start()
-	if rerr == nil {
-		// A big change of the database takes a while on a slow machine.
-		if rerr = waitFor(at.Addr, latest, 3*time.Minute); rerr == nil {
-			_ = database("forget")
-			fmt.Printf("  ✓ Acorn %s is running.\n", latest)
-			return nil
-		}
+	fmt.Println("Restarting the server…")
+	app.Step("Restarting the server")
+	u := updater{exe: exe, stop: s.stop, start: s.start, app: &app,
+		database: func(what string) error { return run(acorn("database", what)) },
+		wait:     func(version string, max time.Duration) error { return waitFor(c.addr, version, max) }}
+	if err := u.install(next, api.Version, latest); err != nil {
+		return err
 	}
-	// Back: the program, and the database when the new version changed its form.
-	_ = stop()
-	if err := os.Rename(before, exe); err != nil {
-		return fmt.Errorf("the new version does not start (%v), and the old program could not go back: %w", rerr, err)
-	}
-	derr := database("back")
-	if err := errors.Join(derr, start()); err != nil {
-		return fmt.Errorf("the new version does not start (%v). %s is installed again, but: %w\n  Go back to the backup: acorn restore", rerr, api.Version, err)
-	}
-	if err := waitFor(at.Addr, api.Version, time.Minute); err != nil {
-		return fmt.Errorf("the new version does not start (%v). %s is installed again, but does not answer.\n  Go back to the backup: acorn restore", rerr, api.Version)
-	}
-	return fmt.Errorf("the new version does not start (%v). %s runs again as before", rerr, api.Version)
+	fmt.Printf("  ✓ Acorn %s is running.\n", latest)
+	return nil
 }
 
-func dataFlag(fs *flag.FlagSet) []string {
-	if given(fs, "data", "ACORN_DATA") {
-		return []string{"--data", fs.Lookup("data").Value.String()}
+// updater changes the program of an installed service.
+type updater struct {
+	exe         string // the program of the service
+	stop, start func() error
+	// database runs "acorn database": save, back or forget.
+	database func(what string) error
+	// wait returns when the server answers with this version.
+	wait func(version string, max time.Duration) error
+	app  *selfupdate.Reporter // hears when the old version goes back
+}
+
+// install puts the program next in the place of the one that runs. When the
+// new version does not come up, the old program goes back, and the database
+// when the new version changed its form.
+func (u updater) install(next, old, latest string) error {
+	before := u.exe + ".previous"
+	if err := copyFile(u.exe, before); err != nil {
+		return err
 	}
-	return nil
+	err := u.stop()
+	if err == nil {
+		err = u.database("save")
+	}
+	if err == nil {
+		if err = os.Rename(next, u.exe); err != nil {
+			err = errors.Join(err, u.database("forget")) // it holds all chats
+		}
+	}
+	if err != nil {
+		// A server that did not even stop answers all the same.
+		if serr := u.start(); serr != nil && u.wait(old, 10*time.Second) != nil {
+			return fmt.Errorf("the update was not installed: %w\n  The server did not start again: %w", err, serr)
+		}
+		return fmt.Errorf("nothing was changed: %w", err)
+	}
+	failure := u.start()
+	if failure == nil {
+		// A big change of the database takes a while on a slow machine.
+		failure = u.wait(latest, 3*time.Minute)
+	}
+	if failure == nil {
+		_ = u.database("forget") // a copy that stays does no harm
+		return nil
+	}
+	u.app.Step("Going back to Acorn " + old)
+	stopped := u.stop()
+	if err := os.Rename(before, u.exe); err != nil {
+		return fmt.Errorf("the new version does not start (%w), and the old program could not go back: %w", failure, err)
+	}
+	if err := errors.Join(stopped, u.database("back"), u.start()); err != nil {
+		return fmt.Errorf("the new version does not start (%w). %s is installed again, but: %w\n  Go back to the backup: acorn restore", failure, old, err)
+	}
+	if err := u.wait(old, time.Minute); err != nil {
+		return fmt.Errorf("the new version does not start (%w). %s is installed again, but %w.\n  Go back to the backup: acorn restore", failure, old, err)
+	}
+	return fmt.Errorf("the new version does not start (%w). %s runs again as before", failure, old)
 }
 
 // copyFile keeps the running program in place until the new one replaces it
@@ -150,88 +178,26 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, b, 0o755)
 }
 
-func run(cmd []string) error {
-	out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput()
+func run(cmd *exec.Cmd) error {
+	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, out)
+		return fmt.Errorf("%w: %s", err, out)
 	}
 	return nil
-}
-
-// restartCommand restarts the service the installer made, or is nil.
-func restartCommand() []string {
-	home, _ := os.UserHomeDir()
-	if runtime.GOOS == "darwin" {
-		if _, err := os.Stat(filepath.Join(home, "Library/LaunchAgents/app.acorn.server.plist")); err == nil {
-			return []string{"launchctl", "kickstart", "-k", "gui/" + strconv.Itoa(os.Getuid()) + "/app.acorn.server"}
-		}
-		return nil
-	}
-	if os.Geteuid() == 0 {
-		if _, err := os.Stat("/etc/systemd/system/acorn.service"); err == nil {
-			return []string{"systemctl", "restart", "acorn"}
-		}
-		return nil
-	}
-	if _, err := os.Stat(filepath.Join(home, ".config/systemd/user/acorn.service")); err == nil {
-		return []string{"systemctl", "--user", "restart", "acorn"}
-	}
-	return nil
-}
-
-// serviceCommands stop and start the service the installer made, or are nil.
-func serviceCommands() (stop, start func() error) {
-	cmd := restartCommand()
-	if cmd == nil {
-		return nil, nil
-	}
-	if runtime.GOOS != "darwin" {
-		with := func(verb string) func() error {
-			c := slices.Clone(cmd)
-			c[slices.Index(c, "restart")] = verb
-			return func() error { return run(c) }
-		}
-		return with("stop"), with("start")
-	}
-	home, _ := os.UserHomeDir()
-	domain := "gui/" + strconv.Itoa(os.Getuid())
-	stop = func() error {
-		err := run([]string{"launchctl", "bootout", domain + "/app.acorn.server"})
-		if run([]string{"launchctl", "print", domain + "/app.acorn.server"}) != nil {
-			return nil // it is gone, or was not there
-		}
-		return err
-	}
-	start = func() (err error) {
-		for range 10 { // launchd says no while the old one still ends
-			if err = run([]string{"launchctl", "bootstrap", domain, filepath.Join(home, "Library/LaunchAgents/app.acorn.server.plist")}); err == nil {
-				return nil
-			}
-			time.Sleep(time.Second)
-		}
-		return err
-	}
-	return stop, start
 }
 
 // waitFor waits until the server answers with the version.
 func waitFor(addr, version string, max time.Duration) error {
-	client := http.Client{Timeout: 2 * time.Second}
-	last := "it does not answer"
-	for end := time.Now().Add(max); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
-		resp, err := client.Get("http://127.0.0.1:" + port(addr) + "/api/info")
-		if err != nil {
-			continue
-		}
-		var info struct {
-			Version string `json:"version"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&info)
-		resp.Body.Close()
-		if info.Version == version {
+	for end := time.Now().Add(max); ; time.Sleep(500 * time.Millisecond) {
+		info, err := doctor.AskServer(addr)
+		if err == nil && info.Version == version {
 			return nil
 		}
-		last = "version " + info.Version + " answers"
+		if err == nil {
+			err = fmt.Errorf("version %s answers", info.Version)
+		}
+		if time.Now().After(end) {
+			return err
+		}
 	}
-	return fmt.Errorf("%s", last)
 }

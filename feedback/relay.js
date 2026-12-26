@@ -4,9 +4,11 @@
 // addresses. See README.md.
 
 const KINDS = { problem: "Problem", idea: "Idea", praise: "Praise" };
-const LIMITS = { body: 4_000_000, text: 5000, contact: 200, detail: 80, picture: 2_500_000 };
+const LIMITS = { body: 4_000_000, text: 5000, contact: 200, detail: 80, picture: 2_500_000, diagnostics: 100_000 };
 // What an app may say about itself. Anything else in "app" is left out.
 const DETAILS = { version: "Acorn", system: "System", device: "Device", server: "Server version" };
+// All that is stored of a report; docs/PRIVACY.md lists the same fields.
+export const FIELDS = ["kind", "text", "picture", "contact", "app", "diagnostics"];
 
 export default {
   async fetch(request, env) {
@@ -16,8 +18,8 @@ export default {
 
     // The address of the sender is the key of the counter and goes nowhere else.
     const from = request.headers.get("cf-connecting-ip") ?? "unknown";
-    const free = await Promise.all([env.PER_SENDER?.limit({ key: from }), env.ALL?.limit({ key: "all" })]);
-    if (free.some((f) => f && !f.success)) return fail(429, "That was a lot of feedback at once. Try again in a minute.");
+    const free = await Promise.all([env.PER_SENDER.limit({ key: from }), env.ALL.limit({ key: "all" })]);
+    if (free.some((f) => !f.success)) return fail(429, "That was a lot of feedback at once. Try again in a minute.");
 
     const raw = await request.text();
     if (raw.length > LIMITS.body) return fail(413, "The picture is too large.");
@@ -27,8 +29,9 @@ export default {
     const report = read(input);
     if (typeof report === "string") return fail(400, report);
     try {
-      const picture = report.picture ? await store(report.picture, env) : null;
-      await github(env, "POST", "issues", { title: title(report), body: body(report, picture), labels: [report.kind] });
+      const picture = report.picture ? await store("pictures", "jpg", report.picture, env) : null;
+      const diagnostics = report.diagnostics ? await store("diagnostics", "txt", base64(report.diagnostics), env) : null;
+      await github(env, "POST", "issues", { title: title(report), body: body(report, picture, diagnostics), labels: [report.kind] });
     } catch (error) {
       // Only GitHub's status, never what the user wrote.
       console.error(`GitHub: ${error.message}`);
@@ -56,7 +59,10 @@ export function read(input) {
     if (input.picture.length > LIMITS.picture) return "The picture is too large.";
     picture = input.picture;
   }
-  return { kind: input.kind, text, contact: line(input.contact, LIMITS.contact), app, picture };
+  // Plain text of the app and the server; a file of its own, so that nothing in it acts as Markdown.
+  const diagnostics = typeof input.diagnostics === "string" ? input.diagnostics.replace(/[^\P{Cc}\n]/gu, "").trim() : "";
+  if (diagnostics.length > LIMITS.diagnostics) return "The diagnostics are too long.";
+  return { kind: input.kind, text, contact: line(input.contact, LIMITS.contact), app, picture, diagnostics };
 }
 
 /** Text of a stranger: nobody is notified by it, nothing in it is hidden or loaded. */
@@ -67,17 +73,25 @@ export function title({ kind, text }) {
   return `${KINDS[kind]}: ${first.length > 80 ? first.slice(0, 79).trimEnd() + "…" : first}`;
 }
 
-export function body({ text, contact, app }, picture) {
+export function body({ text, contact, app }, picture, diagnostics) {
   const quote = plain(text).split("\n").map((l) => `> ${l}`).join("\n");
   const facts = [...app, ...(contact ? [["Answer to", contact]] : [])].map(([k, v]) => `- ${k}: ${plain(v)}`).join("\n");
-  return [quote, picture && `![Screenshot](${picture})`, facts].filter(Boolean).join("\n\n");
+  return [quote, picture && `![Screenshot](${picture}?raw=true)`, facts, diagnostics && `[Diagnostics](${diagnostics})`].filter(Boolean).join("\n\n");
 }
 
-/** Puts the picture into the repository (GitHub has no other way for a program). */
-async function store(picture, env) {
-  const path = `pictures/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID()}.jpg`;
-  await github(env, "PUT", `contents/${path}`, { message: "Picture of a feedback", content: picture });
-  return `https://github.com/${env.REPO}/blob/main/${path}?raw=true`;
+/** Puts a file into the repository (GitHub has no other way for a program). */
+async function store(folder, type, content, env) {
+  const path = `${folder}/${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID()}.${type}`;
+  await github(env, "PUT", `contents/${path}`, { message: "File of a feedback", content });
+  return `https://github.com/${env.REPO}/blob/main/${path}`;
+}
+
+/** UTF-8 as base64. In parts: a call takes only so many arguments. */
+function base64(text) {
+  const bytes = new TextEncoder().encode(text);
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s);
 }
 
 async function github(env, method, path, data) {

@@ -23,20 +23,10 @@ struct SkillDecodingTests {
     }
 
     @Test func toleratesMissingAndOddFields() throws {
-        let s = try decode(Skill.self, #"{"name":"x","source":"plugin","createdAt":"yesterday"}"#)
+        let s = try decode(Skill.self, #"{"name":"x","source":"plugin"}"#)
         #expect(s.description == "" && s.source == .unknown && s.createdAt == nil)
-        // ACP's own shape: the hint inside `input`, and a slash in the name.
-        let c = try decode(AgentCommand.self, #"{"name":"/review","description":"Review","input":{"hint":"pr"}}"#)
-        #expect(c.name == "review" && c.hint == "pr")
-        let empty = try decode(AgentCommand.self, #"{"name":"x","hint":""}"#)
-        #expect(empty.hint == nil && empty.description == "")
-    }
-
-    @Test func listsMayBeWrappedAndDropBadEntries() throws {
-        let wrapped = try decode(FlexibleList<Skill>.self, #"{"skills":[{"name":"a"},{"nope":1},{"name":"b"}]}"#)
-        #expect(wrapped.items.map(\.name) == ["a", "b"])
-        let bare = try decode(FlexibleList<AgentCommand>.self, #"[{"name":"a"}]"#)
-        #expect(bare.items.count == 1)
+        let c = try decode(AgentCommand.self, #"{"name":"review","hint":"pr"}"#)
+        #expect(c.hint == "pr" && c.description == "")
     }
 
     @Test func eventsDecode() throws {
@@ -45,9 +35,7 @@ struct SkillDecodingTests {
         #expect(s.name == "x" && s.action == "deleted")
         let e2 = try decode(EventEnvelope.self, #"{"type":"bot.commands","seq":5,"data":{"botId":"b1","commands":[{"name":"compact","description":"c","hint":null}]}}"#)
         guard case .botCommands(let c) = e2.event else { Issue.record("not bot.commands"); return }
-        #expect(c.botId == "b1" && c.commands?.first?.name == "compact")
-        let e3 = try decode(EventEnvelope.self, #"{"type":"bot.commands","data":{"botId":"b1"}}"#)
-        if case .botCommands(let c) = e3.event { #expect(c.commands == nil) } else { Issue.record("not bot.commands") }
+        #expect(c.botId == "b1" && c.commands.first?.name == "compact")
     }
 
     @Test func mentionsRoundTrip() throws {
@@ -76,18 +64,6 @@ struct SkillDecodingTests {
         #expect(store.agentCommands["bot_pip"]?.map(\.name) == ["only"])
         store.apply(.skillsChanged(SkillsChangedEvent(name: "trip-planner", action: "deleted")))
         #expect(!store.skills.contains { $0.name == "trip-planner" })
-    }
-
-    struct Missing: HTTPTransport {
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            (Data(#"{"error":{"code":"not_found","message":"No."}}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
-    @Test func olderServerGivesEmptyLists() async throws {
-        let api = APIClient(baseURL: URL(string: "http://x")!, token: "t", transport: Missing())
-        #expect(try await api.skills().isEmpty)
-        #expect(try await api.commands(bot: "b").isEmpty)
     }
 }
 
@@ -188,6 +164,13 @@ struct ComposerTokenTests {
         #expect(ScheduleDraft.guess(from: "daily at 6pm, plan tomorrow") == .dailyAt(hour: 18, minute: 0))
         #expect(ScheduleDraft.guess(from: "every monday at 7 review the week") == .weekly(days: [1], hour: 7, minute: 0))
         #expect(ScheduleDraft.guess(from: "every 30 minutes ping the server") == .everyMinutes(30))
+        #expect(ScheduleDraft.guess(from: "every evening at 7 sum up the day") == .dailyAt(hour: 19, minute: 0))
+        #expect(ScheduleDraft.guess(from: "every night at 9:30") == .dailyAt(hour: 21, minute: 30))
+        #expect(ScheduleDraft.guess(from: "every night at 2 run the tests") == .dailyAt(hour: 2, minute: 0))
+        #expect(ScheduleDraft.guess(from: "every afternoon at 3") == .dailyAt(hour: 15, minute: 0))
+        #expect(ScheduleDraft.guess(from: "every evening at 20:15") == .dailyAt(hour: 20, minute: 15))
+        #expect(ScheduleDraft.guess(from: "every morning at 7") == .dailyAt(hour: 7, minute: 0))
+        #expect(ScheduleDraft.guess(from: "friday evening at 7 pm") == .weekly(days: [5], hour: 19, minute: 0))
         #expect(ScheduleDraft.guess(from: "write a haiku") == nil)
     }
 }

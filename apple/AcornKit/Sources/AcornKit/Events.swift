@@ -2,12 +2,13 @@ import Foundation
 
 public struct HelloEvent: Codable, Hashable, Sendable {
     public var deviceId: String
-    public var serverTime: Date?
     @Lenient public var eventSeq: Int
     /// Changes when the server restarts.
     public var bootId: String?
     /// Changes when a backup was put back: the data went back in time.
     public var restoreId: String?
+    /// What this device may do; nil from an older server.
+    public var rights: DeviceRights?
 }
 
 public struct BotStatusEvent: Codable, Hashable, Sendable {
@@ -52,27 +53,15 @@ public struct SkillsChangedEvent: Codable, Hashable, Sendable {
 }
 
 /// `bot.commands`: the bot's agent changed its slash commands. `commands` is
-/// the whole new list; nil when the server sent only the bot id (then reload).
+/// the whole new list.
 public struct BotCommandsEvent: Codable, Hashable, Sendable {
     public var botId: String
-    public var commands: [AgentCommand]?
+    @Lenient public var commands: [AgentCommand]
 
-    public init(botId: String, commands: [AgentCommand]?) {
+    public init(botId: String, commands: [AgentCommand]) {
         self.botId = botId
         self.commands = commands
     }
-
-    enum CodingKeys: String, CodingKey { case botId, commands }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        botId = try c.decode(String.self, forKey: .botId)
-        commands = try? c.decodeIfPresent(LossyArray<AgentCommand>.self, forKey: .commands)?.items
-    }
-}
-
-public struct ResyncEvent: Codable, Hashable, Sendable {
-    public var eventSeq: Int?
-    public init(eventSeq: Int? = nil) { self.eventSeq = eventSeq }
 }
 
 /// `computer.request`: the server asks this device to act on its computer.
@@ -82,14 +71,17 @@ public struct ComputerRequest: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var botName: String
     public var action: String
     @Lenient public var params: [String: JSONValue]
+    /// Where the bot works on this: its chat, a group, a side chat or a task. Nil from an older server.
+    public var threadId: String?
     public var id: String { requestId }
 
-    public init(requestId: String, botId: String, botName: String, action: String, params: [String: JSONValue]) {
+    public init(requestId: String, botId: String, botName: String, action: String, params: [String: JSONValue], threadId: String? = nil) {
         self.requestId = requestId
         self.botId = botId
         self.botName = botName
         self.action = action
         self.params = params
+        self.threadId = threadId
     }
 }
 
@@ -146,13 +138,14 @@ public enum ServerEvent: Hashable, Sendable {
     case computerCancel(requestId: String)
     case appleUpdated(AppleOverview)
     case mailUpdated(MailOverview)
+    case calendarsUpdated(CalendarOverview)
     case chiefUpdated(botId: String)
-    /// A backup was made, deleted, or its progress changed: read again.
     case features(FeatureStates)
+    /// A backup was made, deleted, or its progress changed: read again.
     case backupsChanged
     case serverDisk(ServerDisk)
-    case resync(ResyncEvent)
-    case pong
+    /// The server cannot replay what was missed: read everything again.
+    case resync
     case unknown(type: String)
 }
 
@@ -210,7 +203,7 @@ public struct EventEnvelope: Decodable, Sendable {
         case "connection.updated": event = .connectionUpdated(try d(Connection.self))
         case "channel.updated": event = .channelUpdated(try d(Channel.self))
         case "channel.deleted": event = .channelDeleted(id: try d(IDPayload.self).id)
-        case "skills.changed": event = .skillsChanged((try? d(SkillsChangedEvent.self)) ?? SkillsChangedEvent())
+        case "skills.changed": event = .skillsChanged(try d(SkillsChangedEvent.self))
         case "bot.commands": event = .botCommands(try d(BotCommandsEvent.self))
         case "bot.context": event = .botContext(try d(BotContextEvent.self))
         case "side.updated": event = .sideUpdated(try d(SideEvent.self))
@@ -228,14 +221,14 @@ public struct EventEnvelope: Decodable, Sendable {
         case "computer.cancel": event = .computerCancel(requestId: try d(RequestIDPayload.self).requestId)
         case "apple.updated": event = .appleUpdated(try d(AppleOverview.self))
         case "mail.updated": event = .mailUpdated(try d(MailOverview.self))
+        case "calendars.updated": event = .calendarsUpdated(try d(CalendarOverview.self))
         case "chief.updated":
             struct Body: Decodable { var botId: String }
             event = .chiefUpdated(botId: try d(Body.self).botId)
         case "features.updated": event = .features(try d(FeatureStates.self))
         case "backups.changed": event = .backupsChanged
         case "server.disk": event = .serverDisk(try d(ServerDisk.self))
-        case "resync": event = .resync((try? d(ResyncEvent.self)) ?? ResyncEvent())
-        case "pong": event = .pong
+        case "resync": event = .resync
         default: event = .unknown(type: type)
         }
     }
@@ -243,16 +236,13 @@ public struct EventEnvelope: Decodable, Sendable {
 
 /// A client → server WebSocket message.
 public enum ClientMessage: Sendable {
-    case ping
     case computerResponse(ComputerResponse)
     case computerStatus(ComputerCapabilities)
     case appleStatus(AppleReport)
 
     public func encoded() throws -> Data {
         struct Envelope<D: Encodable>: Encodable { var type: String; var data: D }
-        struct Empty: Encodable {}
         switch self {
-        case .ping: return try AcornJSON.encoder.encode(Envelope(type: "ping", data: Empty()))
         case .computerResponse(let r): return try AcornJSON.encoder.encode(Envelope(type: "computer.response", data: r))
         case .computerStatus(let c): return try AcornJSON.encoder.encode(Envelope(type: "computer.status", data: c))
         case .appleStatus(let r): return try AcornJSON.encoder.encode(Envelope(type: "apple.status", data: r))

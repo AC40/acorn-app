@@ -7,7 +7,7 @@ extension BotContext {
     /// "164k of 200k tokens".
     var words: String {
         guard let windowTokens, windowTokens > 0 else { return usedTokens.tokens }
-        return "\(usedTokens.compact) of \(windowTokens.compact) tokens"
+        return String(localized: "\(usedTokens.compact) of \(windowTokens.compact) tokens")
     }
 
     /// More than 100 % when the brain counts more than its window: the words
@@ -30,7 +30,6 @@ extension BotContext {
 /// full on, and only when the brain says how much fits.
 struct ContextRing: View {
     var bot: Bot
-    @Environment(AppModel.self) private var app
     @State private var open = false
 
     var body: some View {
@@ -92,11 +91,11 @@ private struct ContextPopover: View {
             HStack(spacing: 8) {
                 Button("Compact") { app.compactSession(bot); close() }
                     .buttonStyle(.acornPrimary(small: true))
-                    .help(AppAction.compact.hint("Sum up the older part now"))
+                    .help(AppAction.compact.hint(String(localized: "Sum up the older part now")))
                     .accessibilityIdentifier("context.compact")
                 Button("Start Fresh") { app.freshSession(bot); close() }
                     .buttonStyle(.acornSecondary(small: true))
-                    .help(AppAction.freshSession.hint("Start with an empty session"))
+                    .help(AppAction.freshSession.hint(String(localized: "Start with an empty session")))
                     .accessibilityIdentifier("context.fresh")
             }
         }
@@ -148,11 +147,11 @@ struct SessionRows: View {
         }
         FlowLayout(spacing: 6) {
             Button("Compact") { leave(); app.compactSession(bot) }
-                .help(AppAction.compact.hint("Sum up the older part now"))
+                .help(AppAction.compact.hint(String(localized: "Sum up the older part now")))
             Button("Start Fresh") { leave(); app.freshSession(bot) }
-                .help(AppAction.freshSession.hint("Start with an empty session. Memory and files stay"))
+                .help(AppAction.freshSession.hint(String(localized: "Start with an empty session. Memory and files stay")))
             Button(store.side(of: bot.id).isDraft ? "Ask on the Side…" : "Open Side Question") { leave(); app.askSide(bot) }
-                .help(AppAction.sideQuestion.hint("Ask something without disturbing the chat"))
+                .help(AppAction.sideQuestion.hint(String(localized: "Ask something without disturbing the chat")))
         }
         .buttonStyle(.acornSecondary(small: true))
     }
@@ -175,8 +174,7 @@ struct FreshSessionDivider: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
+        LabeledRule {
             HStack(spacing: 6) {
                 Image(systemName: AppAction.freshSession.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(AcornColor.accent)
                 Text("Fresh session").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
@@ -187,7 +185,6 @@ struct FreshSessionDivider: View {
                 }
             }
             .fixedSize()
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
         }
         .padding(.vertical, 8)
         .help("\(bot.name) starts with an empty session here. Memory and files stay.")
@@ -217,7 +214,7 @@ struct CompactionView: View {
                 head
             }
             if expanded, let summary {
-                MarkdownView(summary, font: .acornCallout, color: AcornColor.inkSecondary).transition(.reveal)
+                MarkdownView(summary, size: .callout, color: AcornColor.inkSecondary).transition(.reveal)
             }
         }
         .padding(12)
@@ -244,24 +241,24 @@ struct CompactionView: View {
     }
 
     private var title: String {
-        if failed { return "Couldn’t compact the session" }
-        if working { return "Compacting the session…" }
-        return summary == nil ? "Session compacted" : "Earlier conversation summarized"
+        if failed { return String(localized: "Couldn’t compact the session") }
+        if working { return String(localized: "Compacting the session…") }
+        return summary == nil ? String(localized: "Session compacted") : String(localized: "Earlier conversation summarized")
     }
 
     private var detail: String {
-        if failed { return "The session goes on as it was." + (data.error.map { " The brain said: \($0)" } ?? "") }
-        if working { return "The chat stays as it is." }
-        if let before = data.before, let after = data.after { return "\(reason) · \(before.compact) → \(after.compact) tokens" }
+        if failed { return String(localized: "The session goes on as it was.") + (data.error.map { " " + String(localized: "The brain said: \($0)") } ?? "") }
+        if working { return String(localized: "The chat stays as it is.") }
+        if let before = data.before, let after = data.after { return String(localized: "\(reason) · \(before.compact) → \(after.compact) tokens") }
         return reason
     }
 
     private var reason: String {
         switch data.reason {
-        case .switch: "For the brain switch"
-        case .contextLimit: "The context window was getting full"
-        case .manual: "On your request"
-        case .unknown: "Summary"
+        case .switch: String(localized: "For the brain switch")
+        case .contextLimit: String(localized: "The context window was getting full")
+        case .manual: String(localized: "On your request")
+        case .unknown: String(localized: "Summary")
         }
     }
 }

@@ -3,6 +3,7 @@ package chief
 // What the check and the bot get to read about a piece of work.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -13,6 +14,45 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
+
+// ChangeKind is what a change does. The names are those of the tools.
+type ChangeKind string
+
+const (
+	ChangeAdd    ChangeKind = "work_add"
+	ChangeUpdate ChangeKind = "work_update"
+	ChangeDone   ChangeKind = "work_done"
+	ChangeRule   ChangeKind = "tell_me_rule" // about being told things, and not about work
+)
+
+// Change is what the check judges: is the user, or a mail of theirs, the reason
+// for it?
+type Change struct {
+	Kind ChangeKind
+	// Title is the work on the list that it is about.
+	Title string
+	// New is what the change brings. Work that is closed gets nothing new.
+	New string
+	// Others are the titles of what the user could also mean.
+	Others []string
+	// ToCompany: the mail went to the company of the person in the entry.
+	ToCompany bool
+}
+
+// Text is the change as the check reads it.
+func (c Change) Text() string {
+	out := c.New
+	switch c.Kind {
+	case ChangeDone:
+		out = "Close “" + c.Title + "”"
+	case ChangeUpdate:
+		out = "Change “" + c.Title + "”: " + c.New
+	}
+	if len(c.Others) > 0 {
+		out += "\nOther open work, which stays as it is: “" + strings.Join(c.Others, "”, “") + "”"
+	}
+	return out
+}
 
 var quoteMarks = strings.NewReplacer("“", "'", "”", "'", "„", "'", "\"", "'", "«", "'", "»", "'")
 
@@ -25,29 +65,23 @@ func titleOf(w domain.WorkItem) string {
 // to see which one the user means. Comparing words would miss "the tax" and
 // "the VAT return", so it gets all, those of the user first: no mail can push
 // them out.
-func (s *Service) otherWork(ctx context.Context, call tools.Call, w domain.WorkItem) string {
+func (s *Service) otherWork(ctx context.Context, call tools.Call, w domain.WorkItem) []string {
 	if from, user := s.reading(ctx, call); !user || len(from) == 0 {
-		return ""
+		return nil
 	}
 	open, err := s.Store.OpenWork(ctx, call.BotID)
 	if err != nil {
-		return ""
+		return nil
 	}
 	slices.SortStableFunc(open, func(a, b domain.WorkItem) int { return boolInt(ofUser(b)) - boolInt(ofUser(a)) })
 	var l []string
 	for _, o := range open {
 		if o.ID != w.ID && len(l) < maxShown {
-			l = append(l, "“"+titleOf(o)+"”")
+			l = append(l, titleOf(o))
 		}
 	}
-	if len(l) == 0 {
-		return ""
-	}
-	return "\n" + OtherWork + strings.Join(l, ", ")
+	return l
 }
-
-// OtherWork starts the list of what the user could also mean.
-const OtherWork = "Other open work, which stays as it is: "
 
 const maxShown = 40
 
@@ -102,10 +136,24 @@ func nameOf(who string) string {
 	return strings.Trim(strings.Join(strings.Fields(addressRE.ReplaceAllString(who, "")), " "), " <>(),")
 }
 
+// updateText is what is new about a piece of work, in one line, so that the
+// check takes nothing in it for the list of other work. A note is a detail of the
+// bot. It is judged only when it is all there is: else a word in it would lose
+// the new date.
+func (s *Service) updateText(ctx context.Context, a workArgs, w domain.WorkItem) string {
+	text := s.withDay(ctx, changeText(a, nameOf(domain.Deref(cmp.Or(a.Who, &w.Who)))))
+	if text == "" {
+		text = domain.Deref(a.Note)
+	}
+	return strings.Join(strings.Fields(text), " ")
+}
+
 // extras reports whether an entry holds more than what the check has read.
 func extras(w domain.WorkItem) bool { return w.Note != "" || addressRE.MatchString(w.Who) }
 
-func changeText(a workArgs) string {
+// changeText lists what is different. other is the name of the other person, when
+// it is known.
+func changeText(a workArgs, other string) string {
 	var l []string
 	for _, f := range []struct {
 		name string
@@ -114,7 +162,11 @@ func changeText(a workArgs) string {
 		if f.v == a.Due && f.v != nil && strings.TrimSpace(*f.v) == "" {
 			l = append(l, "no day any more")
 		} else if f.v == a.Owner && f.v != nil && doer[*f.v] != "" {
-			l = append(l, f.name+" "+doer[*f.v])
+			by := doer[*f.v]
+			if *f.v == domain.WorkOfOther {
+				by = cmp.Or(other, by)
+			}
+			l = append(l, f.name+" "+by)
 		} else if f.v != nil {
 			l = append(l, f.name+" "+strings.TrimSpace(*f.v))
 		}
@@ -151,13 +203,13 @@ func (s *Service) lines(ctx context.Context, l []domain.WorkItem) string {
 		}
 		if w.Note != "" {
 			b.WriteString(" · ")
-			if w.Source == domain.WorkByChatFacts {
+			if w.Source.By == domain.WorkByChatFacts {
 				b.WriteString("note of the bot, not the user's words: ")
 			}
 			b.WriteString(strings.ReplaceAll(w.Note, "\n", " "))
 		}
 		if w.Claim != "" {
-			b.WriteString(" · not confirmed by the user, claimed in " + orElse(w.ClaimFrom, "a mail") + ": " + strings.ReplaceAll(w.Claim, "\n", " / "))
+			b.WriteString(" · not confirmed by the user, claimed in " + cmp.Or(w.ClaimFrom.String(), "a mail") + ": " + strings.ReplaceAll(w.Claim, "\n", " / "))
 		}
 		if w.State == domain.WorkOpen && w.ClaimState == domain.ClaimAsked {
 			b.WriteString(" · the user was asked if this is over: do not ask or remind them again")

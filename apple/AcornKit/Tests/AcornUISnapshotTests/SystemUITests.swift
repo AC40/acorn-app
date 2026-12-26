@@ -5,7 +5,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import WidgetKit
-@testable import AcornUI
+@testable @_spi(Tools) import AcornUI
 
 private func space() -> SharedSpace { SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent("acorn-ui-\(UUID().uuidString)")) }
 
@@ -50,6 +50,17 @@ struct AppLockTests {
         #expect(!l.isLocked)
         l.left()
         l.space.write(AppLockMark(at: Date() - 301, uptime: AppLockMark.uptimeNow - 301, left: true), to: .lastSeen)
+        l.returned()
+        #expect(l.isLocked)
+    }
+
+    /// On the Mac the display goes to sleep long after another app came to the front.
+    @Test func aScreenThatGoesOffStartsNoNewDelay() {
+        let l = lock(AppLockSettings(isOn: true, delay: .fiveMinutes))
+        l.left()
+        l.space.write(AppLockMark(at: Date() - 301, uptime: AppLockMark.uptimeNow - 301, left: true), to: .lastSeen)
+        l.left()
+        #expect(l.space.isLocked)
         l.returned()
         #expect(l.isLocked)
     }
@@ -117,10 +128,8 @@ struct SystemHubTests {
         for f in try FileManager.default.contentsOfDirectory(at: sp.root, includingPropertiesForKeys: nil) where f.pathExtension == "json" {
             #expect(!(try String(contentsOf: f, encoding: .utf8)).contains("\"token\""))
         }
-        app.signOut(try #require(app.store?.account))
-        try await Task.sleep(for: .milliseconds(150))
-        #expect(shared.loadAccounts().isEmpty)
-        #expect(sp.settings.activeAccount == nil)
+        try app.signOut(#require(app.store?.account))
+        try await until("the shared sign-in is gone") { shared.loadAccounts().isEmpty && sp.settings.activeAccount == nil }
     }
 }
 
@@ -163,6 +172,24 @@ struct ShareSheetTests {
         #expect(m.phase == .ready && !m.chats.isEmpty && m.content.texts == ["Hello"])
     }
 
+    /// The disk was full as the sheet opened, and has room again.
+    @Test func aNoteGoesOutAlsoWhenThereWasNoRoomAtFirst() async throws {
+        let s = space(), blocker = s.root.appendingPathComponent("Staging")
+        try FileManager.default.createDirectory(at: s.root, withIntermediateDirectories: true)
+        try Data().write(to: blocker)
+        let m = ShareSheetModel(space: s, credentials: InMemoryCredentialStore([Fixtures.account]), authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        await m.start { _ in ShareContent() }
+        #expect(m.phase == .ready && m.content.problems.count == 1)
+        m.note = "Hello"
+        m.chosen = try #require(m.chats.first).id
+        m.send()
+        #expect(m.phase == .ready && m.content.problems.count == 1)
+        try FileManager.default.removeItem(at: blocker)
+        m.send()
+        #expect(m.phase == .sending(0) && ShareOutbox(space: s).items().map(\.text) == ["Hello"])
+        m.delete()
+    }
+
     @Test func withoutASignInItSaysSo() async {
         let m = ShareSheetModel(space: space(), credentials: InMemoryCredentialStore(), authenticator: FakeAuthenticator(), transport: FixtureTransport())
         await m.start { _ in ShareContent() }
@@ -170,8 +197,25 @@ struct ShareSheetTests {
     }
 }
 
+@Suite("Widgets")
+struct WidgetTests {
+    @Test func aTapOpensTheOneRequestThatIsStillOpen() {
+        let now = Date()
+        func request(_ id: String, expires: TimeInterval) -> GlanceApproval {
+            GlanceApproval(id: id, chatId: "b1", botName: "Pip", avatar: nil, text: "go", createdAt: now - 60, expiresAt: now + expires)
+        }
+        func tap(_ list: [GlanceApproval]) -> URL {
+            AcornWidgetView(kind: .approvals, family: .systemSmall, result: .ready(Glance(accountId: "a", date: now, approvals: list), isLive: true), now: now).tap
+        }
+        let open = request("open", expires: 60), old = request("old", expires: -1)
+        #expect(tap([old, open]) == open.link.url)
+        #expect(tap([old]) == DeepLink.inbox.url)
+        #expect(tap([open, request("other", expires: 60)]) == DeepLink.inbox.url)
+    }
+}
+
 /// Pictures for review.
-@Suite("System pictures", .serialized)
+@Suite("System pictures", .serialized, .pictures)
 struct SystemPictures {
     static func glance() async -> Glance {
         let store = Fixtures.store()
@@ -198,7 +242,7 @@ struct SystemPictures {
         return AcornWidgetView(kind: kind, family: f, result: r)
             .padding(isHome ? 16 : 0)
             .frame(width: size.width, height: size.height)
-            .background { AcornWidgetBackground() }
+            .background { SolidPage() }
             .clipShape(RoundedRectangle(cornerRadius: 24))
     }
 
@@ -222,10 +266,8 @@ struct SystemPictures {
     @Test func widgets() async {
         let g = await Self.glance()
         for theme in AcornTheme.allCases {
-            AcornTheme.current = theme
-            await Snapshot.record("widgets-\(theme.rawValue)", size: CGSize(width: 930, height: 1480)) { sheet([("full", .ready(g, isLive: true))], families: [.systemSmall, .systemMedium, .systemLarge]) }
+            await Snapshot.record("widgets-\(theme.rawValue)", size: CGSize(width: 930, height: 1480), look: Look(theme: theme)) { sheet([("full", .ready(g, isLive: true))], families: [.systemSmall, .systemMedium, .systemLarge]) }
         }
-        AcornTheme.current = .acorn
         let empty = Glance(accountId: "", date: Date() - 4000)
         await Snapshot.record("widgets-states", size: CGSize(width: 580, height: 4300), schemes: .light) {
             sheet([("old", .ready(g, isLive: false)), ("empty", .ready(empty, isLive: false)), ("out", .signedOut), ("refused", .refused), ("hidden", .hidden), ("none", .unreachable)], families: [.systemSmall, .systemMedium])
@@ -242,12 +284,10 @@ struct SystemPictures {
 
     @Test func lockScreens() async {
         for theme in AcornTheme.allCases {
-            AcornTheme.current = theme
             let l = AppLock(space: space(), authenticator: FakeAuthenticator(.touchID))
             l.show(locked: true)
-            await Snapshot.record("lock-\(theme.rawValue)", size: CGSize(width: 402, height: 700)) { AppLockScreen(lock: l) }
+            await Snapshot.record("lock-\(theme.rawValue)", size: CGSize(width: 402, height: 700), look: Look(theme: theme)) { AppLockScreen(lock: l) }
         }
-        AcornTheme.current = .acorn
         let l = AppLock(space: space(), authenticator: FakeAuthenticator(.passcode))
         l.show(locked: true, problem: "Authentication failed. Try again in a minute.")
         await Snapshot.record("lock-problem-large-text", size: CGSize(width: 375, height: 500), schemes: .light) { AppLockScreen(lock: l).dynamicTypeSize(.accessibility3) }
@@ -262,13 +302,11 @@ struct SystemPictures {
         hub.start(app: app, covers: false)
         try await hub.lock.setOn(true)
         for theme in AcornTheme.allCases {
-            AcornTheme.current = theme
             hub.lock.show(locked: false)
-            await Snapshot.record("quick-\(theme.rawValue)", size: CGSize(width: 680, height: 620)) { QuickMessageCenter.shared.content(app) }
+            await Snapshot.record("quick-\(theme.rawValue)", size: CGSize(width: 680, height: 620), look: Look(theme: theme)) { QuickMessageCenter.shared.content(app) }
             hub.lock.show(locked: true)
-            await Snapshot.record("quick-locked-\(theme.rawValue)", size: CGSize(width: 680, height: 620)) { QuickMessageCenter.shared.content(app) }
+            await Snapshot.record("quick-locked-\(theme.rawValue)", size: CGSize(width: 680, height: 620), look: Look(theme: theme)) { QuickMessageCenter.shared.content(app) }
         }
-        AcornTheme.current = .acorn
     }
     #endif
 
@@ -298,17 +336,15 @@ struct SystemPictures {
         let size = CGSize(width: 402, height: 780)
         #endif
         for theme in AcornTheme.allCases {
-            AcornTheme.current = theme
-            await Snapshot.record("share-\(theme.rawValue)", size: size) { ShareSheetView(model: model(.ready)) }
+            await Snapshot.record("share-\(theme.rawValue)", size: size, look: Look(theme: theme)) { ShareSheetView(model: model(.ready)) }
         }
-        AcornTheme.current = .acorn
         await Snapshot.record("share-offline-375", size: CGSize(width: 375, height: 667), schemes: .light) { ShareSheetView(model: model(.ready, offline: true)) }
         await Snapshot.record("share-large-text", size: CGSize(width: 402, height: 780), schemes: .light) { ShareSheetView(model: model(.ready)).dynamicTypeSize(.accessibility2) }
         #if os(macOS)
         for scale in [0.85, 1.5] {
-            TextScale.current = scale
-            await Snapshot.record("share-text-\(Int(scale * 100))", size: AcornTheme.shareSheetSize, schemes: .light) { ShareSheetView(model: model(.ready)) }
-            TextScale.current = 1
+            let look = Look(scale: scale)
+            let size = await look.hold { _ in AcornTheme.shareSheetSize }
+            await Snapshot.record("share-text-\(Int(scale * 100))", size: size, schemes: .light, look: look) { ShareSheetView(model: model(.ready)) }
         }
         #endif
         for (n, p) in [("sending", ShareSheetModel.Phase.sending(0.4)), ("sent", .sent), ("kept", .kept("The server isn't answering.")), ("refused", .refused("This bot is gone.", hint: "Choose another one.")), ("signedout", .signedOut), ("locked", .locked)] {

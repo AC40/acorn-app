@@ -110,6 +110,11 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
         self.payload = ItemPayload(kind: kind, data: data)
     }
 
+    /// Only on this device: the message shows before the server has it.
+    public var isLocal: Bool { id.hasPrefix(Self.localPrefix) }
+    static func localId(_ clientId: String) -> String { localPrefix + clientId }
+    private static let localPrefix = "local-"
+
     enum CodingKeys: String, CodingKey { case id, threadId, seq, turnId, kind, author, createdAt, updatedAt, status, text, data, reactions }
 
     public init(from decoder: any Decoder) throws {
@@ -119,13 +124,13 @@ public struct Item: Codable, Hashable, Identifiable, Sendable {
         seq = try c.decode(Int.self, forKey: .seq)
         turnId = try c.decodeIfPresent(String.self, forKey: .turnId)
         kind = try c.decode(ItemKind.self, forKey: .kind)
-        author = (try? c.decode(Author.self, forKey: .author)) ?? Author(type: .system)
+        author = try c.decode(Lenient<Author?>.self, forKey: .author).wrappedValue ?? Author(type: .system)
         createdAt = try c.decode(Date.self, forKey: .createdAt)
-        updatedAt = (try? c.decode(Date.self, forKey: .updatedAt)) ?? createdAt
-        status = (try? c.decode(ItemStatus.self, forKey: .status)) ?? .done
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        status = try c.decodeIfPresent(ItemStatus.self, forKey: .status) ?? .done
         text = try c.decodeIfPresent(String.self, forKey: .text)
         data = try c.decodeIfPresent(JSONValue.self, forKey: .data)
-        reactions = (try? c.decodeIfPresent([Reaction].self, forKey: .reactions)) ?? []
+        reactions = try c.decode(Lenient<[Reaction]>.self, forKey: .reactions).wrappedValue
         payload = ItemPayload(kind: kind, data: data)
     }
 
@@ -176,7 +181,12 @@ public enum ItemPayload: Hashable, Sendable {
 
     public init(kind: ItemKind, data: JSONValue?) {
         let d = data ?? .object([:])
-        func dec<T: Decodable>(_ t: T.Type) -> T? { try? d.decode(T.self) }
+        func dec<T: Decodable>(_ t: T.Type) -> T? {
+            do { return try d.decode(T.self) } catch {
+                UnreadParts.note(error, reading: T.self)
+                return nil
+            }
+        }
         switch kind {
         case .userMessage: self = .userMessage(dec(UserMessageData.self) ?? UserMessageData())
         case .assistantMessage: self = .assistantMessage
@@ -216,12 +226,14 @@ public struct UserMessageData: Codable, Hashable, Sendable {
     public var replyTo: ReplyRef?
     /// Passages it quotes, each with a comment.
     @Lenient public var quotes: [MessageQuote]
-    /// Set when the message came in through a channel (Telegram, email).
+    /// Set when the message came in through a channel (Telegram, Slack, email).
     public var source: MessageSource?
     /// The user gave it to a running turn (it started no turn of its own).
     @Lenient public var steered: Bool
     /// When the user last changed it while it waited.
     public var editedAt: Date?
+    /// The side chat it was asked in, before it moved to the bot's chat.
+    public var side: String?
     /// Only on this device: how far a message that is not sent yet has come.
     public var local: LocalSend?
     public init(attachments: [AttachmentRef] = [], voice: Bool = false, mentions: [Mention] = [], clientId: String? = nil,
@@ -272,7 +284,6 @@ public struct FileDiff: Codable, Hashable, Sendable {
 }
 
 public struct ToolCallData: Codable, Hashable, Sendable {
-    @Lenient public var toolCallId: String
     @Lenient public var title: String
     public var kind: ToolKind
     public var status: ToolCallStatus
@@ -351,7 +362,6 @@ public struct BotMessageData: Codable, Hashable, Sendable {
     public var toBotId: String
     public var direction: MessageDirection
     @Lenient public var expectsReply: Bool
-    public var replyToItemId: String?
 }
 
 public struct RoutineRunData: Codable, Hashable, Sendable {
@@ -425,20 +435,12 @@ public struct ErrorData: Codable, Hashable, Sendable {
     public var code: String?
     public var hint: String?
     /// What can be done about it; nil from an older server and on other errors.
-    public var recovery: Recovery?
+    @Lenient public var recovery: Recovery?
 
     public init(code: String? = nil, hint: String? = nil, recovery: Recovery? = nil) {
         self.code = code
         self.hint = hint
         self.recovery = recovery
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        code = try c.decodeIfPresent(String.self, forKey: .code)
-        hint = try c.decodeIfPresent(String.self, forKey: .hint)
-        // An error is always shown, also when this part cannot be read.
-        recovery = try? c.decodeIfPresent(Recovery.self, forKey: .recovery)
     }
 }
 

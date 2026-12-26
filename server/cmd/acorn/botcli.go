@@ -58,7 +58,7 @@ func cmdMCPBridge(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return mcpx.RunBridgeWith(ctx, *url, token, os.Stdin, os.Stdout, mcpx.BridgeOptions{Header: h, Stderr: os.Stderr})
+	return mcpx.RunBridge(ctx, *url, token, h, os.Stdin, os.Stdout, os.Stderr)
 }
 
 func botEnv() (url, token string, err error) {
@@ -80,7 +80,7 @@ func cmdSecret(args []string) error {
 		if err != nil {
 			return err
 		}
-		list, err := secretrun.ListSecrets(context.Background(), url, token)
+		list, err := (&secretrun.Client{ServerURL: url, Token: token}).List(context.Background())
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ func cmdSecret(args []string) error {
 		if err != nil {
 			return err
 		}
-		code, err := secretrun.RunWithSecrets(context.Background(), url, token, m, argv)
+		code, err := secretrun.Run(context.Background(), secretrun.Options{ServerURL: url, BotToken: token, Env: m, Argv: argv})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "acorn secret run: "+err.Error())
 			if code == 0 {
@@ -127,15 +127,15 @@ func cmdSecret(args []string) error {
 // Codex runs it before each of its own tools (see agents.codexHooks). It asks
 // the server and waits for the answer. Exit code 2 stops the tool, with the
 // reason on stderr; everything that goes wrong stops it too.
-func cmdHook(args []string) int {
+func cmdHook(args []string, stdin io.Reader, stderr io.Writer) int {
 	stop := func(format string, a ...any) int {
-		fmt.Fprintf(os.Stderr, format+"\n", a...)
+		fmt.Fprintf(stderr, format+"\n", a...)
 		return 2
 	}
 	if len(args) != 1 || args[0] != "codex" {
 		return stop("usage: acorn hook codex")
 	}
-	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 16<<20))
+	raw, err := io.ReadAll(io.LimitReader(stdin, 16<<20))
 	if err != nil {
 		return stop("Acorn could not read the call: %v", err)
 	}
@@ -155,7 +155,7 @@ func cmdHook(args []string) int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	c := &secretrun.Client{ServerURL: url, Token: token}
-	ok, reason, err := c.ToolCheck(ctx, map[string]any{"tool": in.Tool, "input": in.Input, "id": in.ID, "cwd": in.Cwd})
+	ok, reason, err := c.ToolCheck(ctx, secretrun.ToolCall{Tool: in.Tool, Input: in.Input, ID: in.ID, Cwd: in.Cwd})
 	if err != nil {
 		return stop("Acorn could not check this action, so it did not run: %v", err)
 	}

@@ -138,18 +138,18 @@ struct MeetingTranscriptView: View {
     /// list would run through all lines between.
     private func go(to id: String, from old: String?, _ proxy: ScrollViewProxy) {
         let near = old.flatMap { o in rows.firstIndex { $0.id == o } }.flatMap { a in rows.firstIndex { $0.id == id }.map { abs($0 - a) < 8 } } ?? false
-        if near { withAnimation(Motion.gentle(Motion.page)) { proxy.scrollTo(id, anchor: .center) } } else { proxy.scrollTo(id, anchor: .center) }
+        if near { withAnimation(Motion.page) { proxy.scrollTo(id, anchor: .center) } } else { proxy.scrollTo(id, anchor: .center) }
     }
 
     private func comeBack(_ proxy: ScrollViewProxy) {
         follows = true
         if isLive {
-            withAnimation(Motion.gentle(Motion.standard)) { proxy.scrollTo(meeting.state == .live ? "end" : rows.last?.id ?? "end", anchor: .bottom) }
+            withAnimation(Motion.standard) { proxy.scrollTo(meeting.state == .live ? "end" : rows.last?.id ?? "end", anchor: .bottom) }
         } else if let line = player.line { proxy.scrollTo(line, anchor: .center) }
     }
 
     private func showTarget(_ proxy: ScrollViewProxy) {
-        guard let t = target, t.meetingId == meeting.id, let i = MeetingLines.index(at: t.atMs, in: lines.segments), !rows.isEmpty else { return }
+        guard let t = target, t.meetingId == meeting.id, let i = MeetingLines.shown(at: t.atMs, in: lines.segments), !rows.isEmpty else { return }
         let id = lines.segments[i].id
         follows = !isLive
         marked = id
@@ -183,7 +183,7 @@ struct MeetingTranscriptView: View {
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            SearchField("Search what was said", text: $query).focused($searchFocused)
+            SearchField(String(localized: "Search what was said"), text: $query).focused($searchFocused)
                 .onSubmit { step(1) }
                 .accessibilityIdentifier("meeting.search")
             if !query.isEmpty {
@@ -230,20 +230,20 @@ struct MeetingTranscriptView: View {
             } else if !lines.hasLoaded {
                 SkeletonRows(count: 5, avatar: false).padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if meeting.state.isLive {
-                EmptyStateView(symbol: "waveform", title: meeting.state == .paused ? "Paused" : "Listening", message: noLines ?? "What is said shows here a moment later.")
+                EmptyStateView(symbol: "waveform", title: meeting.state == .paused ? String(localized: "Paused") : String(localized: "Listening"), message: noLines ?? String(localized: "What is said shows here a moment later."))
             } else if meeting.transcript.state == .working || meeting.state == .processing {
-                EmptyStateView(symbol: "text.append", title: "Writing it down", message: "A long meeting takes some minutes. You can go on with something else.")
+                EmptyStateView(symbol: "text.append", title: String(localized: "Writing it down"), message: String(localized: "A long meeting takes some minutes. You can go on with something else."))
             } else if let p = meeting.transcript.problem {
                 ErrorMessageView(p.error, retry: p.canRetry ? { store.attempt { try await $0.meetings.transcribe(meeting.id) } } : nil)
                     .padding(20).frame(maxHeight: .infinity, alignment: .top)
             } else if !meeting.state.isOpen {
-                EmptyStateView(symbol: "text.page.slash", title: "No transcript", message: meeting.audio == nil ? "Nothing was heard in this meeting." : "The sound is here, but nobody wrote it down yet.") {
+                EmptyStateView(symbol: "text.page.slash", title: String(localized: "No transcript"), message: meeting.audio == nil ? String(localized: "Nothing was heard in this meeting.") : String(localized: "The sound is here, but nobody wrote it down yet.")) {
                     if meeting.audio != nil {
                         Button("Write It Down") { store.attempt { try await $0.meetings.transcribe(meeting.id) } }.buttonStyle(.acornPrimary(small: true))
                     }
                 }
             } else {
-                EmptyStateView(symbol: "text.quote", title: "Nothing said yet", message: "When the call begins, its words show here.")
+                EmptyStateView(symbol: "text.quote", title: String(localized: "Nothing said yet"), message: String(localized: "When the call begins, its words show here."))
             }
         }
         .padding(.bottom, bottom)
@@ -289,14 +289,14 @@ struct TranscriptLine: View {
             if row.opens {
                 Button { act(.speaker, s) } label: {
                     HStack(spacing: 5) {
-                        Text(speaker?.shownName ?? "Speaker").font(.acornCallout.weight(.semibold)).foregroundStyle(color)
+                        Text(speaker?.shownName ?? String(localized: "Speaker")).font(.acornCallout.weight(.semibold)).foregroundStyle(color)
                         if hovers { Image(systemName: "pencil").font(.system(size: 9, weight: .bold)).foregroundStyle(AcornColor.inkTertiary) }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, wraps ? 0 : Self.gutter)
-                .accessibilityLabel(speaker?.shownName ?? "Speaker").accessibilityHint("Change the name")
+                .accessibilityLabel(speaker?.shownName ?? String(localized: "Speaker")).accessibilityHint("Change the name")
             }
             let layout = wraps ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))
             layout {
@@ -334,7 +334,7 @@ struct TranscriptLine: View {
             Button("Copy Link to This Moment", systemImage: "link") { act(.copyLink, s) }
             Divider()
             Button("Correct This Line…", systemImage: "pencil") { act(.correct, s) }
-            Button("Who Is \(speaker?.shownName ?? "This")…", systemImage: "person") { act(.speaker, s) }
+            Button("Who Is \(speaker?.shownName ?? String(localized: "This"))…", systemImage: "person") { act(.speaker, s) }
         }
     }
 
@@ -357,33 +357,35 @@ struct CorrectLineSheet: View {
     var line: MeetingSegment
     @State private var text = ""
     @State private var speaker = ""
+    @State private var saver = SheetSaver()
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
     var body: some View {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        SheetScaffold("Correct This Line", size: CGSize(width: 460, height: 320), confirm: SheetConfirm("Save", disabled: clean.isEmpty || (clean == line.text && speaker == line.speakerId)) {
-            store.attempt { try await $0.meetings.correct(meeting.id, line, text: clean == line.text ? nil : clean, speakerId: speaker == line.speakerId ? nil : speaker) }
-            dismiss()
+        SheetScaffold(String(localized: "Correct This Line"), size: CGSize(width: 460, height: 320), confirm: SheetConfirm(String(localized: "Save"), disabled: saver.isSaving || clean.isEmpty || (clean == line.text && speaker == line.speakerId)) {
+            saver.save(then: { dismiss() }) {
+                try await store.meetings.correct(meeting.id, line, text: clean == line.text ? nil : clean, speakerId: speaker == line.speakerId ? nil : speaker)
+            }
         }) {
             ScrollView {
-                SettingsGroup(footer: "The search and your bots use the corrected words.") {
+                if let error = saver.error { ErrorMessageView(error).padding([.horizontal, .top], 20) }
+                SettingsGroup(footer: String(localized: "The search and your bots use the corrected words.")) {
                     TextField("Words", text: $text, axis: .vertical).textFieldStyle(.plain).font(.acornBody).lineLimit(3...10).focused($focused)
                         .padding(Space.m)
                     RowDivider()
-                    LabeledField("Said by") {
-                        ChoicePicker("Said by", value: meeting.speaker(speaker)?.shownName ?? "Speaker", selection: $speaker) {
+                    LabeledField(String(localized: "Said by")) {
+                        PopUpPicker(String(localized: "Said by"), selection: $speaker) {
                             ForEach(meeting.speakers) { Text($0.shownName).tag($0.id) }
                         }
                     }
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
         }
         .onAppear { text = line.text; speaker = line.speakerId; focused = true }
-        .presentationDetents([.medium, .large])
+        .acornPartSheet()
     }
 }
 
@@ -394,6 +396,7 @@ struct SpeakerSheet: View {
     @State private var name = ""
     @State private var isMe = false
     @State private var other = ""
+    @State private var saver = SheetSaver()
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
@@ -402,19 +405,20 @@ struct SpeakerSheet: View {
         let meeting = store.meetings.meeting(meetingId)
         let speaker = meeting?.speaker(speakerId)
         let others = meeting?.speakers.filter { $0.id != speakerId } ?? []
-        SheetScaffold("Who Is \(speaker?.shownName ?? "This")?", size: CGSize(width: 440, height: 340), confirm: SheetConfirm("Save", disabled: speaker == nil, action: save)) {
+        SheetScaffold(String(localized: "Who Is \(speaker?.shownName ?? String(localized: "This"))?"), size: CGSize(width: 440, height: 340), confirm: SheetConfirm(String(localized: "Save"), disabled: speaker == nil || saver.isSaving, action: save)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let error = saver.error { ErrorMessageView(error) }
                     SettingsGroup {
-                        LabeledField("Name") { TextField("Name", text: $name).textFieldStyle(.plain).font(.acornBody).focused($focused).onSubmit(save) }
+                        LabeledField(String(localized: "Name")) { TextField("Name", text: $name).textFieldStyle(.plain).font(.acornBody).focused($focused).onSubmit(save) }
                         RowDivider()
-                        SettingsRow(title: "This is me") { Toggle("This is me", isOn: $isMe).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss) }
+                        SettingsRow(title: String(localized: "This is me")) { Toggle("This is me", isOn: $isMe).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss) }
                     }
                     .disabled(!other.isEmpty).opacity(other.isEmpty ? 1 : 0.5)
                     if !others.isEmpty {
-                        SettingsGroup(footer: "All lines go to that person. Use it when one voice was taken for two.") {
-                            SettingsRow(title: "Same person as") {
-                                ChoicePicker("Same person as", value: meeting?.speaker(other)?.shownName ?? "Nobody", selection: $other) {
+                        SettingsGroup(footer: String(localized: "All lines go to that person. Use it when one voice was taken for two.")) {
+                            SettingsRow(title: String(localized: "Same person as")) {
+                                PopUpPicker(String(localized: "Same person as"), selection: $other) {
                                     Text("Nobody").tag("")
                                     ForEach(others) { Text($0.shownName).tag($0.id) }
                                 }
@@ -424,20 +428,18 @@ struct SpeakerSheet: View {
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
         }
         .onAppear { name = speaker?.name ?? ""; isMe = speaker?.isMe ?? false; focused = true }
-        .presentationDetents([.medium, .large])
+        .acornPartSheet()
     }
 
     private func save() {
         guard let old = store.meetings.meeting(meetingId)?.speaker(speakerId) else { return }
         let new = name.trimmingCharacters(in: .whitespaces), me = isMe, into = other
-        store.attempt { s in
-            if !into.isEmpty { try await s.meetings.merge(meetingId, speakerId, into: into); return }
-            if !new.isEmpty, new != old.name { try await s.meetings.setSpeaker(meetingId, speakerId, name: new) }
-            if me != old.isMe { try await s.meetings.setMe(meetingId, speakerId, me) }
+        saver.save(then: { dismiss() }) {
+            if !into.isEmpty { try await store.meetings.merge(meetingId, speakerId, into: into); return }
+            if !new.isEmpty, new != old.name { try await store.meetings.setSpeaker(meetingId, speakerId, name: new) }
+            if me != old.isMe { try await store.meetings.setMe(meetingId, speakerId, me) }
         }
-        dismiss()
     }
 }

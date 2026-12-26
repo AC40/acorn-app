@@ -28,15 +28,15 @@ const blockGuide = "Show it on the page with a fenced code block of the language
 
 // pageDataTools let a bot keep typed data on its pages.
 func (p *Provider) pageDataTools() []tools.Tool {
-	pageArg := str("The page name.")
-	dataArg := str("Name of the data (may be left out when the page has only one).")
+	pageArg := tools.Str("The page name.")
+	dataArg := tools.Str("Name of the data (may be left out when the page has only one).")
 	rowValues := map[string]any{"type": "object", "description": "Values by column name. null empties a cell."}
-	column := obj(map[string]any{
-		"name":    str("Column name."),
-		"type":    enum("Default text.", domain.ColumnTypes...),
-		"unit":    str("Shown after a number, like € or kg."),
+	column := tools.Schema(tools.Props{
+		"name":    tools.Str("Column name."),
+		"type":    tools.Enum("Default text.", domain.ColumnTypes...),
+		"unit":    tools.Str("Shown after a number, like € or kg."),
 		"options": map[string]any{"type": "array", "description": "The choices of a choice column, in order.", "items": map[string]any{"type": "string"}},
-		"after":   str("Put it behind this column."),
+		"after":   tools.Str("Put it behind this column."),
 	}, "name")
 
 	type createArgs struct {
@@ -89,16 +89,16 @@ func (p *Provider) pageDataTools() []tools.Tool {
 		SinceRev   int64 `json:"since_rev"`
 		Limit      int
 	}
-	type undoArgs struct{ Page, Data, Change string }
+	type undoArgs struct{ Page, Change string }
 
 	return []tools.Tool{
 		{
-			Name: "data_create", Kind: "acorn", Annotations: writes(),
+			Name: "data_create", Class: works, Answer: tools.Clean,
 			Description: "Make a table of data on one of your pages: a tracker. The user can edit, sort and filter it in the app and move cards on a board, and you change single rows without rewriting the page. Use it instead of a Markdown table for anything that lives on: deals, tasks, habits, reading lists, expenses. " + blockGuide,
-			InputSchema: obj(map[string]any{
-				"page":    str("The page name (page_write makes the page)."),
-				"name":    str("Short id of the data, like \"deals\"."),
-				"title":   str("Title shown to the user (optional)."),
+			InputSchema: tools.Schema(tools.Props{
+				"page":    tools.Str("The page name (page_write makes the page)."),
+				"name":    tools.Str("Short id of the data, like \"deals\"."),
+				"title":   tools.Str("Title shown to the user (optional)."),
 				"columns": map[string]any{"type": "array", "items": column, "description": "The columns. Put the name of the thing first."},
 				"rows":    map[string]any{"type": "array", "items": rowValues, "description": "The first rows (optional)."},
 			}, "page", "name", "columns"),
@@ -122,9 +122,9 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_add", Kind: "acorn", Annotations: writes(),
+			Name: "data_add", Class: works, Answer: tools.Clean,
 			Description: fmt.Sprintf("Add rows to the data of a page (at most %d at a time, all or none). Dates: 2026-12-22 or 2026-12-22T15:30 in the user's time zone. Choices by name.", pages.MaxRowsPerCall),
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
 				"rows": map[string]any{"type": "array", "items": rowValues}}, "page", "rows"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a addArgs) (tools.Result, error) {
 				c, err := p.ownData(ctx, call.BotID, a.Page, a.Data)
@@ -147,12 +147,12 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_update", Kind: "acorn", Annotations: writes(),
+			Name: "data_update", Class: works, Answer: tools.Kept,
 			Description: "Change cells of rows; other cells stay as they are. Give the version you read with each row: if the user changed the same cell after that, nothing is changed and you are told their value, so you never overwrite a newer edit by accident. All rows change or none.",
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
-				"rows": map[string]any{"type": "array", "items": obj(map[string]any{
-					"id":      str("The row id (data_query shows it)."),
-					"version": num("The row version you read."),
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
+				"rows": map[string]any{"type": "array", "items": tools.Schema(tools.Props{
+					"id":      tools.Str("The row id (data_query shows it)."),
+					"version": tools.Num("The row version you read."),
 					"set":     rowValues,
 				}, "id", "set")}}, "page", "rows"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a updateArgs) (tools.Result, error) {
@@ -175,11 +175,11 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_delete", Kind: "acorn", Annotations: writes(),
+			Name: "data_delete", Class: works, Answer: tools.Kept,
 			Description: "Delete rows by id, or with whole_table the data itself. data_undo brings them back.",
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
-				"ids":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Row ids."},
-				"whole_table": boolean("Delete the whole table with all rows.")}, "page"),
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
+				"ids":         tools.List("Row ids."),
+				"whole_table": tools.Flag("Delete the whole table with all rows.")}, "page"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a deleteArgs) (tools.Result, error) {
 				c, err := p.ownData(ctx, call.BotID, a.Page, a.Data)
 				if err != nil {
@@ -204,17 +204,17 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_query", Kind: "acorn", Annotations: readOnly(),
+			Name: "data_query", Class: reads, Answer: tools.Kept,
 			Description: fmt.Sprintf("Read rows of a page's data, with filter, search and sort. where is a list of conditions that must all match: \"Stage is Open | Won\", \"Value >= 1000\", \"Due before today+7\", \"Name contains acme\", \"Owner is empty\", \"Done is not checked\". Shows %d rows unless you give limit (at most %d); offset reads on. For totals give group_by (and sum), which answers with counts instead of rows. Without data it lists what the page has.", dataQueryDefault, dataQueryMax),
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
 				"where":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"search":   str("Words that occur in the row."),
-				"sort":     str("Like \"Value desc, Name\". Without it: the user's order."),
-				"columns":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Only these columns."},
-				"group_by": str("A column to count by."),
-				"sum":      str("A number column to add up for each group."),
-				"limit":    num("Rows to show."),
-				"offset":   num("Rows to skip."),
+				"search":   tools.Str("Words that occur in the row."),
+				"sort":     tools.Str("Like \"Value desc, Name\". Without it: the user's order."),
+				"columns":  tools.List("Only these columns."),
+				"group_by": tools.Str("A column to count by."),
+				"sum":      tools.Str("A number column to add up for each group."),
+				"limit":    tools.Num("Rows to show."),
+				"offset":   tools.Num("Rows to skip."),
 			}, "page"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a queryArgs) (tools.Result, error) {
 				pg, err := p.ownPage(ctx, call.BotID, a.Page)
@@ -247,23 +247,23 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_columns", Kind: "acorn", Annotations: writes(),
+			Name: "data_columns", Class: works, Answer: tools.Kept,
 			Description: "Change the columns of a page's data without losing any: add, rename or retype, delete (the data is kept and restore brings the column back), reorder, change the choices. A new type is refused when a value does not fit it. Views that use an old name keep working. All changes apply or none.",
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
 				"add": map[string]any{"type": "array", "items": column},
-				"change": map[string]any{"type": "array", "items": obj(map[string]any{
-					"column":         str("The column to change."),
-					"name":           str("New name."),
-					"type":           enum("New type.", domain.ColumnTypes...),
-					"unit":           str("New unit."),
+				"change": map[string]any{"type": "array", "items": tools.Schema(tools.Props{
+					"column":         tools.Str("The column to change."),
+					"name":           tools.Str("New name."),
+					"type":           tools.Enum("New type.", domain.ColumnTypes...),
+					"unit":           tools.Str("New unit."),
 					"add_options":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					"rename_options": map[string]any{"type": "object", "description": "Old choice name to new name."},
 					"delete_options": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				}, "column")},
 				"delete":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"restore": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Deleted columns to bring back."},
-				"order":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Columns from the left."},
-				"title":   str("New title of the table."),
+				"restore": tools.List("Deleted columns to bring back."),
+				"order":   tools.List("Columns from the left."),
+				"title":   tools.Str("New title of the table."),
 			}, "page"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a columnsArgs) (tools.Result, error) {
 				c, err := p.ownData(ctx, call.BotID, a.Page, a.Data)
@@ -286,12 +286,12 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_changes", Kind: "acorn", Annotations: readOnly(),
+			Name: "data_changes", Class: reads, Answer: tools.Kept,
 			Description: "See who changed what in a page's data, newest first: your changes and the user's edits in the app. by: \"user\" shows only the user's.",
-			InputSchema: obj(map[string]any{"page": pageArg, "data": dataArg,
-				"by":        enum("Whose changes.", "user", "bot"),
-				"since_rev": num("Only changes after this rev."),
-				"limit":     num("How many (default 20, at most 100)."),
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "data": dataArg,
+				"by":        tools.Enum("Whose changes.", "user", "bot"),
+				"since_rev": tools.Num("Only changes after this rev."),
+				"limit":     tools.Num("How many (default 20, at most 100)."),
 			}, "page"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a changesArgs) (tools.Result, error) {
 				c, err := p.ownData(ctx, call.BotID, a.Page, a.Data)
@@ -335,9 +335,9 @@ func (p *Provider) pageDataTools() []tools.Tool {
 			}),
 		},
 		{
-			Name: "data_undo", Kind: "acorn", Annotations: writes(),
+			Name: "data_undo", Class: works, Answer: tools.Kept,
 			Description: "Take back one change of a page's data by its id (data_changes shows them). Cells that changed again since then keep the newer value.",
-			InputSchema: obj(map[string]any{"page": pageArg, "data": str("Name of the data."), "change": str("The change id.")}, "page", "change"),
+			InputSchema: tools.Schema(tools.Props{"page": pageArg, "change": tools.Str("The change id.")}, "page", "change"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a undoArgs) (tools.Result, error) {
 				pg, err := p.ownPage(ctx, call.BotID, a.Page)
 				if err != nil {
@@ -365,7 +365,8 @@ func (p *Provider) pageDataTools() []tools.Tool {
 }
 
 func (p *Provider) dataActor(ctx context.Context, call tools.Call) pages.Actor {
-	a := pages.Actor{Author: domain.Author{Type: domain.AuthorBot, ID: &call.BotID}, TurnID: p.turnOf(call), ThreadID: p.callThread(ctx, call)}
+	at := p.Engine.PlaceOfCall(ctx, call)
+	a := pages.Actor{Author: domain.Author{Type: domain.AuthorBot, ID: &call.BotID}, TurnID: at.Turn, ThreadID: at.Group.ThreadID}
 	if b, err := p.Store.Bot(ctx, call.BotID); err == nil {
 		a.Author = threads.BotAuthor(b)
 	}
@@ -387,7 +388,7 @@ func dataErr(err error) error {
 		return nil
 	}
 	msg := err.Error()
-	for _, e := range []error{pages.ErrInvalid, pages.ErrNoData, pages.ErrRowGone} {
+	for _, e := range []error{pages.ErrNoData, pages.ErrRowGone} {
 		msg = strings.ReplaceAll(msg, e.Error()+": ", "")
 	}
 	return errors.New(msg)
@@ -480,7 +481,7 @@ func (p *Provider) queryText(ctx context.Context, res pages.QueryResult, q pages
 	}
 	want := map[string]bool{}
 	for _, n := range only {
-		col, err := pages.FindColumn(c, n)
+		col, err := pages.FindColumn(c.Columns, n)
 		if err != nil {
 			return tools.Result{}, dataErr(err)
 		}

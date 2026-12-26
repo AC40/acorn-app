@@ -21,6 +21,7 @@ package gateway
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,12 +33,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 	"golang.org/x/oauth2"
+
+	"acorn/internal/domain"
 )
 
 const (
@@ -48,18 +52,14 @@ const (
 	t3Redirect = "http://127.0.0.1/acorn/t3-signin"
 	// t3RenewBefore is how long before a key ends a new one is made.
 	t3RenewBefore = 24 * time.Hour
-	// T3DefaultAccess is the access level when Options.T3Access is empty:
+	// t3DefaultAccess is the access level when Options.T3Access is empty:
 	// threads that bots start in T3 Code ask for approval there before
 	// they edit files or run commands (T3 Code's own default for links).
-	T3DefaultAccess = "approval-required"
+	t3DefaultAccess = "approval-required"
 )
 
-// t3MinResign is the shortest time between two sign-ins of one connection
-// after T3 Code refused a key (no loop of new sessions). A variable for tests.
-var t3MinResign = time.Minute
-
-// T3Accesses are the access levels T3 Code knows, from least to most.
-var T3Accesses = []string{"read-only", "approval-required", "auto-accept-edits", "auto", "full-access"}
+// t3Accesses are the access levels T3 Code knows, from least to most.
+var t3Accesses = []string{"read-only", "approval-required", "auto-accept-edits", "auto", "full-access"}
 
 type t3Runtime struct {
 	Port          int    `json:"port"`
@@ -115,16 +115,11 @@ func (s *Service) t3Runtime() (*t3Runtime, error) {
 // IsLocalT3 reports whether c is the MCP server of T3 Code on this machine
 // (a loopback URL on T3 Code's port with the path /mcp) and has no
 // Authorization header of its own.
-func (s *Service) IsLocalT3(c Connection) bool {
-	if c.Transport == "stdio" || c.URL == "" {
+func (s *Service) IsLocalT3(c domain.Connection) bool {
+	if hasAuthorization(c) {
 		return false
 	}
-	for _, h := range c.Headers {
-		if strings.EqualFold(h.Name, "Authorization") {
-			return false
-		}
-	}
-	u, err := url.Parse(c.URL)
+	u, err := url.Parse(domain.Deref(c.URL))
 	if err != nil || u.Scheme != "http" || strings.TrimRight(u.Path, "/") != "/mcp" {
 		return false
 	}
@@ -139,31 +134,29 @@ func (s *Service) IsLocalT3(c Connection) bool {
 	return u.Port() == strconv.Itoa(rt.Port)
 }
 
-// T3Template is the catalog entry for T3 Code on this machine, or nil when
+// t3Template is the catalog entry for T3 Code on this machine, or nil when
 // T3 Code is not installed here.
-func (s *Service) T3Template() *ConnectionTemplate {
+//
+// Checked on 2026-12-18 with T3 Code 0.1.16: pairing-code approval at
+// /oauth/mcp/decision, keys last 30 days without refresh.
+func (s *Service) t3Template() *domain.ConnectionTemplate {
 	rt, err := s.t3Runtime()
 	if err != nil {
 		return nil
 	}
-	return &ConnectionTemplate{
+	return &domain.ConnectionTemplate{
 		ID: "t3code", Name: "T3 Code",
 		Description: "T3 Code on this server: bots can start, read and steer its threads and use its projects, pull requests and issues. Acorn signs in to it by itself and renews the key; T3 Connect is not used.",
-		Transport:   "http", URL: strings.TrimRight(rt.Origin, "/") + "/mcp", Auth: "none",
-		Needs:    []Requirement{},
-		Requires: []string{"T3 Code running on the same machine and user as the Acorn server"},
-		DocsURL:  "https://t3.codes",
-		Verified: "2026-12-18: T3 Code 0.1.16; pairing-code approval at /oauth/mcp/decision, keys last 30 days without refresh",
+		Input:       domain.ConnectionInput{Name: "T3 Code", Transport: "http", URL: domain.Ptr(strings.TrimRight(rt.Origin, "/") + "/mcp")},
+		Auth:        "none", Secrets: []string{}, Needs: []domain.TemplateNeed{}, DocsURL: domain.Ptr("https://t3.codes"),
 	}
 }
 
 func (s *Service) t3Access() string {
-	for _, a := range T3Accesses {
-		if a == s.opts.T3Access {
-			return a
-		}
+	if slices.Contains(t3Accesses, s.opts.T3Access) {
+		return s.opts.T3Access
 	}
-	return T3DefaultAccess
+	return t3DefaultAccess
 }
 
 // markT3Stale notes that T3 Code refused the key of a connection, so the
@@ -171,19 +164,12 @@ func (s *Service) t3Access() string {
 func (s *Service) markT3Stale(connID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.t3Stale == nil {
-		s.t3Stale = map[string]bool{}
-	}
 	s.t3Stale[connID] = true
 }
 
-// ensureT3Key makes sure a local T3 Code connection has a usable key. It
-// is called while the upstream is locked, so sign-ins of one connection do
-// not run at the same time.
-func (s *Service) ensureT3Key(ctx context.Context, c Connection) error {
-	if s.hooks.Tokens == nil {
-		return errors.New("gateway: no token store")
-	}
+// ensureT3Key makes sure a local T3 Code connection has a usable key. Only
+// one start of a connection runs at a time, so its sign-ins do too.
+func (s *Service) ensureT3Key(ctx context.Context, c domain.Connection) error {
 	prev, err := s.hooks.Tokens.LoadOAuth(ctx, c.ID)
 	if err != nil {
 		return err
@@ -192,146 +178,138 @@ func (s *Service) ensureT3Key(ctx context.Context, c Connection) error {
 	stale := s.t3Stale[c.ID]
 	last := s.t3Signed[c.ID]
 	s.mu.Unlock()
-	usable := prev != nil && prev.Local == t3LocalMarker && prev.Token != nil && prev.Token.AccessToken != "" &&
-		(prev.Token.Expiry.IsZero() || time.Until(prev.Token.Expiry) > t3RenewBefore)
 	// A key keeps the access level it was made with: a changed level needs a new key.
-	if usable {
-		had := prev.Access
-		if had == "" {
-			had = T3DefaultAccess
-		}
-		usable = had == s.t3Access()
-	}
+	usable := prev != nil && prev.Local == t3LocalMarker && prev.madeFor(domain.Deref(c.URL)) && prev.Access == s.t3Access() &&
+		prev.Token != nil && prev.Token.AccessToken != "" &&
+		(prev.Token.Expiry.IsZero() || time.Until(prev.Token.Expiry) > t3RenewBefore)
 	if usable && !stale {
 		return nil
 	}
-	if usable && stale && time.Since(last) < t3MinResign {
+	if usable && stale && time.Since(last) < s.t3Wait {
 		return &HumanError{State: "error", Message: "T3 Code refused Acorn's new key.",
 			Hint: "Check Settings › Sharing & access in T3 Code, then press Test again in a minute."}
 	}
 	return s.signInLocalT3(ctx, c, prev)
 }
 
-// signInLocalT3 runs T3 Code's sign-in with a pairing code and stores the key.
-func (s *Service) signInLocalT3(ctx context.Context, c Connection, prev *OAuthState) error {
-	notReached := func(err error) error {
-		msg := err.Error()
-		var he *HumanError
-		if errors.As(err, &he) {
-			msg = he.Message
-		}
-		return &HumanError{State: "error", Err: err, Message: "T3 Code on this server could not be reached: " + strings.TrimSuffix(msg, ".") + ".",
-			Hint: "Check that T3 Code is running (t3 status), then press Test again."}
+func t3NotReached(err error) error {
+	msg := err.Error()
+	var he *HumanError
+	if errors.As(err, &he) {
+		msg = he.Message
 	}
+	return &HumanError{State: "error", Err: err, Message: "T3 Code on this server could not be reached: " + strings.TrimSuffix(msg, ".") + ".",
+		Hint: "Check that T3 Code is running (t3 status), then press Test again."}
+}
+
+// signInLocalT3 runs T3 Code's sign-in with a pairing code and stores the key.
+func (s *Service) signInLocalT3(ctx context.Context, c domain.Connection, prev *OAuthState) error {
 	d, err := s.Discover(ctx, c)
 	if err != nil {
-		return notReached(err)
+		return t3NotReached(err)
 	}
-	asm := d.AuthServer
-	if asm.AuthorizationEndpoint == "" || !strings.HasSuffix(asm.AuthorizationEndpoint, "/authorize") {
-		return &HumanError{State: "error", Message: "This T3 Code version signs in differently than Acorn expects.", Hint: "Update Acorn or T3 Code."}
-	}
-	decisionURL := strings.TrimSuffix(asm.AuthorizationEndpoint, "/authorize") + "/decision"
-	hc := s.oauthHTTPClient()
-
-	st := OAuthState{
-		Issuer: asm.Issuer, AuthURL: asm.AuthorizationEndpoint, TokenURL: asm.TokenEndpoint,
-		RegistrationURL: asm.RegistrationEndpoint, RedirectURL: t3Redirect, Resource: d.Resource,
-		TokenAuthMethod: "none", Local: t3LocalMarker, Access: s.t3Access(),
-	}
-	if prev != nil && prev.Local == t3LocalMarker && prev.ClientID != "" && prev.Issuer == asm.Issuer && prev.RedirectURL == t3Redirect {
-		st.ClientID = prev.ClientID
-	} else {
-		if asm.RegistrationEndpoint == "" {
-			return &HumanError{State: "error", Message: "T3 Code does not let Acorn register.", Hint: "Update T3 Code."}
-		}
-		reg, err := oauthex.RegisterClient(ctx, asm.RegistrationEndpoint, &oauthex.ClientRegistrationMetadata{
-			RedirectURIs: []string{t3Redirect}, TokenEndpointAuthMethod: "none",
-			GrantTypes: []string{"authorization_code"}, ResponseTypes: []string{"code"}, ClientName: s.opts.ClientName,
-		}, hc)
-		if err != nil {
-			return &HumanError{State: "error", Err: err, Message: "T3 Code refused to register Acorn: " + err.Error() + ".", Hint: "Update T3 Code or Acorn."}
-		}
-		st.ClientID = reg.ClientID
-	}
-
-	code, err := s.t3PairingCode(ctx)
+	st, err := clientFor(ctx, d.AuthServer, &oauthex.ClientRegistrationMetadata{
+		RedirectURIs: []string{t3Redirect}, TokenEndpointAuthMethod: "none",
+		GrantTypes: []string{"authorization_code"}, ResponseTypes: []string{"code"}, ClientName: clientName,
+	}, prev)
 	if err != nil {
-		return err
+		return &HumanError{State: "error", Err: err, Message: "T3 Code refused to register Acorn: " + err.Error() + ".", Hint: "Update T3 Code or Acorn."}
 	}
+	st.Resource, st.Local, st.Access = d.Resource, t3LocalMarker, s.t3Access()
 
 	verifier := oauth2.GenerateVerifier()
-	state := randomString(16)
-	body, _ := json.Marshal(map[string]any{
-		"authorization": map[string]any{
-			"response_type": "code", "client_id": st.ClientID, "redirect_uri": t3Redirect,
-			"code_challenge": oauth2.S256ChallengeFromVerifier(verifier), "code_challenge_method": "S256",
-			"state": state, "resource": d.Resource,
-		},
-		"decision": map[string]any{"_tag": "pairing-code", "access": s.t3Access(), "code": code},
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, decisionURL, bytes.NewReader(body))
+	code, err := s.t3Decide(ctx, st, verifier)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := hc.Do(req)
-	if err != nil {
-		return notReached(err)
-	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	resp.Body.Close()
-	var ans struct {
-		RedirectTo string `json:"redirectTo"`
-		Message    string `json:"message"`
-	}
-	json.Unmarshal(raw, &ans)
-	if resp.StatusCode != http.StatusOK || ans.RedirectTo == "" {
-		msg := ans.Message
-		if msg == "" {
-			msg = fmt.Sprintf("status %d", resp.StatusCode)
-		}
-		return &HumanError{State: "error", Message: "T3 Code did not approve Acorn: " + msg + ".", Hint: "Press Test to try again."}
-	}
-	back, err := url.Parse(ans.RedirectTo)
-	if err != nil {
-		return &HumanError{State: "error", Err: err, Message: "T3 Code answered the sign-in in a way Acorn cannot read.", Hint: "Update Acorn or T3 Code."}
-	}
-	q := back.Query()
-	if e := q.Get("error"); e != "" {
-		desc := q.Get("error_description")
-		if desc == "" {
-			desc = e
-		}
-		return &HumanError{State: "error", Message: "T3 Code did not approve Acorn: " + desc + ".", Hint: "Press Test to try again."}
-	}
-	if q.Get("state") != state || (q.Get("iss") != "" && strings.TrimRight(q.Get("iss"), "/") != strings.TrimRight(asm.Issuer, "/")) || q.Get("code") == "" {
-		return &HumanError{State: "error", Message: "T3 Code's sign-in answer did not match the request.", Hint: "Press Test to try again."}
-	}
-
-	xctx := context.WithValue(ctx, oauth2.HTTPClient, hc)
-	tok, err := oauthConfig(&st).Exchange(xctx, q.Get("code"), oauth2.VerifierOption(verifier), oauth2.SetAuthURLParam("resource", d.Resource))
-	if err != nil {
+	if err := exchange(ctx, st, code, verifier); err != nil {
 		return &HumanError{State: "error", Err: err, Message: "T3 Code's sign-in code could not be exchanged for a key: " + err.Error() + ".", Hint: "Press Test to try again."}
 	}
-	st.Token = tok
-	if err := s.hooks.Tokens.SaveOAuth(ctx, c.ID, &st); err != nil {
+	if err := s.hooks.Tokens.SaveOAuth(ctx, c.ID, st); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	delete(s.t3Stale, c.ID)
-	if s.t3Signed == nil {
-		s.t3Signed = map[string]time.Time{}
-	}
 	s.t3Signed[c.ID] = time.Now()
 	s.mu.Unlock()
-	s.logf("connection %s: signed in to T3 Code (%s access)", c.ID, s.t3Access())
+	s.log.Info("signed in to T3 Code", "connection", c.ID, "access", st.Access)
 
-	// The old key would stay valid in T3 Code until it ends: revoke it.
-	if prev != nil && prev.Token != nil && prev.Token.AccessToken != tok.AccessToken {
-		s.revokeT3Key(ctx, asm.RevocationEndpoint, prev.Token.AccessToken)
+	// The old key would stay valid in T3 Code until it ends: revoke it. A key
+	// of another server is not T3 Code's business.
+	if prev != nil && prev.Local == t3LocalMarker && prev.Token != nil && prev.Token.AccessToken != st.Token.AccessToken {
+		s.revokeT3Key(ctx, d.AuthServer.RevocationEndpoint, prev.Token.AccessToken)
 	}
 	return nil
+}
+
+// t3Decision approves an authorization request with a pairing code.
+type t3Decision struct {
+	Authorization struct {
+		ResponseType        string `json:"response_type"`
+		ClientID            string `json:"client_id"`
+		RedirectURI         string `json:"redirect_uri"`
+		CodeChallenge       string `json:"code_challenge"`
+		CodeChallengeMethod string `json:"code_challenge_method"`
+		State               string `json:"state"`
+		Resource            string `json:"resource"`
+	} `json:"authorization"`
+	Decision struct {
+		Tag    string `json:"_tag"`
+		Access string `json:"access"`
+		Code   string `json:"code"`
+	} `json:"decision"`
+}
+
+// t3Decide has T3 Code approve Acorn and returns the authorization code.
+func (s *Service) t3Decide(ctx context.Context, st *OAuthState, verifier string) (string, error) {
+	base, ok := strings.CutSuffix(st.AuthURL, "/authorize")
+	if !ok {
+		return "", &HumanError{State: "error", Message: "This T3 Code version signs in differently than Acorn expects.", Hint: "Update Acorn or T3 Code."}
+	}
+	pairing, err := s.t3PairingCode(ctx)
+	if err != nil {
+		return "", err
+	}
+	var in t3Decision
+	a, d := &in.Authorization, &in.Decision
+	a.ResponseType, a.ClientID, a.RedirectURI, a.Resource = "code", st.ClientID, st.RedirectURL, st.Resource
+	a.CodeChallenge, a.CodeChallengeMethod, a.State = oauth2.S256ChallengeFromVerifier(verifier), "S256", randomString(16)
+	d.Tag, d.Access, d.Code = "pairing-code", st.Access, pairing
+	body, _ := json.Marshal(in)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/decision", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := signInHTTP.Do(req)
+	if err != nil {
+		return "", t3NotReached(err)
+	}
+	defer resp.Body.Close()
+	var ans struct {
+		RedirectTo string `json:"redirectTo"`
+		Message    string `json:"message"`
+	}
+	json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&ans)
+	notApproved := func(why string) error {
+		return &HumanError{State: "error", Message: "T3 Code did not approve Acorn: " + why + ".", Hint: "Press Test to try again."}
+	}
+	if resp.StatusCode != http.StatusOK || ans.RedirectTo == "" {
+		return "", notApproved(cmp.Or(ans.Message, fmt.Sprintf("status %d", resp.StatusCode)))
+	}
+	back, err := url.Parse(ans.RedirectTo)
+	if err != nil {
+		return "", &HumanError{State: "error", Err: err, Message: "T3 Code answered the sign-in in a way Acorn cannot read.", Hint: "Update Acorn or T3 Code."}
+	}
+	q := back.Query()
+	if e := q.Get("error"); e != "" {
+		return "", notApproved(cmp.Or(q.Get("error_description"), e))
+	}
+	iss := q.Get("iss")
+	if q.Get("state") != a.State || q.Get("code") == "" || (iss != "" && strings.TrimRight(iss, "/") != strings.TrimRight(st.Issuer, "/")) {
+		return "", &HumanError{State: "error", Message: "T3 Code's sign-in answer did not match the request.", Hint: "Press Test to try again."}
+	}
+	return q.Get("code"), nil
 }
 
 func (s *Service) revokeT3Key(ctx context.Context, endpoint, key string) {
@@ -344,18 +322,18 @@ func (s *Service) revokeT3Key(ctx context.Context, endpoint, key string) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if resp, err := s.oauthHTTPClient().Do(req); err == nil {
+	if resp, err := signInHTTP.Do(req); err == nil {
 		resp.Body.Close()
 	} else {
-		s.logf("revoking a T3 Code key failed: %v", err)
+		s.log.Warn("an old T3 Code key could not be revoked", "error", err)
 	}
 }
 
 // ReleaseLocalT3 revokes the key of a local T3 Code connection that is being
 // deleted, so it disappears from T3 Code's authorized clients at once.
-func (s *Service) ReleaseLocalT3(ctx context.Context, c Connection) {
+func (s *Service) ReleaseLocalT3(ctx context.Context, c domain.Connection) {
 	s.Invalidate(c.ID)
-	if s.hooks.Tokens == nil || !s.IsLocalT3(c) {
+	if !s.IsLocalT3(c) {
 		return
 	}
 	st, err := s.hooks.Tokens.LoadOAuth(ctx, c.ID)

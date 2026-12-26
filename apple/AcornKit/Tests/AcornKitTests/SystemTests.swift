@@ -57,42 +57,6 @@ struct AppLockPolicyTests {
     }
 }
 
-/// A made-up server that notes what it gets.
-final class ScriptedServer: HTTPTransport, FileTransport, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _calls: [String] = []
-    private var _bodies: [Data] = []
-    private var answers: [String: [(Int, String)]] = [:]
-    private var _offline = false
-
-    var calls: [String] { lock.withLock { _calls } }
-    var bodies: [Data] { lock.withLock { _bodies } }
-    var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
-
-    /// Answers of a path come in order; the last one stays.
-    func on(_ call: String, _ status: Int = 200, _ body: String) { lock.withLock { answers[call, default: []].append((status, body)) } }
-
-    private func answer(_ r: URLRequest, body: Data?) throws -> (Data, HTTPURLResponse) {
-        let call = "\(r.httpMethod ?? "GET") \(r.url!.path)"
-        let (status, text): (Int, String) = try lock.withLock {
-            _calls.append(call)
-            if let body { _bodies.append(body) }
-            if _offline { throw URLError(.cannotConnectToHost) }
-            guard var list = answers[call], let first = list.first else { return (404, "{}") }
-            if list.count > 1 { list.removeFirst(); answers[call] = list }
-            if first.0 == 0 { throw URLError(.networkConnectionLost) }
-            return first
-        }
-        return (Data(text.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-    }
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { try answer(request, body: request.httpBody) }
-    func upload(_ request: URLRequest, file: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
-        progress(0.5)
-        return try answer(request, body: try Data(contentsOf: file))
-    }
-}
-
 private let account = ServerAccount(serverURL: URL(string: "http://box:7777")!, token: "t", deviceId: "d", serverName: "box")
 
 private func item(_ id: String, seq: Int = 1, kind: String = "user_message", turn: String? = nil, status: String = "done", text: String = "", data: String = "{}") -> String {
@@ -144,22 +108,37 @@ struct ShareOutboxTests {
         #expect(ShareOutbox(space: s).items().map(\.id).sorted() == [a.id, b.id].sorted())
         #expect(ShareOutbox(space: s).item(a.id)?.isWaiting == true)
         server.offline = false
-        server.on("GET /api/threads/t1/items", 200, #"{"items":[],"hasMore":false}"#)
         server.on("POST /api/uploads", 201, #"{"id":"u1","name":"n0.txt","mimeType":"text/plain","size":6,"url":"/x"}"#)
         server.on("POST /api/threads/t1/messages", 201, item("m1"))
         #expect(await sender(s, server).sendWaiting().count == 2)
         #expect(ShareOutbox(space: s).items().isEmpty)
     }
 
-    /// The answer got lost, the message did not: an older server must not get it twice.
-    @Test func aLostAnswerSendsNothingTwice() async throws {
+    /// The answer got lost, the message did not: the server knows the repeat
+    /// by its id and answers with the item it has.
+    @Test func aRepeatHasTheSameId() async throws {
         let s = space(), server = ScriptedServer()
         let i = try saved(s)
-        server.on("POST /api/threads/t1/messages", 0, "")
+        server.on("POST /api/threads/t1/messages", fails: .networkConnectionLost)
+        server.on("POST /api/threads/t1/messages", 200, item("m9"))
         guard case .waiting = await sender(s, server).send(i.id) else { Issue.record("should wait"); return }
-        server.on("GET /api/threads/t1/items", 200, "{\"items\":[\(item("m9", data: #"{"clientId":"\#(i.id)"}"#))],\"hasMore\":false}")
         #expect(await sender(s, server).send(i.id) == .sent("m9"))
-        #expect(server.calls.filter { $0.hasSuffix("/messages") }.count == 1)
+        #expect(server.calls == ["POST /api/threads/t1/messages", "POST /api/threads/t1/messages"])
+        #expect(server.bodies.allSatisfy { String(decoding: $0, as: UTF8.self).contains(#""clientId":"\#(i.id)""#) })
+    }
+
+    /// The server refuses the message because it has the file no more.
+    @Test func aFileTheServerLostGoesUpAgain() async throws {
+        let s = space(), server = ScriptedServer(), upload = "POST /api/uploads", message = "POST /api/threads/t1/messages"
+        let i = try saved(s, files: 1)
+        for id in ["u1", "u2"] { server.on(upload, 201, #"{"id":"\#(id)","name":"n0.txt","mimeType":"text/plain","size":6,"url":"/x"}"#) }
+        server.on(message, fails: .networkConnectionLost)
+        server.on(message, 400, #"{"error":{"code":"invalid_input","message":"No such file."}}"#)
+        server.on(message, 201, item("m1"))
+        guard case .waiting = await sender(s, server).send(i.id) else { Issue.record("should wait"); return }
+        #expect(await sender(s, server).send(i.id) == .sent("m1"))
+        #expect(server.calls == [upload, message, message, upload, message])
+        #expect(String(decoding: try #require(server.bodies.last), as: UTF8.self).contains("u2"))
     }
 
     @Test func aRefusalStaysForTheUser() async throws {
@@ -232,7 +211,20 @@ struct ShareOutboxTests {
         #expect(r.split(chats, recent: 1).others.map(\.id) == ["a", "c"])
     }
 
-    @Test func aFileNameCannotAddAHeader() { #expect(MultipartFile.safe("a\"\r\nX: 1") == "a' X: 1") }
+    /// Both ways to upload, from memory and from disk.
+    @Test func aFileNameCannotAddAHeader() async throws {
+        let server = ScriptedServer(), name = "a\"\r\nX: 1", file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        server.on("POST /api/uploads", 201, #"{"id":"u1","name":"a","mimeType":"text/plain","size":2,"url":"/x"}"#)
+        let api = APIClient(baseURL: account.serverURL, transport: server)
+        try Data("Hi".utf8).write(to: file)
+        _ = try await api.upload(fileName: name, mimeType: "text/plain", data: Data("Hi".utf8))
+        _ = try await api.upload(file: file, name: name, mimeType: "text/plain", scratch: FileManager.default.temporaryDirectory, by: server)
+        #expect(server.bodies.count == 2)
+        for body in server.bodies {
+            let lines = String(decoding: body, as: UTF8.self).components(separatedBy: "\r\n")
+            #expect(lines.count == 7 && lines[1] == #"Content-Disposition: form-data; name="file"; filename="a' X: 1""# && lines[4] == "Hi")
+        }
+    }
 }
 
 @Suite("Glance")
@@ -261,6 +253,9 @@ struct GlanceTests {
         server.offline = false
         server.on("GET /api/bots", 200, "[]")
         server.on("GET /api/approvals", 200, "[]")
+        server.on("GET /api/groups", 200, "[]")
+        server.on("GET /api/routines", 200, "[]")
+        server.on("GET /api/chat-list", 200, "{}")
         guard case .ready(_, isLive: true) = await load() else { Issue.record("should be live"); return }
         server.offline = true
         guard case .ready(_, isLive: false) = await load() else { Issue.record("should use the saved one"); return }
@@ -268,6 +263,28 @@ struct GlanceTests {
         let before = server.calls.count
         #expect(await load() == .hidden)
         #expect(server.calls.count == before)
+    }
+
+    /// Half an answer must not replace the whole one that is saved.
+    @Test(arguments: ["groups", "routines", "chat-list"]) func aListThatCannotBeReadKeepsTheSavedGlance(_ broken: String) async throws {
+        let s = space(), server = ScriptedServer()
+        s.write(Glance(accountId: account.id, chats: [GlanceChat(id: "g1", isGroup: true, name: "Team", avatars: [])]), to: .glance)
+        for (path, body) in ["bots": "[]", "approvals": "[]", "groups": "[]", "routines": "[]", "chat-list": "{}"] {
+            server.on("GET /api/\(path)", path == broken ? 503 : 200, body)
+        }
+        let result = await GlanceLoader(space: s, credentials: InMemoryCredentialStore([account]), transport: server).load()
+        guard case .ready(let g, isLive: false) = result else { Issue.record("\(result)"); return }
+        #expect(g.chats.map(\.id) == ["g1"])
+        #expect((s.read(.glance) as Glance?)?.chats.map(\.id) == ["g1"])
+    }
+
+    /// A keychain that says no is not a device without a sign-in.
+    @Test func aClosedKeychainIsNotSignedOut() async {
+        struct Closed: CredentialStore {
+            func readAccounts() throws -> [ServerAccount] { throw AcornError(code: "keychain_-25308", message: "No.") }
+            func saveAccounts(_ accounts: [ServerAccount]) {}
+        }
+        #expect(await GlanceLoader(space: space(), credentials: Closed(), transport: ScriptedServer()).load() == .unreachable)
     }
 
     @Test func aRefusedDeviceIsNotOffline() async {
@@ -287,7 +304,9 @@ struct GlanceTests {
         let start = Date(timeIntervalSince1970: 100)
         let one = try #require(WorkState.make(chats: [b], approvals: [], startedAt: { _ in start }, hides: false))
         let two = try #require(WorkState.make(chats: [a, b], approvals: [], startedAt: { _ in nil }, previous: one, hides: false))
-        #expect(two.chatId == "b" && two.startedAt == start && two.others == 1)
+        #expect(two.chatId == "b" && two.startedAt == start && two.others == 1 && two.link == .bot("b"))
+        let team = GlanceChat(id: "g", isGroup: true, name: "Team", avatars: [], state: .working)
+        #expect(WorkState.make(chats: [team], approvals: [], startedAt: { _ in nil }, hides: false)?.link == .group("g"))
         let hidden = try #require(WorkState.make(chats: [a], approvals: [], startedAt: { _ in nil }, hides: true))
         #expect(hidden.name == nil && hidden.chatId == nil && hidden.avatar == nil && hidden.detail == nil)
         #expect(WorkState.make(chats: [], approvals: [], startedAt: { _ in nil }, hides: false) == nil)

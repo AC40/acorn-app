@@ -9,7 +9,7 @@ import (
 func TestSetsAreSound(t *testing.T) {
 	for _, set := range []string{"work", "held"} {
 		s, err := Load(set)
-		if errors.Is(err, fs.ErrNotExist) {
+		if set == "held" && errors.Is(err, fs.ErrNotExist) {
 			t.Logf("no %s set: the public copy leaves it out", set)
 			continue
 		}

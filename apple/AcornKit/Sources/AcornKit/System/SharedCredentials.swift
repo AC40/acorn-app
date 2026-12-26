@@ -58,19 +58,7 @@ public struct SharedCredentialStore: CredentialStore {
         return q
     }
 
-    public func loadAccounts() -> [ServerAccount] { (try? readAccounts()) ?? [] }
-
-    /// Like `loadAccounts`, but tells "no sign-in" from "the keychain said no".
-    public func readAccounts() throws -> [ServerAccount] {
-        var q = query
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: AnyObject?
-        let status = SecItemCopyMatching(q as CFDictionary, &result)
-        if status == errSecItemNotFound { return [] }
-        guard status == errSecSuccess, let data = result as? Data else { throw Self.failure(status, "Couldn't read the sign-in from the keychain.") }
-        return try AcornJSON.decoder.decode([ServerAccount].self, from: data)
-    }
+    public func readAccounts() throws -> [ServerAccount] { try Keychain.accounts(query) }
 
     /// Writes the copy. An empty list removes it.
     ///
@@ -78,7 +66,7 @@ public struct SharedCredentialStore: CredentialStore {
     /// extensions of the app that runs now.
     public func saveAccounts(_ accounts: [ServerAccount]) throws {
         let gone = SecItemDelete(query as CFDictionary)
-        guard gone == errSecSuccess || gone == errSecItemNotFound else { throw Self.failure(gone, "Couldn't update the sign-in in the keychain.") }
+        guard gone == errSecSuccess || gone == errSecItemNotFound else { throw Keychain.failure(gone, String(localized: "Couldn't update the sign-in in the keychain.")) }
         guard !accounts.isEmpty else { return }
         var add = query
         add[kSecValueData as String] = try AcornJSON.encoder.encode(accounts)
@@ -89,7 +77,7 @@ public struct SharedCredentialStore: CredentialStore {
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         #endif
         let status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else { throw Self.failure(status, "Couldn't save the sign-in to the keychain.") }
+        guard status == errSecSuccess else { throw Keychain.failure(status, String(localized: "Couldn't save the sign-in to the keychain.")) }
     }
 
     #if os(macOS)
@@ -100,25 +88,22 @@ public struct SharedCredentialStore: CredentialStore {
         for path in [nil] + readers.map({ Optional($0.path) }) {
             var app: SecTrustedApplication?
             let status = SecTrustedApplicationCreateFromPath(path, &app)
-            guard status == errSecSuccess, let app else { throw Self.failure(status, "Couldn't share the sign-in with the widgets.") }
+            guard status == errSecSuccess, let app else { throw Keychain.failure(status, String(localized: "Couldn't share the sign-in with the widgets.")) }
             trusted.append(app)
         }
         var out: SecAccess?
         let status = SecAccessCreate("Acorn servers" as CFString, trusted as CFArray, &out)
-        guard status == errSecSuccess, let out else { throw Self.failure(status, "Couldn't share the sign-in with the widgets.") }
+        guard status == errSecSuccess, let out else { throw Keychain.failure(status, String(localized: "Couldn't share the sign-in with the widgets.")) }
         return out
     }
     #endif
-
-    private static func failure(_ status: OSStatus, _ message: String) -> AcornError {
-        AcornError(code: "keychain_\(status)", message: message, hint: SecCopyErrorMessageString(status, nil) as String?)
-    }
 }
 
 /// The server an extension or an intent talks to: the one the app shows.
 public enum SharedAccount {
-    public static func active(in space: SharedSpace, credentials: (any CredentialStore)?) -> ServerAccount? {
-        guard let accounts = credentials?.loadAccounts(), !accounts.isEmpty else { return nil }
+    /// Nil: not signed in. Throws when the keychain cannot be read now.
+    public static func active(in space: SharedSpace, credentials: (any CredentialStore)?) throws -> ServerAccount? {
+        let accounts = try credentials?.readAccounts() ?? []
         let id = space.settings.activeAccount
         return accounts.first { $0.id == id } ?? accounts.first
     }

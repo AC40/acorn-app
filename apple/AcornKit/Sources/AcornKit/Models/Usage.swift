@@ -8,16 +8,18 @@ public enum UsageRange: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .today: "Today"
-        case .week: "7 days"
-        case .thirtyDays: "30 days"
-        case .month: "Month"
+        case .today: String(localized: "Today")
+        case .week: String(localized: "7 days")
+        case .thirtyDays: String(localized: "30 days")
+        case .month: String(localized: "Month")
         }
     }
 }
 
 /// Token and cost sums. `inputTokens` is input without the cache.
-public struct UsageTotals: Codable, Hashable, Sendable {
+public struct UsageTotals: Codable, Hashable, Sendable, HasDefaultValue {
+    public static var defaultValue: Self { Self() }
+
     @Lenient public var inputTokens: Int
     @Lenient public var outputTokens: Int
     @Lenient public var cacheReadTokens: Int
@@ -31,10 +33,13 @@ public struct UsageTotals: Codable, Hashable, Sendable {
     @Lenient public var unpricedTurns: Int
     /// What subscription agents said their use is worth at API prices. Not billed.
     @Lenient public var agentCostUsd: Double
+    /// What voice calls heard and said.
+    @Lenient public var audioSeconds: Double
+    @Lenient public var characters: Int
 
     public init(inputTokens: Int = 0, outputTokens: Int = 0, cacheReadTokens: Int = 0, cacheWriteTokens: Int = 0,
                 totalTokens: Int? = nil, turns: Int = 0, costUsd: Double = 0, costEstimated: Bool = false,
-                unpricedTurns: Int = 0, agentCostUsd: Double = 0) {
+                unpricedTurns: Int = 0, agentCostUsd: Double = 0, audioSeconds: Double = 0, characters: Int = 0) {
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
         self.cacheReadTokens = cacheReadTokens
@@ -45,24 +50,8 @@ public struct UsageTotals: Codable, Hashable, Sendable {
         self.costEstimated = costEstimated
         self.unpricedTurns = unpricedTurns
         self.agentCostUsd = agentCostUsd
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens, turns, costUsd, costEstimated, unpricedTurns, agentCostUsd
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        _inputTokens = try c.decode(Lenient<Int>.self, forKey: .inputTokens)
-        _outputTokens = try c.decode(Lenient<Int>.self, forKey: .outputTokens)
-        _cacheReadTokens = try c.decode(Lenient<Int>.self, forKey: .cacheReadTokens)
-        _cacheWriteTokens = try c.decode(Lenient<Int>.self, forKey: .cacheWriteTokens)
-        _totalTokens = try c.decode(Lenient<Int>.self, forKey: .totalTokens)
-        _turns = try c.decode(Lenient<Int>.self, forKey: .turns)
-        _costUsd = try c.decode(Lenient<Double>.self, forKey: .costUsd)
-        _costEstimated = try c.decode(Lenient<Bool>.self, forKey: .costEstimated)
-        _unpricedTurns = try c.decode(Lenient<Int>.self, forKey: .unpricedTurns)
-        _agentCostUsd = try c.decode(Lenient<Double>.self, forKey: .agentCostUsd)
+        self.audioSeconds = audioSeconds
+        self.characters = characters
     }
 
     /// Cache reads and writes together.
@@ -122,28 +111,30 @@ public struct UsageGroup: Decodable, Hashable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey { case id, name, kind, provider }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? ""
-        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
-        kind = try? c.decodeIfPresent(UsageKind.self, forKey: .kind)
-        provider = try? c.decodeIfPresent(String.self, forKey: .provider)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decodeIfPresent(UsageKind.self, forKey: .kind)
+        provider = try c.decodeIfPresent(String.self, forKey: .provider)
         totals = try UsageTotals(from: decoder)
     }
 }
 
 public struct UsageReport: Decodable, Hashable, Sendable {
-    public var range: String
+    @Lenient public var range: String
     public var from: Date?
     public var to: Date?
     /// IANA name of the user's time zone, which the days follow.
-    public var timeZone: String
-    public var totals: UsageTotals
-    public var days: [UsageDay]
-    public var byBot: [UsageGroup]
-    public var byModel: [UsageGroup]
-    public var byProvider: [UsageGroup]
-    public var byRoutine: [UsageGroup]
+    @Lenient public var timeZone: String
+    @Lenient public var totals: UsageTotals
+    @Lenient public var days: [UsageDay]
+    @Lenient public var byBot: [UsageGroup]
+    @Lenient public var byModel: [UsageGroup]
+    @Lenient public var byProvider: [UsageGroup]
+    @Lenient public var byRoutine: [UsageGroup]
     /// The day the price table was last checked ("YYYY-MM-DD").
     public var pricesAsOf: String?
+    /// The same for the voice prices; nil without a call.
+    public var voicePricesAsOf: String?
 
     public init(range: String, from: Date? = nil, to: Date? = nil, timeZone: String = TimeZone.current.identifier,
                 totals: UsageTotals = UsageTotals(), days: [UsageDay] = [], byBot: [UsageGroup] = [], byModel: [UsageGroup] = [],
@@ -159,23 +150,6 @@ public struct UsageReport: Decodable, Hashable, Sendable {
         self.byProvider = byProvider
         self.byRoutine = byRoutine
         self.pricesAsOf = pricesAsOf
-    }
-
-    enum CodingKeys: String, CodingKey { case range, from, to, timeZone, totals, days, byBot, byModel, byProvider, byRoutine, pricesAsOf }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        range = (try? c.decodeIfPresent(String.self, forKey: .range)) ?? ""
-        from = try? c.decodeIfPresent(Date.self, forKey: .from)
-        to = try? c.decodeIfPresent(Date.self, forKey: .to)
-        timeZone = (try? c.decodeIfPresent(String.self, forKey: .timeZone)) ?? TimeZone.current.identifier
-        totals = (try? c.decodeIfPresent(UsageTotals.self, forKey: .totals)) ?? UsageTotals()
-        func list<T: Decodable>(_ key: CodingKeys) -> [T] { (try? c.decodeIfPresent(LossyArray<T>.self, forKey: key))?.items ?? [] }
-        days = list(.days)
-        byBot = list(.byBot)
-        byModel = list(.byModel)
-        byProvider = list(.byProvider)
-        byRoutine = list(.byRoutine)
-        pricesAsOf = try? c.decodeIfPresent(String.self, forKey: .pricesAsOf)
     }
 
     public var zone: TimeZone { TimeZone(identifier: timeZone) ?? .current }
@@ -196,31 +170,18 @@ public enum LimitWindowKind: String, OpenEnum {
 /// A plan window, such as Claude's 5-hour session or its week.
 public struct LimitWindow: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
-    public var label: String
-    public var kind: LimitWindowKind
+    @Lenient public var label: String
+    @Lenient public var kind: LimitWindowKind
     /// 0–100.
-    public var usedPercent: Double
+    @Lenient public var usedPercent: Double
     public var resetsAt: Date?
-    public var windowMinutes: Int?
 
-    public init(id: String, label: String, kind: LimitWindowKind = .other, usedPercent: Double, resetsAt: Date? = nil, windowMinutes: Int? = nil) {
+    public init(id: String, label: String, kind: LimitWindowKind = .other, usedPercent: Double, resetsAt: Date? = nil) {
         self.id = id
         self.label = label
         self.kind = kind
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
-        self.windowMinutes = windowMinutes
-    }
-
-    enum CodingKeys: String, CodingKey { case id, label, kind, usedPercent, resetsAt, windowMinutes }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
-        kind = (try? c.decodeIfPresent(LimitWindowKind.self, forKey: .kind)) ?? .other
-        usedPercent = min(100, max(0, (try? c.decodeIfPresent(Double.self, forKey: .usedPercent)) ?? 0))
-        resetsAt = try? c.decodeIfPresent(Date.self, forKey: .resetsAt)
-        windowMinutes = try? c.decodeIfPresent(Int.self, forKey: .windowMinutes)
     }
 }
 
@@ -231,7 +192,7 @@ public struct LimitBalance: Decodable, Hashable, Sendable {
     public var remaining: Double?
     public var limit: Double?
     public var used: Double?
-    public var label: String
+    @Lenient public var label: String
 
     public init(currency: String = "USD", remaining: Double? = nil, limit: Double? = nil, used: Double? = nil, label: String) {
         self.currency = currency
@@ -239,16 +200,6 @@ public struct LimitBalance: Decodable, Hashable, Sendable {
         self.limit = limit
         self.used = used
         self.label = label
-    }
-
-    enum CodingKeys: String, CodingKey { case currency, remaining, limit, used, label }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        currency = (try? c.decodeIfPresent(String.self, forKey: .currency)) ?? "USD"
-        remaining = try? c.decodeIfPresent(Double.self, forKey: .remaining)
-        limit = try? c.decodeIfPresent(Double.self, forKey: .limit)
-        used = try? c.decodeIfPresent(Double.self, forKey: .used)
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? ""
     }
 
     /// Part of the limit used, 0–1, when both sides are known.
@@ -263,11 +214,11 @@ public struct LimitBalance: Decodable, Hashable, Sendable {
 public struct ProviderLimits: Decodable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
-    public var kind: UsageKind
-    public var status: LimitStatus
+    @Lenient public var kind: UsageKind
+    @Lenient public var status: LimitStatus
     public var plan: String?
-    public var windows: [LimitWindow]
-    public var balances: [LimitBalance]
+    @Lenient public var windows: [LimitWindow]
+    @Lenient public var balances: [LimitBalance]
     public var error: String?
     public var hint: String?
     public var checkedAt: Date?
@@ -289,31 +240,10 @@ public struct ProviderLimits: Decodable, Hashable, Identifiable, Sendable {
         self.checkedAt = checkedAt
         self.monthSpendUsd = monthSpendUsd
     }
-
-    enum CodingKeys: String, CodingKey { case id, name, kind, status, plan, windows, balances, error, hint, checkedAt, monthSpendUsd }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? id
-        kind = (try? c.decodeIfPresent(UsageKind.self, forKey: .kind)) ?? .unknown
-        status = (try? c.decodeIfPresent(LimitStatus.self, forKey: .status)) ?? .unknown
-        plan = try? c.decodeIfPresent(String.self, forKey: .plan)
-        windows = (try? c.decodeIfPresent(LossyArray<LimitWindow>.self, forKey: .windows))?.items ?? []
-        balances = (try? c.decodeIfPresent(LossyArray<LimitBalance>.self, forKey: .balances))?.items ?? []
-        error = try? c.decodeIfPresent(String.self, forKey: .error)
-        hint = try? c.decodeIfPresent(String.self, forKey: .hint)
-        checkedAt = try? c.decodeIfPresent(Date.self, forKey: .checkedAt)
-        monthSpendUsd = try? c.decodeIfPresent(Double.self, forKey: .monthSpendUsd)
-    }
 }
 
 /// `{providers: [ProviderLimits]}`, from `GET /api/usage/limits` and the `usage.limits` event.
 public struct UsageLimitsPayload: Decodable, Hashable, Sendable {
-    public var providers: [ProviderLimits]
+    @Lenient public var providers: [ProviderLimits]
     public init(providers: [ProviderLimits] = []) { self.providers = providers }
-    enum CodingKeys: String, CodingKey { case providers }
-    public init(from decoder: any Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        providers = (try? c.decodeIfPresent(LossyArray<ProviderLimits>.self, forKey: .providers))?.items ?? []
-    }
 }

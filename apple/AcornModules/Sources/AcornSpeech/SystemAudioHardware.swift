@@ -10,6 +10,17 @@ public final class SystemAudioHardware: AudioHardware {
     private var blocks: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private var pending: Task<Void, Never>?
 
+    /// The first question to Core Audio in a process takes a tenth of a second.
+    /// Asked beside the main thread at the start, before a chat asks for the
+    /// microphones.
+    public nonisolated static func warmUp() {
+        Task.detached(priority: .userInitiated) {
+            var address = address(kAudioHardwarePropertyDevices)
+            var size: UInt32 = 0
+            AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size)
+        }
+    }
+
     public init() {
         for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
             var address = Self.address(selector)
@@ -71,7 +82,7 @@ public final class SystemAudioHardware: AudioHardware {
         return status == noErr && id != 0 ? id : nil
     }
 
-    private static func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
+    private nonisolated static func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
@@ -122,9 +133,9 @@ import UIKit
 /// (`AudioRoutePicker`).
 @MainActor
 public final class SystemAudioHardware: AudioHardware {
-    public static let speaker = AudioDevice(id: "acorn.speaker", name: "Speaker")
+    public static let speaker = AudioDevice(id: "acorn.speaker", name: String(localized: "Speaker (audio device)", defaultValue: "Speaker"))
     /// Held to the ear, as in a phone call.
-    public static let receiver = AudioDevice(id: "acorn.receiver", name: "iPhone at your ear")
+    public static let receiver = AudioDevice(id: "acorn.receiver", name: String(localized: "iPhone at your ear"))
 
     public var onChange: (() -> Void)?
     private var token: (any NSObjectProtocol)?
@@ -167,7 +178,7 @@ public final class SystemAudioHardware: AudioHardware {
         let input = devices.resolution(.input).device
         try? session.setPreferredInput(input.flatMap { d in session.availableInputs?.first { $0.uid == d.id } })
         if session.category == .playAndRecord {
-            try? session.overrideOutputAudioPort(devices.outputChoice?.id == speaker.id ? .speaker : .none)
+            try? session.overrideOutputAudioPort(devices.choice(.output)?.id == speaker.id ? .speaker : .none)
         }
     }
 }

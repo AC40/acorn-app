@@ -83,7 +83,10 @@ public struct BackupSettings: Codable, Hashable, Sendable {
 
 public struct BackupJob: Codable, Hashable, Sendable {
     public enum Kind: String, OpenEnum {
-        case backup, restore, upload
+        /// `copy` to and `fetch` from the other place.
+        case backup, restore, upload, copy, fetch
+        /// Only of an outcome: a backup of the schedule.
+        case auto
         public static var unknownValue: Self { .backup }
     }
     public var kind: Kind
@@ -97,13 +100,10 @@ public struct BackupJob: Codable, Hashable, Sendable {
 
 /// How a backup or a restore ended.
 public struct BackupOutcome: Codable, Hashable, Sendable {
-    @Lenient public var kind: String
+    public var kind: BackupJob.Kind
     public var at: Date
     @Lenient public var ok: Bool
-    public var backupId: String?
     @Lenient public var message: String
-    /// The copy made before a restore.
-    public var safetyId: String?
     public var skipped: [String]?
 }
 
@@ -117,6 +117,8 @@ public struct BackupOverview: Codable, Hashable, Sendable {
     public var job: BackupJob?
     public var last: BackupOutcome?
     public var lastRestore: BackupOutcome?
+    /// The copies in another place. An older server does not know them.
+    public var offsite: OffsiteStatus?
 }
 
 /// `GET /api/storage`: what takes the room.
@@ -128,15 +130,15 @@ public struct ServerStorage: Codable, Hashable, Sendable {
 
         public var title: String {
             switch kind {
-            case "database": "Chats, memory and settings"
-            case "bots": "Files of the bots"
-            case "shared": "Shared files"
-            case "uploads": "Files you sent"
-            case "agents": "Agents"
-            case "archive": "Deleted bots"
-            case "voice": "Voice mode"
-            case "backups": "Backups"
-            default: "Other"
+            case "database": String(localized: "Chats, memory and settings")
+            case "bots": String(localized: "Files of the bots")
+            case "shared": String(localized: "Shared files")
+            case "uploads": String(localized: "Files you sent")
+            case "agents": String(localized: "Agents")
+            case "archive": String(localized: "Deleted bots")
+            case "voice": String(localized: "Voice mode")
+            case "backups": String(localized: "Backups")
+            default: String(localized: "Other")
             }
         }
     }

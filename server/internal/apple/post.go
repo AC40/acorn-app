@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
 
@@ -54,7 +56,7 @@ type mailRow struct {
 
 func (m wireMail) row(d Device, loc *time.Location, full bool) mailRow {
 	r := mailRow{ID: tagID(d, m.ID), Date: local(m.Date, loc), From: m.From, Subject: m.Subject, Mailbox: m.Mailbox, Account: m.Account, Unread: m.Unread,
-		Flagged: m.Flagged, Attachments: m.Attachments, Snippet: clip(m.Snippet, 200)}
+		Flagged: m.Flagged, Attachments: m.Attachments, Snippet: domain.Truncate(m.Snippet, 200)}
 	if full {
 		r.To, r.Cc, r.Text, r.Snippet = m.To, m.Cc, m.Text, ""
 		if m.Partial {
@@ -63,31 +65,26 @@ func (m wireMail) row(d Device, loc *time.Location, full bool) mailRow {
 				r.Snippet = m.Snippet
 			}
 		}
-		if end := m.Offset + len([]rune(m.Text)); m.Text != "" && end < m.Length {
-			r.NextOffset = end
-		}
+		r.NextOffset = nextOffset(m.Offset, m.Length)
 	}
 	return r
 }
 
 func (s *Service) mailTools() []tools.Tool {
 	return []tools.Tool{
-		tool("mail_mailboxes", "List mailboxes", "List the mailboxes of the user's Mail app with their unread counts.", reads, schema(props{"device": str(deviceHelp)}), s.mailboxes),
-		tool("mail_search", "Search mail", "Search the user's Mail app, newest first. It looks at subject, sender, recipients and the short summary, not at the full text. Without a mailbox: all except Junk, Trash and Drafts.", reads,
-			schema(props{"query": str("Words that must all be there."), "from": str("Sender: a part of the name or address."), "to": str("Recipient: a part of the name or address."),
-				"mailbox": str("Only this mailbox, as in mail_mailboxes (INBOX, Sent Messages, ...)."), "account": str("Only this account."), "unread": flag("Only unread mail."), "flagged": flag("Only flagged mail."),
-				"since": str("Only from this day or time on."), "before": str("Only before this day or time."), "limit": num("Default 20, at most 100."), "cursor": str(cursorHelp), "device": str(deviceHelp)}), s.mailSearch),
-		tool("mail_read", "Read a mail", "Read one mail: people, text and names of attachments. It stays unread in Mail.", reads, schema(props{"id": str("Mail id."), "offset": num(offsetHelp)}, "id"), s.mailRead),
-		tool("mail_send", "Send a mail", "Send a mail from the user's Mail app, in the user's name. The user sees recipients and text and must allow every mail. To answer a mail, use the sender's address and \"Re: \" with the same subject.", sends,
-			schema(props{"to": list("Recipient addresses."), "cc": list("Cc addresses."), "bcc": list("Bcc addresses."), "subject": str("Subject."), "text": str("The mail, plain text."),
-				"from": str("One of the user's own addresses (default: Mail's default account)."), "device": str(deviceHelp)}, "to", "subject", "text"), s.mailSend),
+		tool(s, "mail_mailboxes", "List mailboxes", "List the mailboxes of the user's Mail app with their unread counts.", reads, tools.Kept, tools.Schema(tools.Props{"device": tools.Str(deviceHelp)}), s.mailboxes),
+		tool(s, "mail_search", "Search mail", "Search the user's Mail app, newest first. It looks at subject, sender, recipients and the short summary, not at the full text. Without a mailbox: all except Junk, Trash and Drafts.", reads, tools.Others,
+			tools.Schema(tools.Props{"query": tools.Str("Words that must all be there."), "from": tools.Str("Sender: a part of the name or address."), "to": tools.Str("Recipient: a part of the name or address."),
+				"mailbox": tools.Str("Only this mailbox, as in mail_mailboxes (INBOX, Sent Messages, ...)."), "account": tools.Str("Only this account."), "unread": tools.Flag("Only unread mail."), "flagged": tools.Flag("Only flagged mail."),
+				"since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}), s.mailSearch),
+		tool(s, "mail_read", "Read a mail", "Read one mail: people, text and names of attachments. It stays unread in Mail.", reads, tools.Others, tools.Schema(tools.Props{"id": tools.Str("Mail id."), "offset": tools.Int(offsetHelp)}, "id"), s.mailRead),
+		tool(s, "mail_send", "Send a mail", "Send a mail from the user's Mail app, in the user's name. The user sees recipients and text and must allow every mail. To answer a mail, use the sender's address and \"Re: \" with the same subject.", sends, tools.Clean,
+			tools.Schema(tools.Props{"to": tools.List("Recipient addresses."), "cc": tools.List("Cc addresses."), "bcc": tools.List("Bcc addresses."), "subject": tools.Str("Subject."), "text": tools.Str("The mail, plain text."),
+				"from": tools.Str("One of the user's own addresses (default: Mail's default account)."), "device": tools.Str(deviceHelp)}, "to", "subject", "text"), s.mailSend),
 	}
 }
 
 func (s *Service) mailboxes(ctx context.Context, call tools.Call, a struct{ Device string }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "mail_mailboxes", "List mailboxes"); err != nil {
-		return tools.Result{}, err
-	}
 	var out struct {
 		Items []struct {
 			Name    string `json:"name"`
@@ -100,7 +97,7 @@ func (s *Service) mailboxes(ctx context.Context, call tools.Call, a struct{ Devi
 	if err != nil {
 		return tools.Result{}, err
 	}
-	return tools.Text(table(props{"device": d.Name}, "mailboxes", anys(out.Items), "")), nil
+	return tools.Text(tools.Table(tools.Props{"device": d.Name}, "mailboxes", out.Items, "")), nil
 }
 
 func (s *Service) mailSearch(ctx context.Context, call tools.Call, a struct {
@@ -108,30 +105,24 @@ func (s *Service) mailSearch(ctx context.Context, call tools.Call, a struct {
 	Unread, Flagged                                                  bool
 	Limit                                                            int
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "mail_search", "Search mail"); err != nil {
-		return tools.Result{}, err
-	}
 	loc := s.loc(ctx)
-	p := props{"query": a.Query, "from": a.From, "to": a.To, "mailbox": a.Mailbox, "account": a.Account, "unread": a.Unread, "flagged": a.Flagged, "limit": limitOr(a.Limit, 20, 100)}
+	p := tools.Props{"query": a.Query, "from": a.From, "to": a.To, "mailbox": a.Mailbox, "account": a.Account, "unread": a.Unread, "flagged": a.Flagged, "limit": limitOr(a.Limit, 20, 100)}
 	if err := sinceBefore(p, a.Since, a.Before, loc); err != nil {
 		return tools.Result{}, err
 	}
-	var out struct {
-		Items []wireMail `json:"items"`
-		Next  string     `json:"next"`
-	}
-	d, err := s.askPage(ctx, request{call: call, kind: Mail, action: "mail_search", params: p, device: a.Device}, a.Cursor, &out)
+	var out page[wireMail]
+	d, err := s.askPage(ctx, p, a.Cursor, request{call: call, kind: Mail, action: "mail_search", device: a.Device}, &out)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	rows := make([]any, len(out.Items))
+	rows := make([]mailRow, len(out.Items))
 	for i, m := range out.Items {
 		rows[i] = m.row(d, loc, false)
 	}
-	return s.fromOthers(ctx, call, Mail, d, table(props{"timeZone": loc.String()}, "mails", rows, nextCursor(d, out.Next))), nil
+	return s.fromOthers(ctx, call, Mail, d, tools.Table(tools.Props{"timeZone": loc.String()}, "mails", rows, tagID(d, out.Next))), nil
 }
 
-func sinceBefore(p props, since, before string, loc *time.Location) error {
+func sinceBefore(p tools.Props, since, before string, loc *time.Location) error {
 	for key, v := range map[string]string{"since": since, "before": before} {
 		if v == "" {
 			continue
@@ -149,20 +140,17 @@ func (s *Service) mailRead(ctx context.Context, call tools.Call, a struct {
 	ID     string
 	Offset int
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "mail_read", "Read a mail"); err != nil {
-		return tools.Result{}, err
-	}
 	loc := s.loc(ctx)
 	var m wireMail
-	d, err := s.askID(ctx, a.ID, "id", request{call: call, kind: Mail, action: "mail", params: props{"offset": max(a.Offset, 0), "limit": textPage}}, &m)
+	d, err := s.askID(ctx, a.ID, "id", tools.Props{"offset": max(a.Offset, 0), "limit": textPage}, request{call: call, kind: Mail, action: "mail"}, &m)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	return s.fromOthers(ctx, call, Mail, d, compact(m.row(d, loc, true))), nil
+	return s.fromOthers(ctx, call, Mail, d, tools.Compact(m.row(d, loc, true))), nil
 }
 
-// OutgoingMail is the input of a mail_send approval: what the card shows is
-// what is sent.
+// OutgoingMail is the input of a mail_send approval and what the device gets:
+// what the card shows is what is sent.
 type OutgoingMail struct {
 	From    string   `json:"from,omitempty"`
 	To      []string `json:"to"`
@@ -179,11 +167,7 @@ func addresses(in []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		dup := false
-		for _, o := range out {
-			dup = dup || strings.EqualFold(o, a)
-		}
-		if !dup {
+		if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, a) }) {
 			out = append(out, a)
 		}
 	}
@@ -217,11 +201,6 @@ func (s *Service) mailSend(ctx context.Context, call tools.Call, a struct {
 	if m.Subject == "" || strings.TrimSpace(m.Text) == "" {
 		return tools.Result{}, errorf("A mail needs a subject and a text.")
 	}
-	r := request{call: call, kind: Mail, action: "mail_send", device: a.Device, write: true,
-		params: props{"from": m.From, "to": m.To, "cc": orEmpty(m.Cc), "bcc": orEmpty(m.Bcc), "subject": m.Subject, "text": m.Text}}
-	if r.device, err = s.reachable(ctx, r); err != nil {
-		return tools.Result{}, err
-	}
 	var lines []string
 	for _, x := range []struct {
 		label string
@@ -235,21 +214,12 @@ func (s *Service) mailSend(ctx context.Context, call tools.Call, a struct {
 		lines = append(lines, "From: "+m.From)
 	}
 	lines = append(lines, "Subject: "+m.Subject, "", m.Text)
-	if err := s.allow(ctx, call, card{tool: "mail_send", title: "Send a mail to " + clip(strings.Join(m.To, ", "), 120), preview: strings.Join(lines, "\n"), input: m, effect: sends}); err != nil {
-		return tools.Result{}, err
-	}
-	d, err := s.ask(ctx, r, nil)
+	d, err := s.create(ctx, request{call: call, kind: Mail, action: "mail_send", device: a.Device, params: m},
+		card{title: "Send a mail to " + domain.Truncate(strings.Join(m.To, ", "), 120), preview: strings.Join(lines, "\n"), input: m}, nil)
 	if err != nil {
 		return tools.Result{}, err
 	}
 	return tools.Text(fmt.Sprintf("Handed to Mail on %s for %s. Mail sends it now; when it cannot, it stays in the Outbox.", d.Name, strings.Join(m.To, ", "))), nil
-}
-
-func orEmpty(v []string) []string {
-	if v == nil {
-		return []string{}
-	}
-	return v
 }
 
 // --- messages ---
@@ -294,7 +264,7 @@ func (p person) String() string {
 }
 
 func (m wireMessage) row(loc *time.Location) messageRow {
-	r := messageRow{Date: local(m.Date, loc), From: m.From.String(), Text: clip(m.Text, 4000), Attachments: m.Attachments}
+	r := messageRow{Date: local(m.Date, loc), From: m.From.String(), Text: domain.Truncate(m.Text, 4000), Attachments: m.Attachments}
 	if m.Mine {
 		r.From = "the user"
 	}
@@ -303,14 +273,14 @@ func (m wireMessage) row(loc *time.Location) messageRow {
 
 func (s *Service) messageTools() []tools.Tool {
 	return []tools.Tool{
-		tool("message_chats", "List chats", "List the chats of the user's Messages app (iMessage, SMS), last active first.", reads,
-			schema(props{"query": str("Only chats with this name, number or address."), "unread": flag("Only chats with unread messages."), "limit": num("Default 20, at most 100."), "cursor": str(cursorHelp), "device": str(deviceHelp)}), s.messageChats),
-		tool("message_read", "Read a chat", "Read the messages of one chat, newest page first, in the order they were written. They stay unread on the user's devices.", reads,
-			schema(props{"chat": str("Chat id from message_chats or message_search."), "since": str("Only from this day or time on."), "before": str("Only before this day or time."), "limit": num("Default 30, at most 200."), "cursor": str("The \"next\" value of the last result, to get older messages.")}, "chat"), s.messageRead),
-		tool("message_search", "Search messages", "Search the text of the user's messages, newest first.", reads,
-			schema(props{"query": str("Words that must all be there."), "since": str("Only from this day or time on."), "before": str("Only before this day or time."), "limit": num("Default 20, at most 100."), "cursor": str(cursorHelp), "device": str(deviceHelp)}, "query"), s.messageSearch),
-		tool("message_send", "Send a message", "Send a message from the user's Messages app, in the user's name. The user sees recipient and text and must allow every message.", sends,
-			schema(props{"to": str("A chat id from message_chats, or a phone number with country code (+49...) or an email address. Find it first (contact_find); do not guess it."), "text": str("The message."), "device": str(deviceHelp)}, "to", "text"), s.messageSend),
+		tool(s, "message_chats", "List chats", "List the chats of the user's Messages app (iMessage, SMS), last active first.", reads, tools.Others,
+			tools.Schema(tools.Props{"query": tools.Str("Only chats with this name, number or address."), "unread": tools.Flag("Only chats with unread messages."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}), s.messageChats),
+		tool(s, "message_read", "Read a chat", "Read the messages of one chat, newest page first, in the order they were written. They stay unread on the user's devices.", reads, tools.Others,
+			tools.Schema(tools.Props{"chat": tools.Str("Chat id from message_chats or message_search."), "since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 30, at most 200."), "cursor": tools.Str("The \"next\" value of the last result, to get older messages.")}, "chat"), s.messageRead),
+		tool(s, "message_search", "Search messages", "Search the text of the user's messages, newest first.", reads, tools.Others,
+			tools.Schema(tools.Props{"query": tools.Str("Words that must all be there."), "since": tools.Str("Only from this day or time on."), "before": tools.Str("Only before this day or time."), "limit": tools.Int("Default 20, at most 100."), "cursor": tools.Str(cursorHelp), "device": tools.Str(deviceHelp)}, "query"), s.messageSearch),
+		tool(s, "message_send", "Send a message", "Send a message from the user's Messages app, in the user's name. The user sees recipient and text and must allow every message.", sends, tools.Clean,
+			tools.Schema(tools.Props{"to": tools.Str("A chat id from message_chats, or a phone number with country code (+49...) or an email address. Find it first (contact_find); do not guess it."), "text": tools.Str("The message."), "device": tools.Str(deviceHelp)}, "to", "text"), s.messageSend),
 	}
 }
 
@@ -319,31 +289,26 @@ func (s *Service) messageChats(ctx context.Context, call tools.Call, a struct {
 	Unread                bool
 	Limit                 int
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "message_chats", "List chats"); err != nil {
-		return tools.Result{}, err
-	}
 	loc := s.loc(ctx)
-	var out struct {
-		Items []wireChat `json:"items"`
-		Next  string     `json:"next"`
-	}
-	d, err := s.askPage(ctx, request{call: call, kind: Messages, action: "message_chats", device: a.Device,
-		params: props{"query": a.Query, "unread": a.Unread, "limit": limitOr(a.Limit, 20, 100)}}, a.Cursor, &out)
+	var out page[wireChat]
+	d, err := s.askPage(ctx, tools.Props{"query": a.Query, "unread": a.Unread, "limit": limitOr(a.Limit, 20, 100)}, a.Cursor,
+		request{call: call, kind: Messages, action: "message_chats", device: a.Device}, &out)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	rows := make([]any, len(out.Items))
+	type chatRow struct {
+		ID       string   `json:"id"`
+		Name     string   `json:"name"`
+		People   []string `json:"people,omitempty"`
+		Service  string   `json:"service,omitempty"`
+		LastDate string   `json:"lastDate"`
+		LastFrom string   `json:"lastFrom,omitempty"`
+		LastText string   `json:"lastText,omitempty"`
+		Unread   int      `json:"unread,omitempty"`
+	}
+	rows := make([]chatRow, len(out.Items))
 	for i, c := range out.Items {
-		row := struct {
-			ID       string   `json:"id"`
-			Name     string   `json:"name"`
-			People   []string `json:"people,omitempty"`
-			Service  string   `json:"service,omitempty"`
-			LastDate string   `json:"lastDate"`
-			LastFrom string   `json:"lastFrom,omitempty"`
-			LastText string   `json:"lastText,omitempty"`
-			Unread   int      `json:"unread,omitempty"`
-		}{ID: tagID(d, c.ID), Name: c.Name, Service: c.Service, LastDate: local(c.LastDate, loc), LastText: clip(c.LastText, 160), Unread: c.Unread}
+		row := chatRow{ID: tagID(d, c.ID), Name: c.Name, Service: c.Service, LastDate: local(c.LastDate, loc), LastText: domain.Truncate(c.LastText, 160), Unread: c.Unread}
 		if c.LastMine {
 			row.LastFrom = "the user"
 		}
@@ -352,78 +317,68 @@ func (s *Service) messageChats(ctx context.Context, call tools.Call, a struct {
 		}
 		rows[i] = row
 	}
-	return s.fromOthers(ctx, call, Messages, d, table(props{"timeZone": loc.String()}, "chats", rows, nextCursor(d, out.Next))), nil
+	return s.fromOthers(ctx, call, Messages, d, tools.Table(tools.Props{"timeZone": loc.String()}, "chats", rows, tagID(d, out.Next))), nil
 }
 
 func (s *Service) messageRead(ctx context.Context, call tools.Call, a struct {
 	Chat, Since, Before, Cursor string
 	Limit                       int
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "message_read", "Read a chat"); err != nil {
-		return tools.Result{}, err
-	}
 	loc := s.loc(ctx)
-	p := props{"limit": limitOr(a.Limit, 30, 200)}
+	p := tools.Props{"limit": limitOr(a.Limit, 30, 200)}
 	if err := sinceBefore(p, a.Since, a.Before, loc); err != nil {
 		return tools.Result{}, err
 	}
-	if a.Cursor != "" {
-		ov, err := s.Overview(ctx)
-		if err != nil {
-			return tools.Result{}, err
-		}
-		if _, raw, err := deviceOfID(ov.Devices, a.Cursor); err != nil {
-			return tools.Result{}, err
-		} else {
-			p["cursor"] = raw
-		}
-	}
-	var out struct {
-		Chat  wireChat      `json:"chat"`
-		Items []wireMessage `json:"items"`
-		Next  string        `json:"next"`
-	}
-	d, err := s.askID(ctx, a.Chat, "chat", request{call: call, kind: Messages, action: "message_read", params: p}, &out)
+	d, chat, err := s.owner(ctx, a.Chat, request{call: call, kind: Messages})
 	if err != nil {
 		return tools.Result{}, err
 	}
-	rows := make([]any, len(out.Items))
+	p["chat"] = chat
+	if a.Cursor != "" {
+		_, cursor, err := deviceOfID([]Device{d}, a.Cursor)
+		if err != nil {
+			return tools.Result{}, errorf("This cursor is of another device than the chat. Use a \"next\" value unchanged and together with the chat it came from.")
+		}
+		p["cursor"] = cursor
+	}
+	var out struct {
+		page[wireMessage]
+		Chat wireChat `json:"chat"`
+	}
+	if err := s.askDevice(ctx, d, request{call: call, kind: Messages, action: "message_read", params: p}, &out); err != nil {
+		return tools.Result{}, err
+	}
+	rows := make([]messageRow, len(out.Items))
 	for i, m := range out.Items {
 		rows[i] = m.row(loc)
 	}
-	return s.fromOthers(ctx, call, Messages, d, table(props{"timeZone": loc.String(), "chat": out.Chat.Name}, "messages", rows, nextCursor(d, out.Next))), nil
+	return s.fromOthers(ctx, call, Messages, d, tools.Table(tools.Props{"timeZone": loc.String(), "chat": out.Chat.Name}, "messages", rows, tagID(d, out.Next))), nil
 }
 
 func (s *Service) messageSearch(ctx context.Context, call tools.Call, a struct {
 	Query, Since, Before, Cursor, Device string
 	Limit                                int
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "message_search", "Search messages"); err != nil {
-		return tools.Result{}, err
-	}
 	if strings.TrimSpace(a.Query) == "" {
 		return tools.Result{}, errorf("query is empty. To see the newest messages use message_chats and message_read.")
 	}
 	loc := s.loc(ctx)
-	p := props{"query": a.Query, "limit": limitOr(a.Limit, 20, 100)}
+	p := tools.Props{"query": a.Query, "limit": limitOr(a.Limit, 20, 100)}
 	if err := sinceBefore(p, a.Since, a.Before, loc); err != nil {
 		return tools.Result{}, err
 	}
-	var out struct {
-		Items []wireMessage `json:"items"`
-		Next  string        `json:"next"`
-	}
-	d, err := s.askPage(ctx, request{call: call, kind: Messages, action: "message_search", params: p, device: a.Device}, a.Cursor, &out)
+	var out page[wireMessage]
+	d, err := s.askPage(ctx, p, a.Cursor, request{call: call, kind: Messages, action: "message_search", device: a.Device}, &out)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	rows := make([]any, len(out.Items))
+	rows := make([]messageRow, len(out.Items))
 	for i, m := range out.Items {
 		r := m.row(loc)
-		r.Text, r.Chat, r.ChatName = clip(m.Text, 500), tagID(d, m.Chat), m.ChatName
+		r.Text, r.Chat, r.ChatName = domain.Truncate(m.Text, 500), tagID(d, m.Chat), m.ChatName
 		rows[i] = r
 	}
-	return s.fromOthers(ctx, call, Messages, d, table(props{"timeZone": loc.String()}, "messages", rows, nextCursor(d, out.Next))), nil
+	return s.fromOthers(ctx, call, Messages, d, tools.Table(tools.Props{"timeZone": loc.String()}, "messages", rows, tagID(d, out.Next))), nil
 }
 
 // OutgoingMessage is the input of a message_send approval.
@@ -435,35 +390,46 @@ type OutgoingMessage struct {
 	Text    string   `json:"text"`
 }
 
+// messageDraft is what a device gets to send a message: to a chat, or to an
+// address without a chat.
+type messageDraft struct {
+	Text    string `json:"text"`
+	Chat    string `json:"chat,omitempty"`
+	Address string `json:"address,omitempty"`
+}
+
 var phone = regexp.MustCompile(`^\+?[0-9][0-9 ()/.-]{4,24}$`)
+
+// messageTarget asks a device who is behind a number, an address or a chat id.
+func (s *Service) messageTarget(ctx context.Context, r request, to string, out *wireChat) (Device, error) {
+	number := phone.MatchString(to)
+	if number && !strings.HasPrefix(to, "+") {
+		return Device{}, errorf("Give the number with its country code, for example +49 170 1234567.")
+	}
+	if _, err := address(to); number || err == nil {
+		r.params = tools.Props{"address": to}
+		return s.ask(ctx, r, out)
+	}
+	ov, err := s.Overview(ctx)
+	if err != nil {
+		return Device{}, err
+	}
+	if _, _, err := deviceOfID(ov.Devices, to); err != nil {
+		return Device{}, errorf("%q is not a chat id, a phone number or an email address. Use message_chats or contact_find first.", to)
+	}
+	return s.askID(ctx, to, "chat", tools.Props{}, r, out)
+}
 
 func (s *Service) messageSend(ctx context.Context, call tools.Call, a struct{ To, Text, Device string }) (tools.Result, error) {
 	a.To = strings.TrimSpace(a.To)
 	if strings.TrimSpace(a.Text) == "" {
 		return tools.Result{}, errorf("text is empty.")
 	}
-	ov, err := s.Overview(ctx)
-	if err != nil {
-		return tools.Result{}, err
-	}
 	// Ask the device who that is before the user is asked: the card must name
 	// the people who get it.
-	var c wireChat
 	r := request{call: call, kind: Messages, action: "message_target", device: a.Device}
-	var d Device
-	switch _, mailErr := address(a.To); {
-	case phone.MatchString(a.To), mailErr == nil:
-		if phone.MatchString(a.To) && !strings.HasPrefix(a.To, "+") {
-			return tools.Result{}, errorf("Give the number with its country code, for example +49 170 1234567.")
-		}
-		r.params = props{"address": a.To}
-		d, err = s.ask(ctx, r, &c)
-	default:
-		if _, _, err := deviceOfID(ov.Devices, a.To); err != nil {
-			return tools.Result{}, errorf("%q is not a chat id, a phone number or an email address. Use message_chats or contact_find first.", a.To)
-		}
-		d, err = s.askID(ctx, a.To, "chat", r, &c)
-	}
+	var c wireChat
+	d, err := s.messageTarget(ctx, r, a.To, &c)
 	if err != nil {
 		return tools.Result{}, err
 	}
@@ -483,14 +449,12 @@ func (s *Service) messageSend(ctx context.Context, call tools.Call, a struct{ To
 	if out.Chat != "" {
 		preview += "\nGroup: " + out.Chat
 	}
-	if err := s.allow(ctx, call, card{tool: "message_send", title: "Send a message to " + clip(who, 120), preview: preview + "\n\n" + a.Text, input: out, effect: sends}); err != nil {
+	if err := s.allow(ctx, call, card{title: "Send a message to " + domain.Truncate(who, 120), preview: preview + "\n\n" + a.Text, input: out}); err != nil {
 		return tools.Result{}, err
 	}
-	p := props{"text": a.Text}
-	if c.ID != "" {
-		p["chat"] = c.ID
-	} else {
-		p["address"] = c.People[0].Address
+	p := messageDraft{Text: a.Text, Chat: c.ID}
+	if c.ID == "" {
+		p.Address = c.People[0].Address
 	}
 	if err := s.askDevice(ctx, d, request{call: call, kind: Messages, action: "message_send", params: p, write: true}, nil); err != nil {
 		return tools.Result{}, err

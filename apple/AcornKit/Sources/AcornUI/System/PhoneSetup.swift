@@ -30,11 +30,11 @@ public final class PhoneSetup {
         if let file, let data = try? Data(contentsOf: file) { installed = try? AcornJSON.decoder.decode(PhoneInstall.self, from: data) }
     }
 
-    /// Made-up states for pictures and tests: nothing is asked, nothing is kept.
-    public init(xcode: PhoneInstaller.Xcode?, teams: [AppleTeam] = [], phones: [ApplePhone] = [], installed: PhoneInstall? = nil, step: PhoneInstaller.Step? = nil, error: AcornError? = nil) {
+    #if DEBUG
+    /// Made-up states for pictures and tests: without a file nothing is asked and nothing is kept.
+    init(xcode: PhoneInstaller.Xcode?, teams: [AppleTeam] = [], phones: [ApplePhone] = [], installed: PhoneInstall? = nil, step: PhoneInstaller.Step? = nil, error: AcornError? = nil) {
         release = .current
         file = nil
-        isPicture = true
         self.xcode = xcode
         self.teams = teams
         self.phones = phones
@@ -42,16 +42,21 @@ public final class PhoneSetup {
         self.step = step
         self.error = error
     }
-    @ObservationIgnored private var isPicture = false
+    #endif
 
     static var standardFile: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Acorn/iphone.json")
     }
 
     private func save() {
-        guard let file, !isPicture else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let installed, let data = try? AcornJSON.encoder.encode(installed) { try? data.write(to: file, options: .atomic) }
+        guard let file, let installed else { return }
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try AcornJSON.encoder.encode(installed).write(to: file, options: .atomic)
+        } catch {
+            // Without the record this Mac does not know which iPhone it has to sign again.
+            self.error = AcornError.from(error)
+        }
     }
 
     public var team: AppleTeam? { teams.first { $0.id == teamId } ?? teams.first { $0.id == installed?.team.id } ?? teams.first }
@@ -62,13 +67,10 @@ public final class PhoneSetup {
         return phone.reachable && phone.developerMode
     }
 
-    /// The version that would be installed: the app that came with this one.
-    static var ownVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
-
     // MARK: Look
 
     public func look() async {
-        guard !isPicture, !isLooking, step == nil else { return }
+        guard file != nil, !isLooking, step == nil else { return }
         isLooking = true
         defer { isLooking = false }
         xcode = await installer.xcode()
@@ -92,7 +94,7 @@ public final class PhoneSetup {
     public func appFile() async throws -> URL {
         if let own = Bundle.main.url(forResource: "Acorn-iOS", withExtension: "ipa") { return own }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-iphone", isDirectory: true)
-        return try await release.download("Acorn-iOS.ipa", into: folder)
+        return try await release.download("Acorn-iOS.ipa", into: folder, oldest: DeviceFacts.appVersion)
     }
 
     public func install() async {
@@ -102,6 +104,8 @@ public final class PhoneSetup {
 
     @discardableResult
     private func install(on phone: ApplePhone, team: AppleTeam, fresh: Bool) async -> Bool {
+        // The looks before a renewal take minutes: the user may have started one. Two would share a folder.
+        guard !isBusy else { return false }
         error = nil
         step = .unpacking
         defer { step = nil }
@@ -130,7 +134,7 @@ public final class PhoneSetup {
         do {
             var link: URL?
             if !current.opened {
-                let code = try await store.api.createPairingCode()
+                let code = try await store.api.createPairingCode(rights: .all)
                 link = DeepLink.pair(server: store.account.serverURL, code: code.code).url
             }
             try await installer.open(current, link: link)
@@ -156,13 +160,13 @@ public final class PhoneSetup {
     }
 
     private func renewIfDue() async {
-        guard let current = installed, !isBusy, current.isDue(version: Self.ownVersion), case .ready = await installer.xcode(),
+        guard let current = installed, !isBusy, current.isDue(version: DeviceFacts.appVersion), case .ready = await installer.xcode(),
               let team = installer.teams().first(where: { $0.id == current.team.id }),
               let phone = try? await installer.phones().first(where: { $0.id == current.phone.id }), phone.reachable else { return }
-        await install(on: phone, team: team, fresh: true)
+        let done = await install(on: phone, team: team, fresh: true)
         // The page shows what is wrong when the end is near; a phone that
         // was out of reach for a moment is no news.
-        if error != nil, current.expires.timeIntervalSinceNow > 86_400 { error = nil }
+        if !done, current.expires.timeIntervalSinceNow > 86_400 { error = nil }
     }
 }
 #endif

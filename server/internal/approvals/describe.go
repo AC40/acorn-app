@@ -1,11 +1,12 @@
 package approvals
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"path"
-	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -79,10 +80,13 @@ func Summary(req Request) string {
 		}
 		return "send " + what + " to " + req.Server
 	}
-	if req.Kind == KindApple || req.Kind == KindMail {
-		return lowerFirst(req.Title) // names the event, contact or person
+	if req.Kind == KindSite {
+		return "open the website " + req.Preview + ", with its commands too"
 	}
-	if req.Server == "" || req.Server == "acorn" {
+	if req.Kind == KindApple || req.Kind == KindMail {
+		return LowerFirst(req.Title) // names the event, contact or person
+	}
+	if req.own() {
 		switch req.Tool {
 		case "email_send", "email_reply":
 			verb := "send an email"
@@ -111,6 +115,16 @@ func Summary(req Request) string {
 			return "delete a routine"
 		case "routine_watch_command":
 			return "run a command again and again for the routine " + quoted(text("routine"))
+		case "routine_event":
+			return "start the routine " + quoted(text("routine")) + " for events of " + text("account")
+		case "memory_save":
+			return "remember something new"
+		case "memory_update":
+			return "change what it remembers"
+		case "secret_keep":
+			return "keep a value of yours in the vault"
+		case "meeting_join":
+			return "send a notetaker into a call"
 		case "page_write":
 			return "write the page " + quoted(text("title"))
 		case "page_update":
@@ -126,7 +140,7 @@ func Summary(req Request) string {
 		case "computer_screenshot":
 			return "see your screen"
 		case "computer_window_screenshot", "computer_ui_tree":
-			return "look at " + orElse(text("app"), "a window") + " on your computer"
+			return "look at " + cmp.Or(text("app"), "a window") + " on your computer"
 		case "computer_open":
 			return "open " + quoted(text("target")) + " on your computer"
 		case "computer_type", "computer_ui_set_value":
@@ -147,24 +161,27 @@ func Summary(req Request) string {
 		}
 	}
 	switch req.Kind {
-	case "execute":
+	case KindExecute:
 		return "run a command on the server"
-	case "edit":
+	case KindEdit:
 		return about("change the file", "change a file")
-	case "delete":
+	case KindDelete:
 		return about("delete", "delete a file")
-	case "move":
+	case KindMove:
 		return about("move", "move a file")
-	case "read":
+	case KindRead:
 		return about("read", "read a file")
-	case "fetch":
+	case KindFetch:
+		if req.Tool == "web_search" && req.Preview == "" {
+			return "search the web for " + quoted(text("query"))
+		}
 		if u, err := url.Parse(req.Preview); err == nil && u.Host != "" {
 			return "open a page of " + u.Host
 		}
 		return "open a web page"
 	}
 	if req.Tool != "" {
-		if req.Server != "" && req.Server != "acorn" {
+		if !req.own() {
 			return "use " + quoted(toolWords(req.Tool)) + " in " + req.Server
 		}
 		return "use " + quoted(toolWords(req.Tool))
@@ -172,19 +189,13 @@ func Summary(req Request) string {
 	return ""
 }
 
-func lowerFirst(s string) string {
+// LowerFirst writes the first letter small, for a text in the middle of a sentence.
+func LowerFirst(s string) string {
 	r := []rune(s)
 	if len(r) > 0 {
 		r[0] = unicode.ToLower(r[0])
 	}
 	return string(r)
-}
-
-func orElse(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
 }
 
 func inApp(app string) string {
@@ -204,26 +215,28 @@ func ruleBecause(r domain.ApprovalRule) *domain.ApprovalBecause {
 	return &domain.ApprovalBecause{Kind: domain.BecauseRule, RuleID: r.ID, Text: "Your rule " + quoted(name) + " says to ask."}
 }
 
-func presetBecause(preset string, req Request) *domain.ApprovalBecause {
-	acorn := req.Server == "" || req.Server == "acorn"
-	if alwaysAskTools[req.Tool] && acorn {
+var presetNames = map[domain.Preset]string{domain.PresetCareful: "Careful", domain.PresetBalanced: "Balanced", domain.PresetAutonomous: "Autonomous"}
+
+func presetBecause(preset domain.Preset, req Request) *domain.ApprovalBecause {
+	acorn := req.own()
+	if req.Class.Asks == domain.Always {
 		text := "Deleting a bot always asks."
-		if IsEmailTool(req.Server, req.Tool) {
+		if req.Class.SendsEmail() {
 			text = "An email always asks before it goes out."
 		}
 		return &domain.ApprovalBecause{Kind: domain.BecauseTool, Text: text}
 	}
-	if NeedsPerson(req.Kind, req.Tool) {
+	if req.needsPerson() {
 		text := "Deleting this always asks."
-		if SendsText(req.Kind, req.Tool) {
+		if req.Class.SendsAsUser() {
 			text = "What goes out in your name always asks."
 		}
 		return &domain.ApprovalBecause{Kind: domain.BecauseTool, Text: text}
 	}
 	b := &domain.ApprovalBecause{Kind: domain.BecausePreset, Preset: preset}
-	name := map[string]string{domain.PresetCareful: "Careful", domain.PresetBalanced: "Balanced"}[preset]
+	name := presetNames[preset]
 	switch {
-	case req.Kind == "computer":
+	case req.Kind == KindComputer:
 		b.Text = name + " asks before every action on your own computer."
 	case req.Kind == KindSecret:
 		b.Text = name + " asks before a secret is used."
@@ -235,7 +248,7 @@ func presetBecause(preset string, req Request) *domain.ApprovalBecause {
 		b.Text = name + " asks before mail goes to the bin or to spam."
 	case preset == domain.PresetCareful:
 		b.Text = "Careful asks before everything that is more than reading."
-	case req.Kind == "delete":
+	case req.Kind == KindDelete:
 		b.Text = name + " asks before something is deleted."
 	case !acorn:
 		b.Text = name + " asks because " + req.Server + " marks this action as one that can destroy something."
@@ -250,6 +263,7 @@ func presetBecause(preset string, req Request) *domain.ApprovalBecause {
 var (
 	readVerbs = map[string]bool{"get": true, "list": true, "search": true, "read": true, "find": true, "fetch": true, "query": true, "show": true,
 		"describe": true, "count": true, "view": true, "lookup": true, "check": true, "status": true}
+	readNouns = map[string]bool{"status": true, "view": true, "check": true, "count": true, "query": true}
 	sendVerbs = map[string]bool{"send": true, "reply": true, "forward": true, "invite": true, "share": true, "publish": true, "post": true,
 		"tweet": true, "comment": true, "notify": true, "broadcast": true, "message": true}
 	costVerbs = map[string]bool{"pay": true, "payment": true, "buy": true, "purchase": true, "checkout": true, "charge": true, "order": true,
@@ -282,67 +296,72 @@ func Warnings(req Request) []domain.ApprovalWarning {
 			add(domain.WarnSecret, "The secret goes to "+req.Server)
 		}
 		return out
-	case IsEmailTool(req.Server, req.Tool):
+	case req.Class.SendsEmail():
 		add(domain.WarnSends, "Sends to "+peopleText(splitPeople(req.Preview)))
 		return out
 	case req.Kind == KindApple, req.Kind == KindMail:
 		switch {
-		case SendsText(req.Kind, req.Tool):
+		case req.Class.SendsAsUser():
 			to := "other people"
 			if p := peopleIn(req.Input); len(p) > 0 {
 				to = peopleText(p)
 			}
+			var m Email
+			if req.Kind == KindMail && json.Unmarshal(req.Input, &m) == nil {
+				if n := len(m.Bcc); n > 0 {
+					to += fmt.Sprintf(" (%d in Bcc)", n)
+				}
+				if slices.ContainsFunc(m.Files, func(f EmailFile) bool { return secretName(f.Name) }) {
+					add(domain.WarnSecret, "A file looks like it holds a key or a password")
+				}
+				if len(m.Files) > 0 {
+					add(domain.WarnLeaves, "Sends "+domain.Truncate(FilesText(m.Files), 200))
+				}
+			}
 			add(domain.WarnSends, "Sends to "+to+" in your name")
 		case req.Kind == KindMail: // nothing is deleted for good
-		case NeedsPerson(req.Kind, req.Tool), req.Destructive != nil && *req.Destructive:
+		case req.needsPerson(), req.destructive():
 			add(domain.WarnIrreversible, undo)
 		}
 		return out
 	case runsShell(req):
-		commandWarnings(orElse(req.Preview, req.Title), add)
+		commandWarnings(cmp.Or(req.Preview, req.Title), add)
 		return out
-	case req.Server == "" || req.Server == "acorn":
+	case req.own():
 		switch req.Tool {
 		case "bot_delete":
 			add(domain.WarnIrreversible, "Deletes the bot; you can undo it for 30 days")
 		case "routine_delete", "page_delete":
 			add(domain.WarnIrreversible, undo)
-		case "computer_applescript":
+		}
+		if req.Class.Effect == domain.RunsCode {
 			add(domain.WarnAdmin, "Can control the apps on your computer")
 		}
-		if req.Kind == "delete" {
+		if req.Kind == KindDelete {
 			add(domain.WarnIrreversible, undo)
 		}
-		if req.Kind == "fetch" {
-			add(domain.WarnLeaves, "Contacts "+orElse(hostOf(req.Preview), "a website"))
+		if req.Kind == KindFetch {
+			add(domain.WarnLeaves, "Contacts "+cmp.Or(hostOf(req.Preview), "a website"))
 		}
 		return out
 	}
 	// A tool of a connection: its name says what it does.
-	ws := words(req.Tool)
-	if len(ws) == 0 || readVerbs[ws[0]] || (len(ws) > 1 && readVerbs[ws[1]] && !sendVerbs[ws[0]] && !writeVerbs[ws[0]]) {
+	ws := toolWordsOf(req)
+	if onlyReads(ws) {
 		return nil
-	}
-	has := func(set map[string]bool) bool {
-		for _, w := range ws {
-			if set[w] {
-				return true
-			}
-		}
-		return false
 	}
 	if removes(req.Tool) {
 		add(domain.WarnIrreversible, "May not be undone")
 	}
-	if has(costVerbs) {
+	if hasAny(ws, costVerbs) {
 		add(domain.WarnCosts, "Costs money")
 	}
 	if p := peopleIn(req.Input); len(p) > 0 {
 		add(domain.WarnSends, "Sends to "+peopleText(p))
-	} else if has(sendVerbs) {
+	} else if hasAny(ws, sendVerbs) {
 		add(domain.WarnSends, "Other people can see it")
 	}
-	if has(sendVerbs) || has(writeVerbs) || has(costVerbs) {
+	if slices.ContainsFunc(ws, acts) {
 		add(domain.WarnLeaves, "Leaves this computer: goes to "+req.Server)
 	}
 	return out
@@ -396,6 +415,18 @@ func peopleIn(raw json.RawMessage) []string {
 	return out
 }
 
+// secretName reports whether a file with this name usually holds a key or a
+// password.
+func secretName(name string) bool {
+	name = strings.ToLower(name)
+	switch path.Ext(name) {
+	case ".pem", ".key", ".p12", ".pfx", ".kdbx", ".keystore", ".jks", ".ppk", ".env":
+		return true
+	}
+	return strings.HasPrefix(name, ".env") || strings.HasPrefix(name, "id_rsa") || strings.HasPrefix(name, "id_ed25519") || strings.HasPrefix(name, "id_ecdsa") ||
+		slices.Contains([]string{".netrc", ".npmrc", ".pypirc", ".git-credentials", "credentials", "credentials.json", "auth.json"}, name)
+}
+
 func peopleText(people []string) string {
 	switch len(people) {
 	case 0:
@@ -404,122 +435,6 @@ func peopleText(people []string) string {
 		return domain.Truncate(strings.TrimSpace(people[0]), 60)
 	}
 	return fmt.Sprintf("%d people", len(people))
-}
-
-var contactsOthers = map[string]bool{"curl": true, "wget": true, "ssh": true, "scp": true, "sftp": true, "ftp": true, "nc": true, "ncat": true,
-	"telnet": true, "gh": true, "http": true, "https": true, "aws": true, "gcloud": true, "az": true, "kubectl": true, "stripe": true, "hcloud": true, "doctl": true}
-
-// commandWarnings reads a shell line. It warns by what it finds and says
-// nothing when it finds nothing: no warning is not a promise.
-func commandWarnings(line string, add func(kind, text string)) {
-	const undo = "Can't be undone"
-	parts, _ := SplitCommand(line)
-	for _, part := range parts {
-		w := strings.Fields(part)
-		for len(w) > 0 {
-			name := path.Base(w[0])
-			if name == "sudo" || name == "doas" {
-				add(domain.WarnAdmin, "Runs with administrator rights")
-			} else if !strings.Contains(w[0], "=") && !(name == "env" || name == "nohup" || name == "time" || name == "xargs" || name == "exec" || name == "command") {
-				break
-			}
-			w = w[1:]
-			for len(w) > 0 && strings.HasPrefix(w[0], "-") {
-				w = w[1:]
-			}
-		}
-		if len(w) == 0 {
-			continue
-		}
-		name := path.Base(w[0])
-		if inner := scriptIn(name, part); inner != "" {
-			commandWarnings(inner, add)
-			continue
-		}
-		has := func(any ...string) bool {
-			for _, x := range w[1:] {
-				for _, a := range any {
-					if x == a {
-						return true
-					}
-				}
-			}
-			return false
-		}
-		sub := func(names ...string) bool {
-			for _, x := range w[1:] {
-				if strings.HasPrefix(x, "-") {
-					continue
-				}
-				for _, n := range names {
-					if x == n {
-						return true
-					}
-				}
-				return false
-			}
-			return false
-		}
-		switch name {
-		case "rm", "rmdir", "shred", "dd", "mkfs", "wipefs", "unlink", "truncate", "dropdb":
-			add(domain.WarnIrreversible, undo)
-		case "find":
-			if has("-delete") || has("rm") {
-				add(domain.WarnIrreversible, undo)
-			}
-		case "git":
-			switch {
-			case sub("push"):
-				if has("--force", "-f", "--delete", "--mirror") {
-					add(domain.WarnIrreversible, "Replaces what others may have")
-				}
-				add(domain.WarnLeaves, "Leaves this computer: pushes to a Git server")
-			case (sub("reset") && has("--hard")) || (sub("clean") && !has("-n", "--dry-run")) || (sub("checkout", "restore") && has(".", "--")):
-				add(domain.WarnIrreversible, "Throws away changes that are not committed")
-			}
-		case "npm", "pnpm", "yarn", "cargo", "twine", "gem":
-			if sub("publish", "upload", "push") {
-				add(domain.WarnIrreversible, undo)
-				add(domain.WarnLeaves, "Leaves this computer: publishes a package")
-			}
-		case "docker", "podman":
-			if sub("push") {
-				add(domain.WarnLeaves, "Leaves this computer: uploads an image")
-			}
-		case "terraform", "tofu", "pulumi":
-			if sub("destroy") {
-				add(domain.WarnIrreversible, undo)
-			}
-			if sub("apply", "up") {
-				add(domain.WarnCosts, "May cost money")
-			}
-		case "rsync":
-			for _, x := range w[1:] {
-				if !strings.HasPrefix(x, "-") && strings.Contains(x, ":") {
-					add(domain.WarnLeaves, "Leaves this computer: copies to or from another machine")
-				}
-			}
-		case "mail", "sendmail", "mutt", "msmtp":
-			add(domain.WarnSends, "Sends an email")
-		}
-		if name == "stripe" || (name == "hcloud" || name == "aws" || name == "gcloud" || name == "doctl") && has("create", "run-instances") {
-			add(domain.WarnCosts, "May cost money")
-		}
-		if contactsOthers[name] {
-			text := "Leaves this computer: contacts another server"
-			for _, x := range w[1:] {
-				if h := hostOf(strings.Trim(x, `'"`)); h != "" {
-					text = "Leaves this computer: contacts " + domain.Truncate(h, 60)
-					break
-				}
-			}
-			add(domain.WarnLeaves, text)
-		}
-		up := strings.ToUpper(part)
-		if strings.Contains(up, "DROP TABLE") || strings.Contains(up, "DROP DATABASE") || strings.Contains(up, "DELETE FROM") {
-			add(domain.WarnIrreversible, undo)
-		}
-	}
 }
 
 // ReasonFrom reads why an agent makes a call from the fields that agents use
@@ -541,17 +456,3 @@ func ReasonFrom(input json.RawMessage) string {
 
 // CleanReason makes one short line of what a bot gave as its reason.
 func CleanReason(s string) string { return domain.Truncate(oneLine(s), 300) }
-
-var shellC = regexp.MustCompile(`(?s)\s-[a-z]*c\s+(.+)$`)
-
-// scriptIn is the script in `sh -c "…"`, else "". It is shorter than the
-// command, so reading it again and again ends.
-func scriptIn(name, command string) string {
-	switch name {
-	case "sh", "bash", "zsh", "dash", "ksh":
-		if m := shellC.FindStringSubmatch(command); m != nil {
-			return strings.Trim(strings.TrimSpace(m[1]), `"'`)
-		}
-	}
-	return ""
-}

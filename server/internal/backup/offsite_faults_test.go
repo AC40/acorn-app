@@ -1,0 +1,338 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"acorn/internal/domain"
+)
+
+// fakePlace is another place that a test holds in its hands. Like a real
+// one, its connection ends with the context it was opened with.
+type fakePlace struct {
+	ctx   context.Context
+	files map[string][]byte
+	stop  string        // the call that never comes back: "sign in", "list", "read"
+	put   chan struct{} // closed when a file begins to come
+	held  chan struct{} // a file comes in once it is closed
+	fails map[string]error
+}
+
+// at makes the service copy to p.
+func (p *fakePlace) at(e *env) {
+	e.connect = func(ctx context.Context, _ offsiteTarget) (offsitePlace, string, error) {
+		p.ctx = ctx
+		return p, "", p.stopped("sign in")
+	}
+}
+
+func (p *fakePlace) stopped(call string) error {
+	if p.stop != call {
+		return p.fails[call]
+	}
+	<-p.ctx.Done()
+	return errors.New("the connection is closed")
+}
+
+func (p *fakePlace) Put(_ context.Context, name string, r io.Reader) error {
+	if p.put != nil {
+		close(p.put)
+		select {
+		case <-p.held:
+		case <-p.ctx.Done():
+			return errors.New("the connection is closed")
+		}
+	}
+	b, err := io.ReadAll(r)
+	if err == nil {
+		p.files[name] = b
+	}
+	return err
+}
+
+func (p *fakePlace) Get(_ context.Context, name string) (io.ReadCloser, error) {
+	if err := p.fails["get"]; err != nil {
+		return nil, err
+	}
+	b := p.files[name]
+	return io.NopCloser(io.MultiReader(bytes.NewReader(b[:len(b)/2]), readerFunc(func([]byte) (int, error) {
+		if err := p.stopped("read"); err != nil {
+			return 0, err
+		}
+		return 0, io.EOF
+	}), bytes.NewReader(b[len(b)/2:]))), nil
+}
+
+func (p *fakePlace) List(context.Context) ([]Copy, error) {
+	out := []Copy{}
+	for n, b := range p.files {
+		out = append(out, Copy{Name: n, Size: int64(len(b))})
+	}
+	return out, p.stopped("list")
+}
+
+func (p *fakePlace) Delete(_ context.Context, name string) error { delete(p.files, name); return nil }
+func (p *fakePlace) Close() error                                { return nil }
+
+// A file that could not be read back may be good. Only one that was read and
+// is something else goes.
+func TestOffsiteFaultOnTheWayDeletesNoCopy(t *testing.T) {
+	t.Parallel()
+	b := newS3Box(t)
+	e := offsiteEnv(t, b)
+	e.day()
+	first := b.names()
+	if len(first) != 1 || e.status(t).State != OffsiteOK {
+		t.Fatalf("%v %+v", first, e.status(t))
+	}
+	copyNow := func() OffsiteStatus {
+		t.Helper()
+		if err := e.CopyNow(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return e.idle(t).Offsite
+	}
+	for _, c := range []struct {
+		cut    bool
+		refuse int
+		code   string
+	}{{cut: true, code: "offsite_failed"}, {refuse: 403, code: "not_allowed"}} {
+		b.mu.Lock()
+		b.cut, b.refuse = c.cut, c.refuse
+		b.mu.Unlock()
+		if st := copyNow(); st.State != OffsiteFailed || st.Code != c.code || !slices.Equal(b.names(), first) {
+			t.Errorf("%+v: %+v, there: %v", c, st, b.names())
+		}
+	}
+	b.mu.Lock()
+	b.cut, b.refuse = false, 0
+	b.mu.Unlock()
+	if st := copyNow(); st.State != OffsiteOK || b.puts != 1 {
+		t.Errorf("%+v; a good copy was sent %d times", st, b.puts)
+	}
+	b.write(first[0], []byte("half a file"))
+	if st := copyNow(); st.State != OffsiteOK || b.puts != 2 || !Locked(b.read(first[0])) {
+		t.Errorf("%+v; a bad copy was not replaced (%d)", st, b.puts)
+	}
+}
+
+func TestOffsiteStallEndsTheJob(t *testing.T) {
+	t.Parallel()
+	for _, stop := range []string{"sign in", "list", "read"} {
+		synctest.Test(t, func(t *testing.T) {
+			e := offsiteEnv(t, newFakeBox())
+			p := &fakePlace{files: map[string][]byte{}}
+			p.at(e)
+			e.day()
+			cs, err := e.Copies(t.Context())
+			if err != nil || len(cs) != 1 {
+				t.Fatalf("%v %v", cs, err)
+			}
+			p.stop = stop
+			if err := e.Fetch(t.Context(), cs[0].Name); err != nil {
+				t.Fatal(err)
+			}
+			begun := time.Now()
+			o := e.idle(t)
+			if f := o.Offsite.Fetched; f == nil || f.OK || !strings.Contains(f.Message, "does not answer") {
+				t.Errorf("%s: %+v", stop, f)
+			}
+			if d := time.Since(begun); d < offsiteStall || d > 2*offsiteStall {
+				t.Errorf("%s: it ended after %s", stop, d)
+			}
+		})
+	}
+}
+
+// fakeBox is only the settings of a place; a fakePlace answers for it.
+type fakeBox struct{ *s3Box }
+
+func newFakeBox() fakeBox { return fakeBox{} }
+
+func (fakeBox) patch() OffsitePatch {
+	return OffsitePatch{Kind: domain.Ptr(PlaceS3), Endpoint: domain.Ptr("https://a.example"), Bucket: domain.Ptr("box"), AccessKey: domain.Ptr("AK"), Login: domain.Ptr("secret key")}
+}
+
+func heldPlace(e *env) *fakePlace {
+	p := &fakePlace{files: map[string][]byte{}, put: make(chan struct{}), held: make(chan struct{})}
+	p.at(e)
+	return p
+}
+
+// What came of the old place says nothing about the new one.
+func TestOffsiteMoveDuringACopy(t *testing.T) {
+	t.Parallel()
+	for name, move := range map[string]OffsitePatch{
+		"server": {Endpoint: domain.Ptr("https://b.example"), Login: domain.Ptr("other key")},
+		"bucket": {Bucket: domain.Ptr("other")},
+	} {
+		e := offsiteEnv(t, newFakeBox())
+		p := heldPlace(e)
+		if _, err := e.Make(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.CopyNow(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		<-p.put
+		e.now = e.now.Add(30 * 24 * time.Hour)
+		if err := e.SetOffsite(t.Context(), move); err != nil {
+			t.Fatal(err)
+		}
+		if st := e.idle(t).Offsite; st.State != OffsiteWaiting || st.LastOK != nil || len(p.files) != 0 || len(e.notes.titles) != 0 {
+			t.Errorf("%s: %+v, notes %v", name, st, e.notes.titles)
+		}
+	}
+}
+
+// A copy can end in the moment between the change and its cancel.
+func TestOffsiteCopyEndsAfterTheMove(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	p := heldPlace(e)
+	if _, err := e.Make(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CopyNow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-p.put
+	if moved, err := e.changeOffsite(t.Context(), OffsitePatch{Bucket: domain.Ptr("other")}); err != nil || !moved {
+		t.Fatal(moved, err)
+	}
+	close(p.held)
+	if st := e.idle(t).Offsite; st.State != OffsiteWaiting || st.LastOK != nil || len(p.files) != 1 {
+		t.Fatalf("%+v, there: %d", st, len(p.files))
+	}
+}
+
+func TestOffsiteCopyThatWasCancelled(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		end     func(*env)
+		pending bool
+	}{
+		"by the user":             {func(e *env) { e.Cancel() }, false},
+		"by a stop of the server": {func(e *env) { e.stop() }, true},
+	} {
+		e := offsiteEnv(t, newFakeBox())
+		p := heldPlace(e)
+		b, err := e.Make(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.CopyNow(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		<-p.put
+		c.end(e)
+		if st := e.idle(t).Offsite; st.State != OffsiteWaiting {
+			t.Errorf("%s: %+v", name, st)
+		}
+		if st, err := e.offsiteState(t.Context()); err != nil || (st.Pending == b.ID) != c.pending {
+			t.Errorf("%s: pending %q, %v", name, st.Pending, err)
+		}
+	}
+}
+
+// With the defaults in place of what cannot be read, the next change would
+// lose the settings, the key of the server and the id in the names.
+func TestOffsiteUnreadableSettingsStay(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{offsiteKey, offsiteStateKey} {
+		e := offsiteEnv(t, newFakeBox())
+		p := &fakePlace{files: map[string][]byte{}}
+		p.at(e)
+		if err := e.Store.SetSetting(t.Context(), key, "{"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.SetOffsite(t.Context(), OffsitePatch{Keep: domain.Ptr(5)}); err == nil {
+			t.Errorf("%s: a change was accepted", key)
+		}
+		if _, err := e.OffsiteStatus(t.Context()); err == nil {
+			t.Errorf("%s: the page shows a state", key)
+		}
+		if err := e.TestOffsite(t.Context()); err == nil {
+			t.Errorf("%s: it signed in", key)
+		}
+		e.day()
+		if v, err := e.Store.Setting(t.Context(), key); v != "{" || err != nil || len(p.files) != 0 {
+			t.Errorf("%s: %q %v, copied %d", key, v, err, len(p.files))
+		}
+	}
+}
+
+// With a lost key of the vault, the page is where the user puts a backup back.
+func TestOffsiteSecretsThatDoNotOpen(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	if err := e.Store.SetSetting(t.Context(), offsiteSecretKey, `"AAAA"`); err != nil {
+		t.Fatal(err)
+	}
+	o, err := e.Overview(t.Context())
+	if st := o.Offsite; err != nil || st.State != OffsiteFailed || st.Hint == "" || st.HasLogin {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if e.day(); len(e.notes.titles) != 1 {
+		t.Fatalf("the user heard %v", e.notes.titles)
+	}
+	if err := e.SetOffsite(t.Context(), OffsitePatch{Keep: domain.Ptr(5)}); err == nil {
+		t.Fatal("a change replaced the secrets")
+	}
+}
+
+func TestOffsiteTestLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	p := &fakePlace{files: map[string][]byte{}, fails: map[string]error{"get": &Problem{Code: "not_allowed", Message: "No."}}}
+	p.at(e)
+	var got *Problem
+	if err := e.TestOffsite(t.Context()); !errors.As(err, &got) || got.Code != "not_allowed" || len(p.files) != 0 {
+		t.Fatalf("%v, there: %v", err, p.files)
+	}
+}
+
+// The state as servers of today have it stored.
+func TestOffsiteStateOfAnOlderVersion(t *testing.T) {
+	t.Parallel()
+	e := offsiteEnv(t, newFakeBox())
+	if err := e.Store.SetSetting(t.Context(), offsiteStateKey, `{"id":"0123abcd","since":"2026-05-04T12:00:00Z","lastOk":"0001-01-01T00:00:00Z","lastTry":"2026-05-04T12:00:00Z","Code":"unreachable","Message":"The other place does not answer.","Hint":"Check it.","told":true}`); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.status(t); st.State != OffsiteFailed || st.Code != "unreachable" || st.Hint != "Check it." {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestTheLastBackupIsOneThatEnded(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	last := func() *Outcome {
+		t.Helper()
+		o, err := e.LastBackup(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	room := e.Disk
+	e.Disk = func(dir string) (Disk, error) { e.Cancel(); return room(dir) } // while the backup is made
+	if _, err := e.Make(t.Context()); !errors.Is(err, context.Canceled) || last() != nil {
+		t.Fatalf("%v: %+v", err, last())
+	}
+	e.Disk = room
+	if _, err := e.Make(t.Context()); err != nil || last() == nil || !last().OK {
+		t.Fatalf("%v: %+v", err, last())
+	}
+	e.finish(t.Context(), Outcome{Kind: JobRestore, Message: "The restore was cancelled."})
+	if o := last(); o.Kind != JobBackup || !o.OK {
+		t.Fatalf("%+v", o)
+	}
+}

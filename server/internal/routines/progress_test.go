@@ -55,6 +55,7 @@ func (f *fixture) notes(t *testing.T) []domain.Notification {
 }
 
 func TestMissedRunOnceRunsLateForAll(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{})
 	f.advance(3*time.Hour + 10*time.Minute) // due at 1h, 2h and 3h
@@ -83,6 +84,7 @@ func TestMissedRunOnceRunsLateForAll(t *testing.T) {
 
 // Two overdue schedules of one routine make one late run, not two.
 func TestMissedTwoSchedulesOneLateRun(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	f.with(t, domain.RoutineOptions{}, hourly(), hourly())
 	f.advance(90 * time.Minute)
@@ -94,6 +96,7 @@ func TestMissedTwoSchedulesOneLateRun(t *testing.T) {
 }
 
 func TestALittleLateIsOnTime(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{Missed: domain.MissedSkip})
 	f.advance(time.Hour + time.Minute)
@@ -104,6 +107,7 @@ func TestALittleLateIsOnTime(t *testing.T) {
 }
 
 func TestMissedSkip(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{Missed: domain.MissedSkip})
 	f.advance(2*time.Hour + 10*time.Minute)
@@ -136,6 +140,7 @@ func TestMissedSkip(t *testing.T) {
 }
 
 func TestMissedTell(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	at := f.svc.now().Add(time.Hour)
 	r := f.with(t, domain.RoutineOptions{Missed: domain.MissedTell},
@@ -160,6 +165,7 @@ func TestMissedTell(t *testing.T) {
 }
 
 func TestScheduleFailuresPause(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{})
 	step := func(res RunResult) {
@@ -171,7 +177,8 @@ func TestScheduleFailuresPause(t *testing.T) {
 	for range MaxRunFailures - 1 {
 		step(bad)
 	}
-	step(RunResult{Cancelled: true}) // stopped by hand: not a failure
+	step(RunResult{Cancelled: true})                                      // stopped by hand: not a failure
+	step(RunResult{Held: true, Reason: "The spending limit is reached."}) // no fault of the routine
 	step(RunResult{OK: true, FinalText: "fine"})
 	if s := f.get(t, r.ID).Triggers[0].State; s.Failures != 0 {
 		t.Fatalf("a good run did not clear the count: %d", s.Failures)
@@ -217,6 +224,7 @@ func TestScheduleFailuresPause(t *testing.T) {
 }
 
 func TestEndsAfterRuns(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{MaxRuns: 2})
 	for range 4 {
@@ -245,6 +253,7 @@ func TestEndsAfterRuns(t *testing.T) {
 }
 
 func TestEndDate(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	end := f.svc.now().Add(90 * time.Minute)
 	r := f.with(t, domain.RoutineOptions{EndsAt: &end})
@@ -275,6 +284,7 @@ func TestEndDate(t *testing.T) {
 }
 
 func TestReportsAreRemembered(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{})
 	run := func(res RunResult) {
@@ -309,6 +319,7 @@ func TestReportsAreRemembered(t *testing.T) {
 }
 
 func TestDeleteStopsRuns(t *testing.T) {
+	t.Parallel()
 	f, ctx := newFixture(t), context.Background()
 	r := f.with(t, domain.RoutineOptions{})
 	x, _ := f.svc.RunNow(ctx, r.ID)
@@ -323,13 +334,18 @@ func TestDeleteStopsRuns(t *testing.T) {
 // A restart cuts off a run beside the chat: the thread and a notification
 // say so. A run in the chat is the engine's to finish.
 func TestLostRunBeside(t *testing.T) {
+	t.Parallel()
 	for _, beside := range []bool{true, false} {
 		f, ctx := newFixture(t), context.Background()
 		r := f.with(t, domain.RoutineOptions{Beside: beside})
 		if _, err := f.svc.RunNow(ctx, r.ID); err != nil {
 			t.Fatal(err)
 		}
-		f.svc.endLostRuns(ctx)
+		f.svc.endLostRuns(ctx, f.svc.now().Add(-time.Minute))
+		if run, err := f.st.RoutineRun(ctx, f.enq.last().ID); err != nil || run.Status != domain.RunRunning || len(f.enq.notes) != 0 {
+			t.Fatalf("beside %v: a run from after the start %+v %v", beside, run, err)
+		}
+		f.svc.endLostRuns(ctx, f.svc.now())
 		run, err := f.st.RoutineRun(ctx, f.enq.last().ID)
 		if err != nil || run.Status != domain.RunError || !strings.Contains(domain.Deref(run.Reason), "server stopped") {
 			t.Fatalf("beside %v: run %+v %v", beside, run, err)
@@ -344,5 +360,24 @@ func TestLostRunBeside(t *testing.T) {
 		if beside && !strings.Contains(f.enq.notes[0], "did not finish") {
 			t.Fatalf("note %q", f.enq.notes[0])
 		}
+	}
+}
+
+// A brain that names an agent and a provider is refused when somebody picks
+// it. A routine that has one from before can still be paused.
+func TestAnOddBrainFromBeforeMayStay(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFixture(t), context.Background()
+	odd := domain.Brain{Kind: "acp", AgentID: "claude-acp", Provider: "anthropic"}
+	r := f.with(t, domain.RoutineOptions{})
+	pick := domain.RoutinePatch{RoutineOptionsPatch: domain.RoutineOptionsPatch{Brain: domain.Some(odd)}}
+	if _, err := f.svc.Update(ctx, r.ID, pick); err == nil {
+		t.Error("the brain was taken")
+	}
+	r = f.get(t, r.ID)
+	r.Brain = &odd
+	f.must(t, f.st.UpdateRoutine(ctx, r))
+	if _, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Enabled: domain.Ptr(false)}); err != nil || f.get(t, r.ID).Enabled {
+		t.Errorf("not paused: %v", err)
 	}
 }

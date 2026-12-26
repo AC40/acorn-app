@@ -6,9 +6,11 @@ package tools
 import (
 	"context"
 	"encoding/json"
+
+	"acorn/internal/domain"
 )
 
-// Annotations follow MCP tool annotations.
+// Annotations are what the server of a connection says about one of its tools.
 type Annotations struct {
 	Title           string `json:"title,omitempty"`
 	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
@@ -23,8 +25,13 @@ type Tool struct {
 	Description string
 	// InputSchema is a JSON Schema object for the arguments.
 	InputSchema json.RawMessage
-	Annotations Annotations
-	// Kind groups the tool for approvals: "acorn" or "computer".
+	// Title is what a person reads instead of the name.
+	Title string
+	// Class says what the tool can do; the approvals read it.
+	Class domain.ToolClass
+	// Answer says whose words the tool gives back.
+	Answer Answer
+	// Kind groups the tool for approvals ("computer", "mail"; "" = Acorn itself).
 	Kind string
 	// Always asks the agent to show the tool from the start, and not only
 	// after a search for tools: one that is not in sight is not thought of.
@@ -32,73 +39,69 @@ type Tool struct {
 	Handler func(ctx context.Context, call Call) (Result, error)
 }
 
+// Answer is whose words can stand in the answers of a tool. Two things depend
+// on it: what the user told the bot to forget is taken out, and a text of
+// others is marked, so that Acorn knows that the bot has read it. The zero
+// value gets both.
+type Answer string
+
+const (
+	// Clean are Acorn's own words, those that the bot has just written, or an
+	// answer whose tool looks after both itself, text by text.
+	Clean Answer = "clean"
+	// Kept is what was written before, by the user, a bot or others. What is
+	// forgotten is taken out. When there is a text of others in it, the tool
+	// marks that part.
+	Kept Answer = "kept"
+	// Others is text of other people.
+	Others Answer = "others"
+	// OthersNow is text of other people that stays as it is: the tool shows how
+	// things stand now, or has taken out what is forgotten.
+	OthersNow Answer = "others_now"
+)
+
+// Cleaned reports whether what is forgotten has to be taken out.
+func (a Answer) Cleaned() bool { return a != Clean && a != OthersNow }
+
+// Marked reports whether the answer has to be marked as text of others.
+func (a Answer) Marked() bool { return a != Clean && a != Kept }
+
+// Bind lets the handler of a tool know its tool (Call.Tool).
+func Bind(t Tool) Tool {
+	inner := t.Handler
+	t.Handler = func(ctx context.Context, call Call) (Result, error) {
+		call.Tool = t
+		return inner(ctx, call)
+	}
+	return t
+}
+
 // Call is one invocation.
 type Call struct {
-	BotID string
+	// Tool is the tool that is called (Bind).
+	Tool Tool
+	// Session is the session of the bot that calls. Its group, task or side
+	// chat can be gone, or no longer the bot's: a tool checks that before it
+	// uses it (engine.PlaceOfCall).
+	domain.Session
 	// TurnID is the engine turn that made the call, when known.
 	TurnID string
-	// GroupID is set when the call comes from the bot's session in a group
-	// chat (the X-Acorn-Group header). Tools must check that the bot is a
-	// member before they use it.
-	GroupID string
-	// RoutineID is set when the call comes from a routine run that works
-	// beside the chat (the X-Acorn-Routine header).
-	RoutineID string
-	// SideID is set when the call comes from a side chat (the X-Acorn-Side
-	// header). Tools must check that it belongs to the bot.
-	SideID string
-	// TaskID is set when the call comes from the session of a background
-	// task (the X-Acorn-Task header). Tools must check that the bot works on
-	// that task before they use it.
-	TaskID string
 	Args   json.RawMessage
-}
-
-// RoutineHeader carries the routine id on the MCP requests of a session
-// that runs a routine beside the chat, so that its tools act for that run
-// and not for the chat's turn.
-const RoutineHeader = "X-Acorn-Routine"
-
-// SessionOf is the engine's key of the session that made a call: the bot's
-// chat (bot), or a routine run beside it (bot@routine:<id>).
-func SessionOf(botID, routineID string) string {
-	if routineID == "" {
-		return botID
-	}
-	return botID + "@" + RoutineSession + routineID
-}
-
-// RoutineSession starts the second part of a key of SessionOf. Keys follow
-// the pattern of group sessions (bot@group); the prefix tells them apart.
-const RoutineSession = "routine:"
-
-type routineKey struct{}
-
-// WithRoutine marks ctx as a call of a routine's own session ("" = no mark).
-func WithRoutine(ctx context.Context, routineID string) context.Context {
-	if routineID == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, routineKey{}, routineID)
-}
-
-// RoutineOf returns the routine whose own session made the call ("" = none).
-func RoutineOf(ctx context.Context) string {
-	id, _ := ctx.Value(routineKey{}).(string)
-	return id
 }
 
 type callKey struct{}
 
-// WithCall lets what a tool starts know the call it came from.
+// WithCall lets the tool list and what a tool starts know the call they came
+// from. For a list, only the bot and the session are set.
 func WithCall(ctx context.Context, c Call) context.Context {
 	return context.WithValue(ctx, callKey{}, c)
 }
 
-// CallOf returns the call that WithCall put into ctx.
-func CallOf(ctx context.Context) (Call, bool) {
-	c, ok := ctx.Value(callKey{}).(Call)
-	return c, ok
+// CallOf returns the call that WithCall put into ctx, or an empty one when
+// no tool call is behind ctx.
+func CallOf(ctx context.Context) Call {
+	c, _ := ctx.Value(callKey{}).(Call)
+	return c
 }
 
 // Content is one part of a tool result (MCP content block).
@@ -118,7 +121,7 @@ type Result struct {
 // Text is a helper for a plain text result.
 func Text(s string) Result { return Result{Content: []Content{{Type: "text", Text: s}}} }
 
-// Errorf is a helper for an error result the model can read and act on.
+// Error is a helper for an error result the model can read and act on.
 func Error(s string) Result {
 	return Result{Content: []Content{{Type: "text", Text: s}}, IsError: true}
 }
@@ -127,7 +130,3 @@ func Error(s string) Result {
 type Provider interface {
 	ToolsFor(ctx context.Context, botID string) ([]Tool, error)
 }
-
-// RoutineMarks is the name under which a routine keeps what the session had
-// read that wrote its prompt: each run of it starts with that.
-func RoutineMarks(routineID string) string { return "routine:" + routineID }

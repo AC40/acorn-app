@@ -5,7 +5,7 @@ import AcornFixtures
 
 /// A server that can be away, refuse, or lose its answer.
 nonisolated final class ShakyServer: HTTPTransport, @unchecked Sendable {
-    enum Mode { case up, away, refuse, loseAnswer }
+    enum Mode { case up, away, stopping, refuse, loseAnswer }
     private let lock = NSLock()
     private var _mode = Mode.up
     private var _got: [[String: Any]] = []
@@ -43,6 +43,9 @@ nonisolated final class ShakyServer: HTTPTransport, @unchecked Sendable {
         let sent = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
         if mode == .refuse {
             return try reply(url, ["error": ["code": "invalid_input", "message": "No.", "hint": "Change it."]], status: 400)
+        }
+        if mode == .stopping {
+            return try reply(url, ["error": ["code": "stopping", "message": "The server is stopping."]], status: 503)
         }
         let seq = lock.withLock {
             if !_got.contains(where: { $0["clientId"] as? String == sent["clientId"] as? String }) { _got.append(sent) }
@@ -87,14 +90,6 @@ struct OutboxTests {
         return (store, thread)
     }
 
-    private func until(_ what: String, _ cond: () -> Bool) async throws {
-        for _ in 0..<200 {
-            if cond() { return }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        Issue.record("timed out: \(what)")
-    }
-
     private func stage(_ thread: ThreadStore, _ id: String) -> LocalSend.Stage? {
         guard case .userMessage(let d)? = thread.items.first(where: { $0.clientId == id })?.payload else { return nil }
         return d.local?.stage
@@ -102,7 +97,7 @@ struct OutboxTests {
 
     @Test func sends() async throws {
         let (store, thread) = try await open()
-        let m = try #require(thread.post(MessageDraft(text: " hello ")))
+        let m = try thread.post(MessageDraft(text: " hello "))
         #expect(stage(thread, m.id) == .sending)
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.texts == ["hello"])
@@ -116,13 +111,13 @@ struct OutboxTests {
         server.mode = .away
         var (store, thread) = try await open()
         store.outbox.backoff.base = 60
-        for t in ["one", "two", "three"] { thread.post(MessageDraft(text: t)) }
+        for t in ["one", "two", "three"] { try thread.post(MessageDraft(text: t)) }
         // The files keep milliseconds: the times must differ by more than that.
         let times = store.outbox.messages.map(\.createdAt)
         #expect(zip(times, times.dropFirst()).allSatisfy { $1.timeIntervalSince($0) > 0.001 })
         try await until("all wait") { store.outbox.messages.allSatisfy { $0.send.stage == .waiting } }
         #expect(thread.items.suffix(3).map(\.text) == ["one", "two", "three"])
-        #expect(thread.queued.allSatisfy { !$0.id.hasPrefix("local-") })
+        #expect(thread.queued.allSatisfy { !$0.isLocal })
         store.stop()
 
         (store, thread) = try await open()
@@ -132,10 +127,9 @@ struct OutboxTests {
         store.outbox.wake()
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.texts == ["one", "two", "three"])
-        #expect(!thread.items.contains { $0.id.hasPrefix("local-") })
+        #expect(!thread.items.contains { $0.isLocal })
     }
 
-    /// The server is tried again without any event that says it is back.
     /// Questions on the side wait too. The first one opens the side thread,
     /// and the others follow it there.
     @Test func sideQuestionsWait() async throws {
@@ -144,8 +138,8 @@ struct OutboxTests {
         store.outbox.backoff.base = 60
         let bot = try #require(store.bot("scout"))
         let quote = MessageQuote(file: QuotedFile(root: "shared", path: "/a.txt", fromLine: 1, toLine: 1), text: "a")
-        store.thread(for: store.side(of: bot.id)).post(MessageDraft(text: "one", quotes: [DraftQuote(quote)]))
-        store.thread(for: store.side(of: bot.id)).post(MessageDraft(text: "two"))
+        try store.thread(for: store.side(of: bot.id)).post(MessageDraft(text: "one", quotes: [DraftQuote(quote)]))
+        try store.thread(for: store.side(of: bot.id)).post(MessageDraft(text: "two"))
         try await until("both wait") { store.outbox.messages.allSatisfy { $0.send.stage == .waiting } }
         store.stop()
 
@@ -162,14 +156,30 @@ struct OutboxTests {
         #expect(store.thread(for: store.side(of: bot.id)).items.map(\.text) == ["one", "two"])
     }
 
+    /// The server is tried again without any event that says it is back.
     @Test func triesAgainByItself() async throws {
         server.mode = .away
         let (store, thread) = try await open()
-        thread.post(MessageDraft(text: "later"))
+        try thread.post(MessageDraft(text: "later"))
         try await until("waits") { store.outbox.messages.first?.send.stage == .waiting }
         server.mode = .up
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.texts == ["later"])
+    }
+
+    /// A server that stops: the message waits without an error, also while
+    /// nobody answers, and goes out once.
+    @Test func waitsForAServerThatStops() async throws {
+        server.mode = .stopping
+        let (store, thread) = try await open()
+        let m = try thread.post(MessageDraft(text: "after the restart"))
+        try await until("waits") { stage(thread, m.id) == .waiting }
+        server.mode = .away
+        #expect(store.lastError == nil && server.texts.isEmpty)
+        server.mode = .up
+        try await until("sent") { store.outbox.messages.isEmpty }
+        #expect(server.texts == ["after the restart"])
+        #expect(store.lastError == nil)
     }
 
     /// The server took it, but the answer was lost: the repeat has the same
@@ -177,7 +187,7 @@ struct OutboxTests {
     @Test func lostAnswerSendsOnce() async throws {
         let (store, thread) = try await open()
         server.mode = .loseAnswer
-        let m = try #require(thread.post(MessageDraft(text: "once")))
+        let m = try thread.post(MessageDraft(text: "once"))
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.texts == ["once"])
         #expect(server.bodies.first?["clientId"] as? String == m.id)
@@ -193,12 +203,12 @@ struct OutboxTests {
         let draft = MessageDraft(text: "@scout look", mentions: [Mention(kind: .bot, id: "b", label: "scout")], files: [file],
                                  replyTo: ReplyRef(item: quoted))
         server.mode = .refuse
-        let m = try #require(thread.post(draft))
+        let m = try thread.post(draft)
         try await until("refused") { store.outbox.messages.first?.send.stage == .failed }
         #expect(store.outbox.messages.first?.send.message == "No.")
         #expect(stage(thread, m.id) == .failed)
         server.mode = .up
-        thread.post(MessageDraft(text: "next"))
+        try thread.post(MessageDraft(text: "next"))
         try await until("the next one passes") { server.texts == ["next"] && store.outbox.messages.count == 1 }
         #expect(store.outbox.messages.map(\.id) == [m.id])
 
@@ -212,11 +222,36 @@ struct OutboxTests {
         #expect(server.uploads == 1)
 
         server.mode = .refuse
-        let again = try #require(thread.post(draft))
+        let again = try thread.post(draft)
         try await until("refused again") { store.outbox.messages.first?.send.stage == .failed }
         let back = try #require(store.outbox.take(again.id))
         #expect(back.text == draft.text && back.mentions == draft.mentions && back.replyTo == draft.replyTo && back.files.count == 1)
         #expect(!thread.items.contains { $0.clientId == again.id })
+    }
+
+    /// A message that cannot be kept is not taken: it stays in the field.
+    @Test func aFullDiskIsSaid() async throws {
+        let (store, _) = try await open()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: file)
+        let other = AcornStore(account: Fixtures.account, transport: server)
+        other.outboxDirectory = file.appendingPathComponent(Outbox.folderName) // a file is no folder
+        let thread = other.thread(for: try #require(store.bot("scout")))
+        #expect(throws: (any Error).self) { try thread.post(MessageDraft(text: "hello")) }
+        #expect(other.outbox.messages.isEmpty && thread.items.isEmpty && server.texts.isEmpty)
+    }
+
+    /// The server went back to a backup: a message it never took still shows.
+    @Test func aRefusedMessageOutlivesARestoredBackup() async throws {
+        let (store, thread) = try await open()
+        store.apply(.hello(HelloEvent(deviceId: "d", eventSeq: 1, restoreId: nil)))
+        server.mode = .refuse
+        let m = try thread.post(MessageDraft(text: "hello"))
+        try await until("refused") { stage(thread, m.id) == .failed }
+        store.apply(.hello(HelloEvent(deviceId: "d", eventSeq: 1, restoreId: "r1")))
+        #expect(thread.items.map(\.clientId) == [m.id])
+        try await until("loaded again") { thread.loaded }
+        #expect(stage(thread, m.id) == .failed)
     }
 
     /// Sent while a file uploads: it waits for the file, and the file is
@@ -225,7 +260,7 @@ struct OutboxTests {
         let (store, thread) = try await open()
         let file = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("abc".utf8))
         async let early = store.outbox.upload(file)
-        let m = try #require(thread.post(MessageDraft(text: "with file", files: [file])))
+        let m = try thread.post(MessageDraft(text: "with file", files: [file]))
         #expect(stage(thread, m.id) == .uploading)
         _ = try await early
         try await until("sent") { store.outbox.messages.isEmpty }
@@ -239,7 +274,7 @@ struct OutboxTests {
         let item = try #require(thread.items.first { $0.kind == .assistantMessage })
         let part = MessageQuote(ReplyRef(item: item, quote: "a part"))
         // One part without a comment is a plain reply.
-        thread.post(MessageDraft(text: "why?", quotes: [DraftQuote(part)]))
+        try thread.post(MessageDraft(text: "why?", quotes: [DraftQuote(part)]))
         try await until("sent") { store.outbox.messages.isEmpty }
         #expect(server.bodies.last?["quotes"] == nil)
         #expect((server.bodies.last?["replyTo"] as? [String: Any])?["quote"] as? String == "a part")
@@ -250,37 +285,13 @@ struct OutboxTests {
         let draft = MessageDraft(text: "", quotes: [DraftQuote(commented), DraftQuote(lines)])
         #expect(draft.canSend)
         #expect(!MessageDraft(quotes: [DraftQuote(lines)]).canSend)
-        thread.post(draft)
+        try thread.post(draft)
         try await until("sent") { store.outbox.messages.isEmpty }
         let sent = try #require(server.bodies.last?["quotes"] as? [[String: Any]])
         #expect(sent.count == 2)
         #expect(sent[0]["comment"] as? String == "is it?")
         #expect((sent[1]["file"] as? [String: Any])?["fromLine"] as? Int == 4)
         #expect(lines.file?.lines == "lines 4–9")
-    }
-
-    /// The stash of earlier versions is gone: its drafts come back into the
-    /// message fields of their threads, below what stands there, files kept.
-    @Test func oldStashGoesBackIntoTheFields() async throws {
-        let (store, thread) = try await open()
-        let file = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("abc".utf8))
-        let loose = try store.outbox.add(name: "b.txt", mimeType: "text/plain", data: Data("abc".utf8))
-        thread.draft = MessageDraft(text: "typing")
-        store.stop()
-        struct Old: Encodable { var id: String; var threadId: String; var createdAt: Date; var draft: MessageDraft }
-        let old = [Old(id: "1", threadId: thread.threadId, createdAt: Date(), draft: MessageDraft(text: "first")),
-                   Old(id: "2", threadId: thread.threadId, createdAt: Date(), draft: MessageDraft(text: "second", files: [file])),
-                   Old(id: "3", threadId: "t2", createdAt: Date(), draft: MessageDraft(text: "other bot"))]
-        let stash = folder.appendingPathComponent("stash.json")
-        try AcornJSON.encoder.encode(old).write(to: stash)
-
-        let (again, same) = try await open()
-        #expect(same.draft.text == "typing\n\nfirst\n\nsecond")
-        #expect(same.draft.files == [file])
-        #expect(again.openDrafts["t2"].text == "other bot")
-        #expect(!FileManager.default.fileExists(atPath: stash.path))
-        again.outbox.removeLeftovers(keep: Array(again.openDrafts.drafts.values))
-        #expect(again.outbox.data(of: file) != nil && again.outbox.data(of: loose) == nil)
     }
 
     @Test func draftsAddBelowEachOther() {
@@ -321,7 +332,8 @@ struct OutboxTests {
         let file = try store.outbox.add(name: "a.txt", mimeType: "text/plain", data: Data("abc".utf8))
         thread.draft = MessageDraft(text: "half a tho")
         thread.draft = MessageDraft(text: "half a thought", files: [file])
-        try await Task.sleep(for: .milliseconds(900))
+        let kept = folder.appendingPathComponent("drafts.json")
+        try await until("the draft is kept") { (try? String(contentsOf: kept, encoding: .utf8))?.contains("half a thought") == true }
 
         let (again, same) = try await open()
         #expect(same.draft.text == "half a thought" && same.draft.files.map(\.id) == [file.id])

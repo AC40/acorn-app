@@ -10,12 +10,16 @@ import (
 
 func TestIsNews(t *testing.T) {
 	cases := []struct {
-		kind, data string
-		want       bool
+		kind domain.ItemKind
+		data string
+		want bool
 	}{
 		{domain.KindUserMessage, "", true},
 		{domain.KindAssistantMessage, "", true},
 		{domain.KindAssistantMessage, `{"quiet":true}`, false},
+		{domain.KindAssistantMessage, `{ "quiet": true }`, false},
+		{domain.KindRoutineNotice, `{"quiet":true}`, false},
+		{domain.KindAssistantMessage, `{"routine":{"quiet":true}}`, true}, // not about the item
 		{domain.KindAssistantMessage, `{}`, true},
 		{domain.KindBotMessage, "", true},
 		{domain.KindApproval, "", true},

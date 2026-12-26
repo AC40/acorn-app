@@ -2,7 +2,6 @@ package chief
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -39,6 +38,15 @@ type ask struct {
 	Rule string
 }
 
+// verdict is what the rules say about something the bot wants to tell.
+type verdict int
+
+const (
+	send  verdict = iota // it reaches the user now
+	hold                 // it waits for the brief
+	known                // the user has heard it
+)
+
 // tell decides about one thing: it reaches the user now, waits for the
 // brief, or is left out because they know it. The answer is for the bot.
 func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine string, a ask) (string, error) {
@@ -54,61 +62,31 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 		return "", err
 	}
 	for _, f := range []*string{&a.Title, &a.Text, &a.WhyNow, &a.Prepared} {
-		*f = idRE.ReplaceAllString(*f, "")
+		*f = strings.TrimSpace(idRE.ReplaceAllString(*f, ""))
 		if err := s.keepForgotten(ctx, bot.ID, f); err != nil {
 			return "", err
 		}
 	}
-	t := domain.Told{ID: domain.NewID(), BotID: bot.ID, Title: strings.TrimSpace(a.Title), Text: strings.TrimSpace(a.Text), WhyNow: strings.TrimSpace(a.WhyNow),
-		WorkID: a.WorkID, ActBy: a.ActBy, At: now}
-	var w domain.WorkItem
-	var briefed bool
-	if !c.WorkList {
-		t.WorkID = ""
-	} else {
-		if a.WorkID != "" {
-			w, err := s.Store.Work(ctx, a.WorkID)
-			if err != nil || w.BotID != bot.ID {
-				return "", errors.New("there is no open work with this id; look at work_list")
-			}
-			if routine != NameDue && w.State == domain.WorkOpen && !mentions(t.Title+" "+t.Text, w) && !samePerson(t.Title+" "+t.Text, nameOf(w.Who)) {
-				t.WorkID = "" // it is about something else, and must not count as the reminder
-			}
-			if w.State != domain.WorkOpen {
-				return "Not sent: this work is closed (" + w.Closed + "). There is nothing to tell.", nil
-			}
-			t.Reminder = routine == NameDue
-			if t.ActBy == nil && w.Due != nil && t.Reminder {
-				d := dueTime(w, now.Location())
-				t.ActBy = &d
-			}
-		}
-		if t.WorkID == "" {
-			if w, ok := s.about(ctx, t); ok {
-				t.WorkID = w.ID
-			} else if w, ok := s.settled(ctx, t); ok {
-				return "Not sent: this reads like work that is closed (" + w.What + ": " + w.Closed + "). When it is only that, there is nothing to tell. When something new has to be done, put that on the list with work_add and tell it with its id.", nil
-			}
-		}
-		w, briefed, err = s.inBrief(ctx, c, now, t)
-		if err != nil {
-			return "", err
-		}
-		if !t.Reminder {
-			if briefed {
-				return "Not sent: the user knows this from the last brief (" + w.What + "), and Acorn reminds them by itself shortly before it is due. When something about it is different now, change it with work_update first and tell it again.", nil
-			}
+	t := domain.Told{ID: domain.NewID(), BotID: bot.ID, Title: a.Title, Text: a.Text, WhyNow: a.WhyNow, ActBy: a.ActBy, At: now}
+	briefed := false
+	if c.WorkList {
+		no := ""
+		if no, briefed, err = s.matchWork(ctx, c, &t, a.WorkID, turnID, routine == NameDue); err != nil || no != "" {
+			return no, err
 		}
 	}
-	wished := s.wished(ctx, bot.ID, a.Rule)
+	wished, err := s.wished(ctx, bot.ID, a.Rule)
+	if err != nil {
+		return "", err
+	}
 	if wished && t.WhyNow == "" {
-		t.WhyNow = "You asked to hear of this at once."
+		t.WhyNow = "You asked to hear of this at once." // for the list in the app
 	}
-	verdict, why := judge(c, now, recent, t, wished, briefed)
-	switch verdict {
-	case "known":
+	v, why := judge(c, now, recent, t, wished, briefed)
+	switch v {
+	case known:
 		return "Not sent: " + why, nil
-	case domain.ToldHeld:
+	case hold:
 		t.State, t.Reason = domain.ToldHeld, why
 		if err := s.Store.PutTold(ctx, t); err != nil {
 			return "", err
@@ -116,66 +94,92 @@ func (s *Service) tell(ctx context.Context, bot domain.Bot, turnID, routine stri
 		s.changed(bot.ID)
 		return "Kept for the next brief: " + why + " Do not try again.", nil
 	}
-	body := t.Text
-	if p := strings.TrimSpace(a.Prepared); p != "" {
-		body += "\n\n" + p
+	return "The user was told.", s.deliver(ctx, bot, turnID, t, a)
+}
+
+// matchWork finds the open work that something is about. no is the answer when
+// there is nothing to tell. briefed: the last brief had this work, and nothing
+// has changed since.
+func (s *Service) matchWork(ctx context.Context, c domain.ChiefSettings, t *domain.Told, id, turnID string, due bool) (no string, briefed bool, err error) {
+	show := func(w domain.WorkItem) string { return s.fenced(ctx, t.BotID, turnID, []domain.WorkItem{w}) }
+	if id != "" {
+		w, err := s.own(ctx, t.BotID, id)
+		if err != nil {
+			return "", false, err
+		}
+		if w.State != domain.WorkOpen {
+			return "Not sent: this work is closed. There is nothing to tell:\n" + show(w), false, nil
+		}
+		// A text about something else must not count as the reminder.
+		if due || mentions(t.Title+" "+t.Text, w) || samePerson(t.Title+" "+t.Text, nameOf(w.Who)) {
+			t.WorkID = w.ID
+		}
+		t.Reminder = due
+		if due && t.ActBy == nil && w.Due != nil {
+			t.ActBy = domain.Ptr(dueTime(w, t.At.Location()))
+		}
 	}
-	if t.WhyNow != "" {
-		body += "\n\n" + t.WhyNow
+	open, err := s.Store.OpenWork(ctx, t.BotID)
+	if err != nil {
+		return "", false, err
 	}
-	t.State = domain.ToldSent
+	if t.WorkID == "" {
+		if i := slices.IndexFunc(open, func(w domain.WorkItem) bool { return concerns(*t, w) }); i >= 0 {
+			t.WorkID = open[i].ID
+		} else {
+			closed, err := s.Store.ClosedWork(ctx, t.BotID, t.At.AddDate(0, 0, -closedDays))
+			if err != nil {
+				return "", false, err
+			}
+			if i := slices.IndexFunc(closed, func(w domain.WorkItem) bool { return alike(w.What+" "+w.Who, t.Title+" "+t.Text) }); i >= 0 {
+				return "Not sent: this reads like work that is closed:\n" + show(closed[i]) + "When it is only that, there is nothing to tell. When something new has to be done, put that on the list with work_add and tell it with its id.", false, nil
+			}
+		}
+	}
+	last := lastBrief(c, t.At)
+	i := slices.IndexFunc(open, func(w domain.WorkItem) bool {
+		return concerns(*t, w) && w.Due != nil && w.Due.Before(briefUntil(last)) && w.UpdatedAt.Before(last)
+	})
+	if i >= 0 && !t.Reminder {
+		return "Not sent: the user knows this from the last brief:\n" + show(open[i]) + "Acorn reminds them by itself shortly before it is due. When something about it is different now, change it with work_update first and tell it again.", true, nil
+	}
+	return "", i >= 0, nil
+}
+
+// deliver writes the message, and sends the notification.
+func (s *Service) deliver(ctx context.Context, bot domain.Bot, turnID string, t domain.Told, a ask) error {
+	body := a.Text
+	for _, more := range []string{a.Prepared, a.WhyNow} {
+		if more != "" {
+			body += "\n\n" + more
+		}
+	}
 	msg := domain.Item{ThreadID: bot.ThreadID, TurnID: domain.StrPtr(turnID), Kind: domain.KindAssistantMessage, Author: threads.BotAuthor(bot), Status: domain.ItemDone,
 		Text: domain.Ptr("**" + t.Title + "**\n\n" + body), Data: domain.MustJSON(map[string]any{"told": map[string]string{"id": t.ID}})}
 	if err := s.Writer.Create(ctx, &msg); err != nil {
-		return "", err
+		return err
 	}
-	t.ItemID = msg.ID
+	t.State, t.ItemID = domain.ToldSent, msg.ID
 	if err := s.Store.PutTold(ctx, t); err != nil {
-		return "", err
+		return err
 	}
 	if _, err := s.Notify.Notify(ctx, bot.ID, t.Title, body, &msg.ID); err != nil {
-		return "", err
+		return err
 	}
-	if s.TellLater != nil {
-		s.TellLater(ctx, bot.ID, "You told the user: "+t.Title+". "+t.Text)
-	}
+	s.Engine.TellLater(ctx, bot.ID, "You told the user: "+t.Title+". "+t.Text)
 	s.changed(bot.ID)
-	if c.WorkList {
-		s.syncDue(ctx, bot.ID) // no reminder on the same day
-	}
-	return "The user was told.", nil
+	s.syncDue(ctx, bot.ID) // no reminder on the same day
+	return nil
 }
 
 // wished reports whether a rule of the user asks to hear of something. The
 // bot names the rule, the server looks whether there is one.
-func (s *Service) wished(ctx context.Context, botID, rule string) bool {
+func (s *Service) wished(ctx context.Context, botID, rule string) (bool, error) {
 	if rule = strings.Trim(strings.TrimSpace(rule), "[]"); rule == "" {
-		return false
+		return false, nil
 	}
 	l, err := s.Store.Lessons(ctx, botID, maxLessons)
-	return err == nil && slices.ContainsFunc(l, func(x domain.Lesson) bool { return ruleID(x) == rule && x.Kind != domain.FeedbackNotUseful })
-}
-
-// about finds the open work that something is about, when the bot did not say.
-func (s *Service) about(ctx context.Context, t domain.Told) (domain.WorkItem, bool) {
-	open, _ := s.Store.OpenWork(ctx, t.BotID)
-	for _, w := range open {
-		if concerns(t, w) {
-			return w, true
-		}
-	}
-	return domain.WorkItem{}, false
-}
-
-// settled finds work closed in the last days that a text tells as it was.
-func (s *Service) settled(ctx context.Context, t domain.Told) (domain.WorkItem, bool) {
-	l, _ := s.Store.ClosedWork(ctx, t.BotID, t.At.AddDate(0, 0, -closedDays))
-	for _, w := range l {
-		if alike(w.What+" "+w.Who, t.Title+" "+t.Text) {
-			return w, true
-		}
-	}
-	return domain.WorkItem{}, false
+	return slices.ContainsFunc(l, func(x domain.Lesson) bool { return ruleID(x) == rule && x.Kind != domain.FeedbackNotUseful }), err
 }
 
 // concerns reports whether something the user was told is about this work.
@@ -190,28 +194,11 @@ func together(t domain.Told, w domain.WorkItem) bool {
 		min(t.At.Sub(w.CreatedAt).Abs(), t.At.Sub(w.UpdatedAt).Abs()) <= 10*time.Minute
 }
 
-// inBrief finds the open work that something is about, when the last brief
-// had it and nothing has changed since.
-func (s *Service) inBrief(ctx context.Context, c domain.ChiefSettings, now time.Time, t domain.Told) (domain.WorkItem, bool, error) {
-	open, err := s.Store.OpenWork(ctx, c.BotID)
-	if err != nil {
-		return domain.WorkItem{}, false, err
-	}
-	last := lastBrief(c, now)
-	until := briefUntil(last)
-	for _, w := range open {
-		if concerns(t, w) && w.Due != nil && w.Due.Before(until) && w.UpdatedAt.Before(last) {
-			return w, true, nil
-		}
-	}
-	return domain.WorkItem{}, false, nil
-}
-
-// judge applies the rules. It returns "sent", "held" or "known", and why.
+// judge applies the rules. It also says why, except when it is sent.
 // wished: the user has asked to hear of such a thing at once. It then needs
 // no harm in waiting, but it still keeps to the number and the quiet hours.
 // briefed: the last brief had it, so a reminder may give way.
-func judge(c domain.ChiefSettings, now time.Time, recent []domain.Told, t domain.Told, wished, briefed bool) (string, string) {
+func judge(c domain.ChiefSettings, now time.Time, recent []domain.Told, t domain.Told, wished, briefed bool) (verdict, string) {
 	today := 0
 	for _, r := range recent {
 		if r.State == domain.ToldSent && r.At.In(now.Location()).Format(time.DateOnly) == now.Format(time.DateOnly) {
@@ -223,42 +210,42 @@ func judge(c domain.ChiefSettings, now time.Time, recent []domain.Told, t domain
 			continue
 		}
 		if r.State == domain.ToldSent {
-			return "known", "the user was told on " + r.At.In(now.Location()).Format("Mon 2 Jan 15:04") + ": " + r.Title
+			return known, "the user was told on " + r.At.In(now.Location()).Format("Mon 2 Jan 15:04") + ": " + r.Title
 		}
 		if r.State == domain.ToldHeld && t.ActBy == nil && !wished {
-			return "known", "it already waits for the next brief."
+			return known, "it already waits for the next brief."
 		}
 	}
 	if wished && (t.ActBy == nil || t.ActBy.After(nextBrief(c, now))) {
 		if q, end := quiet(c, now); q {
-			return domain.ToldHeld, "the user has quiet hours until " + end.Format("15:04") + "."
+			return hold, "the user has quiet hours until " + end.Format("15:04") + "."
 		}
 		if today >= c.Budget {
-			return domain.ToldHeld, fmt.Sprintf("the %d interruptions of today are used up.", c.Budget)
+			return hold, fmt.Sprintf("the %d interruptions of today are used up.", c.Budget)
 		}
-		return domain.ToldSent, ""
+		return send, ""
 	}
 	if t.ActBy == nil {
-		return domain.ToldHeld, "nothing is lost until then."
+		return hold, "nothing is lost until then."
 	}
 	by := t.ActBy.In(now.Location())
 	if by.Before(now) {
-		return domain.ToldHeld, "it is too late to act on it."
+		return hold, "it is too late to act on it."
 	}
 	next := nextBrief(c, now)
 	if by.After(next.Add(afterBrief)) {
-		return domain.ToldHeld, "the brief at " + next.Format("Mon 15:04") + " is early enough."
+		return hold, "the brief at " + next.Format("Mon 15:04") + " is early enough."
 	}
 	if q, end := quiet(c, now); q && by.After(end.Add(afterBrief)) {
-		return domain.ToldHeld, "the user has quiet hours until " + end.Format("15:04") + "."
+		return hold, "the user has quiet hours until " + end.Format("15:04") + "."
 	}
 	if t.Reminder && briefed && today >= max(c.Budget-1, 1) {
-		return domain.ToldHeld, "the user has heard enough today, and the last place is for something urgent."
+		return hold, "the user has heard enough today, and the last place is for something urgent."
 	}
 	if today >= c.Budget && by.Sub(now) > overBudget {
-		return domain.ToldHeld, fmt.Sprintf("the %d interruptions of today are used up, and this has more than %d hours.", c.Budget, int(overBudget.Hours()))
+		return hold, fmt.Sprintf("the %d interruptions of today are used up, and this has more than %d hours.", c.Budget, int(overBudget.Hours()))
 	}
-	return domain.ToldSent, ""
+	return send, ""
 }
 
 // alike reports whether two texts are about the same thing: most of the

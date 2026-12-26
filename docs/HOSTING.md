@@ -19,7 +19,7 @@ export HOSTING_KEY=my-key
 tools/hosting.sh new sam        # provisions the VPS and prints a one-time pairing link
 tools/hosting.sh list
 tools/hosting.sh update --all
-tools/hosting.sh backup sam
+tools/hosting.sh backup sam     # copies it to ~/acorn-hosting/backups/sam (HOSTING_BACKUPS)
 tools/hosting.sh remove sam
 ```
 

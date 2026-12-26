@@ -13,7 +13,7 @@ package final class AACEncoder {
         var d = AudioStreamBasicDescription(mSampleRate: Track.rate, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: UInt32(Self.packetSamples), mBytesPerFrame: 0, mChannelsPerFrame: 1, mBitsPerChannel: 0, mReserved: 0)
         guard let i = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Track.rate, channels: 1, interleaved: false),
               let o = AVAudioFormat(streamDescription: &d), let c = AVAudioConverter(from: i, to: o) else {
-            throw RecorderProblem.diskFailed("The sound could not be packed.")
+            throw RecorderProblem.diskFailed(String(localized: "The sound could not be packed."))
         }
         c.bitRate = Self.bitRate
         (input, output, converter) = (i, o, c)
@@ -28,7 +28,7 @@ package final class AACEncoder {
     /// Packs sound; nil closes and gives what is left.
     package func encode(_ samples: [Float]?) throws -> [Data] {
         nonisolated(unsafe) var next = try samples.map { s in
-            guard let b = PCM.buffer(s, input) else { throw RecorderProblem.diskFailed("No memory.") }
+            guard let b = PCM.buffer(s, input) else { throw RecorderProblem.diskFailed(String(localized: "No memory.")) }
             return b
         }
         let ends = samples == nil
@@ -55,7 +55,7 @@ package final class AACEncoder {
     static func silence() throws -> Data {
         let e = try AACEncoder()
         let p = try e.encode([Float](repeating: 0, count: 32 * packetSamples))
-        guard p.count > 8 else { throw RecorderProblem.diskFailed("The sound could not be packed.") }
+        guard p.count > 8 else { throw RecorderProblem.diskFailed(String(localized: "The sound could not be packed.")) }
         return p[p.count / 2]
     }
 }

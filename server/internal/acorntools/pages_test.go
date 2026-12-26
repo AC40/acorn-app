@@ -12,6 +12,7 @@ import (
 )
 
 func TestAttachFile(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Sender", domain.BotPermissions{})
 	o := mkBot(t, a, ctx, "Other", domain.BotPermissions{})
@@ -23,13 +24,13 @@ func TestAttachFile(t *testing.T) {
 	os.WriteFile(filepath.Join(a.Files.HomeDir(o.Handle), "private.txt"), []byte("not yours"), 0o644)
 	os.Mkdir(filepath.Join(home, "dir"), 0o755)
 
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	at := find(ts, "attach_file")
 	r := call(t, ctx, at, b.ID, map[string]any{"path": "out/report.md", "paths": []string{"~/chart.png", "shared/team.csv"}, "caption": "This week's numbers"})
 	if r.IsError || !strings.Contains(text(r), "report.md") {
 		t.Fatalf("attach: %s", text(r))
 	}
-	items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []string{domain.KindFiles}, 0, 10)
+	items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []domain.ItemKind{domain.KindFiles}, 0, 10)
 	if len(items) != 1 {
 		t.Fatalf("files items %d", len(items))
 	}
@@ -79,7 +80,7 @@ func TestAttachFile(t *testing.T) {
 			t.Errorf("%v accepted: %s", args, text(r))
 		}
 	}
-	if items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []string{domain.KindFiles}, 0, 10); len(items) != 1 {
+	if items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []domain.ItemKind{domain.KindFiles}, 0, 10); len(items) != 1 {
 		t.Fatalf("refused calls sent files: %d items", len(items))
 	}
 
@@ -92,9 +93,10 @@ func TestAttachFile(t *testing.T) {
 }
 
 func TestPageTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Pager", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	for _, n := range []string{"page_write", "page_update", "page_read", "page_list", "page_delete"} {
 		if find(ts, n) == nil {
 			t.Fatalf("missing %s", n)

@@ -48,7 +48,7 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 			continue // deleted
 		}
 		if t.ThreadID != c.bot.ThreadID {
-			if g, err := e.Store.GroupByThread(ctx, t.ThreadID); err == nil && isMember(g, t.BotID) {
+			if g, err := e.Store.GroupByThread(ctx, t.ThreadID); err == nil && g.Has(t.BotID) {
 				c.group = g.ID
 			} else if s, err := e.Store.SideByThread(ctx, t.ThreadID); err == nil {
 				c.side = s.ID
@@ -83,7 +83,8 @@ func (e *Engine) cutTurns(ctx context.Context) []cutTurn {
 // goOnAfterRestart lets the turns go on that a restart cut off. It does so
 // by itself when that is safe, and else leaves a card with "Continue":
 //
-//   - an action with an effect was running (did the mail go out?),
+//   - an action with an effect was running (did the mail go out?), or it is
+//     not known what ran,
 //   - the same work was cut off by a restart before,
 //   - the server was off for long,
 //   - it was a run of a routine, which nobody may want late.
@@ -106,7 +107,7 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 		if in != nil {
 			in.apart = e.apartOf(ctx, c, cut)
 		}
-		if c.turn.Trigger == triggerTaskResults && in != nil {
+		if c.turn.Trigger == domain.TurnByTaskResults && in != nil {
 			// restoreTasks wakes the bot with these results again.
 			con := e.restartOf(ctx, c)
 			e.wakesAgain.Store(in.batchID, con)
@@ -120,7 +121,7 @@ func (e *Engine) goOnAfterRestart(ctx context.Context, cut []cutTurn) {
 		if n := fronts[c.bot.ID] + 1; c.front && n <= maxFronts {
 			// The chat's own session goes on with its work at the same time.
 			fronts[c.bot.ID] = n
-			e.actorFor(frontKey(c.bot.ID, n)).enqueue(in)
+			e.actorFor(domain.FrontSession(c.bot.ID, n)).enqueue(in)
 			continue
 		}
 		start(in)
@@ -145,7 +146,12 @@ func (e *Engine) restartOf(ctx context.Context, c cutTurn) *continuation {
 	con := c.again
 	con.Why, con.By, con.Item = whyText("", byRestart), byRestart, ""
 	con.claim = restartPrefix + c.turn.ID
-	_ = e.Store.SetSetting(ctx, con.claim, string(domain.MustJSON(con)))
+	if err := e.Store.SetSetting(ctx, con.claim, string(domain.MustJSON(con))); err != nil {
+		// It goes on all the same. Only a second restart before it starts
+		// would lose it.
+		e.Log.Error("engine: claim of a turn that goes on", "turn", c.turn.ID, "err", err)
+		con.claim = ""
+	}
 	return &con
 }
 
@@ -169,13 +175,13 @@ func (e *Engine) cutAgain(ctx context.Context, con continuation) (cutTurn, bool)
 func (e *Engine) safeToGoOn(c cutTurn, in *input) bool {
 	bot := c.bot
 	bot.Brain = c.turn.Brain
-	return len(c.work.unclear) == 0 && c.again.By != byRestart && e.cfg.Now().Sub(c.last) <= maxRestartAge &&
-		c.turn.Trigger != triggerRoutine && !isSlashCommand(bot, in)
+	return len(c.work.unclear) == 0 && !c.work.unread && c.again.By != byRestart && e.cfg.Now().Sub(c.last) <= maxRestartAge &&
+		c.turn.Trigger != domain.TurnByRoutine && !isSlashCommand(bot, in)
 }
 
 // cutInput rebuilds the input of a cut turn (nil when it cannot).
 func (e *Engine) cutInput(ctx context.Context, c cutTurn) (*input, func(*input)) {
-	if c.item == nil || c.turn.Trigger == triggerRoutine {
+	if c.item == nil || c.turn.Trigger == domain.TurnByRoutine {
 		return nil, nil
 	}
 	if c.item.Kind == domain.KindUserMessage && userData(*c.item).Call != "" {
@@ -203,7 +209,7 @@ func (e *Engine) offerContinue(ctx context.Context, c cutTurn) {
 			_ = json.Unmarshal(c.item.Data, &d)
 			in.runID = d.RunID
 			rec.Routine = &domain.AnswerRoutine{ID: d.RoutineID, Name: d.RoutineName}
-			e.lostRuns.Store(c.bot.ID+"\n"+d.RoutineName, true)
+			e.lostRuns.Store(d.RunID, true)
 		}
 	}
 	rec.CanRetry = e.canRetry("", in)
@@ -212,26 +218,13 @@ func (e *Engine) offerContinue(ctx context.Context, c cutTurn) {
 	if len(c.work.unclear) > 0 {
 		hint = "This action was running and may have taken effect: " + strings.Join(rec.Unclear, ", ") + ". " + hint
 	}
+	if c.work.unread {
+		hint = "Acorn could not read what " + c.bot.Name + " had done already, so look first whether something must not happen twice. " + hint
+	}
 	turnID := c.turn.ID
 	it := domain.Item{ThreadID: c.turn.ThreadID, TurnID: &turnID, Kind: domain.KindError, Author: threads.SystemAuthor(), Status: domain.ItemDone,
 		Text: &text, Data: domain.MustJSON(domain.ErrorData{Code: "interrupted", Hint: hint, Recovery: &rec})}
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		e.Log.Warn("engine: note about a cut turn", "err", err)
 	}
-}
-
-// lostRunHasCard says whether a run that the restart cut off has its card
-// with "Continue" already, so that no second line says the same.
-func (e *Engine) lostRunHasCard(ctx context.Context, bot domain.Bot, text string) bool {
-	found := false
-	e.lostRuns.Range(func(k, _ any) bool {
-		id, name, _ := strings.Cut(k.(string), "\n")
-		if id == bot.ID && strings.HasPrefix(text, name+" did not finish") {
-			found = true
-			e.lostRuns.Delete(k)
-			return false
-		}
-		return true
-	})
-	return found
 }

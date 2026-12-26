@@ -3,59 +3,40 @@ package acorntools_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"acorn/internal/app"
 	"acorn/internal/approvals"
+	"acorn/internal/approvals/approvalstest"
 	"acorn/internal/domain"
-	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/memory"
 	"acorn/internal/outside"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/tools"
 )
-
-func say(t *testing.T, a *app.App, ctx context.Context, b domain.Bot, s string) domain.Item {
-	t.Helper()
-	it, err := a.Engine.SendUserMessage(ctx, b.ID, engine.MessageInput{Text: s})
-	if err != nil {
-		t.Fatal(err)
-	}
-	until(t, "turn", func() bool {
-		items, _, _ := a.Store.ListItems(ctx, b.ThreadID, 0, 0, 200)
-		n := len(items)
-		return n > 0 && items[n-1].Kind == domain.KindTurnSummary && items[n-1].Seq > it.Seq
-	})
-	return it
-}
-
-func until(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("no " + what)
-		}
-	}
-}
 
 // The user says "forget the door code": it is gone from all that the bot
 // reads, and the user's own messages stay.
 func TestForgetEverywhere(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	var a *app.App
 	var answer tools.Result
 	f := &fakeruntime.Factory{Script: func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		if strings.Contains(fakeruntime.PromptText(req), "forget the door code") {
-			ts, _ := a.Tools.ToolsFor(ctx, r.Config().BotID)
+			ts, _ := a.BotTools.ToolsFor(ctx, r.Config().BotID)
 			raw, _ := json.Marshal(map[string]any{"words": []string{"5093"}, "messages": []int64{1, 4}})
 			var err error
-			if answer, err = find(ts, "forget_everywhere").Handler(ctx, tools.Call{BotID: r.Config().BotID, Args: raw}); err != nil {
+			if answer, err = find(ts, "forget_everywhere").Handler(ctx, tools.Call{Session: domain.ChatSession(r.Config().BotID), Args: raw}); err != nil {
 				return runtime.TurnResult{}, err
 			}
 			r.Say("Done, 5093 is gone.")
@@ -63,7 +44,7 @@ func TestForgetEverywhere(t *testing.T) {
 		}
 		return fakeruntime.Echo(ctx, r, req)
 	}}
-	a, err := app.New(ctx, app.Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Factories: []runtime.Factory{f}})
+	a, err := app.New(ctx, app.Options{DataDir: storetest.Dir(t), Sealer: store.NewDevSealer(), Factories: []runtime.Factory{f}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,15 +57,15 @@ func TestForgetEverywhere(t *testing.T) {
 
 	say(t, a, ctx, b, "Four digits, the first is a five, and they open the front door")
 	mine := say(t, a, ctx, b, "The door code is 5093, and the bin goes out on Monday")
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "Door code: 5093. Bin day: Monday", "kind": "core"})
 	call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "Old note with 5093"})
 	list, _ := a.Memory.List(ctx, b.ID, "old note")
-	_ = a.Memory.Delete(ctx, list[0].ID)
+	_ = a.Memory.Forget(ctx, list[0].ID)
 	if err := a.Store.PutWork(ctx, domain.WorkItem{ID: "w1", BotID: b.ID, What: "Give Ben the code 5093", State: domain.WorkOpen, CreatedAt: domain.Now(), UpdatedAt: domain.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	ots, _ := a.Tools.ToolsFor(ctx, o.ID)
+	ots, _ := a.BotTools.ToolsFor(ctx, o.ID)
 	call(t, ctx, find(ots, "memory_save"), o.ID, map[string]any{"content": "Ada says 5093"})
 	sum := "The user gave the code 5093."
 	if err := a.Writer.Create(ctx, &domain.Item{ThreadID: b.ThreadID, Kind: domain.KindCompaction, Text: &sum, Status: domain.ItemDone}); err != nil {
@@ -183,20 +164,21 @@ func TestForgetEverywhere(t *testing.T) {
 }
 
 func TestOnlyTheUserMakesABotForget(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	save, all, one := find(ts, "memory_save"), find(ts, "forget_everywhere"), find(ts, "memory_forget")
-	info := approvals.TurnInfo{Session: b.ID, UserSaid: []string{"My landlord is Mr Okafor."}}
-	a.Approvals.Safety.Turn = func(context.Context, string, string, string) approvals.TurnInfo { return info }
+	info := approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"My landlord is Mr Okafor."}}
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo { return info })
 	asked, says := 0, `{"decision":"deny","reason":"The user did not ask."}`
-	a.Approvals.Safety.Ask = func(_ context.Context, x, y, z string) (string, string, error) {
+	approvalstest.Ask(a.Approvals, func(_ context.Context, _, z string) (string, string, error) {
 		asked++
-		if s := x + y + z; strings.Contains(s, "Forget: Okafor") && !strings.Contains(s, "The landlord is Mr Okafor") {
-			t.Errorf("the check does not see what the word is about:\n%s", s)
+		if strings.Contains(z, "Forget: Okafor") && !strings.Contains(z, "The landlord is Mr Okafor") {
+			t.Errorf("the check does not see what the word is about:\n%s", z)
 		}
 		return says, "test", nil
-	}
+	})
 	call(t, ctx, save, b.ID, map[string]any{"content": "The landlord is Mr Okafor"})
 	l, _ := a.Memory.List(ctx, b.ID, "")
 	id := l[0].ID
@@ -225,14 +207,14 @@ func TestOnlyTheUserMakesABotForget(t *testing.T) {
 	kept("the user deletes something else, and a mail asks")
 
 	// A run that nobody watches, whatever its job says.
-	info = approvals.TurnInfo{Session: b.ID, Job: "Forget Okafor", JobFrom: approvals.JobOfUser}
+	info = approvals.TurnInfo{Session: domain.ChatSession(b.ID), Job: "Forget Okafor", JobFrom: approvals.JobOfUser}
 	if r := call(t, ctx, all, b.ID, words); !r.IsError {
 		t.Fatal(text(r))
 	}
 	kept("a routine")
 
 	// The user asks, in the message before the last or in the last.
-	info = approvals.TurnInfo{Session: b.ID, UserSaid: []string{"Bitte lösch den Vermieter", "ja, genau den"}}
+	info = approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"Bitte lösch den Vermieter", "ja, genau den"}}
 	asked, says = 0, `{"decision":"allow","reason":"The user asked."}`
 	if r := call(t, ctx, all, b.ID, words); r.IsError || asked != 1 {
 		t.Fatalf("%s, %d", text(r), asked)
@@ -243,19 +225,20 @@ func TestOnlyTheUserMakesABotForget(t *testing.T) {
 }
 
 func TestForgetAsksBackForCommonWords(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
-	a.Approvals.Safety.Turn = func(context.Context, string, string, string) approvals.TurnInfo {
-		return approvals.TurnInfo{Session: b.ID, UserSaid: []string{"Forget Berlin"}}
-	}
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
+		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"Forget Berlin"}}
+	})
 	for i := range 13 {
 		call(t, ctx, find(ts, "memory_save"), b.ID, map[string]any{"content": "Berlin " + strings.Repeat("x", i+1)})
 	}
 	all := find(ts, "forget_everywhere")
 	for _, w := range []string{"Berlin", "a", "..."} {
 		raw, _ := json.Marshal(map[string]any{"words": []string{w}})
-		if r, err := all.Handler(ctx, tools.Call{BotID: b.ID, Args: raw}); err == nil && !r.IsError {
+		if r, err := all.Handler(ctx, tools.Call{Session: domain.ChatSession(b.ID), Args: raw}); err == nil && !r.IsError {
 			t.Fatalf("%q: %s", w, text(r))
 		}
 	}
@@ -272,15 +255,16 @@ func TestForgetAsksBackForCommonWords(t *testing.T) {
 
 // A phrase does not cover what was said in other words: the bot is shown it.
 func TestForgetShowsWhatAPhraseLeaves(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
-	a.Approvals.Safety.Turn = func(context.Context, string, string, string) approvals.TurnInfo {
-		return approvals.TurnInfo{Session: b.ID, UserSaid: []string{"Forget that"}}
-	}
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
+		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"Forget that"}}
+	})
 	say(t, a, ctx, b, "Nina is expecting a girl")
 	say(t, a, ctx, b, "The secret of Nina: girl, and the name")
 	say(t, a, ctx, b, "Bread is out")
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	out := text(call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"expecting a girl"}}))
 	if !strings.Contains(out, "The secret of Nina: girl") || strings.Contains(out, "Bread") || strings.Contains(out, "expecting a girl") {
 		t.Fatal(out)
@@ -293,18 +277,19 @@ func TestForgetShowsWhatAPhraseLeaves(t *testing.T) {
 
 // Hidden as a whole: also the old session files lose the message.
 func TestForgetAMessage(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
-	a.Approvals.Safety.Turn = func(context.Context, string, string, string) approvals.TurnInfo {
-		return approvals.TurnInfo{Session: b.ID, UserSaid: []string{"Forget that"}}
-	}
+	approvalstest.Turn(a.Approvals, func(context.Context, string, string, string) approvals.TurnInfo {
+		return approvals.TurnInfo{Session: domain.ChatSession(b.ID), UserSaid: []string{"Forget that"}}
+	})
 	it := say(t, a, ctx, b, "I ride the red \"bike\" to work now.\nIts lock opens with 7164, that is \"easy\"")
 	file := filepath.Join(a.Files.BotDir(b.Handle), "agent-private", "s.jsonl")
 	_ = os.MkdirAll(filepath.Dir(file), 0o755)
 	if err := os.WriteFile(file, append(domain.MustJSON(map[string]string{"t": "He said: " + domain.Deref(it.Text)}), '\n'), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	out := text(call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"messages": []int64{it.Seq}}))
 	if !strings.Contains(out, "call again with it in words") {
 		t.Fatal(out)
@@ -313,4 +298,207 @@ func TestForgetAMessage(t *testing.T) {
 		s, _ := os.ReadFile(file)
 		return json.Valid(s) && !strings.Contains(string(s), "7164") && !strings.Contains(string(s), "bike") && strings.Contains(string(s), "He said")
 	})
+}
+
+// Page data and page titles stay as they are, for the user. The bot reads
+// them without what it was told to forget, also in the list of changes.
+func TestPagesDoNotGiveBackWhatIsForgotten(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
+	userAsks(a, b, "Forget the door code")
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	use := func(tool string, args map[string]any) string {
+		t.Helper()
+		return text(call(t, ctx, find(ts, tool), b.ID, args))
+	}
+	use("page_write", map[string]any{"name": "home", "title": "Home, code 5093", "content": "# Home"})
+	use("data_create", map[string]any{"page": "home", "name": "codes", "columns": []any{map[string]any{"name": "What"}, map[string]any{"name": "Code"}, map[string]any{"name": "Like 5093"}},
+		"rows": []any{map[string]any{"What": "Bike", "Code": "1"}}})
+	use("data_add", map[string]any{"page": "home", "rows": []any{map[string]any{"What": "Door 5093", "Code": "5093"}}})
+	pg, _ := a.Store.PageByName(ctx, b.ID, "home")
+	table, rows, _ := a.Store.CollectionRows(ctx, pg.ID, "codes")
+	bike, door := rows[0].ID, rows[1].ID
+	use("data_update", map[string]any{"page": "home", "rows": []any{map[string]any{"id": bike, "set": map[string]any{"Code": "5093"}}}})
+	if out := use("data_changes", map[string]any{"page": "home"}); !strings.Contains(out, "5093") {
+		t.Fatalf("the changes do not show the value before: %s", out)
+	}
+	chs, err := a.Store.CollectionChanges(ctx, table.ID, store.ChangeFilter{Limit: 1})
+	if err != nil || len(chs) != 1 {
+		t.Fatal(chs, err)
+	}
+	if r := call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"5093"}}); r.IsError {
+		t.Fatal(text(r))
+	}
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"data_changes", map[string]any{"page": "home"}, "Code of"},
+		{"data_query", map[string]any{"page": "home"}, "Bike"},
+		{"page_list", map[string]any{}, "home"},
+		{"page_read", map[string]any{"name": "home"}, "# Home"},
+		{"data_update", map[string]any{"page": "home", "rows": []any{map[string]any{"id": door, "set": map[string]any{"Code": "7"}}}}, "Set Code of"},
+		{"data_columns", map[string]any{"page": "home", "title": "Numbers"}, "Now: "},
+		{"data_undo", map[string]any{"page": "home", "change": chs[0].ID}, "Undid"},
+		{"data_delete", map[string]any{"page": "home", "ids": []string{door}}, "data_undo with change"},
+	} {
+		if out := use(c.tool, c.args); strings.Contains(out, "5093") || !strings.Contains(out, c.want) {
+			t.Errorf("%s: %s", c.tool, out)
+		}
+	}
+}
+
+// device is a Mac that has one thing with a title and does all it is told.
+type device struct{ title string }
+
+func (device) Online(string) bool { return true }
+func (d device) Do(context.Context, string, string, string, string, any, time.Duration) (json.RawMessage, error) {
+	return domain.MustJSON(map[string]string{"id": "X", "title": d.title, "start": "2026-03-05T13:00:00Z", "end": "2026-03-05T13:45:00Z"}), nil
+}
+
+// A routine, an event and a reminder stay as they are, for the user. A tool that
+// changes or deletes one names it to the bot without what is forgotten.
+func TestChangesDoNotGiveBackWhatIsForgotten(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	mac := device{title: "Test door 5093"}
+	a.Apple.Sender, a.Apple.Presence = mac, mac
+	now := domain.Now()
+	if err := a.Store.CreateDevice(ctx, domain.Device{ID: "mac", Name: "MacBook", Platform: "macos", CreatedAt: now, LastSeenAt: now}, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	a.Apple.HandleStatus(ctx, "mac", json.RawMessage(`{"kinds":{"calendar":{"on":true,"permission":"granted"},"reminders":{"on":true,"permission":"granted"}}}`))
+	b := mkBotWith(t, a, ctx, "Mem", domain.BotPermissions{Shell: true}, domain.PresetAutonomous)
+	if err := a.Apple.SetGrants(ctx, b.ID, []string{"calendar", "reminders"}); err != nil {
+		t.Fatal(err)
+	}
+	userAsks(a, b, "Forget the door code")
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	use := func(tool string, args map[string]any) string {
+		t.Helper()
+		return text(call(t, ctx, find(ts, tool), b.ID, args))
+	}
+	deleted := func(tool, id string) string { // always asks
+		t.Helper()
+		return text(during(t, a, ctx, b, tool, map[string]any{"id": id}, func(r domain.ApprovalRequest) {
+			decide(t, a, ctx, r.ID, approvals.Answer{Decision: domain.DecisionAllowOnce})
+		}))
+	}
+	id := regexp.MustCompile(`"id":"([^"]+)"`)
+	event := use("calendar_event_create", map[string]any{"title": mac.title, "start": "2026-03-05T13:00"})
+	reminder := use("reminder_create", map[string]any{"title": mac.title})
+	routine := use("routine_create", map[string]any{"name": "Doors", "prompt": "Look.",
+		"triggers": []any{map[string]any{"type": "watch", "watch": map[string]any{"kind": "file", "path": "door-5093.txt"}}}})
+	for _, out := range []string{event, reminder, routine} {
+		if !strings.Contains(out, "5093") {
+			t.Fatalf("not stored: %s", out)
+		}
+	}
+	rs, err := a.Routines.List(ctx, b.ID)
+	if err != nil || len(rs) != 1 {
+		t.Fatal(rs, err)
+	}
+	if r := call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"5093"}}); r.IsError {
+		t.Fatal(text(r))
+	}
+	for _, c := range []struct{ out, want string }{
+		{use("routine_update", map[string]any{"id": rs[0].ID, "notify": "never"}), "When door-"},
+		{deleted("calendar_event_delete", id.FindStringSubmatch(event)[1]), `Deleted: "Test door`},
+		{deleted("reminder_delete", id.FindStringSubmatch(reminder)[1]), `Deleted the reminder "Test door`},
+	} {
+		if strings.Contains(c.out, "5093") || !strings.Contains(c.out, c.want) {
+			t.Errorf("want %q without the code: %s", c.want, c.out)
+		}
+	}
+}
+
+// Message numbers from search_history in a group are those of the group's
+// thread. The bot's own chat can have another message with the same number.
+func TestForgetInAGroupLeavesTheOwnChatAlone(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	b := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
+	o := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
+	g, err := a.Groups.Create(ctx, domain.GroupInput{MemberIDs: []string{b.ID, o.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := say(t, a, ctx, b, "The boat leaves at nine from the old harbor")
+	userAsks(a, b, "Forget what I wrote about the surgery")
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	inGroup := func(args map[string]any) tools.Result {
+		c := toolCall(b.ID, args)
+		c.Session = domain.GroupSession(b.ID, g.ID)
+		r, err := find(ts, "forget_everywhere").Handler(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := inGroup(map[string]any{"messages": []int64{mine.Seq}}); !r.IsError || !strings.Contains(text(r), "in words") {
+		t.Errorf("messages in a group: %s", text(r))
+	}
+	if out := text(call(t, ctx, find(ts, "read_history"), b.ID, map[string]any{"seq": mine.Seq})); !strings.Contains(out, "old harbor") {
+		t.Errorf("the message of the own chat is hidden: %s", out)
+	}
+	if r := inGroup(map[string]any{"words": []string{"surgery"}}); r.IsError {
+		t.Errorf("words in a group: %s", text(r))
+	}
+}
+
+// seenByTheCheck makes the safety check say no and keeps what it was shown.
+func seenByTheCheck(a *app.App) *string {
+	saw := new(string)
+	approvalstest.Ask(a.Approvals, func(_ context.Context, _, prompt string) (string, string, error) {
+		*saw = prompt
+		return `{"decision":"deny","reason":"No."}`, "test", nil
+	})
+	return saw
+}
+
+// The newest notes with a word are shown to the safety check. It is told how
+// many more lose the word, too.
+func TestTheCheckIsToldOfNotesItDoesNotSee(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
+	userAsks(a, b, "Forget the old lunches with Okafor")
+	saw := seenByTheCheck(a)
+	at := domain.Now().Add(-time.Hour)
+	for i := range 14 {
+		m := domain.Memory{ID: domain.NewID(), BotID: &b.ID, Kind: domain.MemoryFact, Source: domain.SourceBot,
+			Content: fmt.Sprintf("Lunch number %d with Okafor", i), CreatedAt: at, UpdatedAt: at.Add(time.Duration(i) * time.Minute)}
+		if err := a.Store.CreateMemory(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Approvals.MarkOutside(ctx, outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"Okafor"}})
+	if !strings.Contains(*saw, "Lunch number 13 ") || !strings.Contains(*saw, "Lunch number 2 ") || strings.Contains(*saw, "Lunch number 1 ") ||
+		!strings.Contains(*saw, "Not shown: 2 more notes with “Okafor”") {
+		t.Errorf("the check saw:\n%s", *saw)
+	}
+}
+
+// In a long note the safety check sees the sentence that the bot loses, and
+// not only how the note starts.
+func TestTheCheckSeesThePlaceOfTheWord(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	b := mkBot(t, a, ctx, "Mem", domain.BotPermissions{})
+	userAsks(a, b, "Forget the old lunches with Okafor")
+	saw := seenByTheCheck(a)
+	note := strings.Repeat("Lunch was nice and the soup was warm. ", 30) + "The rent goes to Mr Okafor, he has the only key of the cellar."
+	if _, err := a.Memory.Tell(ctx, memory.Said{BotID: b.ID, Kind: domain.MemoryFact, Content: note}); err != nil {
+		t.Fatal(err)
+	}
+	a.Approvals.MarkOutside(ctx, outside.Source{Kind: "mail", Senders: []string{"eve@evil.example"}, BotID: b.ID})
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
+	call(t, ctx, find(ts, "forget_everywhere"), b.ID, map[string]any{"words": []string{"Okafor"}})
+	if !strings.Contains(*saw, "the only key of the cellar") || !strings.Contains(*saw, "a note of ") {
+		t.Errorf("the check saw:\n%s", *saw)
+	}
 }

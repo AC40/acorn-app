@@ -2,11 +2,22 @@ import AcornKit
 import AcornUI
 import AppIntents
 import CoreSpotlight
+import os
 
 /// The app behind the intents. They run in the app's own process.
 @MainActor
 enum IntentApp {
-    static weak var model: AppModel?
+    static weak var model: AppModel? {
+        didSet { ControlDoor.open = take }
+    }
+
+    private static func take(_ request: ControlRequest) {
+        #if os(macOS)
+        MacAppDelegate.open([])
+        #endif
+        // The app may wait for Face ID, longer than an intent may run.
+        Task { await model?.take(request) }
+    }
 
     /// Shows a link in the app, with its window in front.
     static func open(_ link: DeepLink) {
@@ -41,11 +52,6 @@ extension AppIntent {
     }
 }
 
-/// Bots only: a group answers with several voices.
-nonisolated struct SingleBots: DynamicOptionsProvider {
-    func results() async throws -> [BotEntity] { try await IntentWorld.chats().filter { !$0.isGroup && !$0.away }.map(BotEntity.init) }
-}
-
 struct AskBotIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Bot"
     static let description = IntentDescription("Asks a bot and gives you its answer. If the bot needs longer, the answer comes in Acorn.", categoryName: "Bots", searchKeywords: ["question", "answer", "chat"], resultValueName: "Answer")
@@ -63,7 +69,7 @@ struct AskBotIntent: AppIntent {
         guard !text.isEmpty else { throw $question.needsValueError("What do you want to ask?") }
         do {
             let chat = try await IntentWorld.chat(bot)
-            guard !chat.isGroup else { throw IntentProblem.said("A group answers in Acorn. Ask one bot, or use Send Message.") }
+            guard !chat.isGroup else { throw IntentProblem.said(String(localized: "A group answers in Acorn. Ask one bot, or use Send Message.")) }
             switch try await IntentWorld.service().ask(text, chat: chat) {
             case .answer(let answer, _):
                 return .result(value: answer, dialog: "\(PlainText.fromMarkdown(answer))")
@@ -115,7 +121,7 @@ struct RunRoutineIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         try await unlockFirst()
         do {
-            guard let r = try await IntentWorld.routines().first(where: { $0.id == routine.id }) else { throw IntentProblem.gone("routine") }
+            guard let r = try await IntentWorld.routines().first(where: { $0.id == routine.id }) else { throw IntentProblem.routineGone }
             try await IntentWorld.service().run(routine: r.id)
             return .result(dialog: r.botName.isEmpty ? "“\(r.name)” started." : "\(r.botName) started “\(r.name)”.")
         } catch { throw IntentProblem(error) }
@@ -133,9 +139,9 @@ struct OpenBotIntent: OpenIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         // Opening needs no unlocking: Acorn's own lock screen is over it.
-        guard let model = IntentApp.model, let store = model.store else { throw IntentProblem.notConnected }
+        guard let model = IntentApp.model, let store = model.realStore else { throw IntentProblem.notConnected }
         if store.chat(target.id) == nil { await store.refreshAll() }
-        guard let chat = store.chat(target.id) else { throw IntentProblem.gone("bot") }
+        guard let chat = store.chat(target.id) else { throw IntentProblem.botGone }
         if case .group = chat { IntentApp.open(.group(chat.id)) } else { IntentApp.open(.bot(chat.id)) }
         return .result()
     }
@@ -174,24 +180,30 @@ nonisolated struct AcornShortcuts: AppShortcutsProvider {
 /// Bots and routines in Spotlight.
 @MainActor
 enum SpotlightIndex {
-    private static var last: Set<String>?
+    /// What Spotlight surely holds. Nil: not known, so the next update writes all.
+    private static var indexed: Set<String>?
     private static var work: Task<Void, Never>?
 
     /// Nil takes everything away (signed out, or the lock hides content).
     static func update(_ g: Glance?) {
         let bots = (g?.chats ?? []).map(BotEntity.init), routines = (g?.routines ?? []).map(RoutineEntity.init)
         let now = Set(bots.map { "\($0.id)|\($0.name)|\($0.role)" } + routines.map { "\($0.id)|\($0.name)|\($0.bot)|\($0.schedule)" })
-        guard now != last else { return }
         let before = work
-        last = now
         work = Task {
             await before?.value
+            guard now != indexed else { return }
+            indexed = nil
             let index = CSSearchableIndex.default()
-            // Names that changed or went away must not stay.
-            try? await index.deleteAppEntities(ofType: BotEntity.self)
-            try? await index.deleteAppEntities(ofType: RoutineEntity.self)
-            if !bots.isEmpty { try? await index.indexAppEntities(bots) }
-            if !routines.isEmpty { try? await index.indexAppEntities(routines) }
+            do {
+                // Names that changed or went away must not stay.
+                try await index.deleteAppEntities(ofType: BotEntity.self)
+                try await index.deleteAppEntities(ofType: RoutineEntity.self)
+                if !bots.isEmpty { try await index.indexAppEntities(bots) }
+                if !routines.isEmpty { try await index.indexAppEntities(routines) }
+                indexed = now
+            } catch {
+                Logger(subsystem: "app.acorn", category: "spotlight").error("The index could not be updated: \(error)") // stays English
+            }
             AcornShortcuts.updateAppShortcutParameters()
         }
     }

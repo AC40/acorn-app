@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/store"
@@ -15,21 +14,22 @@ import (
 
 // Only a front session has tools for the work that runs in the chat.
 func TestWorkTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	ada := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
 	has := func(ctx context.Context) bool {
-		ts, err := a.Tools.ToolsFor(ctx, ada.ID)
+		ts, err := a.BotTools.ToolsFor(ctx, ada.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return slices.ContainsFunc(ts, func(x tools.Tool) bool { return x.Name == "work_read" })
 	}
-	front := tools.WithSide(ctx, tools.FrontID(1))
-	if has(ctx) || has(tools.WithSide(ctx, "some-side-chat")) || !has(front) {
+	c := tools.Call{Session: domain.FrontSession(ada.ID, 1), Args: json.RawMessage("{}")}
+	front, side := tools.WithCall(ctx, c), tools.WithCall(ctx, tools.Call{Session: domain.SideSession(ada.ID, "some-side-chat")})
+	if has(ctx) || has(side) || !has(front) {
 		t.Fatal("work tools in the wrong session")
 	}
-	ts, _ := a.Tools.ToolsFor(front, ada.ID)
-	c := tools.Call{BotID: ada.ID, SideID: tools.FrontID(1), Args: json.RawMessage("{}")}
+	ts, _ := a.BotTools.ToolsFor(front, ada.ID)
 	if res, err := find(ts, "work_read").Handler(front, c); err != nil || !strings.Contains(text(res), "Nothing else runs") {
 		t.Fatalf("work_read: %v %v", res, err)
 	}
@@ -39,11 +39,12 @@ func TestWorkTools(t *testing.T) {
 }
 
 func TestTaskTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	ada := mkBot(t, a, ctx, "Ada", domain.BotPermissions{Shell: true, MessageBots: true})
 	bob := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, ada.ID)
-	bts, _ := a.Tools.ToolsFor(ctx, bob.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, ada.ID)
+	bts, _ := a.BotTools.ToolsFor(ctx, bob.ID)
 
 	// Commands and other bots are offered only to a bot that may use them.
 	schema := func(l []tools.Tool) string { b, _ := json.Marshal(find(l, "task_start").InputSchema); return string(b) }
@@ -63,7 +64,7 @@ func TestTaskTools(t *testing.T) {
 		}
 		return text(res)
 	}
-	me := tools.Call{BotID: ada.ID}
+	me := tools.Call{Session: domain.ChatSession(ada.ID)}
 	start := func(specs ...map[string]any) string {
 		return callErr(ts, "task_start", me, map[string]any{"tasks": specs})
 	}
@@ -73,7 +74,7 @@ func TestTaskTools(t *testing.T) {
 	if out := start(map[string]any{"title": "x", "prompt": "x", "bot": "@nobody"}); !strings.Contains(out, "no bot @nobody") {
 		t.Fatalf("unknown bot: %s", out)
 	}
-	if out := callErr(bts, "task_start", tools.Call{BotID: bob.ID}, map[string]any{"tasks": []any{map[string]any{"title": "x", "command": "id"}}}); !strings.Contains(out, "may not use the shell") {
+	if out := callErr(bts, "task_start", tools.Call{Session: domain.ChatSession(bob.ID)}, map[string]any{"tasks": []any{map[string]any{"title": "x", "command": "id"}}}); !strings.Contains(out, "may not use the shell") {
 		t.Fatalf("bob ran a command: %s", out)
 	}
 	if out := start(map[string]any{"title": "Compare trains", "prompt": "compare"}); !strings.Contains(out, "Compare trains") || !strings.Contains(out, "new message") {
@@ -84,13 +85,10 @@ func TestTaskTools(t *testing.T) {
 		t.Fatalf("tasks %d %v", len(all), err)
 	}
 	id := all[0].ID
-	deadline := time.Now().Add(5 * time.Second)
-	for cur := all[0]; !cur.Ended(); cur, _ = a.Store.Task(ctx, id) {
-		if time.Now().After(deadline) {
-			t.Fatalf("task is %s", cur.State)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	until(t, "end of the task", func() bool {
+		cur, _ := a.Store.Task(ctx, id)
+		return cur.Ended()
+	})
 
 	if out := callErr(ts, "task_list", me, map[string]any{}); !strings.Contains(out, "Compare trains") {
 		t.Fatalf("list: %s", out)
@@ -127,7 +125,7 @@ func TestTaskTools(t *testing.T) {
 	}
 
 	// Another bot sees nothing of it.
-	him := tools.Call{BotID: bob.ID}
+	him := tools.Call{Session: domain.ChatSession(bob.ID)}
 	if out := callErr(bts, "task_list", him, map[string]any{}); strings.Contains(out, "Compare") {
 		t.Fatalf("bob's list: %s", out)
 	}
@@ -137,7 +135,7 @@ func TestTaskTools(t *testing.T) {
 		}
 	}
 	// A task cannot start or steer tasks.
-	inside := tools.Call{BotID: ada.ID, TaskID: id}
+	inside := tools.Call{Session: domain.TaskSession(ada.ID, id)}
 	for name, args := range map[string]any{
 		"task_start":   map[string]any{"tasks": []any{map[string]any{"title": "x", "prompt": "x"}}},
 		"task_message": map[string]any{"id": id, "text": "hi"},

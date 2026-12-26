@@ -15,14 +15,17 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"acorn/internal/domain"
+	"acorn/internal/store"
 )
+
+// The random source of crypto/rand never fails: Go ends the program instead.
 
 // NewDeviceToken returns a new device token and its hash.
 func NewDeviceToken() (token, hash string) {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
+	rand.Read(b)
 	token = "acd_" + base64.RawURLEncoding.EncodeToString(b)
 	return token, HashToken(token)
 }
@@ -35,31 +38,26 @@ func HashToken(token string) string {
 
 // NewPairingCode returns 6 random digits.
 func NewPairingCode() string {
-	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		panic(err)
-	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000))
 	return fmt.Sprintf("%06d", n.Int64())
 }
 
 // NewKey returns 32 random bytes, hex encoded (for the bot token key).
 func NewKey() string {
 	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
+	rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
 // GenSource returns a bot's current token generation (rotating it revokes
-// old tokens). Implemented by the store.
+// old tokens), or store.ErrNotFound. Implemented by the store.
 type GenSource interface {
 	BotTokenGen(ctx context.Context, botID string) (int64, error)
 }
 
 // BotTokens derives and verifies bot tokens: acb_<botID>_<gen>_<session>_<mac>.
 // A token belongs to one session of the bot (its chat, a group, a task, …;
-// the engine's key in hex). So the server knows which session calls, and need
+// its text in hex). So the server knows which session calls, and need
 // not believe what the call says: a bot that was fooled in one session cannot
 // act as another one.
 type BotTokens struct {
@@ -81,51 +79,60 @@ func (t *BotTokens) mac(botID string, gen int64, session string) string {
 
 // Token returns the current token of a bot's chat.
 func (t *BotTokens) Token(ctx context.Context, botID string) (string, error) {
-	return t.For(ctx, botID, botID)
+	return t.For(ctx, domain.ChatSession(botID))
 }
 
 // For returns the current token of a session of a bot.
-func (t *BotTokens) For(ctx context.Context, botID, session string) (string, error) {
-	gen, err := t.gens.BotTokenGen(ctx, botID)
+func (t *BotTokens) For(ctx context.Context, s domain.Session) (string, error) {
+	gen, err := t.gens.BotTokenGen(ctx, s.BotID)
 	if err != nil {
 		return "", err
 	}
-	return "acb_" + botID + "_" + strconv.FormatInt(gen, 10) + "_" + hex.EncodeToString([]byte(session)) + "_" + t.mac(botID, gen, session), nil
+	session := s.String()
+	return "acb_" + s.BotID + "_" + strconv.FormatInt(gen, 10) + "_" + hex.EncodeToString([]byte(session)) + "_" + t.mac(s.BotID, gen, session), nil
 }
 
 // Verify returns the bot id of a valid token.
 func (t *BotTokens) Verify(ctx context.Context, token string) (string, error) {
-	id, _, err := t.Session(ctx, token)
-	return id, err
+	s, err := t.Session(ctx, token)
+	return s.BotID, err
 }
 
-// Session returns the bot and the session of a valid token.
-func (t *BotTokens) Session(ctx context.Context, token string) (botID, session string, err error) {
+// Session returns the session of a valid token. An error other than
+// ErrBadToken is a fault of the server and says nothing about the token.
+func (t *BotTokens) Session(ctx context.Context, token string) (domain.Session, error) {
+	var none domain.Session
 	rest, ok := strings.CutPrefix(token, "acb_")
 	if !ok {
-		return "", "", ErrBadToken
+		return none, ErrBadToken
 	}
 	parts := strings.SplitN(rest, "_", 4)
 	if len(parts) != 4 {
-		return "", "", ErrBadToken
+		return none, ErrBadToken
 	}
-	botID = parts[0]
+	botID := parts[0]
 	gen, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil {
-		return "", "", ErrBadToken
+		return none, ErrBadToken
 	}
 	cur, err := t.gens.BotTokenGen(ctx, botID)
-	if err != nil || cur != gen {
-		return "", "", ErrBadToken
+	if errors.Is(err, store.ErrNotFound) {
+		return none, ErrBadToken
+	}
+	if err != nil {
+		return none, err
+	}
+	if cur != gen {
+		return none, ErrBadToken
 	}
 	key, err := hex.DecodeString(parts[2])
 	if err != nil {
-		return "", "", ErrBadToken
+		return none, ErrBadToken
 	}
 	if !hmac.Equal([]byte(parts[3]), []byte(t.mac(botID, gen, string(key)))) {
-		return "", "", ErrBadToken
+		return none, ErrBadToken
 	}
-	return botID, string(key), nil
+	return domain.ParseSession(string(key)), nil
 }
 
 type ctxKey int

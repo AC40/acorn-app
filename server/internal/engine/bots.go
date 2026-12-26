@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"acorn/internal/domain"
@@ -12,7 +13,7 @@ import (
 
 // currentHops is the chain length of the input a bot is working on.
 func (e *Engine) currentHops(ctx context.Context, botID string) int {
-	if a := e.existingActor(CallerKey(ctx, botID, "", "")); a != nil {
+	if a := e.existingActor(callerSession(ctx, botID, "")); a != nil {
 		if in := a.currentInput(); in != nil {
 			return in.hops
 		}
@@ -39,13 +40,13 @@ func (e *Engine) SendBotMessage(ctx context.Context, fromBotID, to, text string,
 		return domain.Item{}, errors.New("the message is empty")
 	}
 	hops := e.currentHops(ctx, from.ID) + 1
-	if hops > e.cfg.HopLimit {
+	if hops > hopLimit {
 		return domain.Item{}, ErrHopLimit
 	}
 	if !e.pairs.allow(from.ID, target.ID, e.cfg.Now()) {
 		return domain.Item{}, ErrBotRateLimit
 	}
-	turnID := domain.StrPtr(e.CurrentTurn(CallerKey(ctx, from.ID, "", "")))
+	turnID := domain.StrPtr(e.CurrentTurn(callerSession(ctx, from.ID, "")))
 	outID, inID := domain.NewID(), domain.NewID()
 	behind, err := e.readersBehind(ctx, from.ID)
 	if err != nil {
@@ -65,10 +66,8 @@ func (e *Engine) SendBotMessage(ctx context.Context, fromBotID, to, text string,
 	if err := e.Writer.Create(ctx, &in); err != nil {
 		return out, err
 	}
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(ctx, CallerKey(ctx, from.ID, "", ""), target.ID, target.ID)
-	}
-	e.actorFor(target.ID).enqueue(&input{kind: triggerBot, itemID: in.ID, seq: in.Seq, text: text,
+	e.Approvals.PassMarks(ctx, callerSession(ctx, from.ID, ""), domain.ChatSession(target.ID), target.ID)
+	e.actorFor(domain.ChatSession(target.ID)).enqueue(&input{kind: domain.TurnByBot, message: message{itemID: in.ID, seq: in.Seq, text: text},
 		fromBotID: from.ID, expectsReply: expectReply, replyToItemID: outID, hops: hops})
 	return out, nil
 }
@@ -94,41 +93,49 @@ func (e *Engine) BotReply(ctx context.Context, botID, toItemID, text string) (do
 		return domain.Item{}, errors.New("the reply is empty")
 	}
 	hops := e.currentHops(ctx, bot.ID) + 1
-	if hops > e.cfg.HopLimit {
+	if hops > hopLimit {
 		return domain.Item{}, ErrHopLimit
 	}
 	if !e.pairs.allow(bot.ID, d.FromBotID, e.cfg.Now()) {
 		return domain.Item{}, ErrBotRateLimit
 	}
-	if a := e.existingActor(bot.ID); a != nil {
-		if in := a.currentInput(); in != nil && in.itemID == toItemID {
-			a.mu.Lock()
-			in.replied = true
-			a.mu.Unlock()
-		}
+	if _, err := e.Store.Bot(ctx, d.FromBotID); err != nil {
+		return domain.Item{}, fmt.Errorf("the bot that wrote this message is gone: %w", err)
 	}
 	outID := domain.NewID()
-	out := domain.Item{ID: outID, ThreadID: bot.ThreadID, TurnID: domain.StrPtr(e.CurrentTurn(CallerKey(ctx, bot.ID, "", ""))), Kind: domain.KindBotMessage,
+	out := domain.Item{ID: outID, ThreadID: bot.ThreadID, TurnID: domain.StrPtr(e.CurrentTurn(callerSession(ctx, bot.ID, ""))), Kind: domain.KindBotMessage,
 		Author: threads.BotAuthor(bot), Status: domain.ItemDone, Text: &text,
 		Data: domain.MustJSON(domain.BotMessageData{FromBotID: bot.ID, ToBotID: d.FromBotID, Direction: "out",
 			ReplyToItemID: &toItemID})}
 	if err := e.Writer.Create(ctx, &out); err != nil {
 		return out, err
 	}
-	e.deliverReply(ctx, bot, d.FromBotID, text, domain.Deref(d.PeerItemID), outID, hops)
+	if err := e.deliverReply(ctx, bot, d.FromBotID, text, domain.Deref(d.PeerItemID), outID, hops); err != nil {
+		return out, fmt.Errorf("the reply did not reach the bot: %w", err)
+	}
+	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
+		if in := a.currentInput(); in != nil && in.itemID == toItemID {
+			a.mu.Lock()
+			in.replied = true
+			a.mu.Unlock()
+		}
+	}
 	return out, nil
 }
+
+// hopLimit is the longest chain of bot-to-bot messages.
+const hopLimit = 6
 
 // deliverReply puts a reply from `from` into the recipient's thread
 // (replyToItemID is the recipient's original out item) and queues a turn,
 // unless the chain is too long.
-func (e *Engine) deliverReply(ctx context.Context, from domain.Bot, toBotID, text, replyToItemID, peerItemID string, hops int) {
+func (e *Engine) deliverReply(ctx context.Context, from domain.Bot, toBotID, text, replyToItemID, peerItemID string, hops int) error {
 	to, err := e.Store.Bot(ctx, toBotID)
 	if err != nil {
-		return
+		return err
 	}
 	status := domain.ItemQueued
-	limited := hops > e.cfg.HopLimit
+	limited := hops > hopLimit
 	if limited {
 		status = domain.ItemDone
 	}
@@ -137,18 +144,16 @@ func (e *Engine) deliverReply(ctx context.Context, from domain.Bot, toBotID, tex
 		Data: domain.MustJSON(domain.BotMessageData{FromBotID: from.ID, ToBotID: to.ID, Direction: "in",
 			ReplyToItemID: domain.StrPtr(replyToItemID), PeerItemID: domain.StrPtr(peerItemID)})}
 	if err := e.Writer.Create(ctx, &it); err != nil {
-		return
+		return err
 	}
 	if limited {
 		note := "Bot conversation paused: too many messages in a row. Write to the bot to continue."
 		sys := domain.Item{ThreadID: to.ThreadID, Kind: domain.KindSystem, Author: threads.SystemAuthor(), Status: domain.ItemDone,
 			Text: &note, Data: domain.MustJSON(domain.SystemData{Level: "warning", Code: domain.Ptr("hop_limit")})}
-		_ = e.Writer.Create(ctx, &sys)
-		return
+		return e.Writer.Create(ctx, &sys)
 	}
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(ctx, CallerKey(ctx, from.ID, "", ""), to.ID, to.ID)
-	}
-	e.actorFor(to.ID).enqueue(&input{kind: triggerBot, itemID: it.ID, seq: it.Seq, text: text,
+	e.Approvals.PassMarks(ctx, callerSession(ctx, from.ID, ""), domain.ChatSession(to.ID), to.ID)
+	e.actorFor(domain.ChatSession(to.ID)).enqueue(&input{kind: domain.TurnByBot, message: message{itemID: it.ID, seq: it.Seq, text: text},
 		fromBotID: from.ID, hops: hops, replyToItemID: peerItemID})
+	return nil
 }

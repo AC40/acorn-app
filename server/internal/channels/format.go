@@ -5,12 +5,22 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
-// Telegram allows 4096 characters per message (after entity parsing; the
-// HTML tags do not count, but a safe budget keeps the raw text under it).
+// Telegram allows 4096 characters per message, counted in UTF-16 units: an
+// emoji is two. HTML tags do not count there; counting them here is safe.
 const tgMaxLen = 4096
+
+// units is the length of s as Telegram counts it.
+func units(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
 
 // tgPart is one message of a split answer.
 type tgPart struct {
@@ -31,12 +41,9 @@ func splitForTelegram(md string) []tgPart {
 	walk = func(text string, limit int) {
 		for _, chunk := range splitMarkdown(text, limit) {
 			h := markdownToTelegram(chunk)
-			if utf8.RuneCountInString(h) > tgMaxLen && limit > 200 {
+			if units(h) > tgMaxLen {
 				walk(chunk, limit/2)
 				continue
-			}
-			if utf8.RuneCountInString(h) > tgMaxLen {
-				h = html.EscapeString(chunk)
 			}
 			out = append(out, tgPart{html: h, plain: chunk})
 		}
@@ -46,6 +53,22 @@ func splitForTelegram(md string) []tgPart {
 }
 
 var fenceRe = regexp.MustCompile("^\\s*(```+|~~~+)(.*)$")
+
+// openFence reads the line that starts a code block: its marker and the
+// language. ```ls -la``` in one line is no block, only words as code.
+func openFence(line string) (mark, lang string, ok bool) {
+	m := fenceRe.FindStringSubmatch(line)
+	if m == nil || m[1][0] == '`' && strings.Contains(m[2], "`") {
+		return "", "", false
+	}
+	return m[1], strings.TrimSpace(m[2]), true
+}
+
+// closesFence reports whether line ends the block that mark has started.
+func closesFence(line, mark string) bool {
+	m, rest, ok := openFence(line)
+	return ok && rest == "" && strings.HasPrefix(m, mark)
+}
 
 // splitMarkdown cuts Markdown into chunks of at most limit runes. It cuts
 // at blank lines where it can, then at line ends, then at spaces. A code
@@ -112,12 +135,12 @@ func splitMarkdown(md string, limit int) []string {
 			flush()
 			line = tail
 		}
-		if m := fenceRe.FindStringSubmatch(line); m != nil {
-			if fence == "" {
-				fence, fenceOpen = strings.TrimSpace(m[1]), strings.TrimSpace(line)
-			} else if strings.HasPrefix(strings.TrimSpace(m[1]), fence[:1]) && len(strings.TrimSpace(m[1])) >= len(fence) && strings.TrimSpace(m[2]) == "" {
-				fence, fenceOpen = "", ""
+		if fence == "" {
+			if mark, _, ok := openFence(line); ok {
+				fence, fenceOpen = mark, strings.TrimSpace(line)
 			}
+		} else if closesFence(line, fence) {
+			fence, fenceOpen = "", ""
 		}
 		cur = append(cur, line)
 		curLen += utf8.RuneCountInString(line) + 1
@@ -166,20 +189,16 @@ func markdownToTelegram(md string) string {
 	var b strings.Builder
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
-		if m := fenceRe.FindStringSubmatch(line); m != nil {
-			fence := strings.TrimSpace(m[1])
-			lang := strings.Fields(strings.TrimSpace(m[2]))
+		if mark, info, ok := openFence(line); ok {
+			lang, _, _ := strings.Cut(info, " ")
 			var code []string
 			j := i + 1
-			for ; j < len(lines); j++ {
-				if mm := fenceRe.FindStringSubmatch(lines[j]); mm != nil && strings.HasPrefix(strings.TrimSpace(mm[1]), fence) && strings.TrimSpace(mm[2]) == "" {
-					break
-				}
+			for ; j < len(lines) && !closesFence(lines[j], mark); j++ {
 				code = append(code, lines[j])
 			}
 			body := html.EscapeString(strings.Join(code, "\n"))
-			if len(lang) > 0 && safeLang(lang[0]) {
-				b.WriteString(`<pre><code class="language-` + lang[0] + `">` + body + "</code></pre>")
+			if safeLang(lang) {
+				b.WriteString(`<pre><code class="language-` + lang + `">` + body + "</code></pre>")
 			} else {
 				b.WriteString("<pre>" + body + "</pre>")
 			}

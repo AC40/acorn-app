@@ -13,7 +13,7 @@ func applyVoice(b *domain.Bot, in domain.Optional[domain.BotVoice]) error {
 		return nil
 	}
 	v := in.Value
-	for _, f := range []*string{&v.ID, &v.Name, &v.System, &v.SystemName} {
+	for _, f := range []*string{&v.ID, &v.Name, &v.Provider, &v.System, &v.SystemName} {
 		if *f = strings.TrimSpace(*f); len(*f) > 200 {
 			return invalid("that voice is not valid")
 		}
@@ -22,7 +22,7 @@ func applyVoice(b *domain.Bot, in domain.Optional[domain.BotVoice]) error {
 		return invalid("that voice id is not valid")
 	}
 	if v.ID == "" {
-		v.Name = ""
+		v.Name, v.Provider = "", ""
 	}
 	if v.System == "" {
 		v.SystemName = ""

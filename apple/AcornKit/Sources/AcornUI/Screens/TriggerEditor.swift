@@ -47,28 +47,26 @@ struct TriggerDraft: Identifiable, Hashable {
             connectionId = w.source.connectionId ?? ""
             tool = w.source.tool ?? ""
             arguments = w.source.arguments.flatMap(Self.text) ?? ""
-            everyMinutes = max(WatchConfig.minimumSeconds, w.everySeconds) / 60
+            everyMinutes = Self.minutes(w)
             postNoChanges = w.postNoChanges
         }
     }
 
     var title: String {
         switch type {
-        case .schedule: return "Schedule"
-        case .webhook: return "Webhook"
-        case .event: return event.app?.addTitle ?? "App"
+        case .schedule: return String(localized: "Schedule")
+        case .webhook: return String(localized: "Webhook")
+        case .event: return event.app?.addTitle ?? String(localized: "App")
         case .watch: return kind.addTitle
-        case .unknown: return "Trigger"
+        case .unknown: return String(localized: "Trigger")
         }
     }
 
     var symbol: String {
         switch type {
-        case .schedule: return "calendar.badge.clock"
-        case .webhook: return "arrow.down.right.circle"
-        case .event: return event.app?.symbol ?? "bolt"
+        case .event: return event.app?.symbol ?? type.symbol
         case .watch: return kind.symbol
-        case .unknown: return "questionmark.circle"
+        case .schedule, .webhook, .unknown: return type.symbol
         }
     }
 
@@ -79,6 +77,8 @@ struct TriggerDraft: Identifiable, Hashable {
         t.type = type
         switch type {
         case .schedule:
+            // The editor shows less than some schedules say, so one that was not touched is sent as it was.
+            if let old = original?.schedule, ScheduleDraft(old) == schedule { break }
             t.schedule = schedule.schedule(timezone: original?.schedule?.timezone ?? TimeZone.current.identifier)
         case .webhook, .unknown:
             break
@@ -112,15 +112,19 @@ struct TriggerDraft: Identifiable, Hashable {
                     guard let data = text.data(using: .utf8),
                           let value = try? JSONDecoder().decode(JSONValue.self, from: data),
                           case .object = value else {
-                        throw AcornError(code: "invalid", message: "The tool arguments must be a JSON object, like {\"query\": \"invoice\"}.")
+                        throw AcornError(code: "invalid", message: String(localized: "The tool arguments must be a JSON object, like {\"query\": \"invoice\"}."))
                     }
                     source.arguments = value
                 }
             }
-            t.watch = WatchConfig(source: source, everySeconds: max(5, everyMinutes) * 60, postNoChanges: postNoChanges)
+            // The same for the time between two checks.
+            let old = original?.watch.flatMap { Self.minutes($0) == everyMinutes ? $0.everySeconds : nil }
+            t.watch = WatchConfig(source: source, everySeconds: old ?? max(5, everyMinutes) * 60, postNoChanges: postNoChanges)
         }
         return t
     }
+
+    private static func minutes(_ watch: WatchConfig) -> Int { max(WatchConfig.minimumSeconds, watch.everySeconds) / 60 }
 
     static func text(_ value: JSONValue) -> String? {
         let encoder = JSONEncoder()
@@ -132,10 +136,10 @@ struct TriggerDraft: Identifiable, Hashable {
 extension WatchKind {
     var addTitle: String {
         switch self {
-        case .url: return "Watch a web page"
-        case .command: return "Watch a command"
-        case .file: return "Watch a file or folder"
-        case .mcp: return "Watch a connection tool"
+        case .url: return String(localized: "Watch a web page")
+        case .command: return String(localized: "Watch a command")
+        case .file: return String(localized: "Watch a file or folder")
+        case .mcp: return String(localized: "Watch a connection tool")
         }
     }
 
@@ -155,9 +159,14 @@ extension TriggerType {
         case .schedule: return "calendar.badge.clock"
         case .webhook: return "arrow.down.right.circle"
         case .event: return "bolt"
-        case .watch, .unknown: return "eye"
+        case .watch: return "eye"
+        case .unknown: return "questionmark.circle"
         }
     }
+}
+
+extension RoutineTrigger {
+    var symbol: String { event?.app?.symbol ?? watch?.source.kind.symbol ?? type.symbol }
 }
 
 /// The "Add trigger" menu of the routine editor.
@@ -170,7 +179,7 @@ struct AddTriggerMenu: View {
             Button("Webhook", systemImage: TriggerType.webhook.symbol) { add(TriggerDraft(type: .webhook)) }
             Section("When something happens in") {
                 ForEach([EventApp.email, .calendar, .github, .linear], id: \.self) { app in
-                    Button(app == .email ? "Mailbox" : app.addTitle, systemImage: app.symbol) { add(TriggerDraft(event: app)) }
+                    Button(app == .email ? String(localized: "Mailbox") : app.addTitle, systemImage: app.symbol) { add(TriggerDraft(event: app)) }
                 }
             }
             Divider()
@@ -224,34 +233,20 @@ struct TriggerFields: View {
     @ViewBuilder private var watch: some View {
         switch draft.kind {
         case .url:
-            MonoField("Page", text: $draft.url, prompt: "https://example.com/news", multiline: false)
-                .autocorrectionDisabled()
+            MonoField(String(localized: "Page"), text: $draft.url, prompt: "https://example.com/news")
                 #if os(iOS)
-                .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
                 #endif
-            MonoField("Only this part", text: $draft.selector, prompt: "CSS selector (optional)", multiline: false)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
+            MonoField(String(localized: "Only this part"), text: $draft.selector, prompt: String(localized: "CSS selector (optional)"))
             containsField
         case .command:
-            MonoField("Command", text: $draft.command, prompt: "ls -l ~/inbox", multiline: true)
+            MonoField(String(localized: "Command"), text: $draft.command, prompt: "ls -l ~/inbox", multiline: true)
                 .lineLimit(1...4)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
             containsField
             Text("Runs in the bot's sandbox, without the model. The bot needs shell access.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
         case .file:
-            MonoField("Path", text: $draft.path, prompt: "notes/todo.md", multiline: false)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
+            MonoField(String(localized: "Path"), text: $draft.path, prompt: "notes/todo.md")
             containsField
             Text("A file or folder in the bot's home folder. A folder is checked with what is in it.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
@@ -259,7 +254,7 @@ struct TriggerFields: View {
             mcp
         }
         Stepper(value: $draft.everyMinutes, in: 5...1440, step: 5) {
-            Text("Check every \(Self.minutes(draft.everyMinutes))")
+            Text(draft.everyMinutes == 60 ? "Check every hour" : "Check every \(Self.minutes(draft.everyMinutes))")
         }
         Toggle("Post \u{201C}No changes\u{201D} in chat", isOn: $draft.postNoChanges).tint(AcornColor.moss)
         if draft.original?.state?.hasBaseline != true {
@@ -282,23 +277,19 @@ struct TriggerFields: View {
             Text("This bot has no connections. Add one under Connections first.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
         } else {
-            PopUpPicker("Connection", selection: $draft.connectionId) {
+            PopUpPicker(String(localized: "Connection"), selection: $draft.connectionId) {
                 Text("Choose…").tag("")
                 ForEach(connections) { Text($0.name).tag($0.id) }
             }
             let tools = connections.first { $0.id == draft.connectionId }?.tools ?? []
-            PopUpPicker("Tool", selection: $draft.tool) {
+            PopUpPicker(String(localized: "Tool"), selection: $draft.tool) {
                 Text("Choose…").tag("")
                 ForEach(tools, id: \.name) { Text($0.name).tag($0.name) }
                 if !draft.tool.isEmpty, !tools.contains(where: { $0.name == draft.tool }) { Text(draft.tool).tag(draft.tool) }
             }
             .disabled(draft.connectionId.isEmpty)
-            MonoField("Arguments", text: $draft.arguments, prompt: "{\"query\": \"invoice\"} (optional)", multiline: true)
+            MonoField(String(localized: "Arguments"), text: $draft.arguments, prompt: "{\"query\": \"invoice\"} (optional)", multiline: true)
                 .lineLimit(1...5)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
             containsField
             Text("Each check calls the tool with the bot's approval rules.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
@@ -306,9 +297,9 @@ struct TriggerFields: View {
     }
 
     static func minutes(_ m: Int) -> String {
-        if m % 60 == 0 { return m == 60 ? "hour" : "\(m / 60) hours" }
-        if m > 60 { return "\(m / 60) h \(m % 60) min" }
-        return "\(m) minutes"
+        if m % 60 == 0 { return m == 60 ? String(localized: "1 hour") : String(localized: "\(m / 60) hours") }
+        if m > 60 { return String(localized: "\(m / 60) h \(m % 60) min") }
+        return String(localized: "\(m) minutes")
     }
 }
 
@@ -333,6 +324,10 @@ struct MonoField: View {
                 .labelsHidden()
                 .font(.acornMono)
                 .multilineTextAlignment(.trailing)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
         }
     }
 }

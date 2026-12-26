@@ -30,6 +30,9 @@ func cmdDatabase(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	switch args[0] {
 	case "save":

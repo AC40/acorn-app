@@ -44,30 +44,22 @@ enum FormulaAttribute: AttributedStringKey {
     static let name = "acorn.formula"
 }
 
-enum MathStyle {
-    /// Point size of a message font, for the formulas in it.
-    static func size(of font: Font) -> CGFloat {
-        #if os(macOS)
-        ProseBuilder.size(of: font)
-        #else
-        UIFont.preferredFont(forTextStyle: font == .acornCallout ? .callout : .body).pointSize
-        #endif
-    }
-}
-
 /// A formula on lines of its own.
 struct MathBlockView: View {
     var tex: String
-    var font: Font
+    var size: MarkdownText
     var color: Color
     @Environment(\.colorScheme) private var scheme
     @State private var result: Result<Drawing, DrawingError>?
+    @Environment(\.onPaper) private var paper
 
     var body: some View {
         let look = Drawings.Look(scheme)
-        let job = Drawings.Job.math(tex, block: true, size: MathStyle.size(of: font) * 1.06, color: color.hex(dark: look.dark))
+        let job = Drawings.Job.math(tex, block: true, size: size.points * 1.06, color: color.hex(dark: look.dark))
         Group {
             switch Drawings.shared.cached(job, look) ?? result {
+            case .success(let d) where paper:
+                d.picture.resizable().scaledToFit().frame(maxWidth: d.size.width, maxHeight: d.size.height)
             case .success(let d):
                 // A wide formula scrolls; it is never made too small to read.
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -95,7 +87,7 @@ struct MathBlockView: View {
 struct MermaidView: View {
     var source: String
     @Environment(\.colorScheme) private var scheme
-    @Environment(ThreadFocus.self) private var focus: ThreadFocus?
+    @Environment(AcornStore.self) private var store: AcornStore?
     @State private var result: Result<Drawing, DrawingError>?
     @State private var hovering = false
     @State private var large = false
@@ -152,7 +144,7 @@ struct MermaidView: View {
             Button("Share Picture…", systemImage: "square.and.arrow.up") { export(d) }
             #endif
         }
-        .accessibilityLabel("Diagram. " + source.prefix(400))
+        .accessibilityLabel(String(localized: "Diagram. \(source.prefix(400))"))
         .accessibilityHint("Opens it large")
         .gallery(isPresented: $large) { [GalleryPicture(id: "diagram", name: "Diagram.png", drawing: d)] }
     }
@@ -160,14 +152,14 @@ struct MermaidView: View {
     private func failed(_ e: DrawingError) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CodeBlockView(code: source, language: nil, label: "mermaid", maxHeight: 320)
-            Label("This diagram could not be drawn. " + (e.message.split(separator: "\n").first.map(String.init) ?? ""), systemImage: "exclamationmark.triangle")
+            Label(String(localized: "This diagram could not be drawn. \((e.message.split(separator: "\n").first.map(String.init) ?? ""))"), systemImage: "exclamationmark.triangle")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(2)
         }
     }
 
     private func export(_ d: Drawing) {
-        guard let png = d.png, let url = try? FileExport.temporaryFile(png, name: "Diagram.png") else { return }
-        FileExport.saveOrShare(url)
+        guard let png = d.png else { return }
+        Task { do { try await FileExport.saveOrShare(FileExport.temporaryFile(png, name: "Diagram.png")) } catch { store?.report(error) } }
     }
 }
 
@@ -176,11 +168,6 @@ struct MermaidView: View {
 /// ```html show: a small result a bot made, in the pages' sandbox.
 enum HTMLResult {
     static let maxHeight: CGFloat = 520
-
-    static func isOne(_ language: String?) -> Bool {
-        guard let words = language?.lowercased().split(separator: " "), words.count > 1 else { return false }
-        return words[0] == "html" && (words[1] == "show" || words[1] == "live")
-    }
 
     /// The chat's colours, for a result that sets none of its own, and as
     /// variables for one that does.
@@ -213,12 +200,12 @@ struct HTMLResultView: View {
     @State private var liveHeight: CGFloat = 0
 
     #if os(macOS)
-    private static let hint = "Click to use"
+    private static let hint = String(localized: "Click to use")
     #else
-    private static let hint = "Tap to use"
+    private static let hint = String(localized: "Tap to use")
     #endif
 
-    private var live: Bool { focus?.liveResult == id }
+    private var live: Bool { focus?.previews.liveResult == id }
 
     var body: some View {
         let look = Drawings.Look(scheme)
@@ -240,16 +227,16 @@ struct HTMLResultView: View {
                     .help(Self.hint)
                     .accessibilityLabel("Result the bot made. Tap to use it")
                 case .failure(let e):
-                    Text("This result could not be shown. " + e.message).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(12)
+                    Text(String(localized: "This result could not be shown. \(e.message)")).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(12)
                 case nil:
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 140).accessibilityLabel("Loading the result")
                 }
             }
             HStack(spacing: 12) {
-                Text(live ? "Running, without network access" : Self.hint).lineLimit(1)
+                Text(live ? String(localized: "Running, without network access") : Self.hint).lineLimit(1)
                 Spacer(minLength: 0)
-                if live { Button("Stop") { focus?.liveResult = nil } }
-                Button("Open Large") { focus?.liveResult = nil; large = true }
+                if live { Button("Stop") { focus?.previews.liveResult = nil } }
+                Button("Open Large") { focus?.previews.liveResult = nil; large = true }
                 Button("Copy HTML") { Clipboard.copy(html) }
             }
             .buttonStyle(.plain)
@@ -265,18 +252,18 @@ struct HTMLResultView: View {
         .background(AcornColor.surface)
         .acornClipped(radius: Radius.m)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .task(id: [AnyHashable(job), AnyHashable(look)]) {
+        .task(id: [AnyHashable(job), AnyHashable(look), AnyHashable(width > 0)]) {
             guard width > 0 else { return }
             result = await Drawings.shared.draw(job, look)
         }
-        .onDisappear { if live { focus?.liveResult = nil } }
+        .onDisappear { if live { focus?.previews.liveResult = nil } }
         .sheet(isPresented: $large) { HTMLSheet(html: HTMLResult.document(html, look)) }
         .linkQuestion($link, openURL)
     }
 
     private func run(_ d: Drawing) {
         liveHeight = d.size.width > 0 ? max(width / d.size.width, 1) * d.size.height : d.size.height
-        if let focus { focus.liveResult = id } else { large = true }
+        if let focus { focus.previews.liveResult = id } else { large = true }
     }
 
     private func follow(_ d: PageSandbox.Decision) { if case .openOutside(let url) = d { link = url } }
@@ -285,47 +272,25 @@ struct HTMLResultView: View {
 /// HTML with room, live. Also the preview of an ordinary HTML code block.
 struct HTMLSheet: View {
     var html: String
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var handle = PageWebHandle()
     @State private var link: URL?
 
-    private var web: some View {
-        PageWebView(html: html, handle: handle) { if case .openOutside(let url) = $0 { link = url } }
-            .linkQuestion($link, openURL)
-    }
-
     var body: some View {
-        #if os(macOS)
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Preview").font(.acornTitle).foregroundStyle(AcornColor.ink)
-                    Text("Runs without network access").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                }
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(.acornSecondary(small: true)).keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 14)
-            Divider()
-            web
+        ViewerSheet(title: String(localized: "Preview"), note: String(localized: "Runs without network access"), size: CGSize(width: 1100, height: 820)) {} content: {
+            PageWebView(html: html, handle: handle) { if case .openOutside(let url) = $0 { link = url } }
+                .linkQuestion($link, openURL)
+                #if os(iOS)
+                .ignoresSafeArea(edges: .bottom)
+                #endif
         }
-        .background(AcornColor.canvas)
-        .macSheetFrame(width: 1100, height: 820, minWidth: 560, minHeight: 360)
-        #else
-        NavigationStack {
-            web.ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
-        }
-        #endif
     }
 }
 
 extension View {
     /// A link in HTML a bot wrote opens only after a look at its address.
     func linkQuestion(_ link: Binding<URL?>, _ open: OpenURLAction) -> some View {
-        alert("Open this link in your browser?", isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { url in
+        alert(String(localized: "Open this link in your browser?"), isPresented: Binding(get: { link.wrappedValue != nil }, set: { if !$0 { link.wrappedValue = nil } }), presenting: link.wrappedValue) { url in
             Button("Open") { open(url) }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.absoluteString) }

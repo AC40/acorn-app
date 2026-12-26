@@ -13,11 +13,12 @@ public final class ThreadStore {
     public private(set) var items: [Item] = []
     public private(set) var hasMoreBefore = true
     public private(set) var isLoadingInitial = false
-    public private(set) var isLoadingOlder = false
     public private(set) var loaded = false
     public private(set) var loadError: AcornError?
     /// Bumped on every change, cheap to observe for scrolling.
     public private(set) var revision = 0
+    /// The revision that was written to the cache last.
+    @ObservationIgnored private var savedAt = -1
     /// What is in the message field and not sent yet. Kept here so
     /// that it is still there after another bot was looked at, or after the
     /// views were built again (a theme change).
@@ -31,13 +32,18 @@ public final class ThreadStore {
     @ObservationIgnored public var queuedEdit: (item: Item, draft: MessageDraft)?
 
     @ObservationIgnored private weak var store: AcornStore?
+    @ObservationIgnored private let api: APIClient
+    /// The older page on its way; who asks meanwhile waits for it too.
+    @ObservationIgnored private var older: Task<Void, any Error>?
+    @ObservationIgnored private var catchingUp: Task<Void, Never>?
+    @ObservationIgnored private var catchUps = 0
     @ObservationIgnored private var index: [String: Int] = [:]
     @ObservationIgnored private var readTask: Task<Void, Never>?
     /// What the server confirmed as read, and what is on its way there.
     @ObservationIgnored private var sentRead = 0
     @ObservationIgnored private var pendingRead = 0
     /// The newest item the reader has seen (its `seq`); nil when nobody
-    /// knows (a task, an older server).
+    /// knows (a task).
     public private(set) var seenSeq: Int?
     /// Where "New messages" stands: before the first message after this
     /// `seq`. It keeps its place for the whole visit.
@@ -53,14 +59,13 @@ public final class ThreadStore {
         self.threadId = threadId
         self.botId = botId
         self.store = store
+        self.api = store.api
         self.opensSideOf = opensSideOf
         if opensSideOf != nil {
             loaded = true
             hasMoreBefore = false
         }
     }
-
-    private var api: APIClient? { store?.api }
 
     // MARK: Derived
 
@@ -81,7 +86,7 @@ public final class ThreadStore {
     }
 
     /// Highest server seq loaded.
-    public var lastSeq: Int { items.last(where: { !$0.id.hasPrefix("local-") })?.seq ?? 0 }
+    public var lastSeq: Int { items.last(where: { !$0.isLocal })?.seq ?? 0 }
     public var firstSeq: Int? { items.first?.seq }
 
     /// The pending approval items in this thread.
@@ -94,14 +99,16 @@ public final class ThreadStore {
     // MARK: Loading
 
     public func loadInitial(force: Bool = false) async {
-        guard let api, force || !loaded, !isLoadingInitial else { return }
+        guard force || !loaded, !isLoadingInitial else { return }
         isLoadingInitial = true
         defer { isLoadingInitial = false }
+        let before = Set(items.map(\.id))
         do {
             let page = try await api.items(thread: threadId, limit: 60)
-            let locals = items.filter { $0.id.hasPrefix("local-") }
+            // Unsent messages stay, and what came while the page was on its way.
+            let kept = items.filter { $0.isLocal || !before.contains($0.id) }
             // Without an animation: what the cache showed is replaced in place.
-            setItems(page.items + locals)
+            setItems(page.items + kept)
             confirmSent(page.items)
             hasMoreBefore = page.hasMore
             loaded = true
@@ -123,51 +130,65 @@ public final class ThreadStore {
         seenSeq = nil
         newAfter = nil
         keepsUnread = false
-        setItems(items.filter { $0.id.hasPrefix("local-") && $0.status == .error })
+        setItems(items.filter { $0.isLocal })
         hasMoreBefore = true
         guard loaded else { return }
         loaded = false
         Task { await loadInitial(force: true) }
     }
 
-    public func loadOlder(limit: Int = 50) async {
-        guard let api, loaded, hasMoreBefore, !isLoadingOlder, let first = firstSeq else { return }
-        isLoadingOlder = true
-        defer { isLoadingOlder = false }
-        do {
+    /// Adds the page before the first item.
+    public func loadOlder(limit: Int = 50) async throws {
+        if let older { return try await older.value }
+        guard loaded, hasMoreBefore, let first = firstSeq else { return }
+        let task = Task {
+            defer { older = nil }
             let page = try await api.items(thread: threadId, before: first, limit: limit)
             setItems(page.items + items)
             hasMoreBefore = page.hasMore
-        } catch {
-            store?.report(error)
         }
+        older = task
+        try await task.value
     }
 
     /// After a reconnect: fetch everything newer than what we have, and the
     /// newest page again. While the connection was down, items we already
     /// have may have changed (the server restarted: an approval was
     /// cancelled, a half-written answer was closed), and no event said so.
-    public func catchUp() async {
+    public func catchUp() async { await startCatchUp().value }
+
+    /// One after another: a run that began before the connection was lost can
+    /// have missed what this one is asked for.
+    private func startCatchUp() -> Task<Void, Never> {
+        let before = catchingUp
+        catchUps += 1
+        let task = Task {
+            await before?.value
+            await readMissed()
+            catchUps -= 1
+            if catchUps == 0 { catchingUp = nil }
+        }
+        catchingUp = task
+        return task
+    }
+
+    private func readMissed() async {
         // Opened while the server was away: its messages were never loaded.
         if !loaded, opensSideOf == nil, loadError != nil { return await loadInitial() }
-        guard let api, loaded, opensSideOf == nil else { return }
-        if let page = try? await api.items(thread: threadId, limit: 60) {
-            var changed = false
-            for item in page.items {
-                guard let i = index[item.id], items[i] != item else { continue }
-                items[i] = item
-                changed = true
-            }
-            if changed { revision += 1 }
-            confirmSent(page.items)
-        }
+        guard loaded, opensSideOf == nil else { return }
+        // First what is new, from the oldest on: when the connection breaks
+        // again, the next time goes on from there and nothing is left out.
         var after = lastSeq
         for _ in 0..<20 {
             guard let page = try? await api.items(thread: threadId, after: after, limit: 100) else { return }
             for item in page.items { upsert(item) }
-            guard page.hasMore, let last = page.items.last?.seq, last > after else { return }
+            guard page.hasMore, let last = page.items.last?.seq, last > after else { break }
             after = last
         }
+        guard let page = try? await api.items(thread: threadId, limit: 60) else { return }
+        // A message that waited has a new place now, which `upsert` gives it.
+        for item in page.items { if let i = index[item.id], items[i] != item { upsert(item) } }
+        confirmSent(page.items)
     }
 
     // MARK: Live events
@@ -178,7 +199,8 @@ public final class ThreadStore {
             upsert(item)
         case .itemDelta(let delta):
             guard let i = index[delta.itemId] else {
-                Task { await catchUp() }
+                // Every piece of the same answer comes here until it is read.
+                if catchUps == 0 { _ = startCatchUp() }
                 return
             }
             var item = items[i]
@@ -199,7 +221,7 @@ public final class ThreadStore {
         }
     }
 
-    /// Client ids of messages sent while the bot was free (see `send`).
+    /// Client ids of messages sent while the bot was free (see `willSend`).
     private var startsNow: Set<String> = []
 
     /// A message whose turn starts at once is shown in the thread, not in the queue.
@@ -217,7 +239,7 @@ public final class ThreadStore {
     func upsert(_ item: Item) {
         let item = shown(item)
         // The server's copy of a message this app sent replaces the local one in place.
-        if let cid = item.clientId, let i = index["local-\(cid)"] {
+        if let cid = item.clientId, let i = index[Item.localId(cid)] {
             items[i] = item
             rebuildIndex()
             revision += 1
@@ -226,16 +248,16 @@ public final class ThreadStore {
         }
         if let i = index[item.id] {
             // A message that waited moves to where its turn starts (new seq).
-            if items[i].seq != item.seq, !item.id.hasPrefix("local-") {
+            if items[i].seq != item.seq, !item.isLocal {
                 var list = items
                 list[i] = item
                 setItems(list)
                 return
             }
             items[i] = item
-        } else if let last = items.last(where: { !$0.id.hasPrefix("local-") }), item.seq > last.seq || items.isEmpty {
+        } else if let last = items.last(where: { !$0.isLocal }), item.seq > last.seq || items.isEmpty {
             // Fast path: append before local unsent items.
-            let insertAt = items.firstIndex(where: { $0.id.hasPrefix("local-") }) ?? items.count
+            let insertAt = items.firstIndex(where: { $0.isLocal }) ?? items.count
             items.insert(item, at: insertAt)
             rebuildIndex()
         } else {
@@ -249,8 +271,8 @@ public final class ThreadStore {
         var seen = Set<String>()
         var unique: [Item] = []
         for item in list.reversed() where seen.insert(item.id).inserted { unique.append(item) }
-        let server = unique.filter { !$0.id.hasPrefix("local-") }.sorted { $0.seq < $1.seq }
-        let locals = unique.filter { $0.id.hasPrefix("local-") }.sorted { $0.createdAt < $1.createdAt }
+        let server = unique.filter { !$0.isLocal }.sorted { $0.seq < $1.seq }
+        let locals = unique.filter { $0.isLocal }.sorted { $0.createdAt < $1.createdAt }
         items = server + locals
         rebuildIndex()
         revision += 1
@@ -258,55 +280,6 @@ public final class ThreadStore {
 
     private func rebuildIndex() {
         index = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
-    }
-
-    // MARK: Actions
-
-    /// Sends a message. Shows it at once; replaces it with the server's item.
-    @discardableResult
-    public func send(text: String, attachments: [AttachmentRef] = [], voice: Bool = false, clientId: String? = nil,
-                     mentions: [Mention] = [], replyTo: ReplyRef? = nil, deliver: BusyDelivery = .queue) async throws -> Item? {
-        guard let api else { return nil }
-        keepsUnread = false
-        // Who writes has read what is there.
-        newAfter = nil
-        // The server refuses a kind it does not know.
-        let mentions = mentions.filter { $0.kind != .unknown }
-        let clientId = clientId ?? UUID().uuidString
-        let localId = "local-\(clientId)"
-        let botBusy = store?.isBusy(ownerId: botId) ?? false
-        let startsAtOnce = startsAtOnce(deliver)
-        let local = Item(id: localId, threadId: threadId, seq: lastSeq + 1, kind: .userMessage, author: Author(type: .user, name: "You"),
-                         createdAt: Date(), status: startsAtOnce ? .done : .queued, text: text,
-                         data: try? JSONValue(encoding: UserMessageData(attachments: attachments, voice: voice, mentions: mentions, clientId: clientId,
-                                                                                         replyTo: replyTo)))
-        // Sent to a bot that is not busy: its turn starts at once. The server
-        // still reports the message as queued until then; showing it in the
-        // queue for that moment made the thread jump twice.
-        if startsAtOnce { startsNow.insert(clientId) }
-        setItems(items + [local])
-        do {
-            let body = SendMessageRequest(text: text, attachments: attachments.isEmpty ? nil : attachments, voice: voice ? true : nil, clientId: clientId,
-                                          mentions: mentions.isEmpty ? nil : mentions, replyTo: replyTo.map { ReplyTarget($0) },
-                                          deliver: botBusy && deliver != .queue ? deliver.rawValue : nil)
-            if let botId = opensSideOf, let store {
-                let answer = try await api.askSide(bot: botId, body)
-                let next = store.thread(for: answer.side)
-                next.upsert(answer.item)
-                setItems([])
-                store.setSide(answer.side, botId: botId)
-                return answer.item
-            }
-            let item = try await api.sendMessage(thread: threadId, body)
-            // A steer the brain could not take waits in the queue after all.
-            if botBusy, deliver == .steer, item.status == .queued { startsNow.remove(clientId) }
-            setItems(items.filter { $0.id != localId } + [shown(item)])
-            return item
-        } catch {
-            startsNow.remove(clientId)
-            setItems(items.filter { $0.id != localId })
-            throw AcornError.from(error)
-        }
     }
 
     // MARK: Outbox
@@ -328,14 +301,19 @@ public final class ThreadStore {
 
     /// Puts the field's message on its way (see `Outbox`): it shows at once,
     /// is never lost and goes out when the server can be reached.
+    /// Throws when this device cannot keep it (the disk is full).
     @discardableResult
-    public func post(_ draft: MessageDraft, deliver: BusyDelivery = .queue) -> OutgoingMessage? {
-        store?.outbox.send(draft, thread: self, deliver: deliver)
+    public func post(_ draft: MessageDraft, deliver: BusyDelivery = .queue) throws -> OutgoingMessage {
+        guard let store else { throw CancellationError() }
+        return try store.outbox.send(draft, thread: self, deliver: deliver)
     }
 
     /// The outbox posts this message now.
     func willSend(_ clientId: String, deliver: BusyDelivery) {
         keepsUnread = false // the user wrote something
+        // Sent to a bot that is not busy: its turn starts at once. The server
+        // still reports the message as queued until then; showing it in the
+        // queue for that moment made the thread jump twice.
         if startsAtOnce(deliver) { startsNow.insert(clientId) } else { startsNow.remove(clientId) }
     }
 
@@ -348,7 +326,7 @@ public final class ThreadStore {
         // An event can be faster than the answer: what is newer stays.
         if let i = index[item.id], items[i].updatedAt > item.updatedAt { return }
         fromOutbox.remove(clientId)
-        setItems(items.filter { $0.id != "local-\(clientId)" } + [shown(item)])
+        setItems(items.filter { $0.id != Item.localId(clientId) } + [shown(item)])
     }
 
     /// Shows the outbox's messages of this thread at its end.
@@ -356,10 +334,10 @@ public final class ThreadStore {
         guard let outbox = store?.outbox else { return }
         let waiting = outbox.messages(thread: threadId)
         guard !waiting.isEmpty || !fromOutbox.isEmpty else { return }
-        let known = Set(items.filter { !$0.id.hasPrefix("local-") }.compactMap(\.clientId))
+        let known = Set(items.filter { !$0.isLocal }.compactMap(\.clientId))
         let locals = waiting.filter { !known.contains($0.id) }.enumerated().map { localItem($1, offset: $0, outbox: outbox) }
         let kept = items.filter { item in
-            guard item.id.hasPrefix("local-"), let cid = item.clientId else { return true }
+            guard item.isLocal, let cid = item.clientId else { return true }
             return !fromOutbox.contains(cid)
         }
         fromOutbox = Set(waiting.map(\.id))
@@ -375,7 +353,7 @@ public final class ThreadStore {
         // Only a message on its way right now can be in the bot's queue; one
         // that waits for the server or was refused shows in the thread.
         let queued = m.send.stage == .sending && !startsNow.contains(m.id)
-        return Item(id: "local-\(m.id)", threadId: threadId, seq: lastSeq + 1 + offset, kind: .userMessage, author: Author(type: .user, name: "You"),
+        return Item(id: Item.localId(m.id), threadId: threadId, seq: lastSeq + 1 + offset, kind: .userMessage, author: Author(type: .user, name: "You"),
                     createdAt: m.createdAt, status: queued ? .queued : .done, text: m.draft.text, data: try? JSONValue(encoding: data))
     }
 
@@ -388,16 +366,38 @@ public final class ThreadStore {
         outboxChanged()
     }
 
+    // MARK: Actions
+
+    /// Stops the running turn. "Stopping…" shows at once.
     public func cancelTurn() async throws {
-        try await api?.cancelTurn(thread: threadId)
+        let takeBack = store?.showStopping(ownerId: botId)
+        do {
+            try await api.cancelTurn(thread: threadId)
+        } catch {
+            takeBack?()
+            throw error
+        }
+    }
+
+    /// Shows a request as answered before the server has said so. Returns
+    /// what takes that back; it does nothing when the server spoke meanwhile.
+    func showAnswer(_ state: ApprovalState, to approval: ApprovalRequest) -> (() -> Void)? {
+        guard let itemId = approval.itemId, let i = index[itemId], case .approval(let before) = items[i].payload, before.state == .pending else { return nil }
+        var answered = before
+        answered.state = state
+        apply(.approvalResolved(answered))
+        return { [weak self] in
+            guard let self, let i = index[itemId], case .approval(answered) = items[i].payload else { return }
+            apply(.approvalResolved(before))
+        }
     }
 
     /// Changes a waiting message. It changes at once; when its turn took it
     /// already, it is put back and the error says so (`not_queued`).
     @discardableResult
     public func editQueued(_ itemId: String, text: String, attachments: [AttachmentRef], mentions: [Mention], replyTo: ReplyRef?,
-                           quotes: [MessageQuote] = []) async throws -> Item? {
-        guard let api, let i = index[itemId] else { return nil }
+                           quotes: [MessageQuote] = []) async throws -> Item {
+        guard let i = index[itemId] else { throw AcornError(code: "not_queued", message: String(localized: "This message is no longer waiting.")) }
         let before = items[i]
         var local = before
         local.text = text
@@ -425,40 +425,29 @@ public final class ThreadStore {
                 items[j] = before
                 revision += 1
             }
-            throw AcornError.from(error)
+            throw error
         }
     }
 
     /// Stops the running turn and runs this message next.
     public func sendQueuedNow(_ itemId: String) async throws {
-        guard let api else { return }
         var order = queued.map(\.id)
         order.removeAll { $0 == itemId }
         store?.setQueueOrder(botId: botId, [itemId] + order)
-        do {
-            try await api.sendQueuedNow(thread: threadId, itemId: itemId)
-        } catch {
-            throw AcornError.from(error)
-        }
+        try await api.sendQueuedNow(thread: threadId, itemId: itemId)
     }
 
     /// Gives the message to the running turn. Returns false when the turn
     /// had ended and it runs next instead.
     @discardableResult
     public func steerQueued(_ itemId: String) async throws -> Bool {
-        guard let api else { return false }
-        do {
-            let answer = try await api.steerQueued(thread: threadId, itemId: itemId)
-            upsert(answer.item)
-            return answer.steered
-        } catch {
-            throw AcornError.from(error)
-        }
+        let answer = try await api.steerQueued(thread: threadId, itemId: itemId)
+        upsert(answer.item)
+        return answer.steered
     }
 
     /// Moves a waiting message to `position` among the waiting ones.
     public func moveQueued(_ itemId: String, to position: Int) async throws {
-        guard let api else { return }
         var order = queued.map(\.id)
         guard let from = order.firstIndex(of: itemId) else { return }
         order.remove(at: from)
@@ -472,18 +461,19 @@ public final class ThreadStore {
         } catch {
             store?.setQueueOrder(botId: botId, before)
             revision += 1
-            throw AcornError.from(error)
+            throw error
         }
     }
 
     public func removeQueued(_ itemId: String) async throws {
-        let before = items
+        let removed = item(itemId)
         setItems(items.filter { $0.id != itemId })
         do {
-            try await api?.removeQueued(thread: threadId, itemId: itemId)
+            try await api.removeQueued(thread: threadId, itemId: itemId)
         } catch {
-            setItems(before)
-            throw AcornError.from(error)
+            // Only this one goes back: other messages may have come meanwhile.
+            if let removed, index[itemId] == nil { upsert(removed) }
+            throw error
         }
     }
 
@@ -491,7 +481,7 @@ public final class ThreadStore {
     /// chip changes at once; the server's answer (and its `item.updated`)
     /// then sets the real list.
     public func toggleReaction(itemId: String, emoji: String) async throws {
-        guard let api, let i = index[itemId] else { return }
+        guard let i = index[itemId] else { throw AcornError(code: "not_found", message: String(localized: "That message is not in this chat.")) }
         let before = items[i]
         let remove = before.hasUserReaction(emoji)
         var local = before
@@ -510,30 +500,22 @@ public final class ThreadStore {
                 items[j].reactions = before.reactions
                 revision += 1
             }
-            throw AcornError.from(error)
+            throw error
         }
     }
 
     /// Loads older pages until the item with this seq is loaded (or the
-    /// start of the thread is reached). Returns its id.
-    @discardableResult
-    public func loadUntil(seq: Int) async -> String? {
+    /// start of the thread is reached). Returns its id; nil when the thread
+    /// has no such item.
+    public func loadUntil(seq: Int) async throws -> String? {
         if !loaded { await loadInitial() }
+        if !loaded, let loadError { throw loadError }
         for _ in 0..<400 {
-            if let it = items.first(where: { $0.seq == seq && !$0.id.hasPrefix("local-") }) { return it.id }
-            guard let first = firstSeq, first > seq, hasMoreBefore, let api else { return nil }
+            if let it = items.first(where: { $0.seq == seq && !$0.isLocal }) { return it.id }
+            guard let first = firstSeq, first > seq, hasMoreBefore else { return nil }
             // Big steps when the target is far away.
-            let limit = min(200, max(50, first - seq + 10))
-            isLoadingOlder = true
-            defer { isLoadingOlder = false }
-            do {
-                let page = try await api.items(thread: threadId, before: first, limit: limit)
-                setItems(page.items + items)
-                hasMoreBefore = page.hasMore
-            } catch {
-                store?.report(error)
-                return nil
-            }
+            try await loadOlder(limit: min(200, max(50, first - seq + 10)))
+            if firstSeq == first { return nil } // the server had none
         }
         return nil
     }
@@ -542,7 +524,7 @@ public final class ThreadStore {
     /// answer that is still being written is not: who leaves before its end
     /// finds it unread.
     public var endSeq: Int {
-        for item in items.reversed() where !item.id.hasPrefix("local-") {
+        for item in items.reversed() where !item.isLocal {
             if item.kind == .assistantMessage && item.status == .streaming { return item.seq - 1 }
             // Only what ran next to that answer can stand after it.
             if item.kind == .userMessage || item.kind == .turnSummary { break }
@@ -565,9 +547,8 @@ public final class ThreadStore {
             self.readTask = nil
             let seq = self.pendingRead
             defer { if self.readTask == nil { self.pendingRead = 0 } }
-            guard let api = self.api else { return }
             do {
-                try await api.markRead(thread: self.threadId, seq: seq)
+                try await self.api.markRead(thread: self.threadId, seq: seq)
                 guard !self.keepsUnread else { return }
                 self.sentRead = max(self.sentRead, seq)
                 self.store?.setRead(botId: self.botId, seq: seq, unread: self.unseen(after: seq))
@@ -578,7 +559,7 @@ public final class ThreadStore {
     /// Messages after `seq` that count as unread.
     private func unseen(after seq: Int) -> Int {
         var n = 0
-        for item in items.reversed() where !item.id.hasPrefix("local-") {
+        for item in items.reversed() where !item.isLocal {
             if item.seq <= seq { break }
             if item.countsAsUnread { n += 1 }
         }
@@ -613,14 +594,13 @@ public final class ThreadStore {
         guard let seen = seenSeq else { return }
         for _ in 0..<6 {
             guard let first = firstSeq, first > seen + 1, hasMoreBefore else { return }
-            await loadOlder(limit: 100)
-            if firstSeq == first { return } // it failed
+            do { try await loadOlder(limit: 100) } catch { store?.report(error); return }
+            if firstSeq == first { return } // the server had none
         }
     }
 
     /// Marks the newest message that counts as unread.
     public func markUnread() async throws {
-        guard let api else { return }
         stopReading()
         keepsUnread = true
         do {
@@ -629,20 +609,19 @@ public final class ThreadStore {
             sentRead = 0
         } catch {
             keepsUnread = false
-            throw AcornError.from(error)
+            throw error
         }
     }
 
     /// Marks it read from outside the thread (a swipe or a menu).
     public func markReadNow() async throws {
-        guard let api else { return }
         keepsUnread = false
         stopReading()
         if !loaded { await loadInitial() }
         if let loadError { throw loadError }
         guard lastSeq > 0 else { return }
         let seq = lastSeq
-        do { try await api.markRead(thread: threadId, seq: seq) } catch { throw AcornError.from(error) }
+        try await api.markRead(thread: threadId, seq: seq)
         sentRead = seq
         if seenSeq != nil { seenSeq = seq }
         store?.setRead(botId: botId, seq: seq, unread: 0)
@@ -673,7 +652,7 @@ public final class ThreadStore {
 
     // MARK: Cache
 
-    private struct Cached: Codable {
+    private struct Cached: Codable, Sendable {
         var items: [Item]
         var hasMoreBefore: Bool
     }
@@ -696,26 +675,34 @@ public final class ThreadStore {
     /// Saves the newest page (the last 60 server items) for the next launch.
     /// Written at once (a millisecond or so): a write in a background task
     /// could be lost when the app quits.
-    public func saveCache() {
-        guard loaded, opensSideOf == nil, let url = cacheURL else { return }
-        let page = Array(items.filter { !$0.id.hasPrefix("local-") && $0.status != .queued }.suffix(60))
-        let cached = Cached(items: page, hasMoreBefore: hasMoreBefore || items.count > page.count)
-        guard let data = try? AcornJSON.encoder.encode(cached) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+    public func saveCache() { saveCache(waits: true) }
+
+    /// The same when the reader leaves the chat: beside the main thread, and
+    /// only if something came in since the last time.
+    public func saveCacheSoon() {
+        if savedAt != revision { saveCache(waits: false) }
     }
 
-    /// Replaces the thread content (offline cache, previews, tests).
-    public func replaceItems(_ list: [Item], hasMoreBefore: Bool) {
-        setItems(list)
-        self.hasMoreBefore = hasMoreBefore
-        loaded = true
+    /// One after the other, so that an older page never comes last.
+    private static let writer = DispatchQueue(label: "app.acorn.thread-cache", qos: .utility)
+
+    private func saveCache(waits: Bool) {
+        guard loaded, opensSideOf == nil, let url = cacheURL else { return }
+        let page = Array(items.filter { !$0.isLocal && $0.status != .queued }.suffix(60))
+        let cached = Cached(items: page, hasMoreBefore: hasMoreBefore || items.count > page.count)
+        savedAt = revision
+        let write = { @Sendable in
+            guard let data = try? AcornJSON.encoder.encode(cached) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+        if waits { Self.writer.sync(execute: write) } else { Self.writer.async(execute: write) }
     }
 }
 
 /// What sending does while the bot works (Settings: "While a bot works,
 /// Send…").
-public enum BusyDelivery: String, CaseIterable, Identifiable, Sendable {
+public enum BusyDelivery: String, CaseIterable, Codable, Identifiable, Sendable {
     /// Talk: the bot answers and goes on with its work (the default). Work
     /// that has just begun may end first; in a group the message waits.
     case queue
@@ -729,9 +716,9 @@ public enum BusyDelivery: String, CaseIterable, Identifiable, Sendable {
     /// "Talk", "Steer", "Send now".
     public var title: String {
         switch self {
-        case .queue: "Talk"
-        case .steer: "Steer"
-        case .now: "Send now"
+        case .queue: String(localized: "Talk (say more)", defaultValue: "Talk")
+        case .steer: String(localized: "Steer")
+        case .now: String(localized: "Send now")
         }
     }
 

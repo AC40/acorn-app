@@ -32,7 +32,6 @@ func Replacement(name string) string { return "[secret:" + name + "]" }
 type Scrubber struct {
 	pats     []pattern
 	replacer *strings.Replacer
-	maxLen   int
 }
 
 type pattern struct {
@@ -72,16 +71,11 @@ func NewScrubber(secrets map[string]string) *Scrubber {
 	}
 	// Longest first so a longer form wins over a shorter one it contains.
 	sort.SliceStable(pats, func(i, j int) bool { return len(pats[i].text) > len(pats[j].text) })
-	s := &Scrubber{pats: pats}
 	args := make([]string, 0, 2*len(pats))
 	for _, p := range pats {
 		args = append(args, p.text, Replacement(p.name))
-		if len(p.text) > s.maxLen {
-			s.maxLen = len(p.text)
-		}
 	}
-	s.replacer = strings.NewReplacer(args...)
-	return s
+	return &Scrubber{pats: pats, replacer: strings.NewReplacer(args...)}
 }
 
 // Variants returns the forms of v that are scrubbed: the raw value, JSON and
@@ -93,8 +87,8 @@ func Variants(v string) []string {
 	if b, err := json.Marshal(v); err == nil {
 		out = append(out, string(b[1:len(b)-1]))
 	}
-	// json.Marshal escapes <, >, & as < etc. Also add the form without
-	// that HTML escaping.
+	// json.Marshal writes <, >, & as \u003c, \u003e, \u0026. Also add the
+	// form without that HTML escaping.
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -227,8 +221,8 @@ func (s *Scrubber) Value(v any) any {
 }
 
 // Writer returns a writer that scrubs a stream before it reaches w. A value
-// split over two writes is still found: the writer holds back the shortest
-// tail that could start a secret. Call Close (or Flush) at the end of the
+// split over two writes is still found: the writer holds back the tail from
+// where a secret could start. Call Close (or Flush) at the end of the
 // stream to write the held-back tail.
 func (s *Scrubber) Writer(w io.Writer) *StreamWriter {
 	return &StreamWriter{s: s, w: w}
@@ -267,7 +261,9 @@ func (s *Scrubber) scan(b []byte, final bool) (out, rest []byte) {
 	i := 0
 next:
 	for i < len(b) {
-		for _, p := range s.pats { // longest first
+		// Longest first: a secret that another one starts with must wait
+		// until the longer one is ruled out, or the end of it gets out.
+		for _, p := range s.pats {
 			if p.text[0] != b[i] {
 				continue
 			}
@@ -276,12 +272,8 @@ next:
 				i += len(p.text)
 				continue next
 			}
-		}
-		if !final {
-			for _, p := range s.pats {
-				if len(b)-i < len(p.text) && strings.HasPrefix(p.text, string(b[i:])) {
-					return out, b[i:]
-				}
+			if !final && strings.HasPrefix(p.text, string(b[i:])) {
+				return out, b[i:]
 			}
 		}
 		out = append(out, b[i])
@@ -312,15 +304,6 @@ var PlaceholderPattern = regexp.MustCompile(`\{\{\s*secret:([A-Za-z0-9_.\-]+)\s*
 
 // Resolver returns the value of a secret.
 type Resolver func(ctx context.Context, name string) (string, error)
-
-// PlaceholderNames returns the secret names used in s.
-func PlaceholderNames(s string) []string {
-	var out []string
-	for _, m := range PlaceholderPattern.FindAllStringSubmatch(s, -1) {
-		out = append(out, m[1])
-	}
-	return out
-}
 
 // Expand replaces placeholders in s with values from resolve. used maps the
 // name of every secret that was put in to its value.

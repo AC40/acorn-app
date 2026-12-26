@@ -9,7 +9,7 @@ import AppKit
 /// Pictures decoded at the size they are shown, away from the main thread. A
 /// 12 megapixel photo costs 48 MB at full size and 2 MB as a thumbnail.
 enum Pictures {
-    struct Picture: @unchecked Sendable {
+    struct Picture: Sendable {
         var image: Image
         var cg: CGImage?
         var pixels: CGSize

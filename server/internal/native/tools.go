@@ -1,20 +1,15 @@
 package native
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
-	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"acorn/internal/acp"
@@ -31,6 +26,10 @@ type toolResult struct {
 	Images  []Part
 }
 
+func failed(text string) toolResult { return toolResult{Text: text, IsError: true} }
+
+func failure(err error) toolResult { return failed(err.Error()) }
+
 // tool is one callable tool in a session.
 type tool struct {
 	def    ToolDef
@@ -38,9 +37,23 @@ type tool struct {
 	server string // MCP server name ("" for built-in)
 	name   string // MCP tool name / built-in name
 	// ask means the call needs permission.
-	ask   bool
+	ask bool
+	// reads: the call only looks and asks nobody, so it may run beside others
+	// of its kind (parallel.go).
+	reads bool
 	title func(args json.RawMessage) string
 	run   func(ctx context.Context, args json.RawMessage) toolResult
+}
+
+// safely runs the tool. A fault in one tool fails that call; it must not end
+// the server and with it every other bot.
+func (t *tool) safely(ctx context.Context, args json.RawMessage) (res toolResult) {
+	defer func() {
+		if v := recover(); v != nil {
+			res = toolResult{Text: fmt.Sprintf("The tool %s broke: %v", t.def.Name, v), IsError: true}
+		}
+	}()
+	return t.run(ctx, args)
 }
 
 const maxToolOutput = 30000
@@ -55,277 +68,202 @@ func clip(s string) string {
 	return head + fmt.Sprintf("\n\n[… %d characters cut …]\n\n", len(s)-maxToolOutput) + tail
 }
 
-func schema(s string) json.RawMessage { return json.RawMessage(s) }
+// builtins are the tools that need no server: a shell, files and the web. They
+// work in the folder of the bot.
+type builtins struct {
+	sh  acp.Shell
+	fs  acp.FSPolicy
+	web *http.Client
+}
 
-// builtinTools returns bash, read_file, write_file, edit_file, list_dir,
-// web_fetch bound to a work dir.
-func builtinTools(workDir string, env []string, fs acp.FSPolicy, httpClient *http.Client, wrap runtime.WrapFunc) []*tool {
-	resolve := func(p string) string {
-		if p == "" {
-			return workDir
-		}
-		if strings.HasPrefix(p, "~/") {
-			p = filepath.Join(workDir, p[2:])
-		}
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(workDir, p)
-		}
-		return filepath.Clean(p)
-	}
-	argStr := func(args json.RawMessage, key string) string {
-		var m map[string]any
-		_ = json.Unmarshal(args, &m)
-		s, _ := m[key].(string)
-		return s
-	}
+func (b builtins) tools() []*tool {
 	return []*tool{
 		{
-			def: ToolDef{Name: "bash", Description: "Run a shell command (bash) in your home folder on the server. Use it for any command-line work. Output (stdout and stderr) is returned with the exit code; long output is cut in the middle. Each call is a new shell: cd does not carry over, and background processes end when the call returns, so start a server, use it and stop it in one command. Default timeout 120 s, maximum 600 s.",
-				Schema: schema(`{"type":"object","properties":{"command":{"type":"string","description":"The command line to run."},"timeout_seconds":{"type":"integer","description":"Time limit in seconds (default 120, max 600)."}},"required":["command"]}`)},
-			kind: "execute", name: "bash", ask: true,
-			title: func(a json.RawMessage) string { return argStr(a, "command") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				var in struct {
-					Command string `json:"command"`
-					Timeout int    `json:"timeout_seconds"`
-				}
-				if err := json.Unmarshal(a, &in); err != nil || in.Command == "" {
-					return toolResult{Text: "command is required", IsError: true}
-				}
-				if in.Timeout <= 0 {
-					in.Timeout = 120
-				}
-				if in.Timeout > 600 {
-					in.Timeout = 600
-				}
-				return runShell(ctx, workDir, env, in.Command, time.Duration(in.Timeout)*time.Second, wrap)
-			},
+			def: ToolDef{"bash", "Run a shell command (bash) in your home folder on the server. Use it for any command-line work. Output (stdout and stderr) is returned with the exit code; long output is cut in the middle. Each call is a new shell: cd does not carry over, and background processes end when the call returns, so start a server, use it and stop it in one command. Default timeout 120 s, maximum 600 s.",
+				json.RawMessage(`{"type":"object","properties":{"command":{"type":"string","description":"The command line to run."},"timeout_seconds":{"type":"integer","description":"Time limit in seconds (default 120, max 600)."}},"required":["command"]}`)},
+			kind: "execute", name: "bash", ask: true, title: titled("", "command", ""), run: with(b.bash),
 		},
 		{
-			def: ToolDef{Name: "read_file", Description: "Read a text file. Paths are relative to your home folder. Use offset (1-based line) and limit (lines) for big files.",
-				Schema: schema(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}},"required":["path"]}`)},
-			kind: "read", name: "read_file",
-			title: func(a json.RawMessage) string { return "Read " + argStr(a, "path") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				var in struct {
-					Path   string `json:"path"`
-					Offset *int   `json:"offset"`
-					Limit  *int   `json:"limit"`
-				}
-				_ = json.Unmarshal(a, &in)
-				p := resolve(in.Path)
-				if in.Limit == nil {
-					l := 2000
-					in.Limit = &l
-				}
-				s, err := fs.ReadTextFile(p, in.Offset, in.Limit)
-				if err != nil {
-					return toolResult{Text: err.Error(), IsError: true}
-				}
-				return toolResult{Text: clip(s), Locs: []runtime.Location{{Path: p}}}
-			},
+			def: ToolDef{"read_file", "Read a text file. Paths are relative to your home folder. Use offset (1-based line) and limit (lines) for big files.",
+				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}},"required":["path"]}`)},
+			kind: "read", name: "read_file", reads: true, title: titled("Read ", "path", ""), run: with(b.readFile),
 		},
 		{
-			def: ToolDef{Name: "write_file", Description: "Create or overwrite a text file (parent folders are created). Paths are relative to your home folder.",
-				Schema: schema(`{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`)},
-			kind: "edit", name: "write_file", ask: true,
-			title: func(a json.RawMessage) string { return "Write " + argStr(a, "path") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				var in struct {
-					Path    string `json:"path"`
-					Content string `json:"content"`
-				}
-				if err := json.Unmarshal(a, &in); err != nil || in.Path == "" {
-					return toolResult{Text: "path and content are required", IsError: true}
-				}
-				p := resolve(in.Path)
-				old, _ := os.ReadFile(p)
-				if err := fs.WriteTextFile(p, in.Content); err != nil {
-					return toolResult{Text: err.Error(), IsError: true}
-				}
-				return toolResult{Text: fmt.Sprintf("Wrote %d bytes to %s", len(in.Content), p), Diff: &runtime.Diff{Path: p, OldText: string(old), NewText: in.Content}, Locs: []runtime.Location{{Path: p}}}
-			},
+			def: ToolDef{"write_file", "Create or overwrite a text file (parent folders are created). Paths are relative to your home folder.",
+				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}`)},
+			kind: "edit", name: "write_file", ask: true, title: titled("Write ", "path", ""), run: with(b.writeFile),
 		},
 		{
-			def: ToolDef{Name: "edit_file", Description: "Replace text in a file. old_string must match exactly once unless replace_all is true.",
-				Schema: schema(`{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["path","old_string","new_string"]}`)},
-			kind: "edit", name: "edit_file", ask: true,
-			title: func(a json.RawMessage) string { return "Edit " + argStr(a, "path") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				var in struct {
-					Path       string `json:"path"`
-					Old        string `json:"old_string"`
-					New        string `json:"new_string"`
-					ReplaceAll bool   `json:"replace_all"`
-				}
-				if err := json.Unmarshal(a, &in); err != nil || in.Path == "" || in.Old == "" {
-					return toolResult{Text: "path, old_string and new_string are required", IsError: true}
-				}
-				p := resolve(in.Path)
-				old, err := fs.ReadTextFile(p, nil, nil)
-				if err != nil {
-					return toolResult{Text: err.Error(), IsError: true}
-				}
-				n := strings.Count(old, in.Old)
-				if n == 0 {
-					return toolResult{Text: "old_string was not found in " + p, IsError: true}
-				}
-				if n > 1 && !in.ReplaceAll {
-					return toolResult{Text: fmt.Sprintf("old_string matches %d times; give more context or set replace_all", n), IsError: true}
-				}
-				updated := strings.Replace(old, in.Old, in.New, map[bool]int{true: -1, false: 1}[in.ReplaceAll])
-				if err := fs.WriteTextFile(p, updated); err != nil {
-					return toolResult{Text: err.Error(), IsError: true}
-				}
-				return toolResult{Text: fmt.Sprintf("Edited %s (%d replacement(s))", p, map[bool]int{true: n, false: 1}[in.ReplaceAll]), Diff: &runtime.Diff{Path: p, OldText: old, NewText: updated}, Locs: []runtime.Location{{Path: p}}}
-			},
+			def: ToolDef{"edit_file", "Replace text in a file. old_string must match exactly once unless replace_all is true.",
+				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"},"old_string":{"type":"string"},"new_string":{"type":"string"},"replace_all":{"type":"boolean"}},"required":["path","old_string","new_string"]}`)},
+			kind: "edit", name: "edit_file", ask: true, title: titled("Edit ", "path", ""), run: with(b.editFile),
 		},
 		{
-			def: ToolDef{Name: "list_dir", Description: "List a folder (default: your home folder).",
-				Schema: schema(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
-			kind: "read", name: "list_dir",
-			title: func(a json.RawMessage) string { return "List " + firstOf(argStr(a, "path"), ".") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				p := resolve(argStr(a, "path"))
-				entries, err := os.ReadDir(p)
-				if err != nil {
-					return toolResult{Text: err.Error(), IsError: true}
-				}
-				var lines []string
-				for _, e := range entries {
-					name := e.Name()
-					if e.IsDir() {
-						name += "/"
-					} else if fi, err := e.Info(); err == nil {
-						name = fmt.Sprintf("%s  (%d bytes)", name, fi.Size())
-					}
-					lines = append(lines, name)
-				}
-				sort.Strings(lines)
-				if len(lines) == 0 {
-					return toolResult{Text: "(empty folder)"}
-				}
-				return toolResult{Text: clip(strings.Join(lines, "\n"))}
-			},
+			def: ToolDef{"list_dir", "List a folder (default: your home folder).",
+				json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
+			kind: "read", name: "list_dir", reads: true, title: titled("List ", "path", "."), run: with(b.listDir),
 		},
 		{
-			def: ToolDef{Name: "web_fetch", Description: "Fetch a URL with HTTP GET and return its text (HTML is turned into plain text).",
-				Schema: schema(`{"type":"object","properties":{"url":{"type":"string"},"max_chars":{"type":"integer"}},"required":["url"]}`)},
+			def: ToolDef{"web_fetch", "Fetch a URL with HTTP GET and return its text (HTML is turned into plain text).",
+				json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"},"max_chars":{"type":"integer"}},"required":["url"]}`)},
 			kind: "fetch", name: "web_fetch", ask: true, // an address can carry data out
-			title: func(a json.RawMessage) string { return "Fetch " + argStr(a, "url") },
-			run: func(ctx context.Context, a json.RawMessage) toolResult {
-				var in struct {
-					URL      string `json:"url"`
-					MaxChars int    `json:"max_chars"`
-				}
-				_ = json.Unmarshal(a, &in)
-				res := webFetch(ctx, httpClient, in.URL, in.MaxChars)
-				if !res.IsError {
-					// The engine sees the call and marks the turn.
-					res.Text = outside.Wrap(ctx, outside.Source{Kind: "web", Label: in.URL}, res.Text)
-				}
-				return res
-			},
+			title: titled("Fetch ", "url", ""), run: with(b.webFetch),
 		},
 	}
 }
 
-func runShell(ctx context.Context, dir string, env []string, command string, timeout time.Duration, wrap runtime.WrapFunc) toolResult {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	shell := "/bin/bash"
-	if _, err := os.Stat(shell); err != nil {
-		shell = "/bin/sh"
-	}
-	name, args := wrap.Apply(shell, []string{"-c", command})
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return toolResult{Text: err.Error(), IsError: true}
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	var err error
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		err = <-done
-		msg := "timed out"
-		if ctx.Err() == context.Canceled {
-			msg = "cancelled"
+// with reads the input of a call for a tool.
+func with[T any](run func(context.Context, T) toolResult) func(context.Context, json.RawMessage) toolResult {
+	return func(ctx context.Context, args json.RawMessage) toolResult {
+		var in T
+		if err := json.Unmarshal(args, &in); err != nil {
+			return failed("The input does not fit this tool: " + err.Error())
 		}
-		return toolResult{Text: clip(out.String()) + "\n[command " + msg + "]", IsError: true}
+		return run(ctx, in)
 	}
-	text := clip(out.String())
-	if err != nil {
-		code := -1
-		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		}
-		return toolResult{Text: fmt.Sprintf("%s\n[exit code %d]", text, code), IsError: true}
-	}
-	if strings.TrimSpace(text) == "" {
-		text = "(no output, exit code 0)"
-	}
-	return toolResult{Text: text}
 }
 
-var (
-	reScript = regexp.MustCompile(`(?is)<(script|style|noscript|svg)[^>]*>.*?</(script|style|noscript|svg)>`)
-	reBlock  = regexp.MustCompile(`(?i)</?(p|div|br|li|tr|h[1-6]|section|article|header|footer|ul|ol|table|pre)[^>]*>`)
-	reTag    = regexp.MustCompile(`<[^>]+>`)
-	reSpaces = regexp.MustCompile(`[ \t]+`)
-	reLines  = regexp.MustCompile(`\n\s*\n+`)
-)
-
-func htmlToText(s string) string {
-	s = reScript.ReplaceAllString(s, "")
-	s = reBlock.ReplaceAllString(s, "\n")
-	s = reTag.ReplaceAllString(s, "")
-	s = html.UnescapeString(s)
-	s = reSpaces.ReplaceAllString(s, " ")
-	s = reLines.ReplaceAllString(s, "\n\n")
-	return strings.TrimSpace(s)
+// titled names a call by its most telling argument, or by orElse without it.
+func titled(verb, key, orElse string) func(json.RawMessage) string {
+	return func(args json.RawMessage) string {
+		var in map[string]any
+		_ = json.Unmarshal(args, &in) // the call itself reports it
+		what, _ := in[key].(string)
+		return verb + cmp.Or(what, orElse)
+	}
 }
 
-func webFetch(ctx context.Context, client *http.Client, url string, max int) toolResult {
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		return toolResult{Text: "url must start with http:// or https://", IsError: true}
+// path is a path of the model as a real one.
+func (b builtins) path(p string) string {
+	if rest, ok := strings.CutPrefix(p, "~/"); ok {
+		p = filepath.Join(b.sh.Dir, rest)
 	}
-	if max <= 0 || max > 100000 {
-		max = 50000
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(b.sh.Dir, p)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	return filepath.Clean(p)
+}
+
+type bashArgs struct {
+	Command string `json:"command"`
+	Timeout int    `json:"timeout_seconds"`
+}
+
+func (b builtins) bash(ctx context.Context, in bashArgs) toolResult {
+	if in.Command == "" {
+		return failed("command is required")
+	}
+	if in.Timeout <= 0 {
+		in.Timeout = 120
+	}
+	return b.shell(ctx, in.Command, time.Duration(min(in.Timeout, 600))*time.Second)
+}
+
+type readArgs struct {
+	Path   string `json:"path"`
+	Offset *int   `json:"offset"`
+	Limit  int    `json:"limit"`
+}
+
+func (b builtins) readFile(_ context.Context, in readArgs) toolResult {
+	p := b.path(in.Path)
+	if in.Limit < 1 {
+		in.Limit = 2000
+	}
+	s, err := b.fs.ReadTextFile(p, in.Offset, &in.Limit)
 	if err != nil {
-		return toolResult{Text: err.Error(), IsError: true}
+		return failure(err)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Acorn)")
-	if client == nil {
-		client = http.DefaultClient
+	return toolResult{Text: clip(s), Locs: []runtime.Location{{Path: p}}}
+}
+
+type writeArgs struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+func (b builtins) writeFile(_ context.Context, in writeArgs) toolResult {
+	if in.Path == "" {
+		return failed("path and content are required")
 	}
-	resp, err := client.Do(req)
+	p := b.path(in.Path)
+	old, _ := b.fs.ReadTextFile(p, nil, nil) // only for the diff; a new file has none
+	return b.write(p, old, in.Content, fmt.Sprintf("Wrote %d bytes to %s", len(in.Content), p))
+}
+
+func (b builtins) write(p, old, text, done string) toolResult {
+	if err := b.fs.WriteTextFile(p, text); err != nil {
+		return failure(err)
+	}
+	return toolResult{Text: done, Diff: &runtime.Diff{Path: p, OldText: old, NewText: text}, Locs: []runtime.Location{{Path: p}}}
+}
+
+type editArgs struct {
+	Path string `json:"path"`
+	Old  string `json:"old_string"`
+	New  string `json:"new_string"`
+	All  bool   `json:"replace_all"`
+}
+
+func (b builtins) editFile(_ context.Context, in editArgs) toolResult {
+	if in.Path == "" || in.Old == "" {
+		return failed("path, old_string and new_string are required")
+	}
+	p := b.path(in.Path)
+	old, err := b.fs.ReadTextFile(p, nil, nil)
 	if err != nil {
-		return toolResult{Text: err.Error(), IsError: true}
+		return failure(err)
 	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-	text := string(b)
-	if strings.Contains(resp.Header.Get("Content-Type"), "html") || strings.Contains(strings.ToLower(text[:min(len(text), 500)]), "<html") {
-		text = htmlToText(text)
+	n := strings.Count(old, in.Old)
+	if n == 0 {
+		return failed("old_string was not found in " + p)
 	}
-	if len(text) > max {
-		text = text[:max] + "\n[… cut]"
+	if n > 1 && !in.All {
+		return failed(fmt.Sprintf("old_string matches %d times; give more context or set replace_all", n))
 	}
-	res := toolResult{Text: fmt.Sprintf("HTTP %d %s\n\n%s", resp.StatusCode, resp.Header.Get("Content-Type"), text)}
-	if resp.StatusCode >= 400 {
-		res.IsError = true
+	return b.write(p, old, strings.ReplaceAll(old, in.Old, in.New), fmt.Sprintf("Edited %s (%d replacement(s))", p, n))
+}
+
+type listArgs struct {
+	Path string `json:"path"`
+}
+
+func (b builtins) listDir(_ context.Context, in listArgs) toolResult {
+	real, err := b.fs.Readable(b.path(in.Path))
+	if err != nil {
+		return failure(err)
+	}
+	entries, err := os.ReadDir(real)
+	if err != nil {
+		return failure(err)
+	}
+	var lines []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		} else if fi, err := e.Info(); err == nil {
+			name = fmt.Sprintf("%s  (%d bytes)", name, fi.Size())
+		}
+		lines = append(lines, name)
+	}
+	if len(lines) == 0 {
+		return toolResult{Text: "(empty folder)"}
+	}
+	sort.Strings(lines)
+	return toolResult{Text: clip(strings.Join(lines, "\n"))}
+}
+
+type fetchArgs struct {
+	URL      string `json:"url"`
+	MaxChars int    `json:"max_chars"`
+}
+
+func (b builtins) webFetch(ctx context.Context, in fetchArgs) toolResult {
+	res := webFetch(ctx, b.web, in.URL, in.MaxChars)
+	if !res.IsError {
+		// The engine sees the call and marks the turn.
+		res.Text = outside.Wrap(in.URL, res.Text)
 	}
 	return res
 }

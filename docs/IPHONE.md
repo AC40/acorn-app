@@ -36,6 +36,26 @@ Once installed, open Acorn and scan the QR code from `acorn pair` (or **Settings
 
 ---
 
+## Controls
+
+Add these in Control Center (**+ › Add a Control › Acorn**), on the Lock Screen, or on the Action button (**Settings › Action Button › Controls**). On a Mac with macOS 26 they are in Control Center and the menu bar.
+
+- **Talk to a Bot** calls the bot you choose.
+- **Ask a Bot** opens its chat, ready to type.
+- **Record a Talk** opens the recorder. Nothing is recorded until you tap **Record**.
+
+They need an unlocked iPhone, and with the app lock on, an unlocked Acorn.
+
+---
+
+## Calls with a Bot
+
+A call with a bot is a call of your iPhone. It goes on when the screen locks, and you can mute or end it on the Lock Screen, in the Dynamic Island, or with your headphones. When you take a real phone call, the bot is on hold until that call ends. These calls are not in Recents.
+
+To keep calls inside Acorn, turn off **Settings › Voice › Show as phone calls**. The switch is not there in mainland China, where apps may not do this. While Acorn records a talk, a call with a bot also stays inside the app.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -48,3 +68,15 @@ Once installed, open Acorn and scan the QR code from `acorn pair` (or **Settings
 | iPhone doesn't appear in the list | Unlock the phone, plug it in via USB, and tap **Trust**. |
 
 Detailed Xcode/signing logs are saved on your Mac at `~/Library/Logs/Acorn/iphone-install.log`.
+
+---
+
+## Notifications When Acorn Is Closed
+
+An app installed with a free Apple account gets no push notifications. Your server can send them through the free [ntfy](https://ntfy.sh) app instead:
+
+1. On the Mac or iPhone, open **Settings › Notifications › ntfy** and turn it on.
+2. Install [ntfy from the App Store](https://apps.apple.com/app/ntfy/id1625396347), tap **+** and enter the topic that Acorn shows.
+3. Press **Send Test**.
+
+A message names only the bot and the kind of news. Tap it to open Acorn. With an ntfy server of your own, set `upstream-base-url: "https://ntfy.sh"` in its `server.yml`; an iPhone gets no messages from it otherwise.

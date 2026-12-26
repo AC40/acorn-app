@@ -19,12 +19,13 @@ func putFile(t *testing.T, text string, parts ...string) {
 }
 
 func TestAudioOfCallsIsLeftOutUnlessAsked(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	putFile(t, "sound", e.data, AudioFolder, "m1", "mix.mp3")
 	putFile(t, "code", e.data, "joiner", "compose.yaml")
 	putFile(t, "note", e.data, "bots", "ada", "note.md")
 	has := func(leaveOut ...string) map[string]bool {
-		list, _, err := collect(context.Background(), e.data, leaveOut...)
+		list, _, _, err := collect(context.Background(), e.data, leaveOut...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,6 +46,7 @@ func TestAudioOfCallsIsLeftOutUnlessAsked(t *testing.T) {
 
 // A restore adds the calls of the backup and never takes a recording away.
 func TestRestoreOnlyAddsAudio(t *testing.T) {
+	t.Parallel()
 	read := func(parts ...string) string {
 		b, _ := os.ReadFile(filepath.Join(parts...))
 		return string(b)

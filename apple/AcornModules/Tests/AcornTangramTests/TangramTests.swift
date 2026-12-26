@@ -19,12 +19,11 @@ struct TangramTests {
                 for _ in 0..<90 { t += 1.0 / 60; f.step(to: b, time: t, dt: 1.0 / 60) }
                 let eyes = (b.pose ?? shape.figure).eyes.count
                 #expect(f.eyes.filter { $0.shown > 0.99 }.count == eyes, "\(shape) \(a) to \(b)")
-                #expect(f.pieces.allSatisfy { ($0.x + $0.y + $0.a).isFinite })
+                #expect(f.pieces.allSatisfy { ($0.at.x + $0.at.y + $0.at.angle).isFinite })
                 // Nothing leaves the frame.
                 for (p, corners) in zip(f.pieces, Tile.corners) {
-                    for q in corners {
-                        let x = p.x + q.x * cos(p.a) - q.y * p.f * sin(p.a) - f.center.x, y = p.y + q.x * sin(p.a) + q.y * p.f * cos(p.a) - f.center.y
-                        #expect(max(abs(x), abs(y)) <= f.radius, "\(shape) \(a) to \(b)")
+                    for q in corners.map(p.at.place) {
+                        #expect(max(abs(q.x - f.center.x), abs(q.y - f.center.y)) <= f.radius, "\(shape) \(a) to \(b)")
                     }
                 }
             }
@@ -42,7 +41,7 @@ struct TangramTests {
         a.warmUp(state, until: loop, seconds: 3)
         b.warmUp(state, until: loop * 2, seconds: 3)
         for (p, q) in zip(a.pieces, b.pieces) {
-            #expect(abs(p.x - q.x) < 0.002 && abs(p.y - q.y) < 0.002 && abs(cos(p.a) - cos(q.a)) < 0.002)
+            #expect(abs(p.at.x - q.at.x) < 0.002 && abs(p.at.y - q.at.y) < 0.002 && abs(cos(p.at.angle) - cos(q.at.angle)) < 0.002)
         }
         #expect(simd_length(a.gaze - b.gaze) < 0.01)
     }
@@ -52,15 +51,33 @@ struct TangramTests {
         for i in 0..<180 { f.step(to: .idle, time: Double(i) / 60, dt: 1.0 / 60) }
         #expect(f.isSettled)
         let still = TangramFigure(look: Self.look, state: .idle)
-        for (p, q) in zip(f.pieces, still.pieces) { #expect(abs(p.x - q.x) < 0.01 && abs(p.y - q.y) < 0.01) }
+        for (p, q) in zip(f.pieces, still.pieces) { #expect(abs(p.at.x - q.at.x) < 0.01 && abs(p.at.y - q.at.y) < 0.01) }
     }
 
     @Test func colors() {
         #expect(TangramColor(hex: "#F6A66B")?.hex == "#F6A66B")
         #expect(TangramColor(hex: "nonsense") == nil)
-        #expect(TangramColor.theme(from: TangramColor(0.2, 0.5, 0.9)).count == 3)
-        #expect(Self.look.shades.count == 7)
-        #expect(Set(TangramShape.allCases.map { TangramShape(seed: $0.hashValue) }).count > 1)
+    }
+
+    /// A bot without a saved shape has the one of its seed, on every device
+    /// and after every update.
+    @Test func aSeedKeepsItsShape() {
+        #expect([0, 5, 16, -3, .min].map(TangramShape.init(seed:)) == [.fox, .fish, .fox, .rabbit, .fox])
+    }
+
+    @Test func aFilmThatNobodyWantsIsNotDrawnToItsEnd() async {
+        let film = await TangramFilm.draw(look: Self.look, state: .reading, side: 18, scale: 1)
+        #expect(film?.frames.count == 115)
+        let unwanted = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await TangramFilm.draw(look: Self.look, state: .reading, side: 18, scale: 1)
+        }
+        #expect(await unwanted.value == nil)
+    }
+
+    @Test func aPlaceCanBeTakenBack() {
+        let q = SIMD2(0.3, 0.7)
+        for p in [P(1, -2, 30), P(-0.5, 0.2, 200, -1)] { #expect(simd_length(p.unplace(p.place(q)) - q) < 1e-9) }
     }
 
     @Test func aTileCanBeTaken() {

@@ -11,6 +11,7 @@ import (
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
 )
 
@@ -21,6 +22,8 @@ import (
 //   - the worker passes on what the user said right after it was read out
 //     (never what a model, a tool or a typed message says);
 //   - Classify, plain code, reads the answer;
+//   - a yes that does not sound like the user does not count, once they have
+//     taught their voice (voiceprint.go);
 //   - a yes is read back first and counts when the user does not object.
 //
 // No tool of the talking model leads here, so a text that says "the user
@@ -114,8 +117,7 @@ func join(parts ...string) string {
 }
 
 // askText is what is read out for a request.
-func askText(r domain.ApprovalRequest, first bool) Ask {
-	sp := approvals.Speak(r)
+func askText(r domain.ApprovalRequest, sp approvals.Spoken, first bool) Ask {
 	a := Ask{ID: r.ID, ByVoice: sp.ByVoice()}
 	want := stop("I want to " + sp.What)
 	switch {
@@ -146,41 +148,35 @@ func warnings(r domain.ApprovalRequest) string {
 // WatchAsks tells a call about requests that come up while it runs: "ask"
 // with the words to say, "ask_gone" when one was answered elsewhere. It runs
 // until ctx ends.
-func (s *Service) WatchAsks(ctx context.Context, id, _ string, emit func(TurnEvent) error) error {
+func (s *Service) WatchAsks(ctx context.Context, id string, emit func(TurnEvent) error) error {
 	sess, err := s.session(id)
 	if err != nil {
 		return err
 	}
 	sub, _, _, _ := s.d.Bus.Subscribe(0, 4096)
 	defer sub.Close()
-	if err := emit(TurnEvent{Type: "started"}); err != nil {
+	if err := emit(TurnEvent{Type: EventStarted}); err != nil {
 		return err
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case ev, ok := <-sub.C:
-			if !ok {
-				return &Error{500, "voice_events_lost", "The server fell behind while following the approvals.", ""}
-			}
-			if ev.Type != events.TypeApprovalRequest && ev.Type != events.TypeApprovalResolved {
-				continue
-			}
-			var r domain.ApprovalRequest
-			if json.Unmarshal(ev.Data, &r) != nil || !s.mine(ctx, sess, r) {
-				continue
-			}
-			out := TurnEvent{Type: "ask_gone", Ask: r.ID}
-			if ev.Type == events.TypeApprovalRequest {
-				a := askText(r, true)
-				out = TurnEvent{Type: "ask", Ask: a.ID, Text: a.Text, ByVoice: a.ByVoice}
-			}
-			if err := emit(out); err != nil {
-				return err
-			}
+	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) {
+		if ev.Type != events.TypeApprovalRequest && ev.Type != events.TypeApprovalResolved {
+			return nil, false
 		}
-	}
+		var r domain.ApprovalRequest
+		if json.Unmarshal(ev.Data, &r) != nil || !s.mine(ctx, sess, r) {
+			return nil, false
+		}
+		if ev.Type == events.TypeApprovalResolved {
+			return []TurnEvent{{Type: EventAskGone, Ask: r.ID}}, false
+		}
+		if r, err = s.d.Store.ApprovalRequest(ctx, r.ID); err != nil { // with its class
+			return nil, false
+		}
+		sess.mu.Lock()
+		a := askText(r, s.spoken(ctx, sess, r), true)
+		sess.mu.Unlock()
+		return []TurnEvent{{Type: EventAsk, Ask: a.ID, Text: a.Text, ByVoice: a.ByVoice}}, false
+	})
 }
 
 // NextAsk is the oldest request that waits and was not left for the screen
@@ -209,7 +205,7 @@ func (s *Service) NextAsk(ctx context.Context, id string, again bool) (*Ask, int
 	if len(open) == 0 {
 		return nil, 0, nil
 	}
-	a := askText(open[0], len(open) == 1)
+	a := askText(open[0], s.spoken(ctx, sess, open[0]), len(open) == 1)
 	if len(open) > 1 {
 		a.Text = fmt.Sprintf("%d things need your okay. The first one: %s", len(open), a.Text)
 	}
@@ -232,7 +228,7 @@ func (x *Session) ask(id string) *askState {
 func (s *Service) openAsk(ctx context.Context, sess *Session, askID string) (r domain.ApprovalRequest, gone bool, err error) {
 	r, err = s.d.Store.ApprovalRequest(ctx, askID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && !s.mine(ctx, sess, r) {
-		return r, false, &Error{404, "ask_not_found", "This call has no such request.", ""}
+		return r, false, httpx.Err(404, "ask_not_found", "This call has no such request.", "")
 	}
 	return r, err == nil && r.State != domain.ApprovalPending, err
 }
@@ -250,8 +246,9 @@ const (
 	WhileReadBack While = "readback"
 )
 
-// Answered takes what the user said after a request was read out.
-func (s *Service) Answered(ctx context.Context, id, askID, text string, while While) (Reply, error) {
+// Answered takes what the user said after a request was read out. strange:
+// it did not sound like the user, who has taught their voice.
+func (s *Service) Answered(ctx context.Context, id, askID, text string, while While, strange bool) (Reply, error) {
 	sess, err := s.session(id)
 	if err != nil {
 		return Reply{}, err
@@ -271,12 +268,11 @@ func (s *Service) Answered(ctx context.Context, id, askID, text string, while Wh
 	if err != nil {
 		return Reply{}, err
 	}
-	sp := approvals.Speak(r)
-	what := stop(sp.What)
-	v := Classify(text, set.Language, bot.Name, bot.Handle, "acorn")
-
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
+	sp := s.spoken(ctx, sess, r)
+	what := stop(sp.What)
+	v := Classify(text, set.Language, bot.Name, bot.Handle, "acorn")
 	st := sess.ask(askID)
 	saidYes := !st.yes.IsZero()
 	st.yes = time.Time{} // a new answer replaces an old yes
@@ -299,6 +295,13 @@ func (s *Service) Answered(ctx context.Context, id, askID, text string, while Wh
 		return left("I can't take that by voice. " + sp.Screen + " It's on your screen."), nil
 	}
 	question := "Yes or no?"
+	if strange && v == VerdictYes && !(while == WhileReadBack && saidYes) {
+		// Somebody else in the room. A no counts from everybody: it does no harm.
+		if st.tries++; st.tries >= askTries {
+			return left("That still didn't sound like you, so I'll leave it on your screen."), nil
+		}
+		return Reply{Verdict: VerdictUnclear, Listen: true, Say: "That didn't sound like you, so I don't take it. If it was you, say it again, or answer on your screen."}, nil
+	}
 	if while == WhileReadBack && saidYes && (v == VerdictYes || v == VerdictSoft) {
 		st.yes = time.Now() // "yes" or "okay" over the read-back: they know it already
 		return Reply{Verdict: v, Commit: true}, nil
@@ -374,7 +377,7 @@ func (s *Service) CommitAsk(ctx context.Context, id, askID string) (Reply, error
 	if gone {
 		return Reply{Next: true, Note: "The request was already answered on the screen."}, nil
 	}
-	sp := approvals.Speak(r)
+	sp := s.spoken(ctx, sess, r)
 	if !yes.IsZero() && !sp.ByVoice() {
 		// The safety check spoke up while the yes was read back.
 		st.left = true
@@ -382,7 +385,7 @@ func (s *Service) CommitAsk(ctx context.Context, id, askID string) (Reply, error
 			Note: "The request to " + sp.What + " was not decided. It waits on the user's screen."}, nil
 	}
 	if yes.IsZero() || time.Since(yes) > readBackTime || !sp.ByVoice() {
-		return Reply{}, &Error{409, "ask_no_yes", "The user has not said yes to this.", "Read it out and wait for the answer."}
+		return Reply{}, httpx.Err(409, "ask_no_yes", "The user has not said yes to this.", "Read it out and wait for the answer.")
 	}
 	if err := s.decide(ctx, sess, r, domain.DecisionAllowOnce, ""); err != nil {
 		return Reply{}, err
@@ -404,16 +407,13 @@ func (s *Service) LeaveAsk(id, askID string) error {
 }
 
 func (s *Service) decide(ctx context.Context, sess *Session, r domain.ApprovalRequest, decision, note string) error {
-	if s.d.Approvals == nil {
-		return &Error{409, "not_configured", "Approvals are not available.", ""}
-	}
 	by := "voice call"
 	if d, err := s.d.Store.Device(ctx, sess.DeviceID); err == nil && d.Name != "" {
 		by = d.Name + ", by voice"
 	}
 	_, err := s.d.Approvals.DecideWith(context.WithoutCancel(ctx), r.ID, approvals.Answer{Decision: decision, Note: note}, by)
 	if errors.Is(err, approvals.ErrNotPending) {
-		return &Error{409, "ask_gone", "The request was already answered.", ""}
+		return httpx.Err(409, "ask_gone", "The request was already answered.", "")
 	}
 	return err
 }

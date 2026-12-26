@@ -127,24 +127,43 @@ func (e *Engine) replyLine(ctx context.Context, bot domain.Bot, r *domain.ReplyR
 	return fmt.Sprintf("[The user replies to %s%s (#%d): %q]\n\n", what, e.authorPhrase(ctx, bot, r.Author), r.Seq, replyQuoted(r))
 }
 
-// reactionLine reports the user's reactions to the bot's messages since
-// the bot's last turn, in one short line, and remembers that they were
-// told. "" when there are none.
-func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) string {
-	key := reactionsSeenPrefix + bot.ID
+// toldReactions says which reactions a prompt tells: those from since to upTo.
+type toldReactions struct {
+	key         string // "" = the prompt tells of none
+	since, upTo time.Time
+}
+
+// setReactionsTold remembers up to when the bot knows the reactions.
+func (e *Engine) setReactionsTold(ctx context.Context, key string, upTo time.Time) {
+	if key == "" {
+		return
+	}
+	// Not as JSON (saveState): earlier versions wrote the time alone.
+	if err := e.Store.SetSetting(ctx, key, upTo.UTC().Format(time.RFC3339Nano)); err != nil {
+		e.Log.Error("engine: save a state", "key", key, "err", err)
+	}
+}
+
+// reactionLine reports the user's reactions to the bot's messages that it was
+// not told of yet, in one short line ("" when there are none).
+func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) (string, toldReactions) {
+	s := domain.ChatSession(bot.ID)
 	if g, err := e.Store.GroupByThread(ctx, bot.ThreadID); err == nil {
-		key += groupSuffix(g.ID) // a group's thread is counted apart
+		s = domain.GroupSession(bot.ID, g.ID) // a group's thread is counted apart
 	}
-	now := domain.Now() // reactions carry real times
-	var since time.Time
-	if v, err := e.Store.Setting(ctx, key); err == nil && v != "" {
-		since, _ = time.Parse(time.RFC3339Nano, v)
-	}
-	items, err := e.Store.ItemsReactedSince(ctx, bot.ThreadID, since, 20)
+	key := reactionsSeenPrefix + s.String()
+	told := toldReactions{key: key, upTo: domain.Now()} // reactions carry real times
+	v, err := e.Store.Setting(ctx, key)
 	if err != nil {
-		return ""
+		return "", toldReactions{}
 	}
-	_ = e.Store.SetSetting(ctx, key, now.UTC().Format(time.RFC3339Nano))
+	if v != "" {
+		told.since, _ = time.Parse(time.RFC3339Nano, v)
+	}
+	items, err := e.Store.ItemsReactedSince(ctx, bot.ThreadID, told.since, 20)
+	if err != nil {
+		return "", toldReactions{}
+	}
 	var parts []string
 	for _, it := range items {
 		if it.Author.Type != domain.AuthorBot || domain.Deref(it.Author.ID) != bot.ID {
@@ -152,7 +171,7 @@ func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) string {
 		}
 		var emoji []string
 		for _, r := range it.Reactions {
-			if r.Author.Type == domain.AuthorUser && r.CreatedAt.After(since) {
+			if r.Author.Type == domain.AuthorUser && r.CreatedAt.After(told.since) {
 				emoji = append(emoji, r.Emoji)
 			}
 		}
@@ -162,12 +181,12 @@ func (e *Engine) reactionLine(ctx context.Context, bot domain.Bot) string {
 		parts = append(parts, fmt.Sprintf("%s to %q", strings.Join(emoji, ""), excerptOf(it, reactionQuoteRunes)))
 	}
 	if len(parts) == 0 {
-		return ""
+		return "", told
 	}
 	more := ""
 	if len(parts) > maxReactionsInLine {
 		more = fmt.Sprintf(" and %d more", len(parts)-maxReactionsInLine)
 		parts = parts[len(parts)-maxReactionsInLine:]
 	}
-	return "[The user reacted to your messages: " + strings.Join(parts, "; ") + more + ".]\n\n"
+	return "[The user reacted to your messages: " + strings.Join(parts, "; ") + more + ".]\n\n", told
 }

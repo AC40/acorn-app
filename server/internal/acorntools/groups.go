@@ -11,12 +11,6 @@ import (
 	"acorn/internal/tools"
 )
 
-// GroupManager creates and changes group chats (engine.Engine).
-type GroupManager interface {
-	CreateGroup(ctx context.Context, in domain.GroupInput) (domain.Group, error)
-	UpdateGroup(ctx context.Context, id string, in domain.GroupInput) (domain.Group, error)
-}
-
 type groupInfo struct {
 	ID         string        `json:"id"`
 	Name       string        `json:"name"`
@@ -48,9 +42,9 @@ func (p *Provider) groupInfo(ctx context.Context, g domain.Group, self string) g
 // manage bots creates or changes groups (the user is asked first).
 func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 	out := []tools.Tool{{
-		Name: "groups_list", Kind: "acorn", Annotations: readOnly(),
+		Name: "groups_list", Class: reads, Answer: tools.Clean,
 		Description: "List the group chats you are in, with their members (the first member leads the group). In a group, the user and several bots talk in one thread; you answer there when the user or another member addresses you with @your-handle.",
-		InputSchema: obj(map[string]any{}),
+		InputSchema: tools.Schema(tools.Props{}),
 		Handler: handler(func(ctx context.Context, call tools.Call, _ struct{}) (tools.Result, error) {
 			gs, err := p.Store.GroupsOfBot(ctx, call.BotID)
 			if err != nil {
@@ -66,7 +60,7 @@ func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 			return jsonResult(list), nil
 		}),
 	}}
-	if !self.Permissions.ManageBots || p.Groups == nil {
+	if !self.Permissions.ManageBots {
 		return out
 	}
 	type createArgs struct {
@@ -88,35 +82,35 @@ func (p *Provider) groupTools(self domain.Bot) []tools.Tool {
 	}
 	out = append(out,
 		p.gated(tools.Tool{
-			Name: "group_create", Kind: "acorn", Annotations: writes(),
+			Name: "group_create", Class: steers, Answer: tools.Clean,
 			Description: fmt.Sprintf("Create a group chat of %d to %d bots (@handles or ids; the first leads). The user is asked first.", domain.GroupMinMembers, domain.GroupMaxMembers),
-			InputSchema: obj(map[string]any{
-				"name":    str("Name of the group (optional; default: the members' names)."),
-				"members": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Bots in the group, the lead first."},
+			InputSchema: tools.Schema(tools.Props{
+				"name":    tools.Str("Name of the group (optional; default: the members' names)."),
+				"members": tools.List("Bots in the group, the lead first."),
 			}, "members"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a createArgs) (tools.Result, error) {
-				g, err := p.Groups.CreateGroup(ctx, domain.GroupInput{Name: domain.StrPtr(a.Name), MemberIDs: a.Members})
+				g, err := p.Groups.Create(ctx, domain.GroupInput{Name: domain.StrPtr(a.Name), MemberIDs: a.Members})
 				if err != nil {
 					return tools.Result{}, err
 				}
 				return jsonResult(p.groupInfo(ctx, g, call.BotID)), nil
 			}),
-		}, membersPreview),
+		}, membersPreview, nil),
 		p.gated(tools.Tool{
-			Name: "group_update", Kind: "acorn", Annotations: writes(),
+			Name: "group_update", Class: steers, Answer: tools.Clean,
 			Description: "Rename a group chat, set its members (the whole list, the lead first) or how many bots answer a message that names nobody (maxAnswers, 1–10). The user is asked first.",
-			InputSchema: obj(map[string]any{
-				"group":      str("Group id or exact name."),
-				"name":       str("New name (optional)."),
-				"members":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "New member list (optional)."},
-				"maxAnswers": num("Answers per message that names nobody (optional)."),
+			InputSchema: tools.Schema(tools.Props{
+				"group":      tools.Str("Group id or exact name."),
+				"name":       tools.Str("New name (optional)."),
+				"members":    tools.List("New member list (optional)."),
+				"maxAnswers": tools.Num("Answers per message that names nobody (optional)."),
 			}, "group"),
 			Handler: handler(func(ctx context.Context, call tools.Call, a updateArgs) (tools.Result, error) {
 				g, err := p.findGroup(ctx, a.Group)
 				if err != nil {
 					return tools.Result{}, err
 				}
-				g, err = p.Groups.UpdateGroup(ctx, g.ID, domain.GroupInput{Name: a.Name, MemberIDs: a.Members, MaxAnswers: a.MaxAnswers})
+				g, err = p.Groups.Update(ctx, g.ID, domain.GroupInput{Name: a.Name, MemberIDs: a.Members, MaxAnswers: a.MaxAnswers})
 				if err != nil {
 					return tools.Result{}, err
 				}

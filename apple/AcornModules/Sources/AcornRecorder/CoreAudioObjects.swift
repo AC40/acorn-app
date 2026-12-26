@@ -1,4 +1,5 @@
 #if os(macOS)
+import AVFAudio
 import AppKit
 import CoreAudio
 import Foundation
@@ -34,12 +35,6 @@ enum CA {
         return v?.takeRetainedValue() as String?
     }
 
-    static func device(uid: String) -> AudioObjectID? {
-        var a = address(kAudioHardwarePropertyTranslateUIDToDevice), name = uid as CFString, id = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
-        let status = withUnsafeMutablePointer(to: &name) { AudioObjectGetPropertyData(system, &a, UInt32(MemoryLayout<CFString>.size), $0, &size, &id) }
-        return status == noErr && id != 0 ? id : nil
-    }
-
     static func ownProcess() -> AudioObjectID? {
         var a = address(kAudioHardwarePropertyTranslatePIDToProcessObject), pid = getpid(), id = AudioObjectID(0), size = UInt32(MemoryLayout<AudioObjectID>.size)
         return AudioObjectGetPropertyData(system, &a, UInt32(MemoryLayout<pid_t>.size), &pid, &size, &id) == noErr && id != 0 ? id : nil
@@ -70,11 +65,6 @@ final class CAListener: @unchecked Sendable {
         return true
     }
 
-    func remove(_ id: AudioObjectID) {
-        for (i, a, b) in items where i == id { var a = a; AudioObjectRemovePropertyListenerBlock(i, &a, queue, b) }
-        items.removeAll { $0.0 == id }
-    }
-
     func removeAll() {
         for (i, a, b) in items { var a = a; AudioObjectRemovePropertyListenerBlock(i, &a, queue, b) }
         items = []
@@ -84,17 +74,17 @@ final class CAListener: @unchecked Sendable {
 }
 
 /// A process that uses sound, with the app it belongs to.
-struct AudioProcess: Equatable, Sendable {
+package struct AudioProcess: Equatable, Sendable {
     var object: AudioObjectID
     var pid: pid_t
     /// The app a person knows: for a helper of a browser it is the browser.
-    var app: String
-    var name: String
-    var input: Bool
-    var output: Bool
+    package var app: String
+    package var name: String
+    package var input: Bool
+    package var output: Bool
 
     /// All of them now.
-    static func all() -> [AudioProcess] { CA.ids(CA.system, kAudioHardwarePropertyProcessObjectList).compactMap(read) }
+    package static func all() -> [AudioProcess] { CA.ids(CA.system, kAudioHardwarePropertyProcessObjectList).compactMap(read) }
 
     static func read(_ id: AudioObjectID) -> AudioProcess? {
         guard let pid = CA.value(id, kAudioProcessPropertyPID, pid_t(0)), pid > 0 else { return nil }
@@ -156,7 +146,7 @@ final class DeviceReader: @unchecked Sendable {
     init(_ device: AudioObjectID, last: Bool = false, queue: DispatchQueue, onSound: @escaping @Sendable (Sound) -> Void) throws {
         self.device = device
         guard let rate = CA.value(device, kAudioDevicePropertyNominalSampleRate, Double(0)), rate > 0 else {
-            throw RecorderProblem.soundFailed("The device gives no sample rate.")
+            throw RecorderProblem.soundFailed(String(localized: "The device gives no sample rate."))
         }
         // The way from the air to the first sample, as the device tells it.
         let latency = Double(CA.value(device, kAudioDevicePropertyLatency, kAudioDevicePropertyScopeInput, UInt32(0)) ?? 0) / rate
@@ -168,14 +158,14 @@ final class DeviceReader: @unchecked Sendable {
             guard frames > 0 else { return }
             let samples = PCM.mono(data.assumingMemoryBound(to: Float.self), frames: frames, channels: channels, used: &self.used)
             let t = time.pointee.mFlags.contains(.hostTimeValid) ? time.pointee : now.pointee
-            onSound(Sound(samples: samples, rate: rate, host: t.mFlags.contains(.hostTimeValid) ? AVAudioTimeSeconds(t.mHostTime) - latency : nil))
+            onSound(Sound(samples: samples, rate: rate, host: t.mFlags.contains(.hostTimeValid) ? AVAudioTime.seconds(forHostTime: t.mHostTime) - latency : nil))
         }
-        guard status == noErr, let proc else { throw RecorderProblem.soundFailed("Core Audio error \(status).") }
+        guard status == noErr, let proc else { throw RecorderProblem.soundFailed(String(localized: "Core Audio error \(String(status)).")) }
         let started = AudioDeviceStart(device, proc)
         guard started == noErr else {
             AudioDeviceDestroyIOProcID(device, proc)
             self.proc = nil
-            throw RecorderProblem.soundFailed("Core Audio error \(started).")
+            throw RecorderProblem.soundFailed(String(localized: "Core Audio error \(String(started))."))
         }
     }
 
@@ -188,7 +178,4 @@ final class DeviceReader: @unchecked Sendable {
 
     deinit { stop() }
 }
-
-import AVFAudio
-private func AVAudioTimeSeconds(_ host: UInt64) -> Double { AVAudioTime.seconds(forHostTime: host) }
 #endif

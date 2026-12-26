@@ -2,28 +2,18 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 
 	"acorn/internal/domain"
-	"acorn/internal/events"
-	"acorn/internal/threads"
 )
 
 // Group chats: one thread, the user and 2–10 bots. Every member runs a
-// session of its own for the group (actor key botID@groupID), apart from
+// session of its own for the group (domain.GroupSession), apart from
 // its one-to-one thread. A group runner takes the user's messages one at a
 // time, decides who answers (route) and runs the members' turns one after
 // the other, so each sees what the earlier ones said.
-
-// GroupHeader carries the group id on the MCP requests of a bot's session
-// in a group, so that its tools act in the group's thread.
-const GroupHeader = "X-Acorn-Group"
-
-// ErrBadGroup wraps group validation errors; the text is for people.
-var ErrBadGroup = errors.New("invalid group")
 
 // Why a member answers in a group round.
 const (
@@ -35,266 +25,15 @@ const (
 	reasonBotMention = "bot_mention" // another member named it in its answer
 )
 
-// actorKey is the key of a bot's actor: its id for its own thread, id@group
-// for its session in a group.
-func actorKey(botID, groupID string) string { return botID + groupSuffix(groupID) }
-
-func groupSuffix(groupID string) string {
-	if groupID == "" {
-		return ""
-	}
-	return "@" + groupID
-}
-
-func splitKey(key string) (botID, groupID string) {
-	botID, groupID, _ = strings.Cut(key, "@")
-	return botID, groupID
-}
-
-// SessionKey is the actor key for a tool call: the bot, or the bot in a
-// group when its session sent the group header.
-func SessionKey(botID, groupID string) string { return actorKey(botID, groupID) }
-
-func isMember(g domain.Group, botID string) bool {
-	for _, m := range g.MemberIDs {
-		if m == botID {
-			return true
-		}
-	}
-	return false
-}
-
-// --- CRUD ---
-
-// Groups lists the live groups with their status.
-func (e *Engine) Groups(ctx context.Context) ([]domain.Group, error) {
-	gs, err := e.Store.Groups(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for i := range gs {
-		gs[i].Status = e.GroupStatusOf(gs[i].ID)
-	}
-	return gs, nil
-}
-
-// Group returns one live group with its status.
-func (e *Engine) Group(ctx context.Context, id string) (domain.Group, error) {
-	g, err := e.Store.Group(ctx, id)
-	if err == nil {
-		g.Status = e.GroupStatusOf(g.ID)
-	}
-	return g, err
-}
-
-// cleanMembers checks a member list: 2–10 live bots, each once.
-func (e *Engine) cleanMembers(ctx context.Context, ids []string) ([]string, error) {
-	out := []string{}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		b, err := e.Store.Bot(ctx, strings.TrimPrefix(strings.TrimSpace(id), "@"))
-		if err != nil {
-			return nil, fmt.Errorf("%w: there is no bot %q", ErrBadGroup, id)
-		}
-		if !seen[b.ID] {
-			seen[b.ID] = true
-			out = append(out, b.ID)
-		}
-	}
-	if len(out) < domain.GroupMinMembers || len(out) > domain.GroupMaxMembers {
-		return nil, fmt.Errorf("%w: a group has %d to %d bots", ErrBadGroup, domain.GroupMinMembers, domain.GroupMaxMembers)
-	}
-	return out, nil
-}
-
-func cleanMaxAnswers(n *int, def int) (int, error) {
-	if n == nil {
-		return def, nil
-	}
-	if *n < 1 || *n > domain.GroupMaxMembers {
-		return 0, fmt.Errorf("%w: maxAnswers is 1 to %d", ErrBadGroup, domain.GroupMaxMembers)
-	}
-	return *n, nil
-}
-
-// groupNameMax is the most characters of a group's name.
-const groupNameMax = 80
-
-// defaultGroupName joins the members' names: "Ana, Ben and Cy".
-func (e *Engine) defaultGroupName(ctx context.Context, ids []string) string {
-	var names []string
-	for _, id := range ids {
-		if b, err := e.Store.Bot(ctx, id); err == nil {
-			names = append(names, b.Name)
-		}
-	}
-	return joinNames(names)
-}
-
-// joinNames is "Ana, Ben and Cy" or "Ana, Ben, Cy and 2 more". Long names
-// leave fewer of them, so that it is never longer than a name may be. The
-// apps show the same name before the group is made (BotGroup.defaultName).
-func joinNames(names []string) string {
-	if len(names) == 0 {
-		return "Group"
-	}
-	for shown := min(len(names), 3); shown >= 1; shown-- {
-		name := strings.Join(names[:shown], ", ")
-		if rest := len(names) - shown; rest > 0 {
-			name += fmt.Sprintf(" and %d more", rest)
-		} else if shown > 1 {
-			name = strings.Join(names[:shown-1], ", ") + " and " + names[shown-1]
-		}
-		if len([]rune(name)) <= groupNameMax {
-			return name
-		}
-	}
-	more := ""
-	if len(names) > 1 {
-		more = fmt.Sprintf(" and %d more", len(names)-1)
-	}
-	return string([]rune(names[0])[:groupNameMax-1-len(more)]) + "…" + more
-}
-
-// CreateGroup makes a group with its thread.
-func (e *Engine) CreateGroup(ctx context.Context, in domain.GroupInput) (domain.Group, error) {
-	members, err := e.cleanMembers(ctx, in.MemberIDs)
-	if err != nil {
-		return domain.Group{}, err
-	}
-	maxAnswers, err := cleanMaxAnswers(in.MaxAnswers, domain.GroupDefaultMaxAnswers)
-	if err != nil {
-		return domain.Group{}, err
-	}
-	name := strings.TrimSpace(domain.Deref(in.Name))
-	if name == "" {
-		name = e.defaultGroupName(ctx, members)
-	}
-	if len([]rune(name)) > groupNameMax {
-		return domain.Group{}, fmt.Errorf("%w: the name is longer than 80 characters", ErrBadGroup)
-	}
-	now := domain.Now()
-	g := domain.Group{ID: domain.NewID(), Name: name, MemberIDs: members, MaxAnswers: maxAnswers,
-		ThreadID: domain.NewID(), CreatedAt: now, UpdatedAt: now}
-	if err := e.Store.CreateGroup(ctx, g); err != nil {
-		return g, err
-	}
-	out, err := e.Group(ctx, g.ID)
-	if err == nil {
-		e.Bus.Publish(events.TypeGroupUpdated, out)
-	}
-	return out, err
-}
-
-// UpdateGroup changes the name, the members (in order, the first leads) or
-// the number of answers.
-func (e *Engine) UpdateGroup(ctx context.Context, id string, in domain.GroupInput) (domain.Group, error) {
-	g, err := e.Store.Group(ctx, id)
-	if err != nil {
-		return g, err
-	}
-	if in.Name != nil {
-		name := strings.TrimSpace(*in.Name)
-		if name == "" {
-			return g, fmt.Errorf("%w: the name is empty", ErrBadGroup)
-		}
-		if len([]rune(name)) > groupNameMax {
-			return g, fmt.Errorf("%w: the name is longer than 80 characters", ErrBadGroup)
-		}
-		g.Name = name
-	}
-	var removed []string
-	if in.MemberIDs != nil {
-		members, err := e.cleanMembers(ctx, in.MemberIDs)
-		if err != nil {
-			return g, err
-		}
-		keep := map[string]bool{}
-		for _, m := range members {
-			keep[m] = true
-		}
-		for _, m := range g.MemberIDs {
-			if !keep[m] {
-				removed = append(removed, m)
-			}
-		}
-		g.MemberIDs = members
-	}
-	if g.MaxAnswers, err = cleanMaxAnswers(in.MaxAnswers, g.MaxAnswers); err != nil {
-		return g, err
-	}
-	g.UpdatedAt = domain.Now()
-	if err := e.Store.UpdateGroup(ctx, g); err != nil {
-		return g, err
-	}
-	for _, m := range removed {
-		e.stopActor(actorKey(m, g.ID))
-	}
-	out, err := e.Group(ctx, g.ID)
-	if err == nil {
-		e.Bus.Publish(events.TypeGroupUpdated, out)
-	}
-	return out, err
-}
-
-// AddGroupMember adds a bot at the end of a group.
-func (e *Engine) AddGroupMember(ctx context.Context, id, botID string) (domain.Group, error) {
-	g, err := e.Store.Group(ctx, id)
-	if err != nil {
-		return g, err
-	}
-	return e.UpdateGroup(ctx, id, domain.GroupInput{MemberIDs: append(append([]string{}, g.MemberIDs...), botID)})
-}
-
-// RemoveGroupMember takes a bot out of a group (a group keeps at least two).
-func (e *Engine) RemoveGroupMember(ctx context.Context, id, botID string) (domain.Group, error) {
-	g, err := e.Store.Group(ctx, id)
-	if err != nil {
-		return g, err
-	}
-	b, err := e.Store.Bot(ctx, strings.TrimPrefix(botID, "@"))
-	if err != nil {
-		return g, err
-	}
-	if !isMember(g, b.ID) {
-		return g, fmt.Errorf("%w: %s is not in this group", ErrBadGroup, b.Name)
-	}
-	var keep []string
-	for _, m := range g.MemberIDs {
-		if m != b.ID {
-			keep = append(keep, m)
-		}
-	}
-	return e.UpdateGroup(ctx, id, domain.GroupInput{MemberIDs: keep})
-}
-
-// DeleteGroup stops the group's work and removes it. Its bots stay; their
-// sessions for the group are forgotten. The thread stays in the database.
-func (e *Engine) DeleteGroup(ctx context.Context, id string) error {
-	g, err := e.Store.Group(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := e.Store.DeleteGroup(ctx, g.ID, domain.Now()); err != nil {
-		return err
-	}
-	e.stopGroup(g.ID)
-	if e.Approvals != nil {
-		e.Approvals.CancelPendingInThread(ctx, g.ThreadID)
-	}
-	_ = e.Store.DeleteGroupSessions(ctx, g.ID)
-	e.Bus.Publish(events.TypeGroupDeleted, map[string]string{"id": g.ID})
-	return nil
-}
-
-// stopGroup ends the group's runner and its members' sessions in it.
-func (e *Engine) stopGroup(groupID string) {
+// StopGroup ends the work of a deleted group: its runner and the sessions of
+// its members in it, which are forgotten with what was left of a round.
+func (e *Engine) StopGroup(ctx context.Context, groupID string) {
 	e.mu.Lock()
 	r := e.groups[groupID]
 	delete(e.groups, groupID)
 	var stop []*actor
 	for k, a := range e.actors {
-		if a.groupID == groupID {
+		if a.GroupID() == groupID {
 			stop = append(stop, a)
 			delete(e.actors, k)
 		}
@@ -306,45 +45,19 @@ func (e *Engine) stopGroup(groupID string) {
 	for _, a := range stop {
 		a.stop()
 	}
+	_ = e.Store.DeleteGroupSessions(ctx, groupID)
+	e.dropState(ctx, roundPrefix+groupID)
 }
 
-func (e *Engine) stopActor(key string) {
+// StopSession ends what a session does, and its queue with it.
+func (e *Engine) StopSession(s domain.Session) {
 	e.mu.Lock()
-	a := e.actors[key]
-	delete(e.actors, key)
+	a := e.actors[s]
+	delete(e.actors, s)
 	e.mu.Unlock()
 	if a != nil {
 		a.stop()
 	}
-}
-
-// removeFromGroups takes a deleted bot out of its groups. A group left with
-// no member is deleted; one with a single member stays (the user adds
-// another to go on).
-func (e *Engine) removeFromGroups(ctx context.Context, botID string) {
-	gs, err := e.Store.GroupsOfBot(ctx, botID)
-	if err != nil {
-		return
-	}
-	for _, g := range gs {
-		var keep []string
-		for _, m := range g.MemberIDs {
-			if m != botID {
-				keep = append(keep, m)
-			}
-		}
-		if len(keep) == 0 {
-			_ = e.DeleteGroup(ctx, g.ID)
-			continue
-		}
-		g.MemberIDs, g.UpdatedAt = keep, domain.Now()
-		if err := e.Store.UpdateGroup(ctx, g); err == nil {
-			if out, err := e.Group(ctx, g.ID); err == nil {
-				e.Bus.Publish(events.TypeGroupUpdated, out)
-			}
-		}
-	}
-	_ = e.Store.DeleteRuntimeSessions(ctx, botID, "")
 }
 
 // --- messages ---
@@ -355,41 +68,13 @@ func (e *Engine) SendGroupMessage(ctx context.Context, groupID string, m Message
 	if err != nil {
 		return domain.Item{}, err
 	}
-	if it, ok := e.sentBefore(ctx, g.ThreadID, m.ClientID); ok {
-		return it, nil
-	}
-	if m.Empty() {
-		return domain.Item{}, errors.New("the message is empty")
-	}
-	mentions, err := cleanMentions(m.Mentions)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	reply, err := e.replyRef(ctx, domain.Bot{ThreadID: g.ThreadID}, m.ReplyTo, m.ReplyQuote)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	quotes, err := e.quoteRefs(ctx, domain.Bot{ThreadID: g.ThreadID}, m.Quotes)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	data := domain.UserMessageData{Attachments: domain.NonNil(m.Attachments), Prepared: m.Prepared, Others: m.Others, Voice: m.Voice, ClientID: domain.StrPtr(m.ClientID),
-		Mentions: mentions, ReplyTo: reply, Quotes: quotes}
-	it := domain.Item{ThreadID: g.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(),
-		Status: domain.ItemQueued, Text: domain.Ptr(m.Text), Data: domain.MustJSON(data)}
-	if repeat, err := e.Writer.CreateOnce(ctx, &it, m.ClientID); err != nil || repeat {
+	it, msg, repeat, err := e.newMessage(ctx, g.ThreadID, m)
+	if err != nil || repeat {
 		return it, err
 	}
 	_ = e.Store.MarkRead(ctx, g.ThreadID, it.Seq)
-	e.groupRunnerFor(g.ID).enqueue(&groupMsg{itemID: it.ID, seq: it.Seq, text: m.Text, attachments: m.Attachments,
-		voice: m.Voice, mentions: mentions, replyTo: reply, quotes: quotes})
+	e.groupRunnerFor(g.ID).enqueue(&groupMsg{message: msg})
 	return it, nil
-}
-
-func groupMsgFromItem(it domain.Item) *groupMsg {
-	in, _ := inputFromItem(context.Background(), nil, it)
-	return &groupMsg{itemID: it.ID, seq: it.Seq, text: in.text, attachments: in.attachments, voice: in.voice,
-		mentions: in.mentions, replyTo: in.replyTo, quotes: in.quotes}
 }
 
 // CancelGroup stops the member that is answering and the rest of the
@@ -426,8 +111,11 @@ func (e *Engine) RemoveQueuedGroup(ctx context.Context, groupID, itemID string) 
 
 // --- routing ---
 
+// groupTarget is a member that is to answer, and why.
 type groupTarget struct {
-	botID, reason, by string
+	BotID  string `json:"botId"`
+	Reason string `json:"reason"`
+	By     string `json:"by,omitempty"` // the member that named it
 }
 
 var everyoneWords = map[string]bool{"everyone": true, "all": true}
@@ -517,20 +205,20 @@ func (e *Engine) route(ctx context.Context, g domain.Group, msg *groupMsg) []gro
 	switch {
 	case everyone:
 		for _, b := range members {
-			out = append(out, groupTarget{botID: b.ID, reason: reasonEveryone})
+			out = append(out, groupTarget{BotID: b.ID, Reason: reasonEveryone})
 		}
 	case len(named) > 0:
 		for _, id := range named {
-			out = append(out, groupTarget{botID: id, reason: reasonMention})
+			out = append(out, groupTarget{BotID: id, Reason: reasonMention})
 		}
 	case msg.replyTo != nil && msg.replyTo.Author.Type == domain.AuthorBot && ids[domain.Deref(msg.replyTo.Author.ID)]:
-		out = append(out, groupTarget{botID: domain.Deref(msg.replyTo.Author.ID), reason: reasonReply})
+		out = append(out, groupTarget{BotID: domain.Deref(msg.replyTo.Author.ID), Reason: reasonReply})
 	case len(quotedBots(msg.quotes, ids)) > 0:
 		for _, id := range quotedBots(msg.quotes, ids) {
-			out = append(out, groupTarget{botID: id, reason: reasonReply})
+			out = append(out, groupTarget{BotID: id, Reason: reasonReply})
 		}
 	default:
-		out = append(out, groupTarget{botID: members[0].ID, reason: reasonLead})
+		out = append(out, groupTarget{BotID: members[0].ID, Reason: reasonLead})
 	}
 	return out
 }
@@ -585,7 +273,7 @@ How the group works:
 }
 
 // groupContextKinds are the items a member reads of the group.
-var groupContextKinds = []string{domain.KindUserMessage, domain.KindAssistantMessage}
+var groupContextKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}
 
 // groupContextChars caps the transcript a group turn carries (~8k tokens).
 const groupContextChars = 32000
@@ -603,50 +291,22 @@ func (e *Engine) groupTurnText(ctx context.Context, bot domain.Bot, in *input, c
 	if !in.groupFresh {
 		since, _ = e.Store.LastSeqByBot(ctx, bot.ThreadID, bot.ID, groupContextKinds)
 	}
-	items, _ := e.itemsSeen(ctx, bot.ID, bot.ThreadID, groupContextKinds, 0, e.cfg.RecentMessages+20)
-	var lines []string
-	budget := groupContextChars
-	for i := len(items) - 1; i >= 0 && len(lines) < e.cfg.RecentMessages; i-- {
-		it := items[i]
-		if it.Seq <= since {
-			break
-		}
-		if it.Status == domain.ItemQueued && it.ID != in.itemID || it.Status == domain.ItemCancelled {
-			continue
-		}
-		text := strings.TrimSpace(domain.Deref(it.Text))
-		if text == "" {
-			if it.Kind == domain.KindUserMessage {
-				text = excerptOf(it, 200)
-			}
-			if text == "" {
-				continue
-			}
-		}
-		line := fmt.Sprintf("#%d %s: %s", it.Seq, e.groupAuthor(ctx, bot, it.Author), domain.Truncate(text, 4000))
-		if it.Kind == domain.KindUserMessage {
-			if d := userData(it); d.ReplyTo != nil {
-				what := "replying to"
-				if d.ReplyTo.Quote != "" {
-					what = "replying to this part of"
-				}
-				line += fmt.Sprintf("\n  (%s #%d by %s: %q)", what, d.ReplyTo.Seq, e.groupAuthor(ctx, bot, d.ReplyTo.Author), replyQuoted(d.ReplyTo))
-			}
-			if q := userData(it).Quotes; len(q) > 0 {
-				line += "\n  " + strings.ReplaceAll(domain.QuotesLine(q), "\n", "\n  ")
-			}
-		}
-		if budget -= len(line); budget < 0 {
-			break
-		}
-		lines = append(lines, line)
+	// The message to answer stands in the transcript also when the member has
+	// written since. A member that another one names has answered it already,
+	// or finds it among the new ones.
+	own := in.itemID
+	if in.groupReason == reasonBotMention {
+		own = ""
 	}
-	if len(lines) > 0 {
-		b.WriteString("New in the group:\n")
-		for i := len(lines) - 1; i >= 0; i-- {
-			b.WriteString(lines[i] + "\n")
+	items, _ := e.itemsSeen(ctx, bot.ID, bot.ThreadID, groupContextKinds, 0, recentMessages+20)
+	lines, _ := latestLines(items, groupContextChars, recentMessages, func(it domain.Item) string {
+		if notSaid(it) || it.Seq <= since && it.ID != own {
+			return ""
 		}
-		b.WriteString("\n")
+		return e.groupLine(ctx, bot, it)
+	})
+	if len(lines) > 0 {
+		b.WriteString("New in the group:\n" + strings.Join(lines, "") + "\n")
 	}
 
 	by := ""
@@ -675,6 +335,33 @@ func (e *Engine) groupTurnText(ctx context.Context, bot domain.Bot, in *input, c
 	}
 	b.WriteString("]\n")
 	return b.String()
+}
+
+// groupLine is one message in the transcript of a group ("" = nothing to read).
+func (e *Engine) groupLine(ctx context.Context, bot domain.Bot, it domain.Item) string {
+	text := strings.TrimSpace(domain.Deref(it.Text))
+	var d domain.UserMessageData
+	if it.Kind == domain.KindUserMessage {
+		d = userData(it)
+		if text == "" {
+			text = excerptOf(it, 200)
+		}
+	}
+	if text == "" {
+		return ""
+	}
+	line := fmt.Sprintf("#%d %s: %s", it.Seq, e.groupAuthor(ctx, bot, it.Author), domain.Truncate(text, 4000))
+	if r := d.ReplyTo; r != nil {
+		what := "replying to"
+		if r.Quote != "" {
+			what = "replying to this part of"
+		}
+		line += fmt.Sprintf("\n  (%s #%d by %s: %q)", what, r.Seq, e.groupAuthor(ctx, bot, r.Author), replyQuoted(r))
+	}
+	if len(d.Quotes) > 0 {
+		line += "\n  " + strings.ReplaceAll(domain.QuotesLine(d.Quotes), "\n", "\n  ")
+	}
+	return line + "\n"
 }
 
 // groupAuthor names an author in a group transcript.

@@ -8,15 +8,16 @@ import UIKit
 /// Settings › Notifications: what Acorn shows as system notifications while
 /// it runs, the sound and the badge. Kept on this device.
 struct NotificationSettings: View {
+    @Environment(AcornStore.self) private var store
     @AppStorage(NotificationPrefs.key) private var prefs = NotificationPrefs()
     /// Missing in previews and MacShots (no app bundle to ask the system for).
     @Environment(NotificationAccess.self) private var access: NotificationAccess?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup("Notifications") {
-                SettingsRow(title: "Show notifications", subtitle: "While Acorn runs, it tells you when a bot needs you or has news.") {
-                    toggle("Show notifications", $prefs.enabled, id: "enabled")
+            SettingsGroup(String(localized: "Notifications")) {
+                SettingsRow(title: String(localized: "Show notifications"), subtitle: String(localized: "While Acorn runs, it tells you when a bot needs you or has news.")) {
+                    toggle(String(localized: "Show notifications"), $prefs.enabled, id: "enabled")
                 }
                 if prefs.enabled, let access, access.status == .denied || access.status == .notAsked {
                     RowDivider()
@@ -24,38 +25,39 @@ struct NotificationSettings: View {
                         .transition(.reveal)
                 }
             }
-            .animation(Motion.gentle(Motion.standard), value: access?.status)
+            .animation(Motion.standard, value: access?.status)
 
-            SettingsGroup("Notify me about") {
-                SettingsRow(title: "Approvals and questions", subtitle: "A bot needs your OK or asks you something.") {
-                    toggle("Approvals and questions", $prefs.approvals, id: "approvals")
+            SettingsGroup(String(localized: "Notify me about")) {
+                SettingsRow(title: String(localized: "Approvals and questions"), subtitle: String(localized: "A bot needs your OK or asks you something.")) {
+                    toggle(String(localized: "Approvals and questions"), $prefs.approvals, id: "approvals")
                 }
                 RowDivider()
-                SettingsRow(title: "Answers", subtitle: "A bot answered your message and you are not in its thread.") {
-                    toggle("Answers", $prefs.answers, id: "answers")
+                SettingsRow(title: String(localized: "Answers"), subtitle: String(localized: "A bot answered your message and you are not in its thread.")) {
+                    toggle(String(localized: "Answers"), $prefs.answers, id: "answers")
                 }
                 RowDivider()
-                SettingsRow(title: "Notes and routine results", subtitle: "A bot or a routine sends you a note.") {
-                    toggle("Notes and routine results", $prefs.notes, id: "notes")
+                SettingsRow(title: String(localized: "Notes and routine results"), subtitle: String(localized: "A bot or a routine sends you a note.")) {
+                    toggle(String(localized: "Notes and routine results"), $prefs.notes, id: "notes")
                 }
                 RowDivider()
-                SettingsRow(title: "Errors", subtitle: "An error stops a bot.") {
-                    toggle("Errors", $prefs.errors, id: "errors")
+                SettingsRow(title: String(localized: "Errors"), subtitle: String(localized: "An error stops a bot.")) {
+                    toggle(String(localized: "Errors"), $prefs.errors, id: "errors")
                 }
                 RowDivider()
-                SettingsRow(title: "Play a sound") {
-                    toggle("Play a sound", $prefs.sound, id: "sound")
+                SettingsRow(title: String(localized: "Play a sound")) {
+                    toggle(String(localized: "Play a sound"), $prefs.sound, id: "sound")
                 }
             }
             .disabled(!prefs.enabled)
 
-            SettingsGroup(footer: "One bot can be quiet too: in its own settings, under Profile.") {
-                SettingsRow(title: Self.badgeTitle, subtitle: "The number of open approvals and unread notes.") {
+            SettingsGroup(footer: String(localized: "One bot can be quiet too: in its own settings, under Profile.")) {
+                SettingsRow(title: Self.badgeTitle, subtitle: String(localized: "The number of open approvals and unread notes.")) {
                     toggle(Self.badgeTitle, $prefs.badge, id: "badge")
                 }
             }
 
             BotsWithOwn(what: .notifications)
+            if store.maySetUp { SettingsGroup(String(localized: "When Acorn is closed")) { SettingsPageLink(section: .ntfy) } }
 
             #if os(iOS)
             LiveActivitySetting()
@@ -78,14 +80,16 @@ struct NotificationSettings: View {
 
     @ViewBuilder
     private func permissionRow(_ access: NotificationAccess) -> some View {
-        HStack(spacing: Space.m) {
-            SymbolTile("bell.slash.fill", tint: AcornColor.amber)
+        // Beside a button there is no room for the words on a phone.
+        let row = PlatformTouch.isTouch ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: Space.m))
+        row {
+            if !PlatformTouch.isTouch { SymbolTile("bell.slash.fill", tint: AcornColor.amber) }
             Text(access.status == .denied
                  ? "\(Self.system) blocks notifications from Acorn. Allow them in \(Self.settings)."
                  : "Acorn needs your permission to show notifications.")
                 .font(.acornCallout).foregroundStyle(AcornColor.ink)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.s)
+            if !PlatformTouch.isTouch { Spacer(minLength: Space.s) }
             if access.status == .denied {
                 Button(Self.openTitle) { access.openSystemSettings() }
                     .buttonStyle(.acornSecondary(small: true))
@@ -96,20 +100,21 @@ struct NotificationSettings: View {
                     .accessibilityIdentifier("settings.notifications.allow")
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, PlatformTouch.isTouch ? PageMetrics.rowInset : 14).padding(.vertical, 12)
     }
 
     #if os(macOS)
     static let system = "macOS"
-    static let badgeTitle = "Badge on the Dock icon"
-    static let openTitle = "Open System Settings"
-    static let settings = "System Settings"
+    static let badgeTitle = String(localized: "Badge on the Dock icon")
+    static let openTitle = String(localized: "Open System Settings")
+    static let settings = String(localized: "System Settings")
     static let becameActive = NSApplication.didBecomeActiveNotification
     #else
     static let system = "iOS"
-    static let badgeTitle = "Badge on the app icon"
-    static let openTitle = "Open Settings"
-    static let settings = "the Settings app"
+    static let badgeTitle = String(localized: "Badge on the app icon")
+    static let openTitle = String(localized: "Open Settings")
+    static let settings = String(localized: "the Settings app")
     static let becameActive = UIApplication.didBecomeActiveNotification
     #endif
 }
@@ -121,9 +126,9 @@ struct BotNotificationsGroup: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        SettingsGroup("Notifications", footer: prefs.enabled ? (store.supportsChatList ? "Applies at once, on all your devices." : "Applies at once, on this device only.") : "Notifications are off for all bots in Settings › Notifications.") {
-            SettingsRow(title: "Notifications", subtitle: "Tell me when \(bot.name) needs me or has news.") {
-                Toggle("Notifications", isOn: Binding(get: { store.supportsChatList ? !store.isMuted(bot.id) : !prefs.isMuted(bot.id) }, set: { on in
+        SettingsGroup(String(localized: "Notifications"), footer: prefs.enabled ? String(localized: "Applies at once, on all your devices.") : String(localized: "Notifications are off for all bots in Settings › Notifications.")) {
+            SettingsRow(title: String(localized: "Notifications"), subtitle: String(localized: "Tell me when \(bot.name) needs me or has news.")) {
+                Toggle("Notifications", isOn: Binding(get: { !store.isMuted(bot.id) }, set: { on in
                     Task { do { try await store.setMuted(bot.id, !on) } catch { store.report(error) } }
                 }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)

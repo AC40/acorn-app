@@ -10,14 +10,12 @@ import (
 	"time"
 
 	"acorn/internal/domain"
-	"acorn/internal/features"
 	"acorn/internal/runtime"
-	"acorn/internal/tools"
 )
 
 // The chat stays free. When a turn of the chat takes longer than
 // Config.FreeAfter and the user writes, a second session of the bot (a front
-// session, actor key botID@side:front-<n>) answers in the same thread, while
+// session, domain.FrontSession) answers in the same thread, while
 // the first one goes on with its work. The front session sees that work and
 // can steer or stop it (the work_ tools). What was said
 // there reaches the chat's own session with its next turn.
@@ -39,17 +37,13 @@ const (
 	MainWork = "chat"
 )
 
-func frontKey(botID string, n int) string { return tools.SideSessionOf(botID, tools.FrontID(n)) }
-
-func (a *actor) isFront() bool { return tools.IsFront(a.side) }
-
 // fronts lists the front sessions of a chat, in order.
 func (e *Engine) fronts(botID string) []*actor {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []*actor
 	for n := 1; n <= maxFronts; n++ {
-		if a := e.actors[frontKey(botID, n)]; a != nil {
+		if a := e.actors[domain.FrontSession(botID, n)]; a != nil {
 			out = append(out, a)
 		}
 	}
@@ -71,11 +65,15 @@ func (e *Engine) frontOfTurn(botID, turnID string) *actor {
 	return nil
 }
 
-// queueActor finds the session where a message waits: the one of the key, or
-// a front session of the chat.
-func (e *Engine) queueActor(key, itemID string) *actor {
-	main := e.existingActor(key)
-	for _, a := range append([]*actor{main}, e.fronts(key)...) {
+// queueActor finds the session where a message waits: s, or a front session
+// when s is the chat.
+func (e *Engine) queueActor(s domain.Session, itemID string) *actor {
+	main := e.existingActor(s)
+	all := []*actor{main}
+	if s.Kind == domain.SessionChat {
+		all = append(all, e.fronts(s.BotID)...)
+	}
+	for _, a := range all {
 		if a == nil {
 			continue
 		}
@@ -99,9 +97,9 @@ func mayLeave(bot domain.Bot, in *input) bool {
 		return false
 	}
 	switch in.kind {
-	case triggerUser:
-		return in.source == nil || in.source.Kind == domain.SourceTelegram
-	case triggerTaskResults:
+	case domain.TurnByUser:
+		return in.source == nil || in.source.Chat()
+	case domain.TurnByTaskResults:
 		return !in.origin.Owes()
 	}
 	return false
@@ -122,7 +120,7 @@ func (a *actor) keepFree() {
 	if idle {
 		return // the turn that starts next looks again
 	}
-	bot, err := e.Store.Bot(a.ctx, a.botID)
+	bot, err := e.Store.Bot(a.ctx, a.BotID)
 	if err != nil {
 		return
 	}
@@ -177,17 +175,17 @@ func (a *actor) lookAgainLocked(after time.Duration) {
 // (nil = none now). One that has just begun to answer goes first: the message
 // that follows belongs to the same talk and waits for that answer.
 func (e *Engine) freeSession(from *actor) *actor {
-	keys := []string{from.botID}
+	sessions := []domain.Session{domain.ChatSession(from.BotID)}
 	for n := 1; n <= maxFronts; n++ {
-		keys = append(keys, frontKey(from.botID, n))
+		sessions = append(sessions, domain.FrontSession(from.BotID, n))
 	}
 	var idle *actor
-	unused := ""
-	for i, key := range keys {
-		a := e.existingActor(key)
+	var unused domain.Session
+	for i, s := range sessions {
+		a := e.existingActor(s)
 		if a == nil {
-			if i > 0 && unused == "" {
-				unused = key
+			if i > 0 && unused.IsZero() {
+				unused = s
 			}
 			continue
 		}
@@ -205,7 +203,7 @@ func (e *Engine) freeSession(from *actor) *actor {
 			idle = a
 		}
 	}
-	if idle == nil && unused != "" {
+	if idle == nil && !unused.IsZero() {
 		return e.actorFor(unused)
 	}
 	return idle
@@ -213,7 +211,7 @@ func (e *Engine) freeSession(from *actor) *actor {
 
 // ReleaseMessage lets a message leave that was held back for steering.
 func (e *Engine) ReleaseMessage(botID, itemID string) {
-	a := e.existingActor(botID)
+	a := e.existingActor(domain.ChatSession(botID))
 	if a == nil {
 		return
 	}
@@ -283,23 +281,12 @@ The user wants to go on talking with you at any time, so a turn in this chat is 
 - When the user adds to a job that runs, corrects it or asks how it goes, use task_message or task_read. Do not start the same job twice.
 `
 
-// chatConfig adds how a turn in the chat, or in a front session, is to be done.
-func (e *Engine) chatConfig(cfg *runtime.SessionConfig, a *actor) {
-	tasks := features.On(a.ctx, e.Store, features.Tasks)
-	switch {
-	case a.isFront():
-		cfg.SystemPrompt += frontPrompt(tasks)
-	case a.isChat() && tasks:
-		cfg.SystemPrompt += chatPrompt
-	}
-}
-
 // frontNote is what a front session is told in front of every message: what
 // runs now and what the chat got since it last looked.
 func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string {
 	var b strings.Builder
 	b.WriteString("[")
-	works := a.e.ChatWorks(ctx, bot.ID, a.key)
+	works := a.e.ChatWorks(ctx, a.Session)
 	if len(works) == 0 {
 		b.WriteString("Nothing else runs in this chat right now.")
 	}
@@ -314,7 +301,7 @@ func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string
 	}
 	if a.rtHolds {
 		own := a.ownTurns
-		lines := a.e.saidIfNew(ctx, bot, func(it domain.Item) bool {
+		lines, _ := a.e.recentTalk(ctx, bot, 0, 4*recentMessages, func(it domain.Item) bool {
 			return it.Seq > a.seenSeq && it.ID != in.itemID && !slices.Contains(own, domain.Deref(it.TurnID))
 		})
 		if len(lines) > 0 {
@@ -330,39 +317,52 @@ func (a *actor) frontNote(ctx context.Context, bot domain.Bot, in *input) string
 	return b.String()
 }
 
-// saidIfNew lists the latest messages of the chat that want selects.
-func (e *Engine) saidIfNew(ctx context.Context, bot domain.Bot, want func(domain.Item) bool) []string {
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, 0, 4*e.cfg.RecentMessages)
+// recentTalk lists the latest messages of the chat before an item (0 = all)
+// that want selects, at most so many. cut: there are more than fit.
+func (e *Engine) recentTalk(ctx context.Context, bot domain.Bot, before int64, most int, want func(domain.Item) bool) (lines []string, cut bool) {
+	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, before, most+20)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	var lines []string
-	budget := handoffCharBudget / 2
-	for _, it := range slices.Backward(items) {
-		if it.Kind == domain.KindCompaction || it.Status == domain.ItemQueued || it.Status == domain.ItemCancelled || !want(it) {
-			continue
+	return latestLines(items, handoffCharBudget/2, most, func(it domain.Item) string {
+		if notSaid(it) || it.Kind == domain.KindCompaction || !want(it) {
+			return ""
 		}
 		t, ok := handoffTurn(bot, it)
 		if !ok {
+			return ""
+		}
+		return t.Author + ": " + t.Text + "\n"
+	})
+}
+
+// notSaid: it waits, or it was taken back.
+func notSaid(it domain.Item) bool {
+	return it.Status == domain.ItemQueued || it.Status == domain.ItemCancelled
+}
+
+// latestLines writes the newest ones that fit into a budget of characters, at
+// most so many, oldest first. line returns "" for one that is left out.
+func latestLines[T any](all []T, budget, most int, line func(T) string) (lines []string, cut bool) {
+	for _, x := range slices.Backward(all) {
+		l := line(x)
+		if l == "" {
 			continue
 		}
-		l := t.Author + ": " + t.Text + "\n"
-		if budget -= len(l); budget < 0 {
+		if budget -= len(l); budget < 0 || len(lines) >= most {
+			cut = true
 			break
 		}
 		lines = append(lines, l)
 	}
 	slices.Reverse(lines)
-	return lines
+	return lines, cut
 }
 
 // --- what the chat's own session learns ---
 
 func (e *Engine) frontTold(ctx context.Context, botID string) []string {
-	var ids []string
-	if v, err := e.Store.Setting(ctx, frontToldPrefix+botID); err == nil && v != "" {
-		_ = json.Unmarshal([]byte(v), &ids)
-	}
+	ids, _ := loadState[[]string](ctx, e, frontToldPrefix+botID)
 	return ids
 }
 
@@ -372,7 +372,7 @@ func (e *Engine) noteFront(ctx context.Context, botID, turnID string) {
 	defer e.newsMu.Unlock()
 	ids := append(e.frontTold(ctx, botID), turnID)
 	ids = ids[max(0, len(ids)-maxFrontTold):]
-	_ = e.Store.SetSetting(ctx, frontToldPrefix+botID, string(domain.MustJSON(ids)))
+	e.saveState(ctx, frontToldPrefix+botID, ids)
 }
 
 // addFrontTalk puts what was said in front sessions before an input of the
@@ -402,9 +402,9 @@ func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blo
 	}
 	if len(told) > 0 {
 		if len(open) > 0 {
-			_ = e.Store.SetSetting(ctx, frontToldPrefix+bot.ID, string(domain.MustJSON(open)))
+			e.saveState(ctx, frontToldPrefix+bot.ID, open)
 		} else {
-			_ = e.Store.DeleteSetting(ctx, frontToldPrefix+bot.ID)
+			e.dropState(ctx, frontToldPrefix+bot.ID)
 		}
 	}
 	e.newsMu.Unlock()
@@ -412,7 +412,7 @@ func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blo
 		return blocks // a new session gets the thread itself
 	}
 	a.markFronts(ctx, bot)
-	lines := e.saidIfNew(ctx, bot, func(it domain.Item) bool {
+	lines, _ := e.recentTalk(ctx, bot, 0, 4*recentMessages, func(it domain.Item) bool {
 		return it.ID != in.itemID && slices.Contains(ids, domain.Deref(it.TurnID))
 	})
 	if len(lines) == 0 {
@@ -429,7 +429,7 @@ func (a *actor) addFrontTalk(ctx context.Context, bot domain.Bot, in *input, blo
 
 func (e *Engine) turnCompleted(ctx context.Context, id string) bool {
 	t, err := e.Store.Turn(ctx, id)
-	return err == nil && t.Status == "completed"
+	return err == nil && t.Status == domain.TurnCompleted
 }
 
 // addApart names the messages of the chat that are not part of this input
@@ -466,7 +466,7 @@ func (a *actor) addApart(ctx context.Context, bot domain.Bot, in *input, blocks 
 // waitsForContinue lists the messages of the chat whose work a restart cut
 // off and that wait for the user, except the one in takes up.
 func (e *Engine) waitsForContinue(ctx context.Context, bot domain.Bot, in *input) []string {
-	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []string{domain.KindError}, 0, 2*maxFronts)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindError}, 0, 2*maxFronts)
 	if err != nil {
 		return nil
 	}
@@ -502,11 +502,8 @@ func (e *Engine) askedIn(ctx context.Context, botID string, it domain.Item) stri
 
 // markFronts passes on what the front sessions have read.
 func (a *actor) markFronts(ctx context.Context, bot domain.Bot) {
-	if a.e.Approvals == nil {
-		return
-	}
 	for _, f := range a.e.fronts(bot.ID) {
-		a.e.Approvals.PassMarks(ctx, f.key, a.key, bot.ID)
+		a.e.Approvals.PassMarks(ctx, f.Session, a.Session, bot.ID)
 	}
 }
 
@@ -524,29 +521,29 @@ type ChatWork struct {
 
 // chatSessions are the sessions of a chat by the ids the tools use.
 func (e *Engine) chatSessions(botID string) (ids []string, actors []*actor) {
-	if a := e.existingActor(botID); a != nil {
+	if a := e.existingActor(domain.ChatSession(botID)); a != nil {
 		ids, actors = append(ids, MainWork), append(actors, a)
 	}
 	for _, a := range e.fronts(botID) {
-		ids, actors = append(ids, MainWork+strings.TrimPrefix(a.side, tools.FrontPrefix)), append(actors, a)
+		ids, actors = append(ids, MainWork+a.ID), append(actors, a)
 	}
 	return ids, actors
 }
 
 // ChatWorks lists what the other sessions of the chat work on, for a front
-// session (key). Any other session gets nothing.
-func (e *Engine) ChatWorks(ctx context.Context, botID, key string) []ChatWork {
-	if !strings.HasPrefix(key, tools.SideSessionOf(botID, tools.FrontPrefix)) {
+// session. Any other session gets nothing.
+func (e *Engine) ChatWorks(ctx context.Context, front domain.Session) []ChatWork {
+	if front.Kind != domain.SessionFront {
 		return nil
 	}
-	bot, err := e.Store.Bot(ctx, botID)
+	bot, err := e.Store.Bot(ctx, front.BotID)
 	if err != nil {
 		return nil
 	}
-	ids, actors := e.chatSessions(botID)
+	ids, actors := e.chatSessions(bot.ID)
 	var out []ChatWork
 	for i, a := range actors {
-		if a.key == key {
+		if a.Session == front {
 			continue
 		}
 		a.mu.Lock()
@@ -583,9 +580,9 @@ func workTitle(in *input) string {
 	switch {
 	case in.routine != nil:
 		return "Run of the routine " + in.routine.Name
-	case in.kind == triggerTaskResults:
+	case in.kind == domain.TurnByTaskResults:
 		return "Going through the results of background tasks"
-	case in.kind == triggerBot:
+	case in.kind == domain.TurnByBot:
 		return "Message from another bot: " + in.text
 	case in.text == "" && len(in.attachments) > 0:
 		return "Files from the user"
@@ -593,12 +590,12 @@ func workTitle(in *input) string {
 	return in.text
 }
 
-func (e *Engine) workActor(botID, key, id string) (*actor, error) {
-	ids, actors := e.chatSessions(botID)
+func (e *Engine) workActor(front domain.Session, id string) (*actor, error) {
+	ids, actors := e.chatSessions(front.BotID)
 	i := slices.Index(ids, id)
 	if id == "" { // the only one that runs
 		for k, a := range actors {
-			if a.key != key && a.currentTurnID() != "" {
+			if a.Session != front && a.currentTurnID() != "" {
 				if i >= 0 {
 					return nil, badTask("more than one thing runs in the chat; name it by its id from work_read")
 				}
@@ -606,26 +603,24 @@ func (e *Engine) workActor(botID, key, id string) (*actor, error) {
 			}
 		}
 	}
-	if i < 0 || actors[i].key == key || actors[i].currentTurnID() == "" {
+	if i < 0 || actors[i].Session == front || actors[i].currentTurnID() == "" {
 		return nil, badTask("this work has ended; its answer is in the chat")
 	}
 	return actors[i], nil
 }
 
 // MessageWork gives the running work of the chat a message from a front
-// session (key). now is false when the brain can only read it after its turn.
-func (e *Engine) MessageWork(ctx context.Context, botID, key, id, text string) (now bool, err error) {
+// session. now is false when the brain can only read it after its turn.
+func (e *Engine) MessageWork(ctx context.Context, front domain.Session, id, text string) (now bool, err error) {
 	if strings.TrimSpace(text) == "" {
 		return false, badTask("the message is empty")
 	}
-	a, err := e.workActor(botID, key, id)
+	a, err := e.workActor(front, id)
 	if err != nil {
 		return false, err
 	}
 	bg := context.WithoutCancel(ctx)
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(bg, key, a.key, botID) // before the brain has it
-	}
+	e.Approvals.PassMarks(bg, front, a.Session, a.BotID) // before the brain has it
 	a.mu.Lock()
 	t, can := a.turn, a.canSteerLocked()
 	a.mu.Unlock()
@@ -643,7 +638,7 @@ func (e *Engine) MessageWork(ctx context.Context, botID, key, id, text string) (
 		}
 	}
 	a.mu.Lock()
-	a.queue = slices.Insert(a.queue, 0, &input{kind: triggerSystem, text: text})
+	a.queue = slices.Insert(a.queue, 0, &input{kind: domain.TurnBySystem, message: message{text: text}})
 	a.mu.Unlock()
 	a.publishStatus()
 	a.poke()
@@ -651,8 +646,8 @@ func (e *Engine) MessageWork(ctx context.Context, botID, key, id, text string) (
 }
 
 // StopWorkOf stops running work of the chat for a front session.
-func (e *Engine) StopWorkOf(botID, key, id string) error {
-	a, err := e.workActor(botID, key, id)
+func (e *Engine) StopWorkOf(front domain.Session, id string) error {
+	a, err := e.workActor(front, id)
 	if err == nil {
 		a.cancelTurn()
 	}
@@ -664,7 +659,7 @@ func (e *Engine) CancelInput(botID string, match func(itemID string) bool) bool 
 	_, actors := e.chatSessions(botID)
 	for _, a := range actors {
 		if in := a.currentInput(); in != nil && in.itemID != "" && match(in.itemID) {
-			return a.cancelTurn()
+			return a.cancelTurnIf(func(t *turnState) bool { return t.in == in })
 		}
 	}
 	return false

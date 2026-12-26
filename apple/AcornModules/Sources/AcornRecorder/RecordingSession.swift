@@ -38,9 +38,9 @@ package final class RecordingSession: @unchecked Sendable {
     private var failed = false
     private var lastHeard: [SoundOrigin: Double] = [:]
 
-    package init(id: String, startedAt: Date, room: Bool, info: [String: String], store: RecordingStore, transcript: LiveTranscript?,
+    package init(id: String, startedAt: Date, room: Bool, store: RecordingStore, transcript: LiveTranscript?,
                  onLevels: @escaping @Sendable (RecorderLevels) -> Void, onProblem: @escaping @Sendable (RecorderProblem) -> Void) throws {
-        manifest = Manifest(id: id, startedAt: startedAt, parts: room ? [.mix] : [.mix, .me, .others], priming: 0, info: info)
+        manifest = Manifest(id: id, startedAt: startedAt, parts: room ? [.mix] : [.mix, .me, .others], priming: 0)
         folder = try store.make(manifest)
         do {
             for p in manifest.parts { writers[p] = try PartWriter(url: folder.appending(path: "\(p.rawValue).aac")) }
@@ -53,7 +53,6 @@ package final class RecordingSession: @unchecked Sendable {
         }
         tracks = room ? [.me: Track()] : [.me: Track(), .others: Track()]
         self.transcript = transcript
-        transcript?.keep(in: folder)
         self.onLevels = onLevels
         self.onProblem = onProblem
     }
@@ -86,10 +85,6 @@ package final class RecordingSession: @unchecked Sendable {
             guard since == nil else { return }
             since = host
             lastHeard = [:]
-            if let i = manifest.pauses.indices.last, manifest.pauses[i].to == nil {
-                manifest.pauses[i].to = Date()
-                try? manifest.save(in: folder)
-            }
         }
     }
 
@@ -103,16 +98,12 @@ package final class RecordingSession: @unchecked Sendable {
         }
     }
 
-    package func pause(at host: Double, reason: PauseReason, clock: HostClock) async {
+    package func pause(at host: Double, clock: HostClock) async {
         await settle(host, clock: clock)
         queue.sync {
             guard since != nil else { return }
             stop(host)
-            manifest.pauses.append(RecordedPause(atMs: RecordingStore.ms(before), from: Date(), to: nil, reason: reason))
-            do {
-                for w in writers.values { try w.flush() }
-                try manifest.save(in: folder)
-            } catch { fail(error) }
+            do { for w in writers.values { try w.flush() } } catch { fail(error) }
         }
         onLevels(RecorderLevels())
     }

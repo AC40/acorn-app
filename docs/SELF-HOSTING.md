@@ -62,6 +62,7 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
 |---|---|
 | `acorn pair` | Scan the QR code, or enter the URL and 6-digit code (valid 10 minutes). |
 | `acorn pair --link 72h` | Open the one-time link on your Mac or iPhone (valid 72 hours). Share only over a private channel—whoever opens it first pairs. |
+| `acorn pair --rights chat` | The same, but the device may only chat. Use `approve` for a device that may also allow or deny requests. |
 
 *(Prefix commands with `sudo` on root-installed servers.)* Revoke any paired device at any time in **Settings › Server & Devices**.
 
@@ -71,21 +72,24 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
 
 | Command | What it does |
 |---|---|
-| `acorn update` | Downloads and installs the latest release after creating a backup. Automatically rolls back if the new binary fails to start. |
+| `acorn update` | Downloads and installs the latest release after creating a backup. Automatically rolls back if the new binary fails to start. In the app: **Settings › Server & Devices › Server update**; servers installed as root, Docker and hand-started servers show the command instead. |
 | `acorn backup` | Exports an archive containing chats, files, settings, and your secrets master key. Store it securely. |
 | `acorn restore <file>` | Restores a backup—including migrating to a brand-new server. |
-| `acorn doctor` | Checks dependencies, permissions, sandbox, and connectivity. |
+| `acorn doctor` | Checks the data folder, the vault key, the database, the sandbox, the limits of the bots, Node.js, the port and the disk. In the app: **Settings › Server & Devices › Check Server**, which also checks agents and backups. |
 | `acorn where` | Prints the active server address and data directory. |
 | `acorn meetings setup` | Sets up the self-hosted call-joining bot (Docker, x86-64, 5 GB disk, 2–4 GB RAM per call). See [Calls & Meetings](CALLS.md). |
 
 *(Prefix with `sudo` on root-installed servers.)*
 
 - **Nightly auto-updates (Linux):** Re-run the installer with `ACORN_AUTO_UPDATE=1` before `bash`.
-- **Automatic backups:** Enable scheduled backups in **Settings › Backup & Storage**, and periodically copy archives off-machine.
+- **Automatic backups:** Enable scheduled backups in **Settings › Backup & Storage**.
+- **Copies in another place:** Set up **Copy to another place** on the same page. Each automatic backup then goes, locked with your password, over SFTP to another computer or to S3 storage (Amazon S3, Backblaze B2, Cloudflare R2, MinIO). Acorn reads each copy back to check it, so the traffic is twice the size of the backup. To move to a new server, set up the same place and password there, then choose **Show Copies…**. Keep the password outside the server: without it nobody can open the copies.
+- **Several addresses:** The server tells paired apps its address at home, on Tailscale, and the public one you have set. The app uses the one that answers, and changes when you change the network. **Settings › Server & Devices › Addresses** shows them; there you can add one, such as that of your own proxy, or remove one. The app signs in only where your server has proven who it is.
 - **Logs:**
   - Linux (user install): `journalctl --user -u acorn -f`
   - Linux (root install): `journalctl -u acorn -f`
   - macOS: `~/.acorn/logs/acorn.log`
+  - **Settings › Server & Devices › Diagnostics** in the app saves the last lines, without what is private, together with the checks of the server. **Detailed log** there also writes down every request, until the server starts again.
 
 ---
 
@@ -103,8 +107,19 @@ Set variables before `bash` (and after `sudo`, if used). Re-running the installe
 | `ACORN_LINK_FOR=72h` | Print a one-time pairing link at the end instead of a 6-digit code |
 | `ACORN_DATA=/path` | Custom data directory (default `~/.acorn` or `/var/lib/acorn/data`) |
 | `ACORN_VOICE=off` | Disable voice mode and keep voice ports closed |
-| `ACORN_SANDBOX=off` | Disable `bubblewrap` sandboxing (bots will be able to read Acorn's data directory) |
+| `ACORN_SANDBOX=off` | Disable the bot sandbox (bots will be able to read Acorn's data directory). `bwrap` (Linux) or `seatbelt` (macOS) makes the server refuse to start when the sandbox does not work |
+| `ACORN_SANDBOX_DOCKER=show` | Let bots reach Docker's socket (they are then root on this machine) |
 | `ACORN_ACME_URL=https://…` | Custom ACME directory URL |
+| `ACORN_RELEASE_URL=https://…` | Take releases from another address: a mirror, or releases of your own |
+| `ACORN_RELEASE_KEY=…` | The public key that signs the releases there. Not needed for a mirror of the official releases. `none` takes unsigned releases (not advised) |
+
+### How releases are checked
+
+Every release has a file `SHA256SUMS` with the checksums of all its files, and an Ed25519 signature of it (`SHA256SUMS.sig`, and `SHA256SUMS.sshsig` for `ssh-keygen`). The installers, `acorn update` and the Mac app contain the public key. They refuse a release that is not signed, that somebody changed, or that is older than what is installed. The check needs OpenSSL 3 or OpenSSH 8.1; the installer adds OpenSSL on Linux when both are missing.
+
+The first install trusts the installer script itself, which comes over HTTPS from GitHub. After that, each update is checked with the key you already have.
+
+To make **releases of your own**, run `tools/release.sh key` once. It makes a key pair and prints the public key. Then set `ACORN_RELEASE_URL` and `ACORN_RELEASE_KEY` when you run the installer; it keeps both for automatic updates. When you run `acorn update` by hand, set them there too.
 
 ---
 
@@ -113,11 +128,29 @@ Set variables before `bash` (and after `sudo`, if used). Re-running the installe
 The native installer is recommended because it handles voice mode, self-updates, and sandboxing automatically. If you prefer Docker:
 
 ```bash
-git clone https://github.com/AC40/acorn-app && cd acorn-app
-docker build -f deploy/Dockerfile -t acorn-server:latest .
-ACORN_PUBLIC_URL=http://my-server.my-tailnet.ts.net:7777 docker compose -f deploy/compose.yaml up -d
-docker compose -f deploy/compose.yaml exec acorn acorn pair
+mkdir acorn && cd acorn
+curl -fsSLO https://raw.githubusercontent.com/AC40/acorn-app/main/deploy/compose.yaml
+echo "ACORN_PUBLIC_URL=http://my-server.my-tailnet.ts.net:7777" > .env
+docker compose up -d
+docker compose exec acorn acorn pair
 ```
+
+`ACORN_PUBLIC_URL` is the address your phone and Mac use for this machine. The image `ghcr.io/ac40/acorn-app` is for x86-64 and ARM64. GitHub builds it from the source of each release, and you can check that:
+
+```bash
+gh attestation verify oci://ghcr.io/ac40/acorn-app:latest -R AC40/acorn-app
+```
+
+**Update:** make a backup, then get the new image. Your data is in the volume `acorn-data` and stays. `acorn update` does not work inside Docker.
+
+```bash
+docker compose exec acorn acorn backup
+docker compose pull && docker compose up -d
+```
+
+There is no automatic way back as with the native installer: a new version can change the database, and the old one cannot read it then. To stay on one version, add `ACORN_VERSION=0.4.0` (for example) to `.env`.
+
+**Build it yourself:** in a checkout of the repository, with the address in `deploy/.env`, run `docker compose -f deploy/compose.yaml up -d --build`. If you built the image before there was a ready one, get the new source with `git pull`; the next `docker compose -f deploy/compose.yaml pull` and `up -d` use the ready image and the same data.
 
 Because Acorn sandboxes each bot inside the container with `bubblewrap`, `deploy/compose.yaml` relaxes Docker's default seccomp/AppArmor filters for the `acorn` service. On **Ubuntu 24.04+**, the host also needs an AppArmor profile permitting unprivileged user namespaces for `bwrap`. Save this to `/etc/apparmor.d/bwrap` and run `sudo apparmor_parser -r /etc/apparmor.d/bwrap`:
 
@@ -148,5 +181,7 @@ For root installs, use `| sudo bash -s -- --uninstall`. Your data directory (`~/
 
 - **"There is no certificate yet"** — Ports 80 and 443 are blocked in your VPS firewall, or DNS isn't pointing at the server yet. Fix that and run `sudo systemctl restart acorn`. Note that Let's Encrypt rate-limits after 5 failed attempts for an hour.
 - **App can't connect** — Open `<server-url>/api/info` in a browser on the same Mac or iPhone. If you see a small JSON response with your server name, the address is reachable; otherwise check Wi-Fi or Tailscale.
-- **"The sandbox for bots does not work"** — Your host kernel disables unprivileged user namespaces (common on OpenVZ and some LXC containers). Use a KVM-based VPS instead.
+- **"The sandbox for bots does not work"** — On Linux, your host kernel disables unprivileged user namespaces (common on OpenVZ and some LXC containers). Use a KVM-based VPS instead. On a Mac, the server itself was probably started inside another sandbox; start it from Terminal or with the installer.
+- **A bot's program was stopped, or ends with "Killed"** — The bot reached a [limit](SAFETY.md#limits-of-each-bot). Change it in **Settings › Server & Devices › Limits** or in the bot's settings.
+- **A bot cannot open a website, or a program says "403" or "CONNECT tunnel failed"** — The bot may open only some websites, or none. Change it in the bot's settings under **Access**, see [Which websites a bot can open](SAFETY.md#which-websites-a-bot-can-open).
 - **Bot fails to start its brain** — Check **Settings › Brains** in the app and run `acorn doctor` on the server.

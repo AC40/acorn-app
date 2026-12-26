@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
+	"slices"
 	"time"
 
 	"acorn/internal/domain"
@@ -38,7 +38,7 @@ type Forgotten struct {
 
 // AddForgotten stores one.
 func (s *Store) AddForgotten(ctx context.Context, f Forgotten) error {
-	sealed, err := s.sealer.Seal(domain.MustJSON(domain.NonNil(f.Words)))
+	sealed, err := s.seal(domain.MustJSON(domain.NonNil(f.Words)))
 	if err != nil {
 		return err
 	}
@@ -49,95 +49,134 @@ func (s *Store) AddForgotten(ctx context.Context, f Forgotten) error {
 
 // ForgottenBy lists what a bot was told to forget.
 func (s *Store) ForgottenBy(ctx context.Context, botID string) ([]Forgotten, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, bot_id, words, items, turn_id, at FROM forgotten WHERE bot_id = ? ORDER BY at`, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Forgotten
-	for rows.Next() {
-		var f Forgotten
+	return list(ctx, s.db, func(row scanner) (f Forgotten, err error) {
 		var sealed []byte
-		var items string
-		var at int64
-		if err := rows.Scan(&f.ID, &f.BotID, &sealed, &items, &f.TurnID, &at); err != nil {
-			return nil, err
+		if err := row.Scan(&f.ID, &f.BotID, &sealed, asJSON(&f.Items), &f.TurnID, asTime(&f.At)); err != nil {
+			return f, rowErr("forgotten", f.ID, err)
 		}
-		plain, err := s.sealer.Open(sealed)
+		plain, err := s.open(sealed)
 		if err != nil {
-			return nil, err
+			return f, err
 		}
-		if err := json.Unmarshal(plain, &f.Words); err != nil {
-			return nil, err
-		}
-		_ = fromJSON(items, &f.Items)
-		f.At = fromMs(at)
-		out = append(out, f)
-	}
-	return out, rows.Err()
+		return f, json.Unmarshal(plain, &f.Words)
+	}, `SELECT id, bot_id, words, items, turn_id, at FROM forgotten WHERE bot_id = ? ORDER BY at`, botID)
 }
 
 // wipeColumn is a text that Acorn or a bot wrote, and that a bot reads again.
-type wipeColumn struct{ what, table, column, where string }
+type wipeColumn struct {
+	what, table, column, where string
+	wipe                       func(value string, clean cleaner) (string, bool, error)
+}
+
+// cleaner takes words out of a text, and says whether they were in it.
+type cleaner func(string) (string, bool)
+
+// plain is for a column that is one text.
+func plain(value string, clean cleaner) (string, bool, error) {
+	s, ok := clean(value)
+	return s, ok, nil
+}
+
+// wipeJSON cleans the texts in a JSON column, and never the form around them.
+func wipeJSON[T any](texts func(*T) []*string) func(string, cleaner) (string, bool, error) {
+	return func(value string, clean cleaner) (string, bool, error) {
+		var v T
+		if err := json.Unmarshal([]byte(value), &v); err != nil {
+			return "", false, err
+		}
+		changed := false
+		for _, t := range texts(&v) {
+			if s, ok := clean(*t); ok {
+				*t, changed = s, true
+			}
+		}
+		return rawJSON(v), changed, nil
+	}
+}
+
+func pastTexts(p *pastRows) (out []*string) {
+	for i := range *p {
+		for j := range (*p)[i] {
+			out = append(out, &(*p)[i][j])
+		}
+	}
+	return out
+}
+
+func listTexts(l *[]string) (out []*string) {
+	for i := range *l {
+		out = append(out, &(*l)[i])
+	}
+	return out
+}
+
+func sourceTexts(s *sourceRow) []*string { return append(listTexts(&s.Senders), &s.Label) }
 
 // The same words of the user in the chat are not here: they stay as they are.
 var wipeColumns = []wipeColumn{
-	{"memory", "memories", "content", "bot_id = ?1 OR bot_id IS NULL"},
-	{"memory", "memories", "past", "bot_id = ?1 OR bot_id IS NULL"},
-	{"work", "work_items", "what", "bot_id = ?1"},
-	{"work", "work_items", "who", "bot_id = ?1"},
-	{"work", "work_items", "note", "bot_id = ?1"},
-	{"work", "work_items", "closed", "bot_id = ?1"},
-	{"work", "work_items", "claim", "bot_id = ?1"},
-	{"told", "told", "title", "bot_id = ?1"},
-	{"told", "told", "text", "bot_id = ?1"},
-	{"told", "told", "why_now", "bot_id = ?1"},
-	{"told", "lessons", "text", "bot_id = ?1"},
-	{"task", "tasks", "prompt", "owner_id = ?1 OR worker_id = ?1"},
-	{"task", "tasks", "result", "owner_id = ?1 OR worker_id = ?1"},
-	{"summary", "items", "text", "kind IN ('compaction', 'handoff') AND thread_id = (SELECT thread_id FROM bots WHERE id = ?1)"},
-	{"news", "settings", "value", "key IN ('beside_news:' || ?1)"},
+	{"memory", "memories", "content", "bot_id = ?1 OR bot_id IS NULL", plain},
+	{"memory", "memories", "past", "bot_id = ?1 OR bot_id IS NULL", wipeJSON(pastTexts)},
+	{"work", "work_items", "what", "bot_id = ?1", plain},
+	{"work", "work_items", "who", "bot_id = ?1", plain},
+	{"work", "work_items", "note", "bot_id = ?1", plain},
+	{"work", "work_items", "closed", "bot_id = ?1", plain},
+	{"work", "work_items", "claim", "bot_id = ?1", plain},
+	{"work", "work_items", "source", "bot_id = ?1", wipeJSON(sourceTexts)},
+	{"work", "work_items", "claim_from", "bot_id = ?1", wipeJSON(sourceTexts)},
+	{"told", "told", "title", "bot_id = ?1", plain},
+	{"told", "told", "text", "bot_id = ?1", plain},
+	{"told", "told", "why_now", "bot_id = ?1", plain},
+	{"told", "lessons", "text", "bot_id = ?1", plain},
+	{"task", "tasks", "title", "owner_id = ?1 OR worker_id = ?1", plain},
+	{"task", "tasks", "prompt", "owner_id = ?1 OR worker_id = ?1", plain},
+	{"task", "tasks", "result", "owner_id = ?1 OR worker_id = ?1", plain},
+	{"task", "tasks", "error", "owner_id = ?1 OR worker_id = ?1", plain},
+	{"task", "tasks", "activity", "owner_id = ?1 OR worker_id = ?1", plain},
+	{"report", "routine_reports", "text", "routine_id IN (SELECT id FROM routines WHERE bot_id = ?1)", plain},
+	{"run", "routine_runs", "senders", "routine_id IN (SELECT id FROM routines WHERE bot_id = ?1)", wipeJSON(listTexts)},
+	{"mark", "outside_marks", "label", "bot_id = ?1", plain},
+	{"mark", "outside_marks", "senders", "bot_id = ?1", wipeJSON(listTexts)},
+	{"summary", "items", "text", "kind IN ('compaction', 'handoff') AND thread_id = (SELECT thread_id FROM bots WHERE id = ?1)", plain},
+	{"news", "settings", "value", "key IN ('beside_news:' || ?1)", plain},
 }
 
 // Wipe passes everything a bot keeps for itself through clean and stores what
 // comes back changed, also in the bin. It returns the ids of the changed
 // rows by what they are.
-func (s *Store) Wipe(ctx context.Context, botID string, clean func(string) (string, bool)) (map[string][]string, error) {
+func (s *Store) Wipe(ctx context.Context, botID string, clean cleaner) (map[string][]string, error) {
 	out := map[string][]string{}
 	return out, s.tx(ctx, func(tx *sql.Tx) error {
 		seen := map[string]bool{}
 		for _, c := range wipeColumns {
 			id := "id"
-			if c.table == "settings" {
+			switch c.table {
+			case "settings":
 				id = "key"
+			case "outside_marks":
+				id = "rowid"
 			}
-			rows, err := tx.QueryContext(ctx, `SELECT `+id+`, `+c.column+` FROM `+c.table+` WHERE (`+c.where+`) AND `+c.column+` <> ''`, botID)
-			if err != nil {
-				return err
-			}
-			change := map[string]string{}
-			var order []string
-			for rows.Next() {
-				var k, v string
-				if err := rows.Scan(&k, &v); err != nil {
-					rows.Close()
+			type text struct{ key, value string }
+			var changed []text
+			if err := each(ctx, tx, func(row scanner) error {
+				var t text
+				if err := row.Scan(&t.key, &t.value); err != nil {
 					return err
 				}
-				if n, ok := clean(v); ok {
-					change[k] = n
-					order = append(order, k)
+				v, ok, err := c.wipe(t.value, clean)
+				if ok {
+					changed = append(changed, text{t.key, v})
 				}
-			}
-			if err := rows.Close(); err != nil {
+				return rowErr(c.table, t.key, err)
+			}, `SELECT `+id+`, `+c.column+` FROM `+c.table+` WHERE (`+c.where+`) AND `+c.column+` <> ''`, botID); err != nil {
 				return err
 			}
-			for _, k := range order {
-				if _, err := tx.ExecContext(ctx, `UPDATE `+c.table+` SET `+c.column+` = ? WHERE `+id+` = ?`, change[k], k); err != nil {
+			for _, t := range changed {
+				if _, err := tx.ExecContext(ctx, `UPDATE OR REPLACE `+c.table+` SET `+c.column+` = ? WHERE `+id+` = ?`, t.value, t.key); err != nil {
 					return err
 				}
-				if !seen[c.table+k] {
-					seen[c.table+k] = true
-					out[c.what] = append(out[c.what], k)
+				if !seen[c.table+t.key] {
+					seen[c.table+t.key] = true
+					out[c.what] = append(out[c.what], t.key)
 				}
 			}
 		}
@@ -148,41 +187,15 @@ func (s *Store) Wipe(ctx context.Context, botID string, clean func(string) (stri
 // OthersRemember names the bots, besides one, whose own memory holds a text
 // for which has says yes.
 func (s *Store) OthersRemember(ctx context.Context, botID string, has func(string) bool) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT b.handle, m.content || ' ' || m.past FROM memories m JOIN bots b ON b.id = m.bot_id
-		WHERE m.bot_id <> ? AND m.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY b.handle`, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []string
-	for rows.Next() {
+	return out, each(ctx, s.db, func(row scanner) error {
 		var h, text string
-		if err := rows.Scan(&h, &text); err != nil {
-			return nil, err
-		}
-		if (len(out) == 0 || out[len(out)-1] != h) && has(text) {
+		var past domain.Past
+		err := row.Scan(&h, &text, asPast(&past))
+		if (len(out) == 0 || out[len(out)-1] != h) && (has(text) || slices.ContainsFunc(past, func(v domain.PastValue) bool { return has(v.String()) })) {
 			out = append(out, h)
 		}
-	}
-	return out, rows.Err()
-}
-
-// EachMessage walks over the messages of a thread, the newest first, until f
-// returns false.
-func (s *Store) EachMessage(ctx context.Context, threadID string, f func(domain.Item) bool) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+itemCols+` FROM items WHERE thread_id = ? AND kind IN ('`+strings.Join(searchKinds, "', '")+`') ORDER BY seq DESC`, threadID)
-	if err != nil {
 		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		it, err := scanItem(rows)
-		if err != nil {
-			return err
-		}
-		if !f(it) {
-			return nil
-		}
-	}
-	return rows.Err()
+	}, `SELECT b.handle, m.content, m.past FROM memories m JOIN bots b ON b.id = m.bot_id
+		WHERE m.bot_id <> ? AND m.deleted_at IS NULL AND b.deleted_at IS NULL ORDER BY b.handle`, botID)
 }

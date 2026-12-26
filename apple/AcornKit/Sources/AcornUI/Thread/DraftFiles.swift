@@ -2,6 +2,7 @@ import SwiftUI
 import QuickLook
 import UniformTypeIdentifiers
 #if canImport(UIKit)
+import PhotosUI
 import UIKit
 #else
 import AppKit
@@ -51,9 +52,8 @@ final class DraftFiles {
             defer { reading -= 1 }
             for url in urls {
                 do {
-                    let data = try await Self.read(url)
-                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-                    add(name: url.lastPathComponent, mime: mime, data: data, store: store)
+                    let file = try await Self.read(url)
+                    add(name: url.lastPathComponent, mime: file.mime, data: file.data, store: store)
                 } catch {
                     onError(AcornError.from(error))
                 }
@@ -81,7 +81,7 @@ final class DraftFiles {
             upload(file, store: store)
             return file
         } catch {
-            onError(AcornError(code: "file", message: "Couldn't keep “\(name)” on this device.", hint: "Check that there is free space, then attach it again."))
+            onError(AcornError(code: "file", message: String(localized: "Couldn't keep “\(name)” on this device."), hint: String(localized: "Check that there is free space, then attach it again.")))
             return nil
         }
     }
@@ -96,7 +96,7 @@ final class DraftFiles {
             store.outbox.discard([file])
             upload(new, store: store)
         } catch {
-            onError(AcornError(code: "file", message: "Couldn't save the drawing.", hint: "Check that there is free space on this device, then try again."))
+            onError(AcornError(code: "file", message: String(localized: "Couldn't save the drawing."), hint: String(localized: "Check that there is free space on this device, then try again.")))
         }
     }
 
@@ -113,20 +113,36 @@ final class DraftFiles {
         }
     }
 
-    private static func read(_ url: URL) async throws -> Data {
+    /// Reads a file away from the main thread: it can be large, or still in iCloud.
+    static func read(_ url: URL) async throws -> (data: Data, mime: String) {
         try await Task.detached(priority: .userInitiated) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
-                throw AcornError(code: "folder", message: "“\(url.lastPathComponent)” is a folder.", hint: "Attach the files in it, or zip it first.")
+                throw AcornError(code: "folder", message: String(localized: "“\(url.lastPathComponent)” is a folder."), hint: String(localized: "Attach the files in it, or zip it first."))
             }
-            do { return try Data(contentsOf: url) } catch {
-                throw AcornError(code: "file", message: "Couldn't read “\(url.lastPathComponent)”.", hint: "Check that the file is still there and that you may open it.")
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            do { return (try Data(contentsOf: url), mime) } catch {
+                throw AcornError(code: "file", message: String(localized: "Couldn't read “\(url.lastPathComponent)”."), hint: String(localized: "Check that the file is still there and that you may open it."))
             }
         }.value
     }
 }
+
+#if os(iOS)
+extension PhotosPickerItem {
+    /// The chosen photo as a JPEG, made away from the main thread.
+    func jpeg() async throws -> Data {
+        // The library gives HEIC and RAW, which not every model reads: never those under the name of a JPEG.
+        guard let data = try await loadTransferable(type: Data.self),
+              let jpeg = await Task.detached(operation: { UIImage(data: data)?.jpegData(compressionQuality: 0.85) }).value else {
+            throw AcornError(code: "photo", message: String(localized: "Couldn't read that photo."), hint: String(localized: "If it is still in iCloud, open it in Photos first."))
+        }
+        return jpeg
+    }
+}
+#endif
 
 // MARK: - The row above the text
 
@@ -154,7 +170,7 @@ struct DraftFileRow: View {
             // Room for the round buttons at the corners of the pictures.
             .padding(.top, 5).padding(.trailing, 5)
         }
-        .animation(Motion.gentle(Motion.quick), value: files.list.map(\.id))
+        .animation(Motion.quick, value: files.list.map(\.id))
         .filePreview($preview)
         .accessibilityIdentifier("composer.files")
     }
@@ -174,7 +190,7 @@ struct DraftFileRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help(f, else: "Draw on \(f.name), crop it or add text"))
+        .help(help(f, else: String(localized: "Draw on \(f.name), crop it or add text")))
         .accessibilityLabel("Picture \(f.name)\(state(f))")
         .accessibilityHint("Opens it to draw on it")
         .overlay(alignment: .topTrailing) {
@@ -219,7 +235,7 @@ struct DraftFileRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(help(f, else: "Show \(f.name)"))
+            .help(help(f, else: String(localized: "Show \(f.name)")))
             .accessibilityLabel("File \(f.name)\(state(f))")
             if f.pasted == true {
                 Button { onText(f) } label: { Image(systemName: "text.insert") }
@@ -245,8 +261,8 @@ struct DraftFileRow: View {
     }
 
     private func state(_ f: DraftFile) -> String {
-        if let e = files.problems[f.id] { return ", not accepted: \(e.message)" }
-        return files.uploading.contains(f.id) ? ", uploading" : ""
+        if let e = files.problems[f.id] { return String(localized: ", not accepted: \(e.message)") }
+        return files.uploading.contains(f.id) ? String(localized: ", uploading") : ""
     }
 
     private func help(_ f: DraftFile, else text: String) -> String { files.problems[f.id].map { "\($0.message) \($0.hint ?? "")" } ?? text }
@@ -263,7 +279,7 @@ extension AcornStore {
     /// for a file of a queued message.
     func bytes(of f: DraftFile) async throws -> Data {
         if let data = outbox.data(of: f) { return data }
-        guard let ref = outbox.ref(of: f) else { throw AcornError(code: "file_gone", message: "“\(f.name)” is no longer on this device.") }
+        guard let ref = outbox.ref(of: f) else { throw AcornError(code: "file_gone", message: String(localized: "“\(f.name)” is no longer on this device.")) }
         return try await api.download(serverPath: ref.url)
     }
 }

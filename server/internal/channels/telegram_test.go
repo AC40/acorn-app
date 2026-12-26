@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 
@@ -20,8 +20,10 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/events"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
 type harness struct {
@@ -30,6 +32,7 @@ type harness struct {
 	srv   *httptest.Server
 	token string
 	tg    *fakeTelegram
+	slack *fakeSlack
 	fake  *fakeruntime.Factory
 }
 
@@ -62,10 +65,10 @@ func script(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptReque
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	tg := newFakeTelegram(t)
+	tg, sl := newFakeTelegram(t), newFakeSlack(t)
 	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script}
-	a, err := app.New(ctx, app.Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Factories: []runtime.Factory{fake},
-		TelegramURL: tg.srv.URL})
+	a, err := app.New(ctx, app.Options{DataDir: storetest.Dir(t), Sealer: store.NewDevSealer(), Factories: []runtime.Factory{fake},
+		TelegramURL: tg.srv.URL, SlackURL: sl.srv.URL + "/api"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,11 +80,10 @@ func newHarness(t *testing.T) *harness {
 		srv.Close()
 		cancel()
 		a.Engine.Stop()
-		time.Sleep(50 * time.Millisecond)
 		a.Close()
 	})
-	h := &harness{t: t, app: a, srv: srv, tg: tg, fake: fake}
-	code, _, err := api.NewPairingCode(ctx, a.Store)
+	h := &harness{t: t, app: a, srv: srv, tg: tg, slack: sl, fake: fake}
+	code, _, err := api.NewPairingCode(ctx, a.Store, domain.RightsAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +142,32 @@ func (h *harness) items(threadID string) []domain.Item {
 	return res.Items
 }
 
+// turnsOver waits until Acorn has said so many times that a turn of the bot is
+// over.
+func (h *harness) turnsOver(bot domain.Bot, want int) {
+	h.t.Helper()
+	waitFor(h.t, fmt.Sprintf("%d turns", want), func() bool {
+		sub, all, _, _ := h.app.Bus.Subscribe(1, 1)
+		sub.Close()
+		n := 0
+		for _, ev := range all {
+			if ev.Type == events.TypeTurnCompleted && strings.Contains(string(ev.Data), bot.ID) {
+				n++
+			}
+		}
+		return n == want
+	})
+}
+
+// note sends a notification and waits until it is in the chat.
+func (h *harness) note(bot domain.Bot, title string) {
+	h.t.Helper()
+	if _, err := h.app.Notify.Notify(context.Background(), bot.ID, title, "", nil); err != nil {
+		h.t.Fatal(err)
+	}
+	waitFor(h.t, title, func() bool { return h.tg.got(chat, title) == 1 })
+}
+
 func userMessages(items []domain.Item) []domain.Item {
 	var out []domain.Item
 	for _, it := range items {
@@ -187,6 +215,15 @@ func (h *harness) linkedTelegram(bot domain.Bot, extra map[string]any) channels.
 	return h.channel(c.ID)
 }
 
+// linkAnother links one more chat to the only channel.
+func (h *harness) linkAnother(id int64) {
+	h.t.Helper()
+	var c channels.Channel
+	h.do("POST", "/api/channels/"+h.app.Channels.List()[0].ID+"/link", nil, 200, &c)
+	h.tg.message(id, "/start "+*c.Telegram.LinkCode, nil)
+	waitFor(h.t, "another link", func() bool { return h.tg.got(id, "Linked to Acorn") == 1 })
+}
+
 func TestTelegramLinkRefuseAndChat(t *testing.T) {
 	h := newHarness(t)
 	bot := h.createBot("Pal", nil)
@@ -214,8 +251,8 @@ func TestTelegramLinkRefuseAndChat(t *testing.T) {
 	stranger := int64(555)
 	h.tg.message(stranger, "hi there", nil)
 	h.tg.message(stranger, "/start wrongcode", nil)
-	waitFor(t, "refusal", func() bool { return len(h.tg.sentTo(stranger)) >= 1 })
-	time.Sleep(300 * time.Millisecond)
+	h.tg.message(chat, "/tasks", nil) // messages are taken in order: this one last
+	waitFor(t, "the message behind", func() bool { return h.tg.got(chat, "No background tasks") == 1 })
 	if s := h.tg.sentTo(stranger); len(s) != 1 || s[0].Text != "This bot is private." {
 		t.Fatalf("stranger got %+v", s)
 	}
@@ -243,21 +280,16 @@ func TestTelegramLinkRefuseAndChat(t *testing.T) {
 		t.Fatal("no last message time")
 	}
 
-	// App messages are not mirrored (the switch is off).
+	// App messages are not mirrored (the switch is off). Acorn sends in order:
+	// what comes before the note would be there.
 	before := len(h.tg.sentTo(chat))
 	h.do("POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": "from the app"}, 201, nil)
-	waitFor(t, "app turn", func() bool {
-		for _, it := range h.items(bot.ThreadID) {
-			if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "from the app") {
-				return true
-			}
-		}
-		return false
-	})
-	time.Sleep(300 * time.Millisecond)
-	if n := len(h.tg.sentTo(chat)); n != before {
-		t.Fatalf("app message mirrored (%d → %d)", before, n)
+	h.turnsOver(bot, 2)
+	h.note(bot, "The note behind")
+	if got := h.tg.sentTo(chat)[before:]; len(got) != 1 {
+		t.Fatalf("app message mirrored: %+v", got)
 	}
+	before++
 
 	// With mirrorAll the answer goes out, but never the user's own message.
 	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"telegram": map[string]any{"mirrorAll": true}}, 200, nil)
@@ -275,6 +307,31 @@ func TestTelegramLinkRefuseAndChat(t *testing.T) {
 	}
 }
 
+// The user takes a chat away while the bot still works on a message from it.
+func TestTelegramAnswerStaysOutOfAnUnlinkedChat(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	c := h.linkedTelegram(bot, nil)
+	const other = int64(777002)
+	h.linkAnother(other)
+	h.tg.message(chat, "WAIT for me", nil)
+	waitFor(t, "work", func() bool {
+		return h.tg.typingCount(chat) > 0 && h.app.Engine.CurrentTurn(domain.ChatSession(bot.ID)) != ""
+	})
+	h.do("DELETE", fmt.Sprintf("/api/channels/%s/chats/%d", c.ID, chat), nil, 200, nil)
+	before := len(h.tg.sentTo(chat))
+	h.do("POST", "/api/threads/"+bot.ThreadID+"/cancel", nil, 200, nil)
+	h.turnsOver(bot, 1)
+	// What goes out through a channel goes in order: this comes behind.
+	if _, err := h.app.Notify.Notify(context.Background(), bot.ID, "Later", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the note", func() bool { return h.tg.got(other, "Later") == 1 })
+	if got := h.tg.sentTo(chat)[before:]; len(got) != 0 {
+		t.Fatalf("sent to the unlinked chat: %+v", got)
+	}
+}
+
 // A routine reaches Telegram once, and only when it notifies the user.
 func TestTelegramRoutines(t *testing.T) {
 	h := newHarness(t)
@@ -284,7 +341,7 @@ func TestTelegramRoutines(t *testing.T) {
 	run := func(name, notify string) {
 		var r domain.Routine
 		h.do("POST", "/api/routines", map[string]any{"botId": bot.ID, "enabled": true, "name": name, "prompt": "do " + name, "notify": notify,
-			"schedule": map[string]any{"type": "cron", "cron": "0 3 1 1 *", "timezone": "UTC"}}, 201, &r)
+			"triggers": []map[string]any{{"type": "schedule", "schedule": map[string]any{"type": "cron", "cron": "0 3 1 1 *", "timezone": "UTC"}}}}, 201, &r)
 		h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
 		waitFor(t, name+" ran", func() bool {
 			for _, it := range h.items(bot.ThreadID) {
@@ -298,9 +355,10 @@ func TestTelegramRoutines(t *testing.T) {
 	run("New mail", "never")
 	run("Check-in", "always")
 	waitFor(t, "check-in", func() bool { return len(h.tg.sentTo(chat)) > before })
-	time.Sleep(300 * time.Millisecond)
+	h.turnsOver(bot, 2)
+	h.note(bot, "The note behind")
 	got := h.tg.sentTo(chat)[before:]
-	if len(got) != 1 || !strings.Contains(got[0].Text, "🔔 <b>Check-in</b>") || got[0].Silent {
+	if len(got) != 2 || !strings.Contains(got[0].Text, "🔔 <b>Check-in</b>") || got[0].Silent {
 		t.Fatalf("sent %+v", got)
 	}
 }
@@ -344,16 +402,17 @@ func TestTelegramWhileAppOnline(t *testing.T) {
 		})
 	}
 
-	code, _, err := api.NewPairingCode(ctx, h.app.Store)
+	code, _, err := api.NewPairingCode(ctx, h.app.Store, domain.RightsAll)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var cli struct {
-		Token string `json:"token"`
+		Token  string        `json:"token"`
+		Device domain.Device `json:"device"`
 	}
 	h.do("POST", "/api/pair", map[string]any{"code": code, "deviceName": "Script", "platform": "cli"}, 200, &cli)
 	defer connect(cli.Token).CloseNow()
-	waitFor(t, "cli connected", func() bool { return len(h.app.Hub.OnlineDevices()) == 1 })
+	waitFor(t, "cli connected", func() bool { return h.app.Hub.Online(cli.Device.ID) })
 	answer("only a script")
 
 	ws := connect(h.token)
@@ -372,15 +431,11 @@ func TestTelegramWhileAppOnline(t *testing.T) {
 	if _, err := h.app.Notify.Notify(ctx, bot.ID, "Build done", "", nil); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
-	if got := h.tg.sentTo(chat)[before:]; len(got) != 0 {
+	h.tg.message(chat, "from telegram", nil)
+	waitFor(t, "answer to Telegram", func() bool { return h.tg.got(chat, "from telegram") == 1 })
+	if got := h.tg.sentTo(chat)[before:]; len(got) != 1 || !got[0].Silent {
 		t.Fatalf("sent while the app is online: %+v", got)
 	}
-	h.tg.message(chat, "from telegram", nil)
-	waitFor(t, "answer to Telegram", func() bool {
-		got := h.tg.sentTo(chat)[before:]
-		return len(got) == 1 && strings.Contains(got[0].Text, "from telegram") && got[0].Silent
-	})
 
 	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"type":"apple.status","data":{"awake":false,"kinds":{}}}`)); err != nil {
 		t.Fatal(err)
@@ -510,7 +565,7 @@ func TestTelegramApprovalButtons(t *testing.T) {
 	}
 	// A press from another chat does nothing.
 	h.tg.callback(555, card.MessageID, allowOnce)
-	time.Sleep(200 * time.Millisecond)
+	waitFor(t, "refusal", func() bool { return slices.Contains(h.tg.answersOf(), "This bot is private.") })
 	var pending []domain.ApprovalRequest
 	h.do("GET", "/api/approvals?state=pending", nil, 200, &pending)
 	if len(pending) != 1 {
@@ -533,15 +588,9 @@ func TestTelegramApprovalButtons(t *testing.T) {
 		}
 		return false
 	})
-	var got domain.ApprovalRequest
-	h.do("GET", "/api/approvals", nil, 200, &[]domain.ApprovalRequest{})
-	all := []domain.ApprovalRequest{}
+	var all []domain.ApprovalRequest
 	h.do("GET", "/api/approvals", nil, 200, &all)
-	for _, a := range all {
-		if a.ID == pending[0].ID {
-			got = a
-		}
-	}
+	got := all[slices.IndexFunc(all, func(a domain.ApprovalRequest) bool { return a.ID == pending[0].ID })]
 	if got.State != domain.ApprovalAllowed || domain.Deref(got.DecidedBy) != "Telegram" {
 		t.Fatalf("approval %+v", got)
 	}
@@ -553,15 +602,9 @@ func TestTelegramApprovalButtons(t *testing.T) {
 		h.do("GET", "/api/approvals?state=pending", nil, 200, &pending)
 		return len(pending) == 1
 	})
-	time.Sleep(200 * time.Millisecond)
-	cards := 0
-	for _, s := range h.tg.sentTo(chat) {
-		if len(s.Keyboard) > 0 {
-			cards++
-		}
-	}
-	if cards != 1 {
-		t.Fatalf("app approval sent to Telegram without the switch (%d cards)", cards)
+	h.note(bot, "The note behind") // Acorn has looked at the approval before it
+	if n := len(h.tg.cards(chat)); n != 1 {
+		t.Fatalf("app approval sent to Telegram without the switch (%d cards)", n)
 	}
 	h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": "deny"}, 200, nil)
 
@@ -600,25 +643,116 @@ func TestTelegramNotifications(t *testing.T) {
 	other := h.createBot("Other", nil)
 	h.linkedTelegram(bot, nil)
 	ctx := context.Background()
-	if _, err := h.app.Notify.Notify(ctx, bot.ID, "Build done", "All **green**.", nil); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := h.app.Notify.Notify(ctx, other.ID, "Other bot", "not for this chat", nil); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "notification", func() bool {
-		for _, s := range h.tg.sentTo(chat) {
-			if strings.Contains(s.Text, "<b>Build done</b>") && strings.Contains(s.Text, "<b>green</b>") {
-				return true
-			}
-		}
-		return false
+	if _, err := h.app.Notify.Notify(ctx, bot.ID, "Build done", "All **green**.", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "notification", func() bool { return h.tg.got(chat, "<b>Build done</b>\n\nAll <b>green</b>.") == 1 })
+	if h.tg.got(chat, "Other bot") != 0 {
+		t.Fatal("notification of another bot sent")
+	}
+}
+
+// Telegram asks for a break: the message comes later, once.
+func TestTelegramWaitsWhenAsked(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	h.linkedTelegram(bot, nil)
+	h.tg.mu.Lock()
+	h.tg.busy = 1
+	h.tg.mu.Unlock()
+	h.note(bot, "Build done")
+}
+
+// A server that stops sends first what it has begun to send.
+func TestTelegramSendsBeforeTheStop(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	h.linkedTelegram(bot, nil)
+	h.tg.mu.Lock()
+	h.tg.busy = 1
+	h.tg.mu.Unlock()
+	if _, err := h.app.Notify.Notify(context.Background(), bot.ID, "Build done", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first try", func() bool { h.tg.mu.Lock(); defer h.tg.mu.Unlock(); return h.tg.busy == 0 })
+	h.app.Channels.Close()
+	if n := h.tg.got(chat, "Build done"); n != 1 {
+		t.Fatalf("sent %d times before the stop", n)
+	}
+}
+
+// The disk is full, so Acorn cannot note how far it has read. The bot still
+// gets a message once.
+func TestTelegramMessageComesOnceWhenNothingCanBeSaved(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	c := h.linkedTelegram(bot, nil)
+	if _, err := h.app.Store.DB().Exec(`CREATE TRIGGER full BEFORE UPDATE ON settings WHEN NEW.key LIKE 'channel:%' BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	h.tg.message(chat, "only once", nil)
+	waitFor(t, "the fault on the channel", func() bool { return h.channel(c.ID).Status.State == channels.StateError })
+	if _, err := h.app.Store.DB().Exec(`DROP TRIGGER full`); err != nil {
+		t.Fatal(err)
+	}
+	h.tg.message(chat, "the next one", nil)
+	waitFor(t, "the next message", func() bool {
+		return slices.ContainsFunc(userMessages(h.items(bot.ThreadID)), func(it domain.Item) bool { return domain.Deref(it.Text) == "the next one" })
 	})
-	time.Sleep(200 * time.Millisecond)
-	for _, s := range h.tg.sentTo(chat) {
-		if strings.Contains(s.Text, "Other bot") {
-			t.Fatal("notification of another bot sent")
+	if n := len(userMessages(h.items(bot.ThreadID))); n != 2 {
+		t.Fatalf("%d messages, want 2", n)
+	}
+}
+
+// A change of the settings keeps what came in while Acorn checked it.
+func TestPatchKeepsAChatThatWasJustLinked(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	var c channels.Channel
+	h.do("POST", "/api/channels", map[string]any{"kind": "telegram", "botId": bot.ID, "telegram": map[string]any{"token": h.tg.token}}, 201, &c)
+	waitFor(t, "the channel runs", func() bool { return h.channel(c.ID).Status.State == channels.StateNeedsLink })
+	h.tg.mu.Lock()
+	h.tg.onGetMe = func() {
+		h.tg.message(chat, "/start "+*c.Telegram.LinkCode, nil)
+		waitFor(t, "link", func() bool { return h.tg.got(chat, "Linked to Acorn") == 1 })
+	}
+	h.tg.mu.Unlock()
+	var got channels.Channel
+	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"telegram": map[string]any{"token": h.tg.token, "mirrorAll": true}}, 200, &got)
+	if len(got.Telegram.Chats) != 1 || !got.Telegram.MirrorAll {
+		t.Fatalf("%+v", got.Telegram)
+	}
+	h.tg.mu.Lock()
+	h.tg.onGetMe = nil
+	h.tg.mu.Unlock()
+}
+
+// A change of the settings does not wait for ever for a message that takes
+// long. The new runner does, else it would take the same message again.
+func TestPatchDuringALongMessageTakesItOnce(t *testing.T) {
+	h := newHarness(t)
+	bot := h.createBot("Pal", nil)
+	c := h.linkedTelegram(bot, nil)
+	begun, release := make(chan struct{}, 9), make(chan struct{})
+	h.tg.mu.Lock()
+	h.tg.onSend = func(s tgSent) {
+		if strings.Contains(s.Text, "No background tasks") {
+			begun <- struct{}{}
+			<-release
 		}
+	}
+	h.tg.mu.Unlock()
+	h.tg.message(chat, "/tasks", nil)
+	<-begun
+	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"name": "Phone"}, 200, nil)
+	close(release)
+	h.tg.message(chat, "/start", nil)
+	waitFor(t, "the message behind", func() bool { return h.tg.got(chat, "This chat is linked") == 1 })
+	if n := h.tg.got(chat, "No background tasks"); n != 1 {
+		t.Fatalf("taken %d times", n)
 	}
 }
 
@@ -632,7 +766,7 @@ func TestTelegramBackgroundTasks(t *testing.T) {
 	gate := make(chan struct{})
 	h.fake.Script = func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		text, cfg := fakeruntime.PromptText(req), r.Config()
-		if cfg.Env["ACORN_TASK_ID"] != "" {
+		if fakeruntime.SessionOf(cfg).TaskID() != "" {
 			if strings.Contains(text, "HOLD") {
 				select {
 				case <-gate:
@@ -719,7 +853,7 @@ func TestTelegramBackgroundTasks(t *testing.T) {
 	h.tg.message(chat, "/stop", nil)
 	waitFor(t, "stopped", func() bool { return got("Stopped 1 background task.") == 1 })
 	waitFor(t, "ended", func() bool {
-		ts, err := h.app.Engine.Tasks(context.Background(), store.TaskFilter{OwnerID: bot.ID, States: []string{domain.TaskQueued, domain.TaskRunning}})
+		ts, err := h.app.Engine.Tasks(context.Background(), store.TaskFilter{OwnerID: bot.ID, States: []domain.TaskState{domain.TaskQueued, domain.TaskRunning}})
 		return err == nil && len(ts) == 0
 	})
 	h.tg.message(chat, "/stop", nil)
@@ -743,7 +877,7 @@ func TestTelegramForwardIsNotTheUsersWord(t *testing.T) {
 	if !d.Prepared || d.Others == "" || !strings.HasPrefix(domain.Deref(it.Text), "The user forwards") {
 		t.Fatalf("%+v %q", d, domain.Deref(it.Text))
 	}
-	waitFor(t, "mark", func() bool { return h.app.Approvals.Marked(context.Background(), bot.ID) })
+	waitFor(t, "mark", func() bool { return h.app.Approvals.Marked(context.Background(), domain.ChatSession(bot.ID)) })
 	if info := h.app.Engine.TurnInfo(context.Background(), bot.ID, "", ""); len(info.UserSaid) != 0 || len(info.Pressed) != 1 {
 		t.Fatalf("%+v", info)
 	}
@@ -755,9 +889,8 @@ func TestTelegramRestsWhileChannelsAreOff(t *testing.T) {
 	c := h.linkedTelegram(bot, nil)
 	h.do("PATCH", "/api/features", map[string]bool{"channels": false}, 200, nil)
 	waitFor(t, "off", func() bool { return h.channel(c.ID).Status.State == channels.StateOff })
-	time.Sleep(100 * time.Millisecond) // the last poll ends
+	waitFor(t, "the last poll ends", func() bool { h.tg.mu.Lock(); defer h.tg.mu.Unlock(); return h.tg.polls == 0 })
 	h.tg.message(chat, "Anybody there?", nil)
-	time.Sleep(300 * time.Millisecond)
 	if n := len(userMessages(h.items(bot.ThreadID))); n != 0 {
 		t.Fatalf("%d messages came in", n)
 	}

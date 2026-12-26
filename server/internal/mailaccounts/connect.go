@@ -14,17 +14,34 @@ import (
 	"acorn/internal/store"
 )
 
-// UserError is something the user can put right. Code tells the app which
-// part of the form it is about.
+// ErrorCode tells the app which part of the form an error is about.
+type ErrorCode string
+
+// The codes of a UserError.
+const (
+	CodeAddress     ErrorCode = "address"
+	CodePassword    ErrorCode = "password"
+	CodeServers     ErrorCode = "servers"
+	CodeSending     ErrorCode = "sending"
+	CodeMicrosoft   ErrorCode = "microsoft"
+	CodeUnsupported ErrorCode = "unsupported"
+	CodeInvalid     ErrorCode = "invalid_input"
+	// CodeAdminApproval: the organization lets only an administrator approve
+	// programs that read mail. That is the rule at Microsoft unless the
+	// organization chose another one.
+	CodeAdminApproval ErrorCode = "admin_approval"
+)
+
+// UserError is something the user can put right.
 type UserError struct {
-	Code string // "address", "password", "servers", "sending", "microsoft", "unsupported", "invalid"
+	Code ErrorCode
 	Msg  string
 	Hint string
 }
 
 func (e *UserError) Error() string { return e.Msg }
 
-func bad(code, hint, format string, a ...any) error {
+func bad(code ErrorCode, hint, format string, a ...any) error {
 	return &UserError{Code: code, Msg: fmt.Sprintf(format, a...), Hint: hint}
 }
 
@@ -54,7 +71,7 @@ type Lookup struct {
 func checkAddress(addr string) (string, error) {
 	addr = strings.TrimSpace(addr)
 	if _, err := mailbox.EnvelopeAddress(addr); err != nil {
-		return "", bad("address", "", "Enter the whole mail address, like anna@example.com.")
+		return "", bad(CodeAddress, "", "Enter the whole mail address, like anna@example.com.")
 	}
 	return addr, nil
 }
@@ -76,16 +93,22 @@ func (s *Service) Lookup(ctx context.Context, address string) (Lookup, error) {
 		}
 		l.AdminURL = s.ms.adminURL(ctx, address)
 	}
+	old, _, err := s.known(ctx, address)
+	l.Existing = old.ID
+	return l, err
+}
+
+// known finds the account of an address.
+func (s *Service) known(ctx context.Context, address string) (domain.MailAccount, bool, error) {
 	all, err := s.Store.MailAccounts(ctx)
 	if err != nil {
-		return l, err
+		return domain.MailAccount{}, false, err
 	}
-	for _, a := range all {
-		if strings.EqualFold(a.Address, address) {
-			l.Existing = a.ID
-		}
+	i := slices.IndexFunc(all, func(a domain.MailAccount) bool { return strings.EqualFold(a.Address, address) })
+	if i < 0 {
+		return domain.MailAccount{}, false, nil
 	}
-	return l, nil
+	return all[i], true, nil
 }
 
 // Input adds an account or changes one. Fields that are nil stay as they are.
@@ -105,16 +128,16 @@ type Input struct {
 func checkServer(m domain.MailServer, what string) (domain.MailServer, error) {
 	m.Host = strings.ToLower(strings.TrimSpace(m.Host))
 	if m.Host == "" || strings.ContainsAny(m.Host, " /@") {
-		return m, bad("servers", "", "Enter the server for %s, like mail.example.com.", what)
+		return m, bad(CodeServers, "", "Enter the server for %s, like mail.example.com.", what)
 	}
 	if m.Port < 1 || m.Port > 65535 {
-		return m, bad("servers", "", "The port of the server for %s is not valid.", what)
+		return m, bad(CodeServers, "", "The port of the server for %s is not valid.", what)
 	}
 	switch m.Security {
 	case domain.MailTLS, domain.MailStartTLS:
 	case domain.MailPlain:
 		if ip := net.ParseIP(m.Host); m.Host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return m, bad("servers", "", "Acorn only sends a password over an encrypted connection.")
+			return m, bad(CodeServers, "", "Acorn only sends a password over an encrypted connection.")
 		}
 	case "":
 		m.Security = domain.MailTLS
@@ -122,7 +145,7 @@ func checkServer(m domain.MailServer, what string) (domain.MailServer, error) {
 			m.Security = domain.MailStartTLS
 		}
 	default:
-		return m, bad("servers", "", "The security of the server for %s must be \"tls\" or \"starttls\".", what)
+		return m, bad(CodeServers, "", "The security of the server for %s must be \"tls\" or \"starttls\".", what)
 	}
 	return m, nil
 }
@@ -134,7 +157,7 @@ func (s *Service) checkBots(ctx context.Context, ids []string) ([]string, error)
 			continue
 		}
 		if b, err := s.Store.Bot(ctx, id); err != nil || b.ID != id {
-			return nil, bad("invalid", "", "One of the bots is not there any more.")
+			return nil, bad(CodeInvalid, "", "One of the bots is not there any more.")
 		}
 		out = append(out, id)
 	}
@@ -158,30 +181,42 @@ func (s *Service) Add(ctx context.Context, in Input) (domain.MailAccount, error)
 	}
 	pw := strings.TrimSpace(domain.Deref(in.Password))
 	if pw == "" {
-		return a, bad("password", "", "Enter the password.")
+		return a, bad(CodePassword, "", "Enter the password.")
 	}
 	f := s.find(ctx, address, in)
 	if f.Provider.Unsupported != "" && in.IMAP == nil {
-		return a, bad("unsupported", "", "%s", f.Provider.Unsupported)
+		return a, bad(CodeUnsupported, "", "%s", f.Provider.Unsupported)
 	}
 	if f.Provider.Auth == domain.MailAuthMicrosoft {
-		return a, bad("microsoft", "Choose Sign in with Microsoft.", "Microsoft takes no password from other programs. Sign in in the browser instead.")
+		return a, bad(CodeMicrosoft, "Choose Sign in with Microsoft.", "Microsoft takes no password from other programs. Sign in in the browser instead.")
 	}
-	a = domain.MailAccount{ID: domain.NewID(), Address: address, Auth: domain.MailAuthPassword, IMAP: f.IMAP, SMTP: f.SMTP, User: f.User,
-		Sending: domain.MailSendingOn, BotIDs: []string{}, CreatedAt: s.Now()}
+	if a, err = s.accountFor(ctx, address); err != nil {
+		return a, err
+	}
+	a.Auth, a.User, a.Sending = domain.MailAuthPassword, f.User, domain.MailSendingOn
 	if u := trim(in.User); u != "" && !strings.EqualFold(u, address) {
 		a.User = u
 	}
-	all, err := s.Store.MailAccounts(ctx)
+	set, err := s.settings(ctx, in)
 	if err != nil {
 		return a, err
 	}
-	for _, old := range all {
-		if strings.EqualFold(old.Address, address) {
-			a.ID, a.CreatedAt, a.BotIDs, a.Name, a.FromName = old.ID, old.CreatedAt, old.BotIDs, old.Name, old.FromName
-		}
+	set(&a)
+	if pw, err = s.try(ctx, &a, pw, f); err != nil {
+		return a, err
 	}
-	return s.save(ctx, a, in, pw, f)
+	a.Hint = store.ValueHint(pw)
+	return s.keep(ctx, a, []byte(pw), set)
+}
+
+// accountFor returns the account of an address, or a new one that is not
+// stored yet.
+func (s *Service) accountFor(ctx context.Context, address string) (domain.MailAccount, error) {
+	a, ok, err := s.known(ctx, address)
+	if err == nil && !ok {
+		a = domain.MailAccount{ID: domain.NewID(), Address: address, BotIDs: []string{}, CreatedAt: s.Now()}
+	}
+	return a, err
 }
 
 // find skips the search when both servers are given.
@@ -209,26 +244,41 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (domain.MailA
 		return a, err
 	}
 	if in.Address != nil && !strings.EqualFold(trim(in.Address), a.Address) {
-		return a, bad("address", "", "The address of an account cannot be changed. Add the new address instead.")
+		return a, bad(CodeAddress, "", "The address of an account cannot be changed. Add the new address instead.")
+	}
+	set, err := s.settings(ctx, in)
+	if err != nil {
+		return a, err
+	}
+	servers := in.IMAP != nil || in.SMTP != nil || in.User != nil
+	if a.Auth == domain.MailAuthMicrosoft {
+		if servers || in.Password != nil {
+			return a, bad(CodeMicrosoft, "", "This account signs in at Microsoft. Choose Sign in again.")
+		}
+		if domain.Deref(in.Sending) == domain.MailSendingOn {
+			_, out, err := s.credentials(ctx, a)
+			if err == nil {
+				err = mailbox.CheckSMTP(ctx, out)
+			}
+			if err != nil {
+				return a, bad(CodeSending, "", "%s", noSending(a.Address, err))
+			}
+		}
+		return s.change(ctx, id, nil, set)
+	}
+	pw := strings.TrimSpace(domain.Deref(in.Password))
+	entered := pw != ""
+	if !entered && !servers && in.Sending == nil {
+		return s.change(ctx, id, nil, set)
+	}
+	if !entered {
+		b, err := s.Store.MailSecret(ctx, id)
+		if err != nil {
+			return a, bad(CodePassword, "", "Enter the password again; the stored one cannot be read.")
+		}
+		pw = string(b)
 	}
 	p, _ := mailbox.ByHost(a.IMAP.Host)
-	pw := ""
-	if a.Auth == domain.MailAuthPassword {
-		if pw = strings.TrimSpace(domain.Deref(in.Password)); pw == "" && (in.IMAP != nil || in.SMTP != nil || in.User != nil || in.Sending != nil) {
-			b, err := s.Store.MailSecret(ctx, id)
-			if err != nil {
-				return a, bad("password", "", "Enter the password again; the stored one cannot be read.")
-			}
-			pw = string(b)
-		}
-	} else if in.Password != nil || in.IMAP != nil || in.SMTP != nil || in.User != nil {
-		return a, bad("microsoft", "", "This account signs in at Microsoft. Choose Sign in again.")
-	}
-	if in.User != nil {
-		if a.User = trim(in.User); strings.EqualFold(a.User, a.Address) {
-			a.User = ""
-		}
-	}
 	f := mailbox.Setup{Provider: p, IMAP: a.IMAP, SMTP: a.SMTP, From: "user"}
 	if in.IMAP != nil {
 		f.IMAP = *in.IMAP
@@ -236,63 +286,119 @@ func (s *Service) Update(ctx context.Context, id string, in Input) (domain.MailA
 	if in.SMTP != nil {
 		f.SMTP = *in.SMTP
 	}
-	return s.save(ctx, a, in, pw, f)
-}
-
-// save takes over the plain settings, tries the sign-ins when there is a
-// password to try, and stores the account.
-func (s *Service) save(ctx context.Context, a domain.MailAccount, in Input, pw string, f mailbox.Setup) (domain.MailAccount, error) {
-	if in.Name != nil {
-		a.Name = domain.Truncate(trim(in.Name), 60)
-	}
-	if in.FromName != nil {
-		a.FromName = domain.Truncate(strings.Join(strings.Fields(trim(in.FromName)), " "), 80)
-	}
-	if in.BotIDs != nil {
-		ids, err := s.checkBots(ctx, *in.BotIDs)
-		if err != nil {
-			return a, err
+	if in.User != nil {
+		if a.User = trim(in.User); strings.EqualFold(a.User, a.Address) {
+			a.User = ""
 		}
-		a.BotIDs = ids
 	}
-	if in.Sending != nil {
-		switch *in.Sending {
-		case domain.MailSendingOn, domain.MailSendingOff:
-			a.Sending = *in.Sending
-		default:
-			return a, bad("invalid", "", "sending must be \"on\" or \"off\".")
-		}
+	was := a.Sending
+	set(&a)
+	if pw, err = s.try(ctx, &a, pw, f); err != nil {
+		return a, err
 	}
 	var secret []byte
-	if pw != "" {
-		var err error
-		if pw, err = s.try(ctx, &a, pw, f); err != nil {
-			return a, err
-		}
+	if entered {
 		secret, a.Hint = []byte(pw), store.ValueHint(pw)
 	}
-	if in.Sending != nil && a.Sending == domain.MailSendingOn && a.Auth == domain.MailAuthMicrosoft {
-		_, out, err := s.credentials(ctx, a)
-		if err == nil {
-			err = transportOf(a).CheckSending(ctx, out)
+	a, err = s.change(ctx, id, secret, func(cur *domain.MailAccount) {
+		if !entered && cur.Auth != domain.MailAuthPassword {
+			set(cur) // it signs in at Microsoft by now: a password is of no use
+			return
 		}
-		if err != nil {
-			return a, bad("sending", "", "%s", noSending(a.Address, err))
+		sending, hint := cur.Sending, cur.Hint
+		signedIn(cur, a)
+		if sending != was {
+			cur.Sending = sending // switched in the meantime
+		}
+		if !entered {
+			cur.Hint = hint // the stored password stays; it can be a newer one
+		}
+		set(cur)
+	})
+	if err == nil && !entered {
+		s.restart(id) // the servers can be others
+	}
+	return a, err
+}
+
+// settings checks the plain settings of an input and returns what sets them.
+func (s *Service) settings(ctx context.Context, in Input) (func(a *domain.MailAccount), error) {
+	var bots []string
+	if in.BotIDs != nil {
+		var err error
+		if bots, err = s.checkBots(ctx, *in.BotIDs); err != nil {
+			return nil, err
 		}
 	}
+	if in.Sending != nil && *in.Sending != domain.MailSendingOn && *in.Sending != domain.MailSendingOff {
+		return nil, bad(CodeInvalid, "", "sending must be \"on\" or \"off\".")
+	}
+	return func(a *domain.MailAccount) {
+		if in.Name != nil {
+			a.Name = domain.Truncate(trim(in.Name), 60)
+		}
+		if in.FromName != nil {
+			a.FromName = domain.Truncate(strings.Join(strings.Fields(trim(in.FromName)), " "), 80)
+		}
+		if in.BotIDs != nil {
+			a.BotIDs = bots
+		}
+		if in.Sending != nil {
+			a.Sending = *in.Sending
+		}
+	}, nil
+}
+
+// signedIn takes over what a sign-in that worked has found out.
+func signedIn(cur *domain.MailAccount, a domain.MailAccount) {
+	cur.Auth, cur.User, cur.Hint, cur.IMAP, cur.SMTP, cur.Sending = a.Auth, a.User, a.Hint, a.IMAP, a.SMTP, a.Sending
+}
+
+// keep stores an account after a sign-in, new or known. secret is its
+// password or token.
+func (s *Service) keep(ctx context.Context, a domain.MailAccount, secret []byte, set func(*domain.MailAccount)) (domain.MailAccount, error) {
+	known, err := s.change(ctx, a.ID, secret, func(cur *domain.MailAccount) { signedIn(cur, a); set(cur) })
+	if !errors.Is(err, store.ErrNotFound) {
+		return known, err
+	}
+	set(&a)
 	a.UpdatedAt = s.Now()
 	if err := s.Store.SaveMailAccount(ctx, a, secret); err != nil {
 		return a, err
 	}
+	s.changed(ctx, a.ID, true)
+	return a, nil
+}
+
+// change sets something in a stored account, and its password or token when
+// secret is not nil. A sign-in before it takes a while, so set must only touch
+// what the call is about.
+func (s *Service) change(ctx context.Context, id string, secret []byte, set func(*domain.MailAccount)) (domain.MailAccount, error) {
+	unlock := func() {}
 	if secret != nil {
-		no := false
-		s.told(ctx, a.ID, &no)
-		s.restart(a.ID)
-	} else if w := s.worker(a.ID); w != nil {
+		unlock = s.ms.lock(id)
+	}
+	a, err := s.Store.UpdateMailAccount(ctx, id, secret, func(a *domain.MailAccount) error {
+		set(a)
+		a.UpdatedAt = s.Now()
+		return nil
+	})
+	unlock() // before the worker restarts: it may wait for the lock
+	if err == nil {
+		s.changed(ctx, id, secret != nil)
+	}
+	return a, err
+}
+
+// changed tells the worker and the apps about new settings.
+func (s *Service) changed(ctx context.Context, id string, newSignIn bool) {
+	if newSignIn {
+		s.clearTold(ctx, id)
+		s.restart(id)
+	} else if w := s.worker(id); w != nil {
 		w.look()
 	}
 	s.publish(ctx)
-	return a, nil
 }
 
 // try signs in to both servers.
@@ -309,9 +415,10 @@ func (s *Service) try(ctx context.Context, a *domain.MailAccount, pw string, f m
 		}
 	}
 	for _, user := range p.Logins(a.Address, a.User) {
-		in := mailbox.Account{Address: a.Address, User: user, Password: pw, Host: a.IMAP.Host, Port: a.IMAP.Port, Security: a.IMAP.Security}
-		var c box
-		if c, err = transportOf(*a).Open(ctx, in); err == nil {
+		in := at(*a, a.IMAP)
+		in.User, in.Password = user, pw
+		var c *mailbox.Conn
+		if c, err = mailbox.Dial(ctx, in); err == nil {
 			c.Close()
 			if a.User = user; user == a.Address {
 				a.User = ""
@@ -334,13 +441,14 @@ func (s *Service) try(ctx context.Context, a *domain.MailAccount, pw string, f m
 	if a.SMTP, err = checkServer(f.SMTP, "sending"); err != nil {
 		return pw, err
 	}
-	out := mailbox.Account{Address: a.Address, User: a.User, Password: pw, Host: a.SMTP.Host, Port: a.SMTP.Port, Security: a.SMTP.Security}
-	if err := checkSending(ctx, *a, out); err != nil {
+	out := at(*a, a.SMTP)
+	out.Password = pw
+	if err := checkSending(ctx, out); err != nil {
 		const hint = "Check the server for sending, or add the mailbox for reading only."
 		if errors.Is(err, mailbox.ErrSignIn) {
-			return pw, bad("sending", hint, "Reading works, but the server for sending (%s) does not accept the sign-in.", a.SMTP.Host)
+			return pw, bad(CodeSending, hint, "Reading works, but the server for sending (%s) does not accept the sign-in.", a.SMTP.Host)
 		}
-		return pw, bad("sending", hint, "Reading works, but sending does not: %s", plainError(err))
+		return pw, bad(CodeSending, hint, "Reading works, but sending does not: %s", plainError(err))
 	}
 	a.Sending = domain.MailSendingOn
 	return pw, nil
@@ -358,9 +466,9 @@ func senders(a mailbox.Account) []mailbox.Account {
 	return out
 }
 
-func checkSending(ctx context.Context, acc domain.MailAccount, a mailbox.Account) (err error) {
+func checkSending(ctx context.Context, a mailbox.Account) (err error) {
 	for _, x := range senders(a) {
-		if err = transportOf(acc).CheckSending(ctx, x); !errors.Is(err, mailbox.ErrSignIn) {
+		if err = mailbox.CheckSMTP(ctx, x); !errors.Is(err, mailbox.ErrSignIn) {
 			return err
 		}
 	}
@@ -370,85 +478,63 @@ func checkSending(ctx context.Context, acc domain.MailAccount, a mailbox.Account
 func signInError(err error, p mailbox.Provider, srv domain.MailServer, from string) error {
 	switch {
 	case errors.Is(err, mailbox.ErrSignIn) && p.PasswordURL != "":
-		return bad("password", "Make an app password and paste it here.", "%s does not accept this password. It needs an app password, not the one you sign in with.", p.Name)
+		return bad(CodePassword, "Make an app password and paste it here.", "%s does not accept this password. It needs an app password, not the one you sign in with.", p.Name)
 	case errors.Is(err, mailbox.ErrSignIn) && p.Note != "":
-		return bad("password", p.Note, "%s does not accept this sign-in.", p.Name)
+		return bad(CodePassword, p.Note, "%s does not accept this sign-in.", p.Name)
 	case errors.Is(err, mailbox.ErrSignIn):
-		return bad("password", "Some providers want another user name; you can enter it under Server.", "The mail server does not accept this name or password.")
+		return bad(CodePassword, "Some providers want another user name; you can enter it under Server.", "The mail server does not accept this name or password.")
 	case errors.Is(err, mailbox.ErrBusy):
-		return bad("servers", "Wait a moment and try again.", "%s", plainError(err))
+		return bad(CodeServers, "Wait a moment and try again.", "%s", plainError(err))
 	case from == "":
-		return bad("servers", "Your provider calls it the IMAP server.", "Acorn could not find the mail server of this address. Enter it under Server.")
+		return bad(CodeServers, "Your provider calls it the IMAP server.", "Acorn could not find the mail server of this address. Enter it under Server.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return bad("servers", "Check the server, or try again.", "The mail server %s does not answer.", srv.Host)
+		return bad(CodeServers, "Check the server, or try again.", "The mail server %s does not answer.", srv.Host)
 	}
-	return bad("servers", "Check the server and the port.", "%s", plainError(err))
+	return bad(CodeServers, "Check the server and the port.", "%s", plainError(err))
 }
+
+var errUnchanged = errors.New("nothing to change")
 
 // setSending changes how an account sends, if it is still as it was.
 func (s *Service) setSending(ctx context.Context, id, from, to string) {
-	a, err := s.Store.MailAccount(ctx, id)
-	if err != nil || a.Sending != from {
-		return
-	}
-	if a.Sending = to; s.Store.SaveMailAccount(ctx, a, nil) == nil {
+	_, err := s.Store.UpdateMailAccount(ctx, id, nil, func(a *domain.MailAccount) error {
+		if a.Sending != from {
+			return errUnchanged
+		}
+		a.Sending = to
+		return nil
+	})
+	if err == nil {
 		s.publish(ctx)
 	}
 }
 
-// setUpSending finds the server for sending of an account that a trigger
-// used before Acorn could send, and looks whether Microsoft allows sending
-// by now. Until it works, the account only reads.
-func (s *Service) setUpSending(ctx context.Context, id string) {
-	a, err := s.Store.MailAccount(ctx, id)
-	if err != nil || a.Sending != domain.MailSendingUnknown && a.Sending != domain.MailSendingBlocked {
-		return
-	}
-	was := a.Sending
+// setUpSending looks whether an account that could not send can do it by now:
+// an administrator can switch it on at Microsoft. Until it works, the account
+// only reads.
+func (s *Service) setUpSending(ctx context.Context, a domain.MailAccount) {
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	if a.SMTP.Host == "" {
-		if p, ok := mailbox.ByHost(a.IMAP.Host); ok {
-			a.SMTP = p.Outgoing()
-		} else if f := s.Finder.Find(ctx, a.Address); f.IMAP.Host == a.IMAP.Host {
-			a.SMTP = f.SMTP
-		}
-	}
-	if a.SMTP.Host == "" {
-		return
-	}
 	_, out, err := s.credentials(ctx, a)
 	if err != nil {
 		return
 	}
-	out.Host, out.Port, out.Security = a.SMTP.Host, a.SMTP.Port, a.SMTP.Security
-	if err := checkSending(ctx, a, out); err != nil {
-		if errors.Is(err, mailbox.ErrSwitchedOff) {
-			s.setSending(ctx, id, domain.MailSendingUnknown, domain.MailSendingBlocked)
-		}
-		return // the user sees it and can set it up
-	}
-	cur, err := s.Store.MailAccount(ctx, id)
-	if err != nil || cur.Sending != was || cur.SMTP.Host != "" && cur.SMTP != a.SMTP {
-		return
-	}
-	cur.SMTP, cur.Sending = a.SMTP, domain.MailSendingOn
-	if s.Store.SaveMailAccount(ctx, cur, nil) == nil {
-		s.publish(ctx)
+	switch err := checkSending(ctx, out); {
+	case err == nil:
+		s.setSending(ctx, a.ID, a.Sending, domain.MailSendingOn)
+	case errors.Is(err, mailbox.ErrSwitchedOff):
+		s.setSending(ctx, a.ID, domain.MailSendingUnknown, domain.MailSendingBlocked)
 	}
 }
 
-// Delete forgets an account, its password and its copy.
+// Delete forgets an account, its password and its copy. The account goes
+// first: a call that comes while its worker ends must not start a new one.
 func (s *Service) Delete(ctx context.Context, id string) error {
-	if _, err := s.Store.MailAccount(ctx, id); err != nil {
-		return err
-	}
-	s.stopWorker(id)
 	if err := s.Store.DeleteMailAccount(ctx, id); err != nil {
 		return err
 	}
-	no := false
-	s.told(ctx, id, &no)
+	s.stopWorker(id)
+	s.clearTold(ctx, id)
 	err := s.copy.forget(ctx, id)
 	s.publish(ctx)
 	return err
@@ -462,7 +548,7 @@ func (s *Service) Check(ctx context.Context, id string) (Status, error) {
 	s.restart(id)
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	_ = s.with(ctx, id, func(box) error { return nil })
+	_ = s.with(ctx, id, func(*mailbox.Conn) error { return nil })
 	if w := s.worker(id); w != nil {
 		return w.state(), nil
 	}
@@ -472,7 +558,7 @@ func (s *Service) Check(ctx context.Context, id string) (Status, error) {
 // SetKeepDays changes how far back the copy goes.
 func (s *Service) SetKeepDays(ctx context.Context, days int) error {
 	if !slices.Contains(KeepChoices, days) {
-		return bad("invalid", "", "Choose 30, 90, 180 or 365 days.")
+		return bad(CodeInvalid, "", "Choose 30, 90, 180 or 365 days.")
 	}
 	if err := s.Store.SetSetting(ctx, settingKeepDays, fmt.Sprint(days)); err != nil {
 		return err
@@ -501,11 +587,13 @@ type Overview struct {
 	KeepDays    int           `json:"keepDays"`
 	KeepChoices []int         `json:"keepChoices"`
 	Microsoft   MicrosoftView `json:"microsoft"`
+	// Channels tells the apps that an email channel can use these accounts.
+	Channels bool `json:"channels"`
 }
 
 // Overview lists the accounts.
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
-	ov := Overview{Accounts: []AccountView{}, KeepDays: s.KeepDays(ctx), KeepChoices: KeepChoices, Microsoft: s.ms.view(ctx)}
+	ov := Overview{Accounts: []AccountView{}, KeepDays: s.KeepDays(ctx), KeepChoices: KeepChoices, Microsoft: s.ms.view(ctx), Channels: true}
 	all, err := s.Store.MailAccounts(ctx)
 	if err != nil {
 		return ov, err
@@ -524,16 +612,13 @@ func (s *Service) view(ctx context.Context, a domain.MailAccount, bots []domain.
 	a.BotIDs = slices.DeleteFunc(slices.Clone(a.BotIDs), func(id string) bool { // bots in the trash
 		return !slices.ContainsFunc(bots, func(b domain.Bot) bool { return b.ID == id })
 	})
-	v := AccountView{MailAccount: a, Status: Status{State: StateConnecting}}
+	v := AccountView{MailAccount: a, Status: s.status(a.ID)}
 	if a.Auth == domain.MailAuthMicrosoft {
 		if v.Provider = "Microsoft 365"; personal(a.Address) {
 			v.Provider = "Outlook.com"
 		}
 	} else if p, ok := mailbox.ByHost(a.IMAP.Host); ok {
 		v.Provider = p.Name
-	}
-	if w := s.worker(a.ID); w != nil {
-		v.Status = w.state()
 	}
 	if copied(a) {
 		v.Mails = s.copy.state(ctx, a.ID).Mails

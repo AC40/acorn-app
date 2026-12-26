@@ -17,15 +17,20 @@ public enum AudioDirection: String, Sendable, CaseIterable {
     case input, output
 }
 
-/// What the system offers right now (Core Audio, the audio session, or a
-/// stand-in for tests).
+/// The sound of this device, or a stand-in for tests. Everything that differs
+/// between the two is here, so nothing else has to ask which one it is.
 @MainActor
-public protocol AudioHardware: AnyObject {
+protocol AudioHardware: AnyObject {
     func devices(_ direction: AudioDirection) -> [AudioDevice]
     /// What "Automatic" uses now.
     func current(_ direction: AudioDirection) -> AudioDevice?
     /// Called after a device came or went.
     var onChange: (() -> Void)? { get set }
+    /// Asks for the microphone when nobody has asked before. Throws a `SpeechProblem`.
+    func askForMicrophone() async throws
+    func makeInput(for devices: AudioDevices) -> any DictationInput
+    func makeRecognizer(for locale: Locale, terms: [String]) -> any Recognizer
+    func makePlayer(for url: URL) throws -> any SoundPlayer
 }
 
 /// The microphone and the speaker Acorn uses on this device, for calls,
@@ -39,63 +44,87 @@ public final class AudioDevices {
     public static let shared = AudioDevices()
 
     /// What a choice means with the devices that are there.
-    public struct Resolution: Equatable, Sendable {
+    public enum Resolution: Equatable, Sendable {
+        /// Nothing was chosen: the system decides.
+        case automatic
+        case device(AudioDevice)
+        /// The chosen device is not there; the system decides meanwhile.
+        case missing
+
         /// The device to use (nil: let the system choose).
-        public var device: AudioDevice?
-        /// The chosen device is not there.
-        public var isMissing: Bool
+        public var device: AudioDevice? { if case .device(let d) = self { d } else { nil } }
     }
 
     public nonisolated static func resolve(choice: AudioDevice?, available: [AudioDevice]) -> Resolution {
-        guard let choice else { return Resolution(device: nil, isMissing: false) }
-        if let same = available.first(where: { $0.id == choice.id }) { return Resolution(device: same, isMissing: false) }
+        guard let choice else { return .automatic }
+        if let same = available.first(where: { $0.id == choice.id }) { return .device(same) }
         // Some USB devices get a new id in another port. The name decides
         // then, but only when it is the only one of that name.
         let named = available.filter { $0.name == choice.name }
-        if named.count == 1 { return Resolution(device: named[0], isMissing: false) }
-        return Resolution(device: nil, isMissing: true)
+        return named.count == 1 ? .device(named[0]) : .missing
     }
 
-    public private(set) var inputs: [AudioDevice] = []
-    public private(set) var outputs: [AudioDevice] = []
-    /// What "Automatic" is right now.
-    public private(set) var systemInput: AudioDevice?
-    public private(set) var systemOutput: AudioDevice?
-    public private(set) var inputChoice: AudioDevice?
-    public private(set) var outputChoice: AudioDevice?
+    /// All there is to know about one direction.
+    private struct Side {
+        var available: [AudioDevice] = []
+        /// What "Automatic" is right now.
+        var system: AudioDevice?
+        var choice: AudioDevice?
+        var resolution: Resolution { AudioDevices.resolve(choice: choice, available: available) }
+    }
+
+    private var input = Side()
+    private var output = Side()
     /// A device that is in use went away or came back; for a few seconds.
     public private(set) var notice: String?
 
-    @ObservationIgnored private let hardware: any AudioHardware
+    @ObservationIgnored let hardware: any AudioHardware
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var listeners: [UUID: @MainActor () -> Void] = [:]
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
 
-    public init(hardware: (any AudioHardware)? = nil, defaults: UserDefaults = .standard) {
-        self.hardware = hardware ?? SpeechStandIn.current?.hardware ?? SystemAudioHardware()
-        self.defaults = defaults
-        inputChoice = Self.load(.input, defaults)
-        outputChoice = Self.load(.output, defaults)
-        read()
-        self.hardware.onChange = { [weak self] in self?.changed() }
+    /// Without `hardware`: the real devices, or the stand-in of this run.
+    public convenience init(hardware: StandInHardware? = nil, defaults: UserDefaults = .standard) {
+        let standIn = hardware ?? (SpeechStandIn.path == nil ? nil : StandInHardware())
+        self.init(on: standIn ?? SystemAudioHardware(), defaults: defaults)
     }
 
-    public func devices(_ direction: AudioDirection) -> [AudioDevice] { direction == .input ? inputs : outputs }
-    public func choice(_ direction: AudioDirection) -> AudioDevice? { direction == .input ? inputChoice : outputChoice }
-    public func system(_ direction: AudioDirection) -> AudioDevice? { direction == .input ? systemInput : systemOutput }
-    public func resolution(_ direction: AudioDirection) -> Resolution {
-        Self.resolve(choice: choice(direction), available: devices(direction))
+    private init(on hardware: any AudioHardware, defaults: UserDefaults) {
+        self.hardware = hardware
+        self.defaults = defaults
+        input.choice = Self.load(.input, defaults)
+        output.choice = Self.load(.output, defaults)
+        read()
+        hardware.onChange = { [weak self] in self?.changed() }
     }
+
+    private subscript(direction: AudioDirection) -> Side {
+        get { direction == .input ? input : output }
+        set { if direction == .input { input = newValue } else { output = newValue } }
+    }
+
+    /// Made-up devices of a check: whoever has devices of its own must leave
+    /// the real ones alone.
+    public var areMadeUp: Bool { hardware is StandInHardware }
+
+    /// Asks for the microphone when nobody has asked before. Throws a `SpeechProblem`.
+    public func askForMicrophone() async throws { try await hardware.askForMicrophone() }
+
+    public func devices(_ direction: AudioDirection) -> [AudioDevice] { self[direction].available }
+    public func choice(_ direction: AudioDirection) -> AudioDevice? { self[direction].choice }
+    /// What "Automatic" is right now.
+    public func system(_ direction: AudioDirection) -> AudioDevice? { self[direction].system }
+    public func resolution(_ direction: AudioDirection) -> Resolution { self[direction].resolution }
 
     /// The name of what is in use now.
     public func usedName(_ direction: AudioDirection) -> String {
-        (resolution(direction).device ?? system(direction))?.name ?? (direction == .input ? "No microphone" : "No speaker")
+        (resolution(direction).device ?? system(direction))?.name ?? (direction == .input ? String(localized: "No microphone") : String(localized: "No speaker"))
     }
 
     /// Chooses a device; nil is "Automatic".
     public func choose(_ device: AudioDevice?, _ direction: AudioDirection) {
         guard device != choice(direction) else { return }
-        if direction == .input { inputChoice = device } else { outputChoice = device }
+        self[direction].choice = device
         let key = Self.key(direction)
         if let device, let raw = try? JSONEncoder().encode(device) { defaults.set(raw, forKey: key) } else { defaults.removeObject(forKey: key) }
         show(nil)
@@ -117,26 +146,33 @@ public final class AudioDevices {
     public func refresh() { changed() }
 
     private func changed() {
-        let before = AudioDirection.allCases.map { (resolution($0), system($0)) }
+        let before = (input, output)
         read()
         var words: [String] = []
         var different = false
-        for (i, direction) in AudioDirection.allCases.enumerated() {
-            let (old, now) = (before[i].0, resolution(direction))
-            different = different || old != now || before[i].1 != system(direction)
-            guard let choice = choice(direction), old.isMissing != now.isMissing else { continue }
-            words.append(now.isMissing ? "\(choice.name) is gone. " + ((system(direction) ?? devices(direction).first) == nil ? (direction == .input ? "There is no other microphone." : "There is no other speaker.") : "Using \(usedName(direction)).") : "\(choice.name) is back.")
+        for (old, direction) in [(before.0, AudioDirection.input), (before.1, .output)] {
+            let now = self[direction]
+            different = different || old.resolution != now.resolution || old.system != now.system
+            if let choice = now.choice, (old.resolution == .missing) != (now.resolution == .missing) { words.append(news(of: choice, direction)) }
         }
         // A headset is a microphone and a speaker: one line says it.
         if let first = words.first { show(Set(words).count == 1 ? first : words.joined(separator: " ")) }
         if different { tell() }
     }
 
+    /// The chosen device went away or came back.
+    private func news(of choice: AudioDevice, _ direction: AudioDirection) -> String {
+        guard resolution(direction) == .missing else { return String(localized: "\(choice.name) is back.") }
+        let gone = String(localized: "\(choice.name) is gone.") + " "
+        if let other = system(direction) ?? devices(direction).first { return gone + String(localized: "Using \(other.name).") }
+        return gone + (direction == .input ? String(localized: "There is no other microphone.") : String(localized: "There is no other speaker."))
+    }
+
     private func read() {
-        inputs = hardware.devices(.input)
-        outputs = hardware.devices(.output)
-        systemInput = hardware.current(.input)
-        systemOutput = hardware.current(.output)
+        for direction in AudioDirection.allCases {
+            self[direction].available = hardware.devices(direction)
+            self[direction].system = hardware.current(direction)
+        }
     }
 
     private func tell() {

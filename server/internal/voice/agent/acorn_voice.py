@@ -3,10 +3,11 @@
 The Acorn server starts this process (internal/voice/supervisor.go) and
 dispatches it into a room when an app opens voice mode. The worker hears
 the user (ElevenLabs Scribe, live), decides when they finished (LiveKit's
-turn model plus voice detection, on this machine) and speaks (ElevenLabs).
+turn model plus voice detection, on this machine) and speaks (ElevenLabs;
+speech.py has the other providers).
 What it says comes from a fast model that knows the bot and hands real work
 to the bot's brain (talk.py). Without a key for such a model, every turn
-goes to the bot's brain and its reply is read aloud (AcornBrain).
+goes to the bot's brain and its reply is read aloud (brain.py).
 
 Environment (set by the server): LIVEKIT_URL, LIVEKIT_API_KEY,
 LIVEKIT_API_SECRET, ACORN_URL, ACORN_VOICE_SECRET, ACORN_VOICE_AGENT.
@@ -26,296 +27,32 @@ Talks to the apps through the room:
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
-import uuid
 from typing import Any
 
 import aiohttp
 from livekit import rtc
-from livekit.agents import (
-    NOT_GIVEN,
-    Agent,
-    AgentServer,
-    AgentSession,
-    APIConnectOptions,
-    APIStatusError,
-    JobContext,
-    JobProcess,
-    cli,
-    inference,
-    llm,
-    metrics,
-    room_io,
-    tokenize,
-)
+from livekit.agents import NOT_GIVEN, AgentServer, AgentSession, JobContext, JobProcess, cli, inference, llm, metrics, room_io, tokenize
 from livekit.plugins import elevenlabs, openai, silero
 
+import speech
 import words
-from asks import Asks
+from acorn import Acorn, Status
+from brain import VoiceAgent
 from called import Called, jev
-from listen import ASIDE, Listener
-from talk import GREETING, Talker
+from listen import HANDS_FREE, NAME_ONLY, PUSH_TO_TALK, Conversation, Listener
+from notes import ASIDE
+from talk import Talker
+from used import Used
+from who import VOICES, Who
 
 logger = logging.getLogger("acorn-voice")
 
 ACORN_URL = os.environ.get("ACORN_URL", "http://127.0.0.1:7777").rstrip("/")
 ACORN_SECRET = os.environ.get("ACORN_VOICE_SECRET", "")
 AGENT_NAME = os.environ.get("ACORN_VOICE_AGENT", "acorn-voice")
-
-# A bot turn can run for minutes (tools, approvals). Never retry: a retry
-# would send the user's words to the bot a second time.
-TURN_OPTIONS = APIConnectOptions(max_retry=0, timeout=30.0)
-
-
-class Acorn:
-    """The worker's calls to the Acorn server for one voice session."""
-
-    def __init__(self, http: aiohttp.ClientSession, session_id: str) -> None:
-        self.http = http
-        self.session_id = session_id
-        self.base = f"{ACORN_URL}/api/internal/voice/sessions/{session_id}"
-        self.headers = {"Authorization": f"Bearer {ACORN_SECRET}"}
-
-    async def config(self) -> dict[str, Any]:
-        async with self.http.get(self.base, headers=self.headers, timeout=aiohttp.ClientTimeout(total=15)) as r:
-            body = await r.json(content_type=None)
-            if r.status != 200:
-                err = (body or {}).get("error", {})
-                raise RuntimeError(err.get("message") or f"Acorn answered {r.status}")
-            return body
-
-    async def post(self, path: str, body: dict[str, Any]) -> Any:
-        async with self.http.post(self.base + path, headers=self.headers, json=body, timeout=aiohttp.ClientTimeout(total=10)) as r:
-            if r.status >= 300:
-                out = await r.json(content_type=None)
-                raise RuntimeError(((out or {}).get("error") or {}).get("message") or f"Acorn answered {r.status}")
-            return await r.json(content_type=None) if r.status == 200 else None
-
-    async def get(self, path: str) -> Any:
-        async with self.http.get(self.base + path, headers=self.headers, timeout=aiohttp.ClientTimeout(total=10)) as r:
-            r.raise_for_status()
-            return await r.json(content_type=None)
-
-    async def delete(self, path: str) -> None:
-        async with self.http.delete(self.base + path, headers=self.headers, timeout=aiohttp.ClientTimeout(total=10)):
-            pass
-
-    def turn(self, text: str):
-        """Sends what the user said; yields the reply events (dicts)."""
-        return self.stream("/turn", text)
-
-    async def stream(self, path: str, text: str):
-        async with self.http.post(
-            self.base + path,
-            headers=self.headers,
-            json={"text": text},
-            timeout=aiohttp.ClientTimeout(total=None, sock_connect=10),
-        ) as r:
-            if r.status != 200:
-                body = await r.json(content_type=None)
-                err = (body or {}).get("error", {})
-                yield {"type": "error", "text": err.get("message") or f"Acorn answered {r.status}"}
-                return
-            async for line in r.content:
-                line = line.strip()
-                if line:
-                    yield json.loads(line)
-
-    async def cancel(self) -> None:
-        try:
-            async with self.http.post(self.base + "/cancel", headers=self.headers, timeout=aiohttp.ClientTimeout(total=10)):
-                pass
-        except Exception:
-            logger.exception("could not cancel the bot's turn")
-
-    async def end(self) -> None:
-        try:
-            async with self.http.delete(self.base, headers=self.headers, timeout=aiohttp.ClientTimeout(total=5)):
-                pass
-        except Exception:
-            pass
-
-
-_kept: set[asyncio.Task[Any]] = set()
-
-
-def keep(coro: Any) -> None:
-    """Runs coro in the background and holds on to it until it is done."""
-    t = asyncio.ensure_future(coro)
-    _kept.add(t)
-    t.add_done_callback(_done)
-
-
-def _done(t: asyncio.Task[Any]) -> None:
-    _kept.discard(t)
-    if not t.cancelled() and t.exception():
-        logger.warning("background step failed: %s", t.exception())
-
-
-class Status:
-    """The agent's acorn.* attributes, set without blocking the caller."""
-
-    def __init__(self, room: rtc.Room) -> None:
-        self.room = room
-        self.values: dict[str, str] = {}
-
-    def set(self, **kv: str) -> None:
-        changed = {f"acorn.{k}": v for k, v in kv.items() if self.values.get(f"acorn.{k}") != v}
-        if not changed:
-            return
-        self.values.update(changed)
-        asyncio.ensure_future(self._send(changed))
-
-    async def _send(self, kv: dict[str, str]) -> None:
-        try:
-            await self.room.local_participant.set_attributes(kv)
-        except Exception:
-            logger.exception("could not set attributes")
-
-
-class AcornBrain(llm.LLM):
-    """An "LLM" that is the Acorn bot: each reply is a bot turn."""
-
-    def __init__(self, acorn: Acorn, status: Status) -> None:
-        super().__init__()
-        self.acorn = acorn
-        self.status = status
-        # User messages already sent to the bot (chat item ids).
-        self.sent: set[str] = set()
-        self.session: AgentSession | None = None
-
-    async def follow(self, events: Any) -> None:
-        """Speaks the rest of an answer that stopped for the user's OK. The
-        turn that asked is over for the session, so that Asks can talk."""
-        first, ended = "", False
-        async for ev in events:
-            kind = ev.get("type")
-            if kind == "activity":
-                self.status.set(activity=ev.get("text", ""))
-            elif kind == "delta" and ev.get("text"):
-                first = ev["text"]
-                break
-            elif kind == "error":
-                first, ended = f"Sorry, that didn't work. {ev.get('text') or ''}", True
-                break
-            elif kind in ("done", "cancelled"):
-                break
-        self.status.set(activity="")
-        if not first or not self.session:
-            return
-
-        async def rest() -> Any:
-            nonlocal ended
-            yield first
-            if ended:
-                return
-            async for ev in events:
-                if ev.get("type") == "delta":
-                    yield ev.get("text", "")
-                elif ev.get("type") == "activity":
-                    self.status.set(activity=ev.get("text", ""))
-                elif ev.get("type") in ("done", "cancelled", "error"):
-                    break
-            ended = True
-            self.status.set(activity="")
-
-        handle = self.session.say(rest())
-        await handle
-        if handle.interrupted and not ended:
-            await self.acorn.cancel()
-
-    @property
-    def model(self) -> str:
-        return "acorn-bot"
-
-    @property
-    def provider(self) -> str:
-        return "Acorn"
-
-    def chat(
-        self,
-        *,
-        chat_ctx: llm.ChatContext,
-        tools: list[llm.Tool] | None = None,
-        conn_options: APIConnectOptions = TURN_OPTIONS,
-        **_: Any,
-    ) -> llm.LLMStream:
-        return BotTurn(self, chat_ctx=chat_ctx, tools=tools or [], conn_options=TURN_OPTIONS)
-
-
-class BotTurn(llm.LLMStream):
-    async def _run(self) -> None:
-        brain: AcornBrain = self._llm  # type: ignore[assignment]
-        # The bot keeps its own history in the thread: send only what the
-        # user said since the bot last spoke (more than one turn when a
-        # reply was interrupted before it began).
-        new: list[llm.ChatMessage] = []
-        for item in reversed(self._chat_ctx.items):
-            if item.type != "message":
-                continue
-            if item.role == "assistant":
-                break
-            if item.role == "user" and item.id not in brain.sent:
-                new.append(item)
-        new.reverse()
-        text = " ".join((m.text_content or "").strip() for m in new).strip()
-        if not text:
-            return
-        for m in new:
-            brain.sent.add(m.id)
-
-        chunk_id = f"acorn-{uuid.uuid4().hex[:12]}"
-        finished = False
-        spoke = False
-        try:
-            events = brain.acorn.turn(text)
-            async for ev in events:
-                kind = ev.get("type")
-                if kind == "delta":
-                    spoke = True
-                    brain.status.set(activity="")
-                    self._event_ch.send_nowait(
-                        llm.ChatChunk(id=chunk_id, delta=llm.ChoiceDelta(role="assistant", content=ev.get("text", "")))
-                    )
-                elif kind == "activity":
-                    brain.status.set(activity=ev.get("text", ""))
-                elif kind == "error":
-                    finished = True
-                    msg = ev.get("text") or "The bot could not answer."
-                    brain.status.set(activity="", error=msg)
-                    if not spoke:
-                        self._event_ch.send_nowait(
-                            llm.ChatChunk(id=chunk_id, delta=llm.ChoiceDelta(role="assistant", content=f"Sorry, that didn't work. {msg}"))
-                        )
-                    return
-                elif kind in ("done", "cancelled"):
-                    finished = True
-                    brain.status.set(activity="")
-                    return
-                elif kind == "approval":
-                    finished = True
-                    brain.status.set(activity="Waiting for your OK")
-                    keep(brain.follow(events))
-                    return
-            finished = True
-        except asyncio.CancelledError:
-            # The user spoke over the bot (or ended the call): stop its turn.
-            if not finished:
-                asyncio.ensure_future(brain.acorn.cancel())
-            brain.status.set(activity="")
-            raise
-        except aiohttp.ClientError as e:
-            brain.status.set(activity="", error="Lost the connection to the Acorn server.")
-            raise APIStatusError("Acorn server unreachable", status_code=503, retryable=False) from e
-
-
-class VoiceAgent(Listener, Agent):
-    def __init__(self, bot_name: str) -> None:
-        super().__init__(instructions=f"You are {bot_name}, speaking through Acorn voice mode.")
-
 
 # How turns are timed. The lab (server/voicelab) overrides single values with
 # ACORN_VOICE_TUNE (JSON) to compare settings.
@@ -326,10 +63,7 @@ TUNE: dict[str, Any] = {
     "max_delay": 2.2,  # when the user is in the middle of a sentence
     "threshold": 0.6,  # end-of-turn odds from here on: done
     "unfinished": 0.25,  # below: in the middle of a sentence
-    "stt": "manual",  # who commits words: "manual" (us) or "turn_prediction"
-    "eager": 0.4,  # turn_prediction: probability to start thinking at
     "early_reply": True,  # think while waiting for the end of the turn
-    "early_voice": False,  # make the audio early, too
     "min_interrupt": 0.5,  # seconds of voice that stop the bot
     **json.loads(os.environ.get("ACORN_VOICE_TUNE") or "{}"),
 }
@@ -366,6 +100,17 @@ class PatientDetector(inference.TurnDetector):
     """
 
     session: AgentSession | None = None
+    pace: speech.Pace | None = None  # when words can come late
+
+    @property
+    def min_delay(self) -> float:
+        return self.pace.wait if self.pace else TUNE["min_delay"]
+
+    def words_came(self, late: float) -> None:
+        """The last words of a turn were here late seconds after it ended."""
+        if self.pace and self.session:
+            self.pace.heard(late + TUNE["vad_silence"])
+            self.session.update_options(endpointing_opts={"min_delay": self.min_delay})
 
     def stream(self, **kw: Any) -> Any:
         s = super().stream(**kw)
@@ -385,7 +130,7 @@ class PatientDetector(inference.TurnDetector):
         p = getattr(fut.result(), "end_of_turn_probability", None)
         if p is not None:
             wait = TUNE["max_delay"] if p < TUNE["unfinished"] else TUNE["unsure_delay"]
-            self.session.update_options(endpointing_opts={"max_delay": wait})
+            self.session.update_options(endpointing_opts={"max_delay": max(wait, self.min_delay)})
 
 
 server = AgentServer(
@@ -402,51 +147,43 @@ server = AgentServer(
 )
 
 
-@server.rtc_session(agent_name=AGENT_NAME)
-async def entrypoint(ctx: JobContext) -> None:
-    meta = json.loads(ctx.job.metadata or "{}")
-    session_id = meta.get("sessionId", "")
-    http = aiohttp.ClientSession()
-    acorn = Acorn(http, session_id)
-    try:
-        cfg = await acorn.config()
-    except Exception as e:
-        logger.error("no config for voice session %s: %s", session_id, e)
-        await http.close()
-        ctx.shutdown(reason=str(e))
-        return
+def make_agent(cfg: dict[str, Any], acorn: Acorn, status: Status, http: aiohttp.ClientSession, turns: PatientDetector) -> Listener:
+    decider = jev(http, cfg["decider"]) if cfg["decider"] else None
+    called = Called(cfg["botName"], cfg["settings"]["callWords"], decider)
+    # Without a decision model each line needs the name: the app says so.
+    status.set(open="" if decider else "never")
+    talk = Conversation(called, lambda on: status.set(open="1" if on else ""))
+    taught = cfg.get("voicePrint")  # the user has taught their voice
+    how: dict[str, Any] = {"turns": turns, "write_like": words.written(cfg["terms"]),
+                           "who": Who(taught["model"], taught["print"], TUNE["vad_silence"]) if taught else None}
+    if cfg["talker"]:
+        return Talker(acorn, status, talk, cfg["prompt"] + (VOICES if taught else ""), talker_models(cfg["talker"]), talker_models(cfg["talker"])[0], **how)
+    return VoiceAgent(acorn, status, talk, **how)
 
-    settings = cfg["settings"]
-    key = cfg["elevenLabsKey"]
-    language, second = settings.get("language") or NOT_GIVEN, settings.get("secondLanguage") or ""
-    vad = ctx.proc.userdata.get("vad") or silero.VAD.load(min_silence_duration=TUNE["vad_silence"])
 
-    await ctx.connect()
-    status = Status(ctx.room)
-    mode = {"value": "name_only" if settings.get("answer") == "name" else "hands_free"}
-    status.set(activity="", error="", mode=mode["value"], open="")
-
-    bot_name = cfg.get("botName") or "the bot"
+def make_session(cfg: dict[str, Any], agent: Listener, vad: Any, turns: PatientDetector) -> AgentSession:
+    settings, key = cfg["settings"], cfg["elevenLabsKey"]
+    hears, speaks = cfg.get("hear"), cfg.get("speak")  # None: ElevenLabs
+    language, second = settings["language"] or NOT_GIVEN, settings["secondLanguage"]
     # The lab puts a stand-in for ElevenLabs here.
     where = {"base_url": os.environ["ACORN_ELEVENLABS_URL"]} if os.environ.get("ACORN_ELEVENLABS_URL") else {}
-    stt = elevenlabs.STT(
+    stt = speech.hear(hears, [x for x in (settings["language"], second) if x], cfg["keyterms"], vad) if hears else elevenlabs.STT(
         api_key=key,
         model="scribe_v3_live",
         # The session decides when the user is done (turn model below) and
         # then asks Scribe for the final words at once. Scribe's own turn
         # prediction cut people off in the middle of a sentence.
-        commit_strategy=TUNE["stt"],
-        **({"eager_end_of_turn_threshold": TUNE["eager"], "vad": vad} if TUNE["stt"] == "turn_prediction" else {}),
+        commit_strategy="manual",
         language_code=language,
         # Without these a short or unclear word can come out in any language.
         **({"secondary_languages": [second]} if second else {}),
         tag_audio_events=False,
         # Names Scribe should know.
-        keyterms=cfg.get("keyterms") or [w for w in ["Acorn", bot_name[:20]] if w],
+        keyterms=cfg["keyterms"],
         **where,
         enable_logging=False,
     )
-    tts = elevenlabs.TTS(
+    tts = speech.speak(speaks, settings["speed"], agent.acorn.base + "/openai", ACORN_SECRET) if speaks else elevenlabs.TTS(
         api_key=key,
         # Raw audio: the default (MP3) has to be decoded first.
         encoding="pcm_24000",
@@ -454,42 +191,28 @@ async def entrypoint(ctx: JobContext) -> None:
         word_tokenizer=tokenize.blingfire.SentenceTokenizer(min_sentence_len=8),
         **where,
         voice_id=settings["voiceId"],
-        model=settings.get("model") or "eleven_flash_v2_5",
+        model=settings["model"],
         language=NOT_GIVEN if second else language,
-        voice_settings=elevenlabs.VoiceSettings(
-            stability=0.5, similarity_boost=0.75, speed=max(0.8, min(1.2, float(settings.get("speed") or 1)))
-        ),
+        voice_settings=elevenlabs.VoiceSettings(stability=0.5, similarity_boost=0.75, speed=settings["speed"]),
         enable_logging=False,
     )
-    say_like, write_like = words.spoken(cfg.get("terms")), words.written(cfg.get("terms"))
-    interruptions = bool(settings.get("interruptions", True))
-    turn_model = PatientDetector(version="v1-mini", unlikely_threshold=TUNE["threshold"])
-    models = talker_models(cfg["talker"]) if cfg.get("talker") else []
-    talker = Talker(acorn, status, cfg.get("prompt") or "", models) if models else None
-    agent = talker or VoiceAgent(bot_name)
-    agent.write_like = write_like
-    agent.called = Called(bot_name, settings.get("callWords") or [], jev(http, cfg["decider"]) if cfg.get("decider") else None)
-    # The talker asks its models itself (Talker.llm_node). The session gets one
-    # that is never asked: it counts the errors of its own model and ends the
-    # call after a few, even when another model answered.
-    spare = talker_models(cfg["talker"])[0] if talker else None
-    brain = None if talker else AcornBrain(acorn, status)
+    say_like = words.spoken(cfg["terms"])
     session: AgentSession = AgentSession(
         stt=stt,
         vad=vad,
-        llm=spare if talker else brain,
+        llm=agent.session_model,
         tts=tts,
         turn_handling={
             # LiveKit's turn model (runs on this machine, ~70 ms) listens to
             # how the user speaks: "I'm exploring…" with a pause does not
             # end the turn, a finished sentence does.
-            "turn_detection": turn_model,
+            "turn_detection": turns,
             # Silence before the turn ends (see PatientDetector and TUNE).
             # Scribe returns the last words after ~0.5 s: a turn that ends
             # sooner would lose them to a second turn.
-            "endpointing": {"min_delay": TUNE["min_delay"], "max_delay": TUNE["max_delay"]},
+            "endpointing": {"min_delay": turns.min_delay, "max_delay": TUNE["max_delay"]},
             "interruption": {
-                "enabled": interruptions,
+                "enabled": settings["interruptions"],
                 # "adaptive" needs LiveKit Cloud; voice detection runs here.
                 "mode": "vad",
                 # Half a second of voice pauses the bot at once...
@@ -502,7 +225,7 @@ async def entrypoint(ctx: JobContext) -> None:
             },
             # The talker may think ahead: a reply to words that change is
             # thrown away unheard. The bot's brain never gets guesses.
-            "preemptive_generation": {"enabled": bool(talker) and TUNE["early_reply"], "preemptive_tts": TUNE["early_voice"]},
+            "preemptive_generation": {"enabled": agent.talks and TUNE["early_reply"], "preemptive_tts": False},
         },
         user_away_timeout=None,
         # The apps cancel echo on the device (WebRTC voice processing), so
@@ -511,90 +234,80 @@ async def entrypoint(ctx: JobContext) -> None:
         aec_warmup_duration=None,
         tts_text_transforms=["filter_markdown", "filter_emoji", *([say_like.stream] if say_like else [])],
     )
+    turns.session = session
+    return session
 
-    turn_model.session = session
-    if brain:
-        brain.session = session
 
-    async def note(text: str) -> None:
-        if talker:  # the bot's own brain hears of it from its tool
-            await talker.note(text)
+def error_text(kind: str, error: Any, hears: dict[str, Any] | None = None, speaks: dict[str, Any] | None = None) -> str:
+    """What the app shows when a part of the session gave up; "" for a part
+    that has its own way to tell. hears and speaks are the providers (None:
+    ElevenLabs)."""
+    part, service = {"tts_error": ("speak", speaks), "stt_error": ("hear you", hears)}.get(kind, ("", None))
+    if not part:
+        return ""
+    if speech.used_up(error):
+        return f"Your {speech.name(service)} credits are used up. Voice mode works again when they renew or you upgrade your plan."
+    return f"{speech.name(service)} could not {part}: {speech.words(error)}"
 
-    def log(role: str, text: str) -> None:
-        if not talker:
-            agent.line(role, text)
-        if talker:
-            talker.heard(role, text, False)
-        else:
-            keep(acorn.post("/log", {"role": role, "text": text.strip(), "interrupted": False}))
 
-    agent.on_open = lambda on: status.set(open="1" if on else "")
-    if not agent.called.ask:  # each line needs the name: the app says so
-        status.set(open="never")
-    asks = Asks(acorn, lambda: session, talker._floor if talker else asyncio.Lock(), note=note, log=log, talks=talker is not None)
-    agent.asks = asks
+class Call:
+    """Ties the agent to what happens in the session and to what the app asks."""
 
-    def set_mode(want: str) -> str:
-        if want == "push_to_talk":
-            session.update_options(turn_detection="manual")
-            session.input.set_audio_enabled(False)
-        elif mode["value"] == "push_to_talk":
-            session.update_options(turn_detection=turn_model)
-            session.input.set_audio_enabled(True)
-        mode["value"] = want
-        agent.set_quiet(want == "name_only")
-        asks.call_name = bot_name if want == "name_only" else ""
-        status.set(mode=want)
-        logger.info("mode: %s", want)
-        return want
+    def __init__(self, session: AgentSession, agent: Listener, status: Status, turns: PatientDetector, cfg: dict[str, Any]) -> None:
+        self.session, self.agent, self.status, self._turns = session, agent, status, turns
+        self._services = cfg.get("hear"), cfg.get("speak")
+        session.on("error", self._on_error)
+        session.on("user_input_transcribed", self._on_words)
+        session.on("agent_state_changed", self._on_agent_state)
+        session.on("user_state_changed", self._on_user_state)
+        session.on("conversation_item_added", self._on_item)
+        session.on("metrics_collected", self._on_metrics)
+        session.on("agent_false_interruption", lambda ev: logger.debug("false interruption, resumed=%s", ev.resumed))
 
-    if talker:
-        talker.set_mode = set_mode
+    def _on_error(self, ev: Any) -> None:
+        logger.warning("session error: %s", ev.error)
+        text = error_text(ev.error.type, ev.error.error, *self._services)
+        if text and not ev.error.recoverable:
+            self.status.set(error=text)
 
-    @session.on("error")
-    def _on_error(ev: Any) -> None:
-        err = getattr(ev, "error", ev)
-        logger.warning("session error: %s", err)
-        recoverable = getattr(err, "recoverable", True)
-        if not recoverable:
-            source = type(getattr(ev, "source", None)).__name__
-            if "quota" in str(getattr(err, "error", err)):
-                status.set(error="Your ElevenLabs credits are used up. Voice mode works again when they renew or you upgrade your plan.")
-                return
-            if "TTS" in source:
-                status.set(error="ElevenLabs could not speak: " + str(getattr(err, "error", err)))
-            elif "STT" in source:
-                status.set(error="ElevenLabs could not hear you: " + str(getattr(err, "error", err)))
+    def _on_words(self, ev: Any) -> None:
+        logger.debug("heard final=%s %r", ev.is_final, ev.transcript)
+        if ev.is_final:
+            self.status.set(error="")
+            if (late := self.agent.talk.words_late()) is not None:
+                self._turns.words_came(late)
 
-    @session.on("user_input_transcribed")
-    def _on_heard(ev: Any) -> None:
-        logger.debug("heard final=%s %r", getattr(ev, "is_final", None), getattr(ev, "transcript", ""))
-        if getattr(ev, "is_final", False) and status.values.get("acorn.error"):
-            status.set(error="")
-
-    @session.on("agent_state_changed")
-    def _on_agent_state(ev: Any) -> None:
+    def _on_agent_state(self, ev: Any) -> None:
         logger.debug("agent %s -> %s", ev.old_state, ev.new_state)
         if ev.new_state == "speaking":
-            agent.bot_began()
+            self.agent.talk.bot_began()
         if ev.old_state == "speaking":
-            agent.bot_ended()
-        if talker:
-            talker.sound()
+            self.agent.talk.bot_ended()
+        self.agent.sound()
 
-    @session.on("user_state_changed")
-    def _on_user_state(ev: Any) -> None:
+    def _on_user_state(self, ev: Any) -> None:
         logger.debug("user %s -> %s", ev.old_state, ev.new_state)
-        if talker:
-            talker.sound()
+        self.agent.sound()
         if ev.new_state == "speaking":
-            asks.user_started()
-            agent.user_began()
+            self.agent.asks.user_started()
+            self.agent.talk.user_began()
+            if self.agent.who:
+                self.agent.who.began()
         if ev.old_state == "speaking":
-            agent.user_ended()
+            self.agent.talk.user_ended()
+            if self.agent.who:
+                self.agent.who.ended()
 
-    @session.on("metrics_collected")
-    def _on_metrics(ev: Any) -> None:
+    def _on_item(self, ev: Any) -> None:
+        item = ev.item
+        if item.type != "message" or item.role not in ("user", "assistant"):
+            return
+        text = item.text_content or ""
+        logger.debug("item %s interrupted=%s %r", item.role, item.interrupted, text[:120])
+        if not text.startswith(ASIDE):  # said to somebody else: not a line of the call
+            self.agent.heard(item.role, text, item.interrupted)
+
+    def _on_metrics(self, ev: Any) -> None:
         # One line per step, to see where the time goes in worker.log.
         m = ev.metrics
         if isinstance(m, metrics.EOUMetrics):
@@ -604,82 +317,93 @@ async def entrypoint(ctx: JobContext) -> None:
         elif isinstance(m, metrics.TTSMetrics):
             logger.info("timing: voice first audio %.2fs", m.ttfb)
 
-    @session.on("agent_false_interruption")
-    def _on_false_interruption(ev: Any) -> None:
-        logger.debug("false interruption, resumed=%s", getattr(ev, "resumed", None))
+    def answer_app(self, app: rtc.LocalParticipant) -> None:
+        for name, method in {"acorn.interrupt": self._interrupt, "acorn.mode": self._mode, "acorn.ptt.start": self._button_down,
+                             "acorn.ptt.end": self._button_up, "acorn.ptt.cancel": self._button_cancel}.items():
+            app.register_rpc_method(name, method)
 
-    @session.on("conversation_item_added")
-    def _on_item(ev: Any) -> None:
-        item = ev.item
-        logger.debug("item %s interrupted=%s %r", getattr(item, "role", "?"), getattr(item, "interrupted", None),
-                     (getattr(item, "text_content", "") or "")[:120])
-        if (getattr(item, "text_content", "") or "").startswith(ASIDE):
-            return  # said to somebody else: not a line of the call
-        if talker and getattr(item, "role", "") in ("user", "assistant"):
-            talker.heard(item.role, item.text_content or "", bool(getattr(item, "interrupted", False)))
-        elif not talker and getattr(item, "role", "") in ("user", "assistant"):
-            agent.line(item.role, item.text_content or "")
+    async def _hush(self) -> None:
+        try:
+            await self.session.interrupt(force=True)
+        except RuntimeError:
+            pass  # the session is closing
+
+    async def _interrupt(self, _: rtc.RpcInvocationData) -> str:
+        await self._hush()
+        await self.agent.interrupt()
+        return "ok"
+
+    async def _mode(self, data: rtc.RpcInvocationData) -> str:
+        want = json.loads(data.payload or "{}").get("mode")
+        self.agent.set_mode(want if want in (PUSH_TO_TALK, NAME_ONLY) else HANDS_FREE)
+        return self.agent.mode
+
+    async def _button_down(self, _: rtc.RpcInvocationData) -> str:
+        await self._hush()
+        self.session.clear_user_turn()
+        self.session.input.set_audio_enabled(True)
+        return "ok"
+
+    async def _button_up(self, _: rtc.RpcInvocationData) -> str:
+        self.session.input.set_audio_enabled(False)
+        self.session.commit_user_turn(transcript_timeout=5.0)
+        return "ok"
+
+    async def _button_cancel(self, _: rtc.RpcInvocationData) -> str:
+        self.session.input.set_audio_enabled(False)
+        self.session.clear_user_turn()
+        return "ok"
+
+
+async def end(acorn: Acorn) -> None:
+    try:
+        await acorn.end()
+    except Exception as e:
+        logger.warning("could not end the voice session: %r", e)
+
+
+@server.rtc_session(agent_name=AGENT_NAME)
+async def entrypoint(ctx: JobContext) -> None:
+    session_id = json.loads(ctx.job.metadata)["sessionId"]
+    http = aiohttp.ClientSession()
+    acorn = Acorn(http, ACORN_URL, ACORN_SECRET, session_id)
+    try:
+        cfg = await acorn.config()
+    except Exception as e:
+        logger.error("no config for voice session %s: %s", session_id, e)
+        await end(acorn)
+        await http.close()
+        ctx.shutdown(reason=str(e))
+        return
+
+    await ctx.connect()
+    status = Status(ctx.room)
+    mode = NAME_ONLY if cfg["settings"]["answer"] == "name" else HANDS_FREE
+    status.set(activity="", error="", mode=mode)
+    turns = PatientDetector(version="v1-mini", unlikely_threshold=TUNE["threshold"])
+    if cfg.get("hear"):
+        turns.pace = speech.Pace(cfg["hear"], TUNE["min_delay"], TUNE["max_delay"])
+    agent = make_agent(cfg, acorn, status, http, turns)
+    session = make_session(cfg, agent, ctx.proc.userdata["vad"], turns)
+    call = Call(session, agent, status, turns, cfg)
+    used = Used(acorn, session.stt, session.tts, *agent.models)  # the turns of the bot's brain are counted by the server
 
     async def on_close() -> None:
-        asks.close()
-        if talker:
-            await talker.close()
-        await acorn.end()
+        await agent.close()
+        await used.close()
+        await end(acorn)
         await http.close()
 
     ctx.add_shutdown_callback(on_close)
-
     await session.start(
         agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(close_on_disconnect=True, delete_room_on_close=True),
     )
-
-    set_mode(mode["value"])
-    asks.start()
-    if talker:
-        talker.start_log()
-        if mode["value"] == "hands_free":  # among others, do not speak up first
-            session.generate_reply(instructions=GREETING, tool_choice="none")
-
-    lp = ctx.room.local_participant
-
-    @lp.register_rpc_method("acorn.interrupt")
-    async def _interrupt(_: rtc.RpcInvocationData) -> str:
-        try:
-            await session.interrupt(force=True)
-        except RuntimeError:
-            pass
-        if not talker:  # work in the background goes on
-            await acorn.cancel()
-        return "ok"
-
-    @lp.register_rpc_method("acorn.mode")
-    async def _mode(data: rtc.RpcInvocationData) -> str:
-        want = json.loads(data.payload or "{}").get("mode", "hands_free")
-        return set_mode(want if want in ("push_to_talk", "name_only") else "hands_free")
-
-    @lp.register_rpc_method("acorn.ptt.start")
-    async def _ptt_start(_: rtc.RpcInvocationData) -> str:
-        try:
-            await session.interrupt(force=True)
-        except RuntimeError:
-            pass
-        session.clear_user_turn()
-        session.input.set_audio_enabled(True)
-        return "ok"
-
-    @lp.register_rpc_method("acorn.ptt.end")
-    async def _ptt_end(_: rtc.RpcInvocationData) -> str:
-        session.input.set_audio_enabled(False)
-        session.commit_user_turn(transcript_timeout=5.0)
-        return "ok"
-
-    @lp.register_rpc_method("acorn.ptt.cancel")
-    async def _ptt_cancel(_: rtc.RpcInvocationData) -> str:
-        session.input.set_audio_enabled(False)
-        session.clear_user_turn()
-        return "ok"
+    agent.set_mode(mode)
+    agent.begin()
+    used.start()
+    call.answer_app(ctx.room.local_participant)
 
 
 if __name__ == "__main__":

@@ -17,27 +17,27 @@ struct PadNavigationTests {
         #expect(app.selection == .bot("bot_pip") && app.chatOnScreen == "bot_pip")
         app.selection = .bot("bot_scout")
         app.setWide(false)
-        #expect(app.phoneTab == .bots && app.phonePath == ["bot_scout"] && !app.botListOnScreen)
+        #expect(app.phoneTab == .bots && app.phonePath == [.chat("bot_scout")] && !app.botListOnScreen)
     }
 
     @Test func aTaskStaysOpenBothWays() async {
         let app = await app()
         app.phoneTab = .bots
-        app.phonePath = ["bot_pip", "t1"]
+        app.phonePath = [.chat("bot_pip"), .task("t1")]
         app.setWide(true)
         #expect(app.selection == .bot("bot_pip") && app.openTask == "t1")
         app.setWide(false)
-        #expect(app.phonePath == ["bot_pip", "t1"])
+        #expect(app.phonePath == [.chat("bot_pip"), .task("t1")])
     }
 
     @Test func aLibraryPageStaysOpenBothWays() async {
         let app = await app()
         app.setWide(true)
-        app.selection = .files
+        app.selection = .library(.files)
         app.setWide(false)
-        #expect(app.phoneTab == .library && app.phoneLibraryPath.count == 1 && app.phoneLibraryPage == .files)
+        #expect(app.phoneTab == .library && app.phoneLibraryPath.count == 1 && app.phoneLibraryPage == .library(.files))
         app.setWide(true)
-        #expect(app.selection == .files)
+        #expect(app.selection == .library(.files))
     }
 
     @Test func settingsStayOpenAtTheirPage() async {
@@ -55,11 +55,11 @@ struct PadNavigationTests {
         app.phoneTab = .bots
         app.phonePath = []
         app.performFromMenu(.routines)
-        #expect(app.phoneTab == .library && app.phoneLibraryPage == .routines)
+        #expect(app.phoneTab == .library && app.phoneLibraryPage == .library(.routines))
         app.phoneTab = .bots
-        app.phonePath = ["bot_pip"]
+        app.phonePath = [.chat("bot_pip")]
         app.performFromMenu(.nextBot)
-        #expect(app.phonePath.count == 1 && app.phonePath != ["bot_pip"] && app.phoneTab == .bots)
+        #expect(app.phonePath.count == 1 && app.phonePath != [.chat("bot_pip")] && app.phoneTab == .bots)
         app.phonePath = []
         let before = app.composerFocusToken
         app.performFromMenu(.focusMessage) // no chat is open

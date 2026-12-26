@@ -16,16 +16,16 @@ import (
 func (h *harness) pendingApproval() domain.ApprovalRequest {
 	h.t.Helper()
 	var ps []domain.ApprovalRequest
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		if h.do("GET", "/api/approvals?state=pending", nil, 200, &ps); len(ps) == 1 {
-			return ps[0]
-		}
-	}
-	h.t.Fatalf("%d pending approvals, want 1", len(ps))
-	return domain.ApprovalRequest{}
+	h.until("one open approval", func() bool {
+		ps = nil
+		h.do("GET", "/api/approvals?state=pending", nil, 200, &ps)
+		return len(ps) == 1
+	})
+	return ps[0]
 }
 
 func TestApprovalSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var s domain.ApprovalSettings
 	h.do("GET", "/api/approval-settings", nil, 200, &s)
@@ -41,6 +41,7 @@ func TestApprovalSettings(t *testing.T) {
 }
 
 func TestDecideWithScopeAndNote(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.ToolWithPermission(runtime.ToolCall{ID: "t1", Title: "Run", Kind: "execute",
 		Input: json.RawMessage(`{"command":"git push origin main","description":"Publish the fix"}`)}))
 	b := h.createBot("Git", map[string]any{"approvalPreset": "careful"})
@@ -63,9 +64,40 @@ func TestDecideWithScopeAndNote(t *testing.T) {
 	}
 }
 
+// The rule editor: a rule gets an end, loses it, and an app that does not know
+// ends does not see ended rules.
+func TestRuleEndOverHTTP(t *testing.T) {
+	h := newHarness(t, nil)
+	var r domain.ApprovalRule
+	body := map[string]any{"match": map[string]any{"kind": "execute"}, "action": "allow", "end": "hour"}
+	h.do("POST", "/api/approval-rules", body, 201, &r)
+	if r.Ends == nil || time.Until(*r.Ends.At) > time.Hour || time.Until(*r.Ends.At) < 59*time.Minute {
+		t.Fatalf("%+v", r.Ends)
+	}
+	body["end"] = "task"
+	h.do("POST", "/api/approval-rules", body, 400, nil)
+	path := "/api/approval-rules/" + r.ID
+	if h.do("PATCH", path, map[string]any{"description": "x"}, 200, &r); r.Ends == nil {
+		t.Fatal("an old app took the end away")
+	}
+	_ = h.app.Store.EndRule(context.Background(), r.ID, domain.Now())
+	var rs []domain.ApprovalRule
+	if h.do("GET", "/api/approval-rules", nil, 200, &rs); len(rs) != 0 {
+		t.Fatalf("%+v", rs)
+	}
+	if h.do("GET", "/api/approval-rules?ended=1", nil, 200, &rs); len(rs) != 1 || rs[0].EndedAt == nil {
+		t.Fatalf("%+v", rs)
+	}
+	r = domain.ApprovalRule{}
+	if h.do("PATCH", path, map[string]any{"end": "always"}, 200, &r); r.Ends != nil || r.EndedAt != nil {
+		t.Fatalf("%+v", r)
+	}
+}
+
 // An old client does not know "exact": when it sends a rule back, the rule
 // must not turn into a wildcard pattern.
 func TestOldClientKeepsExactRule(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var r domain.ApprovalRule
 	h.do("POST", "/api/approval-rules", map[string]any{"match": map[string]any{"kind": "execute", "pattern": "cat *.tmp", "exact": true}, "action": "allow"}, 201, &r)
@@ -80,6 +112,7 @@ func TestOldClientKeepsExactRule(t *testing.T) {
 }
 
 func TestSecretRequestOverHTTP(t *testing.T) {
+	t.Parallel()
 	const value = "s3cr3t-value-42"
 	h := newHarness(t, nil)
 	b := h.createBot("Needs", map[string]any{"secretIds": []string{}})
@@ -157,6 +190,7 @@ func TestSecretRequestOverHTTP(t *testing.T) {
 }
 
 func TestAskAgain(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.ToolWithPermission(runtime.ToolCall{ID: "t1", Title: "Run", Kind: "execute",
 		Input: json.RawMessage(`{"command":"make release"}`)}))
 	b := h.createBot("Rel", map[string]any{"approvalPreset": "careful"})

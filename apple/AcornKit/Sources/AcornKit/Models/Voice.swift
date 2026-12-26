@@ -11,12 +11,19 @@ public struct VoiceInfo: Codable, Hashable, Sendable {
     /// name starts a conversation. If not (no OpenRouter key), each line needs
     /// its name. Missing on older servers.
     public var followsTalk: Bool?
-    public init(status: VoiceStatus, settings: VoiceSettings, models: [VoiceModel] = [], talkers: [VoiceTalker] = [], followsTalk: Bool? = nil) {
+    /// Who can hear and speak. Empty on older servers: only ElevenLabs.
+    @Lenient public var providers: [VoiceProvider]
+    /// Whether the user has taught their voice. Missing on older servers.
+    public var voicePrint: VoicePrint?
+    public init(status: VoiceStatus, settings: VoiceSettings, models: [VoiceModel] = [], talkers: [VoiceTalker] = [], followsTalk: Bool? = nil,
+                providers: [VoiceProvider] = [], voicePrint: VoicePrint? = nil) {
         self.status = status
         self.settings = settings
         self.models = models
         self.talkers = talkers
         self.followsTalk = followsTalk
+        self.providers = providers
+        self.voicePrint = voicePrint
     }
 }
 
@@ -57,6 +64,14 @@ public struct VoiceSettings: Codable, Hashable, Sendable {
     public var answer: String?
     /// What the bot answers to besides its name.
     public var callWords: [String]?
+    /// `VoiceProvider` ids. Missing on older servers.
+    public var listenWith: String?
+    public var speakWith: String?
+    public var openaiVoice: String?
+    /// The user's own server; "" = the first one it has.
+    public var serverVoice: String?
+    public var serverSpeakModel: String?
+    public var serverListenModel: String?
 
     public static let answerAll = "all"
     public static let answerName = "name"
@@ -74,9 +89,16 @@ public struct VoiceSettingsPatch: Encodable, Sendable {
     public var talker: String?
     public var answer: String?
     public var callWords: [String]?
+    public var listenWith: String?
+    public var speakWith: String?
+    public var openaiVoice: String?
+    public var serverVoice: String?
+    public var serverSpeakModel: String?
+    public var serverListenModel: String?
     public init(voiceId: String? = nil, voiceName: String? = nil, model: String? = nil, language: String? = nil,
                 secondLanguage: String? = nil, speed: Double? = nil, interruptions: Bool? = nil, talker: String? = nil,
-                answer: String? = nil, callWords: [String]? = nil) {
+                answer: String? = nil, callWords: [String]? = nil, listenWith: String? = nil, speakWith: String? = nil,
+                serverVoice: String? = nil, serverSpeakModel: String? = nil, serverListenModel: String? = nil) {
         self.voiceId = voiceId
         self.voiceName = voiceName
         self.model = model
@@ -87,6 +109,11 @@ public struct VoiceSettingsPatch: Encodable, Sendable {
         self.talker = talker
         self.answer = answer
         self.callWords = callWords
+        self.listenWith = listenWith
+        self.speakWith = speakWith
+        self.serverVoice = serverVoice
+        self.serverSpeakModel = serverSpeakModel
+        self.serverListenModel = serverListenModel
     }
 }
 
@@ -107,7 +134,7 @@ public struct VoiceModel: Codable, Hashable, Identifiable, Sendable {
     public var description: String?
 }
 
-/// An ElevenLabs voice (`GET /api/voice/voices`).
+/// A voice of the provider that speaks (`GET /api/voice/voices`).
 public struct VoiceOption: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -119,7 +146,6 @@ public struct VoiceOption: Codable, Hashable, Identifiable, Sendable {
 
 /// `POST /api/threads/{id}/voice`: how to join the voice session's LiveKit room.
 public struct VoiceJoin: Codable, Hashable, Sendable {
-    public var sessionId: String
     public var url: String
     public var token: String
     public var room: String

@@ -18,21 +18,16 @@ func (e *Engine) taskDir(bot domain.Bot, taskID string) string {
 }
 
 // taskSession turns the session of the bot into the session of a task.
-func (e *Engine) taskSession(ctx context.Context, cfg *runtime.SessionConfig, bot domain.Bot, taskID string) {
-	for i := range cfg.MCPServers {
-		if cfg.MCPServers[i].Headers != nil {
-			cfg.MCPServers[i].Headers[TaskHeader] = taskID
-		}
-	}
-	cfg.Env["ACORN_TASK_ID"] = taskID
-	cfg.SystemPrompt += e.taskSection(ctx, bot, taskID)
-}
-
-func (e *Engine) taskSection(ctx context.Context, bot domain.Bot, taskID string) string {
+func (e *Engine) taskSession(ctx context.Context, cfg *runtime.SessionConfig, bot domain.Bot, taskID string) error {
 	t, err := e.Store.Task(ctx, taskID)
 	if err != nil {
-		return ""
+		return err // without its section the session would take itself for the chat
 	}
+	cfg.SystemPrompt += e.taskSection(ctx, bot, t)
+	return nil
+}
+
+func (e *Engine) taskSection(ctx context.Context, bot domain.Bot, t domain.Task) string {
 	who := "You started it yourself in the chat with the user"
 	back := "you read it there and tell the user"
 	if t.StartedBy == "user" {
@@ -53,7 +48,7 @@ func (e *Engine) taskSection(ctx context.Context, bot domain.Bot, taskID string)
 - Decide small things yourself and say what you assumed. Use ask_user only when you cannot go on without the user and a wrong guess would do damage.
 - The user or the one who gave you the task may write to you while you work. Follow the newest message.
 - You cannot start background tasks from here. Do the whole job yourself.
-`, t.Title, who, e.taskDir(bot, taskID), strings.ToUpper(back[:1])+back[1:])
+`, t.Title, who, e.taskDir(bot, t.ID), strings.ToUpper(back[:1])+back[1:])
 }
 
 // taskHeader frames a turn of a task. When the session does not hold the
@@ -67,7 +62,7 @@ func taskHeader(clock string, in *input) string {
 	case in.steered:
 		b.WriteString("[" + clock + ". " + taskFrom(in) + " wrote this while you work on the task. Read it now, change direction if it says so, and go on.]\n\n")
 		return b.String()
-	case in.kind == triggerUser:
+	case in.kind == domain.TurnByUser:
 		b.WriteString("[" + clock + ". " + taskFrom(in) + " wrote this while you worked on the task; your last step was interrupted for it. Follow it and finish the task. What you did before still counts.]\n\n")
 	default:
 		b.WriteString("[" + clock + ". Your background task goes on.]\n\n")
@@ -85,9 +80,9 @@ func taskFrom(in *input) string {
 	return "The user"
 }
 
-// taskChat is the recent chat for a task that asked for it.
-func (e *Engine) taskChat(ctx context.Context, taskID string) string {
-	t, err := e.Store.Task(ctx, taskID)
+// taskChat is the recent chat for the task of a thread, when it asked for it.
+func (e *Engine) taskChat(ctx context.Context, threadID string) string {
+	t, err := e.Store.TaskByThread(ctx, threadID)
 	if err != nil || !t.WithChat {
 		return ""
 	}
@@ -100,17 +95,15 @@ func (e *Engine) taskChat(ctx context.Context, taskID string) string {
 			owner.ThreadID = gr.ThreadID
 		}
 	}
-	if e.Approvals != nil {
-		// Again, and not only when the task was made: it may have waited, and
-		// the chat may have read something since.
-		key := taskKey(t.WorkerID, t.ID)
-		e.Approvals.PassMarks(ctx, actorKey(t.OwnerID, domain.Deref(t.GroupID)), key, t.WorkerID)
-		for _, b := range e.besideActors(t.OwnerID) {
-			e.Approvals.PassMarks(ctx, b.key, key, t.WorkerID)
-		}
-		for _, f := range e.fronts(t.OwnerID) {
-			e.Approvals.PassMarks(ctx, f.key, key, t.WorkerID)
-		}
+	// Again, and not only when the task was made: it may have waited, and
+	// the chat may have read something since.
+	session := domain.TaskSession(t.WorkerID, t.ID)
+	e.Approvals.PassMarks(ctx, domain.GroupSession(t.OwnerID, domain.Deref(t.GroupID)), session, t.WorkerID)
+	for _, b := range e.besideActors(t.OwnerID) {
+		e.Approvals.PassMarks(ctx, b.Session, session, t.WorkerID)
+	}
+	for _, f := range e.fronts(t.OwnerID) {
+		e.Approvals.PassMarks(ctx, f.Session, session, t.WorkerID)
 	}
 	h := e.buildHandoff(ctx, owner, 0)
 	if h == nil {
@@ -121,27 +114,10 @@ func (e *Engine) taskChat(ctx context.Context, taskID string) string {
 	if h.Summary != "" {
 		b.WriteString("Earlier, in short: " + domain.Truncate(h.Summary, 6000) + "\n")
 	}
-	var lines []string
-	budget := 24000
-	for i := len(h.Recent) - 1; i >= 0; i-- {
-		l := h.Recent[i].Author + ": " + domain.Truncate(h.Recent[i].Text, 3000) + "\n"
-		if budget -= len(l); budget < 0 {
-			break
-		}
-		lines = append(lines, l)
-	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		b.WriteString(lines[i])
-	}
-	return b.String() + "\nYour task:\n"
-}
-
-func (e *Engine) taskChatOf(ctx context.Context, threadID string) string {
-	t, err := e.Store.TaskByThread(ctx, threadID)
-	if err != nil {
-		return ""
-	}
-	return e.taskChat(ctx, t.ID)
+	lines, _ := latestLines(h.Recent, 24000, len(h.Recent), func(t runtime.HandoffTurn) string {
+		return t.Author + ": " + domain.Truncate(t.Text, 3000) + "\n"
+	})
+	return b.String() + strings.Join(lines, "") + "\nYour task:\n"
 }
 
 // taskResultsText is what the owner reads when its tasks have ended.
@@ -172,7 +148,7 @@ func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.B
 		b.WriteString("\n" + strings.TrimRight(note, "\n"))
 	}
 	b.WriteString("]\n\n")
-	b.WriteString(taskReports(ts))
+	b.WriteString(taskReports(ts, maxResultChars))
 	if open := e.openTaskLines(ctx, bot, in.groupID); open != "" {
 		b.WriteString("\nStill running in the background:\n" + open)
 	}
@@ -182,7 +158,7 @@ func (e *Engine) taskResultsText(ctx context.Context, clock string, bot domain.B
 // userDirections is what the user wrote in a task after it was started. The
 // owner did not see it, and would take the changed result for a wrong one.
 func (e *Engine) userDirections(ctx context.Context, t domain.Task) []string {
-	items, err := e.itemsSeen(ctx, t.OwnerID, t.ThreadID, []string{domain.KindUserMessage}, 0, 50)
+	items, err := e.itemsSeen(ctx, t.OwnerID, t.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 50)
 	if err != nil {
 		return nil
 	}
@@ -216,7 +192,8 @@ func (e *Engine) directionsNote(ctx context.Context, ts []domain.Task) string {
 	return b.String()
 }
 
-func taskReports(ts []domain.Task) string {
+// taskReports are the results of tasks for the bot, each up to most characters.
+func taskReports(ts []domain.Task, most int) string {
 	var b strings.Builder
 	for _, t := range ts {
 		fmt.Fprintf(&b, "<task id=%q title=%q state=%q", t.ID, t.Title, t.State)
@@ -234,16 +211,23 @@ func taskReports(ts []domain.Task) string {
 		switch {
 		case res == "" && t.State == domain.TaskDone:
 			b.WriteString("(it ended without a final message; task_read shows its last steps)\n")
-		case len(res) > maxResultChars && t.Kind == domain.TaskCommand:
-			b.WriteString("(cut; the end of the output)\n…" + tail(res, maxResultChars) + "\n")
-		case len(res) > maxResultChars:
-			b.WriteString(domain.Truncate(res, maxResultChars) + "\n(cut; task_read gives the whole result)\n")
+		case len(res) > most && t.Kind == domain.TaskCommand:
+			b.WriteString("(cut; the end of the output)\n…" + tail(res, most) + "\n")
 		case res != "":
-			b.WriteString(res + "\n")
+			b.WriteString(resultStart(res, most) + "\n")
 		}
 		b.WriteString("</task>\n")
 	}
 	return b.String()
+}
+
+// resultStart is a result up to n characters, with a note when that is not
+// all of it.
+func resultStart(s string, n int) string {
+	if cut := domain.Truncate(s, n); cut != s {
+		return cut + "\n(cut; task_read gives the whole result)"
+	}
+	return s
 }
 
 // tail returns the last n bytes of s, cut at a character.
@@ -276,10 +260,10 @@ func (e *Engine) openTaskLines(ctx context.Context, bot domain.Bot, groupID stri
 
 // taskNotes is what a normal turn is told about the tasks of its chat: what
 // runs, and what ended without waking the bot (the user stopped it, or the
-// user had started it).
+// user had started it). They count as told once the turn has ended well.
 func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) string {
 	switch in.kind {
-	case triggerTask, triggerTaskResults:
+	case domain.TurnByTask, domain.TurnByTaskResults:
 		return ""
 	}
 	if in.steered || in.taskFollowUp {
@@ -302,16 +286,13 @@ func (e *Engine) taskNotes(ctx context.Context, bot domain.Bot, in *input) strin
 			continue
 		}
 		if t.Report == domain.ReportUser || t.State == domain.TaskStopped {
-			if r := domain.Deref(t.Result); len(r) > 2000 {
-				t.Result = domain.Ptr(domain.Truncate(r, 2000) + "\n(cut; task_read gives the rest)")
-			}
 			tell = append(tell, t)
 		}
 	}
 	var b strings.Builder
 	if len(tell) > 0 {
-		b.WriteString("[Background tasks that ended since your last turn. The user has seen them already: this is for your information, do not report it unless they ask.\n" + e.directionsNote(ctx, tell) + taskReports(tell) + "]\n\n")
-		e.markDelivered(context.WithoutCancel(ctx), tell)
+		b.WriteString("[Background tasks that ended since your last turn. The user has seen them already: this is for your information, do not report it unless they ask.\n" + e.directionsNote(ctx, tell) + taskReports(tell, 2000) + "]\n\n")
+		in.told = tell
 	}
 	if open := e.openTaskLines(ctx, bot, in.groupID); open != "" {
 		b.WriteString("[Your background tasks that run now; their results wake you by themselves:\n" + open + "]\n\n")

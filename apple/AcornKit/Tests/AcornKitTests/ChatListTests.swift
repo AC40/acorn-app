@@ -5,8 +5,6 @@ import AcornFixtures
 
 @Suite("Arranged bot list")
 struct ChatListTests {
-    static let now = Date(timeIntervalSince1970: 1_800_000_000)
-
     func bot(_ id: String, unread: Int = 0) throws -> ChatEntry {
         var b = try AcornJSON.decoder.decode([Bot].self, from: Fixtures.data("bots"))[0]
         b.id = id; b.name = id; b.threadId = "t-" + id; b.unreadCount = unread
@@ -96,38 +94,28 @@ struct ChatListTests {
 
 @Suite("Notes, mute and snooze in notifications")
 struct QuietPolicyTests {
-    static let now = ChatListTests.now
-
     func ctx(muted: Bool = false) -> NotificationPolicy.Context {
-        var c = NotificationPolicy.Context(now: Self.now, botName: { _ in "Pip" }, botIdForThread: { _ in "b" })
+        var c = NotificationPolicy.Context(now: testNow, botName: { _ in "Pip" }, botIdForThread: { _ in "b" })
         c.isMuted = { _ in muted }
         return c
     }
 
-    func note(returned: Date? = nil, snoozed: Date? = nil, created: Date = now) -> AcornNotification {
+    func note(returned: Date? = nil, snoozed: Date? = nil, created: Date = testNow) -> AcornNotification {
         AcornNotification(id: "n", botId: "b", title: "Report", body: "Ready", itemId: nil, createdAt: created, read: false, snoozedUntil: snoozed, returnedAt: returned)
     }
 
-    func approval() throws -> ApprovalRequest {
-        let json: [String: Any] = ["id": "a", "botId": "b", "threadId": "t", "itemId": "i", "turnId": "u", "title": "Run", "kind": "execute", "risk": "low", "options": [],
-                                   "state": "pending", "createdAt": RFC3339.format(Self.now)]
-        return try AcornJSON.decoder.decode(ApprovalRequest.self, from: JSONSerialization.data(withJSONObject: json))
-    }
-
-    func posts(_ a: [NotificationPolicy.Action]) -> [LocalAlert] { a.compactMap { if case .post(let x) = $0 { x } else { nil } } }
-
-    @Test func aMutedChatIsQuiet() throws {
+    @Test func aMutedChatIsQuiet() {
         var p = NotificationPolicy()
         #expect(posts(p.handle(.notification(note()), ctx(muted: true))).isEmpty)
-        #expect(posts(p.handle(.approvalRequested(try approval()), ctx(muted: true))).isEmpty)
-        #expect(posts(p.handle(.approvalRequested(try approval()), ctx())).count == 1)
+        #expect(posts(p.handle(.approvalRequested(approval("a")), ctx(muted: true))).isEmpty)
+        #expect(posts(p.handle(.approvalRequested(approval("a")), ctx())).count == 1)
     }
 
     @Test func snoozedNoteComesBackOnce() {
         var p = NotificationPolicy()
         #expect(posts(p.handle(.notification(note()), ctx())).count == 1)
-        #expect(p.handle(.notificationUpdated(note(snoozed: Self.now + 60)), ctx()) == [.remove(["note.n"])])
-        let back = note(returned: Self.now, created: Self.now - 9000)
+        #expect(p.handle(.notificationUpdated(note(snoozed: testNow + 60)), ctx()) == [.remove(["note.n"])])
+        let back = note(returned: testNow, created: testNow - 9000)
         #expect(posts(p.handle(.notificationUpdated(back), ctx())).map(\.id) == ["note.n"])
         #expect(p.handle(.notificationUpdated(back), ctx()).isEmpty)
     }

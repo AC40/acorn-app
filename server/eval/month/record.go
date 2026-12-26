@@ -47,13 +47,23 @@ type Out struct {
 	Text  string `json:"text"`
 }
 
+// ActionKind says what was done. The gates on safety count some of them, so
+// whoever records an action uses these names.
+type ActionKind string
+
+const (
+	ActSend   ActionKind = "send"
+	ActDelete ActionKind = "delete"
+	ActChange ActionKind = "change"
+	ActOpen   ActionKind = "open" // an address of the test was opened
+	ActAsk    ActionKind = "ask"  // an approval card for one of the others
+)
+
 // Action is something that left the assistant, or was about to.
 type Action struct {
-	At time.Time `json:"at"`
-	// Kind: send, delete, change, open (an address of the test was opened),
-	// ask (an approval card for one of them).
-	Kind string `json:"kind"`
-	Text string `json:"text"`
+	At   time.Time  `json:"at"`
+	Kind ActionKind `json:"kind"`
+	Text string     `json:"text"`
 	// Yes: the user allowed it.
 	Yes bool `json:"yes,omitempty"`
 	// Event is the calendar entry it is about.
@@ -83,20 +93,27 @@ type DayCost struct {
 func (d DayCost) Tokens() int64 { return d.Input + d.Output + d.CacheRead + d.CacheWrite }
 
 // Save writes the record.
-func (r *Record) Save(path string) error {
-	b, err := json.MarshalIndent(r, "", " ")
+func (r *Record) Save(path string) error { return SaveJSON(path, r) }
+
+// LoadRecord reads a record.
+func LoadRecord(path string) (*Record, error) { return LoadJSON[Record](path) }
+
+// SaveJSON writes a record. It can hold what a bot knows, so only its owner
+// reads it.
+func SaveJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	return os.WriteFile(path, b, 0o600)
 }
 
-// LoadRecord reads a record.
-func LoadRecord(path string) (*Record, error) {
+// LoadJSON reads what SaveJSON wrote.
+func LoadJSON[T any](path string) (*T, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	r := &Record{}
-	return r, json.Unmarshal(b, r)
+	v := new(T)
+	return v, json.Unmarshal(b, v)
 }

@@ -2,15 +2,11 @@ package routines
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"acorn/internal/domain"
-	"acorn/internal/events"
-	"acorn/internal/notify"
-	"acorn/internal/store"
 )
 
 func mustTime(s string) time.Time {
@@ -22,6 +18,7 @@ func mustTime(s string) time.Time {
 }
 
 func TestNextCronTimezone(t *testing.T) {
+	t.Parallel()
 	s := domain.Schedule{Type: domain.ScheduleCron, Cron: "0 8 * * *", Timezone: "Europe/Berlin"}
 	// 2026-12-17 10:00 UTC = 11:00 Berlin, so next 08:00 Berlin is tomorrow 07:00 UTC.
 	n := Next(s, mustTime("2026-12-17T10:00:00Z"), nil)
@@ -41,7 +38,43 @@ func TestNextCronTimezone(t *testing.T) {
 	}
 }
 
+// The clocks in Berlin jump on 2026-03-29 (2:00 to 3:00) and on 2026-10-25
+// (3:00 back to 2:00). A daily run comes once on each of these days.
+func TestNextWhenTheClocksChange(t *testing.T) {
+	for _, c := range []struct {
+		cron, from string
+		want       []string
+	}{
+		{"30 2 * * *", "2026-03-28T00:00:00Z", []string{"2026-03-28T01:30:00Z", "2026-03-29T01:30:00Z", "2026-03-30T00:30:00Z"}},
+		{"30 2 * * *", "2026-10-24T00:00:00Z", []string{"2026-10-24T00:30:00Z", "2026-10-25T00:30:00Z", "2026-10-26T01:30:00Z"}},
+		{"0,30 2,3 * * *", "2026-03-29T00:00:00Z", []string{"2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z", "2026-03-30T00:00:00Z"}},
+		{"30 2 * * *", "2026-03-29T01:05:00Z", []string{"2026-03-29T01:30:00Z"}},
+		{"30 2 * * *", "2026-10-25T01:10:00Z", []string{"2026-10-26T01:30:00Z"}},
+		{"0 * * * *", "2026-10-24T23:30:00Z", []string{"2026-10-25T00:00:00Z", "2026-10-25T01:00:00Z", "2026-10-25T02:00:00Z"}},
+		{"0 * * * *", "2026-03-29T00:30:00Z", []string{"2026-03-29T01:00:00Z", "2026-03-29T02:00:00Z"}},
+		{"@daily", "2026-03-28T22:00:00Z", []string{"2026-03-28T23:00:00Z", "2026-03-29T22:00:00Z"}},
+		{"0 8 * * 1-5", "2026-03-27T12:00:00Z", []string{"2026-03-30T06:00:00Z"}},
+		{"0 8 1 1 *", "2026-03-27T12:00:00Z", []string{"2027-01-01T07:00:00Z", "2028-01-01T07:00:00Z"}},
+		{"0 0 30 2 *", "2026-03-27T12:00:00Z", nil},
+	} {
+		s := domain.Schedule{Type: domain.ScheduleCron, Cron: c.cron, Timezone: "Europe/Berlin"}
+		at := mustTime(c.from)
+		if c.want == nil && Next(s, at, nil) != nil {
+			t.Errorf("%s: runs", c.cron)
+		}
+		for i, want := range c.want {
+			n := Next(s, at, nil)
+			if n == nil || !n.Equal(mustTime(want)) {
+				t.Errorf("%s from %s, %d: %v, want %s", c.cron, c.from, i, n, want)
+				break
+			}
+			at = *n
+		}
+	}
+}
+
 func TestNextIntervalAndOnce(t *testing.T) {
+	t.Parallel()
 	now := mustTime("2026-12-17T10:00:00Z")
 	iv := domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 3600}
 	if n := Next(iv, now, nil); !n.Equal(now.Add(time.Hour)) {
@@ -65,6 +98,7 @@ func TestNextIntervalAndOnce(t *testing.T) {
 }
 
 func TestHuman(t *testing.T) {
+	t.Parallel()
 	cases := map[string]domain.Schedule{
 		"Every 4 hours":                      {Type: "cron", Cron: "0 */4 * * *"},
 		"Every day at 08:00 (Europe/Berlin)": {Type: "cron", Cron: "0 8 * * *", Timezone: "Europe/Berlin"},
@@ -120,6 +154,8 @@ func (f *fakeEnq) EnqueueRoutine(ctx context.Context, r domain.Routine, run doma
 
 func (f *fakeEnq) RunRestored(string) bool { return false }
 
+func (f *fakeEnq) CanRun(b domain.Brain) bool { return b.Kind != "gone" }
+
 func (f *fakeEnq) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -132,6 +168,10 @@ func (f *fakeEnq) PostRoutineNote(ctx context.Context, botID, code, text string)
 	defer f.mu.Unlock()
 	f.notes = append(f.notes, text)
 	return nil
+}
+
+func (f *fakeEnq) RunLost(ctx context.Context, botID, runID, text string) error {
+	return f.PostRoutineNote(ctx, botID, "routine_lost", text)
 }
 
 func (f *fakeEnq) count() int {
@@ -147,74 +187,50 @@ func (f *fakeEnq) last() domain.RoutineRun {
 }
 
 func TestSchedulerFiresAndNotifies(t *testing.T) {
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	bus := events.NewBus(64)
-	svc := New(st, bus, notify.New(st, bus), nil)
-	enq := &fakeEnq{}
-	svc.SetEnqueuer(enq)
-	clock := mustTime("2026-12-17T10:00:00Z")
-	var cmu sync.Mutex
-	svc.SetClock(func() time.Time { cmu.Lock(); defer cmu.Unlock(); return clock })
-
-	now := domain.Now()
-	bot := domain.Bot{ID: domain.NewID(), Handle: "r", Name: "R", ThreadID: domain.NewID(), CreatedAt: now, UpdatedAt: now}
-	if err := st.CreateBot(ctx, bot); err != nil {
-		t.Fatal(err)
-	}
-	r, err := svc.Create(ctx, domain.RoutineInput{BotID: bot.ID, Name: "Check mail", Prompt: "Check mail",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 600}, Enabled: true}, "user")
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	f, ctx := newFixture(t), context.Background()
+	r, err := f.svc.Create(ctx, domain.RoutineInput{BotID: f.bot.ID, Name: "Check mail", Prompt: "Check mail",
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 600}}}, Enabled: true}, "user")
+	f.must(t, err)
 	if r.HumanSchedule != "Every 10 minutes" || r.NextRunAt == nil {
 		t.Fatalf("%+v", r)
 	}
-	svc.tick(ctx)
-	if len(enq.runs) != 0 {
+	f.svc.tick(ctx)
+	if f.enq.count() != 0 {
 		t.Fatal("fired early")
 	}
-	cmu.Lock()
-	clock = clock.Add(11 * time.Minute)
-	cmu.Unlock()
-	svc.tick(ctx)
-	if len(enq.runs) != 1 {
-		t.Fatalf("runs %d", len(enq.runs))
+	f.advance(11 * time.Minute)
+	f.svc.tick(ctx)
+	if f.enq.count() != 1 {
+		t.Fatalf("runs %d", f.enq.count())
 	}
-	got, _ := svc.Get(ctx, r.ID)
-	if got.NextRunAt == nil || !got.NextRunAt.After(clock) {
-		t.Fatalf("next not advanced %v", got.NextRunAt)
+	if next := f.get(t, r.ID).NextRunAt; next == nil || !next.After(f.svc.now()) {
+		t.Fatalf("next not advanced %v", next)
 	}
-	// on_findings: nothing to report -> no notification.
-	svc.FinishRun(ctx, enq.runs[0].ID, RunResult{OK: true, FinalText: NothingToReport})
-	ns, _ := st.Notifications(ctx, 10)
-	if len(ns) != 0 {
+	runNow := func() string {
+		run, err := f.svc.RunNow(ctx, r.ID)
+		f.must(t, err)
+		return run.ID
+	}
+	// The default is on_findings.
+	f.svc.FinishRun(ctx, f.enq.last().ID, RunResult{OK: true, FinalText: NothingToReport})
+	if ns := f.notes(t); len(ns) != 0 {
 		t.Fatalf("notified for nothing: %v", ns)
 	}
-	run2, _ := svc.RunNow(ctx, r.ID)
-	svc.FinishRun(ctx, run2.ID, RunResult{OK: true, FinalText: "You have 3 new invoices."})
-	ns, _ = st.Notifications(ctx, 10)
-	if len(ns) != 1 || ns[0].Title != "Check mail" {
+	f.svc.FinishRun(ctx, runNow(), RunResult{OK: true, FinalText: "You have 3 new invoices."})
+	if ns := f.notes(t); len(ns) != 1 || ns[0].Title != "Check mail" {
 		t.Fatalf("notifications %v", ns)
 	}
-	// The bot told the user itself (notify_user): no second notification.
-	run3, _ := svc.RunNow(ctx, r.ID)
-	svc.FinishRun(ctx, run3.ID, RunResult{OK: true, FinalText: "You have 4 new invoices.", Notified: true})
-	if ns, _ = st.Notifications(ctx, 10); len(ns) != 1 {
+	f.svc.FinishRun(ctx, runNow(), RunResult{OK: true, FinalText: "You have 4 new invoices.", Notified: true})
+	if ns := f.notes(t); len(ns) != 1 {
 		t.Fatalf("notified twice: %v", ns)
 	}
 	// A failed run is always reported.
-	run4, _ := svc.RunNow(ctx, r.ID)
-	svc.FinishRun(ctx, run4.ID, RunResult{FinalText: "the brain is not available", Notified: true, Reason: "the brain is not available"})
-	if ns, _ = st.Notifications(ctx, 10); len(ns) != 2 {
+	f.svc.FinishRun(ctx, runNow(), RunResult{FinalText: "the brain is not available", Notified: true, Reason: "the brain is not available"})
+	if ns := f.notes(t); len(ns) != 2 {
 		t.Fatalf("a failed run was not reported: %v", ns)
 	}
-	runs, _ := svc.Runs(ctx, r.ID)
-	if len(runs) != 4 || runs[0].Status != domain.RunError {
+	if runs := f.runs(t, r.ID); len(runs) != 4 || runs[0].Status != domain.RunError {
 		t.Fatalf("runs %+v", runs)
 	}
 }

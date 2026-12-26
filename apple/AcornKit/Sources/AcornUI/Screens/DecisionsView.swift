@@ -23,11 +23,11 @@ struct DecisionsSheet: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .all: return "All"
-            case .stopped: return "Stopped"
-            case .check: return "Safety check"
-            case .rules: return "Rules"
-            case .preset: return "Bot's setting"
+            case .all: return String(localized: "All")
+            case .stopped: return String(localized: "Stopped")
+            case .check: return String(localized: "Safety check")
+            case .rules: return String(localized: "Rules")
+            case .preset: return String(localized: "Bot's setting")
             }
         }
     }
@@ -43,7 +43,7 @@ struct DecisionsSheet: View {
     }
 
     var body: some View {
-        SheetScaffold("Decided Without You", size: CGSize(width: 640, height: 640), cancelTitle: "Done") {
+        SheetScaffold(String(localized: "Decided Without You"), size: CGSize(width: 640, height: 640), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     filters
@@ -56,7 +56,7 @@ struct DecisionsSheet: View {
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
+            .background(AcornColor.page)
         }
         .task(id: filter) { await load() }
         // One request when the typing pauses, not one per letter.
@@ -71,14 +71,8 @@ struct DecisionsSheet: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
-                    TextField("Find a command, an address, a reason", text: $typed).textFieldStyle(.plain).font(.acornBody)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("decisions.search")
-                }
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .acornSurface(radius: Radius.m)
+                SearchField(String(localized: "Find a command, an address, a reason"), text: $typed)
+                    .accessibilityIdentifier("decisions.search")
                 if botId == nil && store.bots.count > 1 {
                     Menu {
                         Picker("Bot", selection: $filter.botId) {
@@ -87,7 +81,7 @@ struct DecisionsSheet: View {
                         }
                         .pickerStyle(.inline)
                     } label: {
-                        Chip(store.bot(filter.botId)?.name ?? "All bots", icon: "line.3.horizontal.decrease", isOn: filter.botId != nil)
+                        Chip(store.bot(filter.botId)?.name ?? String(localized: "All bots"), icon: "line.3.horizontal.decrease", isOn: filter.botId != nil)
                     }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("Filter by bot")
@@ -110,8 +104,8 @@ struct DecisionsSheet: View {
 
     @ViewBuilder private var empty: some View {
         if filter.isOpen {
-            EmptyStateView(symbol: "checkmark.shield", title: "Nothing yet",
-                           message: "When a bot acts without asking you, the action and the reason show here for 60 days. Reading and searching are left out.")
+            EmptyStateView(symbol: "checkmark.shield", title: String(localized: "Nothing yet"),
+                           message: String(localized: "When a bot acts without asking you, the action and the reason show here for 60 days. Reading and searching are left out."))
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
         } else {
             Text("Nothing matches.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).padding(.vertical, 20)
@@ -121,7 +115,7 @@ struct DecisionsSheet: View {
     @ViewBuilder private func days(_ list: [AutoDecision]) -> some View {
         ForEach(DecisionDay.days(list)) { day in
             VStack(alignment: .leading, spacing: 6) {
-                Text(day.title).acornSectionLabel().padding(.horizontal, Space.xs)
+                Text(day.title).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
                 VStack(spacing: 0) {
                     ForEach(Array(day.decisions.enumerated()), id: \.element.id) { i, d in
                         if i > 0 { RowDivider(inset: 46) }
@@ -130,7 +124,7 @@ struct DecisionsSheet: View {
                                     changed: replace)
                     }
                 }
-                .acornSurface()
+                .acornGroup()
             }
         }
         if next != nil {
@@ -154,7 +148,7 @@ struct DecisionsSheet: View {
         do {
             let page = try await store.api.autoDecisions(filter)
             guard !Task.isCancelled else { return }
-            withAnimation(Motion.gentle(Motion.standard)) { (list, next) = (page.decisions, page.next) }
+            withAnimation(Motion.standard) { (list, next) = (page.decisions, page.next) }
         } catch {
             guard !Task.isCancelled else { return }
             self.error = AcornError.from(error)
@@ -185,8 +179,8 @@ struct DecisionDay: Identifiable {
 
     var title: String {
         let c = Calendar.current
-        if c.isDateInToday(date) { return "Today" }
-        if c.isDateInYesterday(date) { return "Yesterday" }
+        if c.isDateInToday(date) { return String(localized: "Today") }
+        if c.isDateInYesterday(date) { return String(localized: "Yesterday") }
         return date.formatted(.dateTime.weekday(.wide).day().month(.wide))
     }
 
@@ -210,7 +204,7 @@ struct DecisionRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
-    private var bot: String { store.bot(decision.botId)?.name ?? "A bot" }
+    private var bot: String { store.bot(decision.botId)?.name ?? String(localized: "A bot") }
 
     var body: some View {
         let d = decision
@@ -230,7 +224,7 @@ struct DecisionRow: View {
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
                         .rotationEffect(.degrees(isOpen ? 90 : 0)).padding(.top, 3)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 9)
+                .groupRow(vertical: 9)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.acornRow)
@@ -260,16 +254,16 @@ struct DecisionRow: View {
     }
 
     private var meta: String {
-        let verb = decision.isBlocked ? "Stopped" : "Allowed"
+        let verb = decision.isBlocked ? String(localized: "Stopped") : String(localized: "Allowed")
         let who: String = switch decision.by {
-        case .review: "by the safety check"
-        case .rule: "by a rule"
-        case .preset: "by the bot's setting"
+        case .review: String(localized: "by the safety check")
+        case .rule: String(localized: "by a rule")
+        case .preset: String(localized: "by the bot's setting")
         }
         var parts = ["\(verb) \(who)"]
         if showsBot { parts.insert(bot, at: 0) }
-        if decision.overruled { parts.append("you allowed it") }
-        if decision.madeRule != nil { parts.append("rule made") }
+        if decision.overruled { parts.append(String(localized: "you allowed it")) }
+        if decision.madeRule != nil { parts.append(String(localized: "rule made")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -300,7 +294,7 @@ private struct DecisionDetail: View {
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
             }
             if let p = decision.extraPreview {
-                CodeBlockView(code: decision.isCommand ? p : ToolTitle.shortPath(p), language: decision.isCommand ? "sh" : nil, label: decision.isCommand ? "Command" : "Details", maxHeight: 200, wraps: true)
+                CodeBlockView(code: decision.isCommand ? p : ToolTitle.shortPath(p), language: decision.isCommand ? "sh" : nil, label: decision.isCommand ? String(localized: "Command") : String(localized: "Details"), maxHeight: 200, wraps: true)
             }
             if let made {
                 Label(made.description, systemImage: "checkmark.circle.fill").font(.acornCallout).foregroundStyle(AcornColor.moss)
@@ -311,15 +305,18 @@ private struct DecisionDetail: View {
         }
         .task {
             guard full == nil else { return }
-            full = try? await store.api.autoDecision(decision.id)
+            do { full = try await store.api.autoDecision(decision.id) } catch {
+                let e = AcornError.from(error)
+                if e.code != "cancelled" { self.error = e }
+            }
         }
     }
 
     private var why: String {
         switch decision.by {
         case .review: return decision.reason
-        case .rule: return "Your rule: \(decision.reason)"
-        case .preset: return "\(bot) is set to “\(decision.reason)”."
+        case .rule: return String(localized: "Your rule: \(decision.reason)")
+        case .preset: return String(localized: "\(bot) is set to “\(decision.reason)”.")
         }
     }
 
@@ -348,10 +345,12 @@ private struct DecisionDetail: View {
     @ViewBuilder private var maker: some View {
         if let full {
             VStack(alignment: .leading, spacing: 10) {
-                SegmentedChoice("From now on", selection: $action, options: [.allow, .ask, .deny]) { $0 == .allow ? "Allow" : $0 == .deny ? "Block" : "Ask me" }
+                SegmentedChoice(String(localized: "From now on"), selection: $action, options: [.allow, .ask, .deny]) { $0 == .allow ? String(localized: "Allow") : $0 == .deny ? String(localized: "Block") : String(localized: "Ask me") }
                 .fixedSize()
                 .accessibilityLabel("What happens from now on")
                 RuleChoiceList(choices: full.ruleChoices, bot: bot, isCommand: decision.isCommand, scope: $scope)
+                RuleEndPicker(choices: full.endChoices, scope: $scope)
+                RulePreviewLine(input: scope?.previewInput(full.ruleChoices, bot: decision.botId, action: action))
                 HStack(spacing: 8) {
                     Button { make() } label: {
                         HStack(spacing: 5) {

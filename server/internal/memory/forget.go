@@ -158,17 +158,23 @@ func (s *Service) ForgetEverywhere(ctx context.Context, in Forget) (Forgot, erro
 	out.Work, out.Summary = len(changed["work"]), len(changed["summary"])
 	for _, id := range changed["memory"] {
 		m, err := s.store.Memory(ctx, id)
-		if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			continue // in the bin
+		}
+		if err != nil {
+			return out, err
 		}
 		out.Notes = append(out.Notes, m)
 	}
-	if s.Changed != nil {
-		for _, id := range changed["summary"] {
-			if it, err := s.store.Item(ctx, id); err == nil {
-				s.Changed(ctx, it)
-			}
+	for _, id := range changed["summary"] {
+		it, err := s.store.Item(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // deleted since then
 		}
+		if err != nil {
+			return out, err
+		}
+		_ = s.writer.Update(ctx, &it)
 	}
 	if out.Near, err = s.near(ctx, bot, list, in.TurnID); err != nil {
 		return out, err
@@ -236,6 +242,18 @@ func (s *Service) Hidden(ctx context.Context, botID string) (Hidden, error) {
 	return hiddenOf(l), err
 }
 
+// UserWrote says whether a message holds the user's own words. A mail that came
+// into the chat is not that, and neither is a text that they passed on with a
+// button.
+func UserWrote(it domain.Item) bool {
+	var d domain.UserMessageData
+	if len(it.Data) > 0 && json.Unmarshal(it.Data, &d) != nil {
+		return false
+	}
+	return it.Kind == domain.KindUserMessage && it.Author.Type == domain.AuthorUser &&
+		!d.Prepared && d.Others == "" && (d.Source == nil || d.Source.Kind != domain.SourceEmail)
+}
+
 // StillForgotten takes out of a new note what the user wanted forgotten:
 // an old mail must not bring it back. What the user has written again since
 // then stays.
@@ -252,13 +270,13 @@ func (s *Service) StillForgotten(ctx context.Context, botID, text string) (strin
 	if err != nil {
 		return "", err
 	}
-	said, err := s.store.ItemsByKind(ctx, bot.ThreadID, []string{domain.KindUserMessage}, 0, 50)
+	said, err := s.store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage}, 0, 50)
 	if err != nil {
 		return "", err
 	}
 	for _, r := range h.rules {
 		again := slices.ContainsFunc(said, func(it domain.Item) bool {
-			return it.CreatedAt.After(r.at) && !strings.Contains(string(it.Data), `"kind":"`+domain.SourceEmail+`"`) && r.has(domain.Deref(it.Text))
+			return it.CreatedAt.After(r.at) && UserWrote(it) && r.has(domain.Deref(it.Text))
 		})
 		if !again {
 			text, _ = r.clean(text)

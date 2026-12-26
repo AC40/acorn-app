@@ -42,42 +42,23 @@ func (s *Store) RoutineReports(ctx context.Context, routineID string, limit int)
 	if limit <= 0 {
 		limit = KeepReports
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, routine_id, run_id, text, created_at FROM routine_reports
+	return list(ctx, s.db, func(row scanner) (r domain.RoutineReport, err error) {
+		err = row.Scan(&r.ID, &r.RoutineID, &r.RunID, &r.Text, asTime(&r.CreatedAt))
+		return r, err
+	}, `SELECT id, routine_id, run_id, text, created_at FROM routine_reports
 		WHERE routine_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`, routineID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.RoutineReport{}
-	for rows.Next() {
-		var r domain.RoutineReport
-		var at int64
-		if err := rows.Scan(&r.ID, &r.RoutineID, &r.RunID, &r.Text, &at); err != nil {
-			return nil, err
-		}
-		r.CreatedAt = fromMs(at)
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // RoutineReportCounts says how many reports each routine has.
 func (s *Store) RoutineReportCounts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT routine_id, COUNT(*) FROM routine_reports GROUP BY routine_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
+	return out, each(ctx, s.db, func(row scanner) error {
 		var id string
 		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, err
-		}
+		err := row.Scan(&id, &n)
 		out[id] = n
-	}
-	return out, rows.Err()
+		return err
+	}, `SELECT routine_id, COUNT(*) FROM routine_reports GROUP BY routine_id`)
 }
 
 // ClearRoutineReports makes a routine forget what it reported.

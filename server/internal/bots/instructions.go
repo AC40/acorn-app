@@ -6,7 +6,6 @@ import (
 
 	"acorn/internal/auth"
 	"acorn/internal/domain"
-	"acorn/internal/events"
 	"acorn/internal/store"
 )
 
@@ -42,8 +41,8 @@ func (s *Service) InstructionHistory(ctx context.Context, id string) ([]domain.I
 // RestoreInstructions makes an earlier version the current one again. That
 // is a new version, so nothing is lost.
 func (s *Service) RestoreInstructions(ctx context.Context, id string, version int) (domain.Bot, error) {
-	s.instrMu.Lock()
-	defer s.instrMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	b, err := s.store.Bot(ctx, strings.TrimPrefix(id, "@"))
 	if err != nil {
 		return b, err
@@ -59,18 +58,17 @@ func (s *Service) RestoreInstructions(ctx context.Context, id string, version in
 		if v.Text == b.Instructions {
 			return b, nil
 		}
-		b.Instructions, b.UpdatedAt = v.Text, domain.Now()
-		if err := s.store.UpdateBot(ctx, b); err != nil {
+		now := domain.Now()
+		if err := s.store.UpdateBot(ctx, b.ID, func(b *domain.Bot) error {
+			b.Instructions, b.UpdatedAt = v.Text, now
+			return nil
+		}); err != nil {
 			return b, err
 		}
-		if err := s.store.AddInstructionVersion(ctx, b.ID, v.Text, s.author(ctx), &version, b.UpdatedAt); err != nil {
+		if err := s.store.AddInstructionVersion(ctx, b.ID, v.Text, s.author(ctx), &version, now); err != nil {
 			return b, err
 		}
-		out, err := s.Get(ctx, b.ID)
-		if err == nil {
-			s.bus.Publish(events.TypeBotUpdated, out)
-		}
-		return out, err
+		return s.announce(ctx, b.ID)
 	}
 	return b, store.ErrNotFound
 }

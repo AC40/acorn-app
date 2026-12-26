@@ -8,8 +8,6 @@ import Observation
 public final class PageDataStore {
     public enum Phase: Equatable {
         case loading, ready
-        /// The server is older than page data.
-        case unavailable
         case failed(AcornError)
     }
 
@@ -18,6 +16,7 @@ public final class PageDataStore {
     /// Deleted tables come last.
     public private(set) var tables: [PageTableStore] = []
     public private(set) var actions: [PageAction] = []
+    /// Why the page's list of buttons cannot be read.
     public private(set) var problem: String?
     /// When the data changed last while the page was open.
     public private(set) var changedAt: Date?
@@ -27,6 +26,8 @@ public final class PageDataStore {
     @ObservationIgnored let api: APIClient
     @ObservationIgnored private weak var store: AcornStore?
     @ObservationIgnored private var listener: UUID?
+    /// Those who wait in `ended`: each looks again when a run may be over.
+    @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
     /// Called after a change made here (not an undo), so ⌘Z can take it back.
     @ObservationIgnored public var onOwnChange: ((PageTableStore, PageDataChange) -> Void)?
     /// Called after every change of a table, wherever it came from.
@@ -47,6 +48,7 @@ public final class PageDataStore {
     public func stop() {
         if let listener { store?.removeEventListener(listener) }
         listener = nil
+        wake()
     }
 
     public var liveTables: [PageTableStore] { tables.filter { !$0.info.deleted } }
@@ -76,8 +78,7 @@ public final class PageDataStore {
             actions = o.actions
             problem = o.problem
             phase = .ready
-        } catch let e as AcornError where e.status == 404 || e.status == 405 {
-            phase = .unavailable
+            wake()
         } catch {
             if phase != .ready { phase = .failed(AcornError.from(error)) }
         }
@@ -92,7 +93,6 @@ public final class PageDataStore {
             } else {
                 tables.append(PageTableStore(e.collection, self))
             }
-            if phase == .unavailable { phase = .ready }
         case .pageAction(let run) where run.pageId == pageId:
             settle(run)
         case .pageUpdated(let p) where p.id == pageId && p.updatedBy != "data":
@@ -112,11 +112,14 @@ public final class PageDataStore {
         if let old = actions[i].run, old.id == run.id, old.state != .running, run.state == .running { return }
         actions[i].run = run
         actions[i].confirmed = true
+        wake()
     }
 
-    /// The history of a table, newest first.
-    public func changes(_ table: PageTableStore, before: Int? = nil) async throws -> [PageDataChange] {
-        try await api.pageDataChanges(pageId, table.id, before: before)
+    /// The history of a table, newest first, a part at a time.
+    public func changes(_ table: PageTableStore, before: Int? = nil) async throws -> (items: [PageDataChange], hasMore: Bool) {
+        let most = 50
+        let items = try await api.pageDataChanges(pageId, table.id, before: before, limit: most)
+        return (items, items.count == most)
     }
 
     // MARK: Buttons
@@ -124,6 +127,25 @@ public final class PageDataStore {
     /// Presses a button. `confirm`: the user has just agreed to what it does.
     public func press(_ action: PageAction, confirm: Bool) async throws {
         settle(try await api.runPageAction(pageId, action.key, confirm: confirm))
+    }
+
+    /// The run of a button when it is over; as it is then, when the page
+    /// closes or `limit` is up first.
+    func ended(_ key: String, within limit: Duration) async -> PageActionRun? {
+        let end = ContinuousClock.now + limit
+        let clock = Task { try? await Task.sleep(until: end); wake() }
+        defer { clock.cancel() }
+        while true {
+            let run = actions.first { $0.key == key }?.run
+            guard run?.state == .running, listener != nil, ContinuousClock.now < end else { return run }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+    }
+
+    private func wake() {
+        let all = waiters
+        waiters = []
+        for w in all { w.resume() }
     }
 }
 
@@ -210,15 +232,19 @@ public final class PageTableStore: Identifiable {
 
     public func reload() async {
         if let loading { return await loading.value }
-        let t = Task { await read() }
+        let t = Task {
+            // Again after a gap in what came meanwhile. A read that failed is
+            // not repeated: the next event reads, or "Try Again".
+            while await read(), waiting.contains(where: { $0.collection.rev > info.rev }) {}
+            waiting = []
+            loading = nil
+        }
         loading = t
         await t.value
-        loading = nil
-        if waiting.contains(where: { $0.collection.rev > info.rev }) { await reload() }
-        waiting = []
     }
 
-    private func read() async {
+    /// False when the server could not be asked.
+    private func read() async -> Bool {
         do {
             if !isLoaded, !isPartial, info.rowCount > Self.long, let c = try? await api.pageTable(pageId, id, limit: Self.firstRows) {
                 info = c.collection
@@ -227,7 +253,7 @@ public final class PageTableStore: Identifiable {
                 rebuild()
             }
             let c = try await api.pageTable(pageId, id)
-            guard c.collection.rev >= info.rev || !isLoaded else { return }
+            guard c.collection.rev >= info.rev || !isLoaded else { return true }
             info = c.collection
             base = c.rows
             isLoaded = true
@@ -236,8 +262,10 @@ public final class PageTableStore: Identifiable {
             let later = waiting.sorted { $0.collection.rev < $1.collection.rev }
             for e in later where e.collection.rev == info.rev + 1 && !e.reload { merge(e) }
             rebuild()
+            return true
         } catch {
             self.error = AcornError.from(error)
+            return false
         }
     }
 
@@ -342,12 +370,6 @@ public final class PageTableStore: Identifiable {
         return e
     }
 
-    public func deleteTable() async throws -> PageDataEvent {
-        let e = try await api.deletePageTable(pageId, id)
-        await settle(e)
-        return e
-    }
-
     /// A row id made here, so that a repeated request adds the row once.
     static func newRowID() -> String {
         let letters = Array("0123456789abcdefghjkmnpqrstvwxyz")
@@ -395,7 +417,7 @@ public final class PageTableStore: Identifiable {
         switch op {
         case .edit(let rowId, let cells, let seen, let move):
             guard let row = base.first(where: { $0.id == rowId }) else {
-                throw AcornError(code: "row_gone", message: "This row was deleted in the meantime.")
+                throw AcornError(code: "row_gone", message: String(localized: "This row was deleted in the meantime."))
             }
             for (k, mine) in cells {
                 let now = row.cells[k]
@@ -423,7 +445,7 @@ public final class PageTableStore: Identifiable {
     private func saved(_ change: PageDataChange, _ op: Op) {
         page?.onOwnChange?(self, change)
         if case .delete(let ids) = op {
-            page?.notice = PageDataNotice(.undoable, ids.count == 1 ? "Row deleted" : "\(ids.count) rows deleted", actionTitle: "Undo") { [weak self] in
+            page?.notice = PageDataNotice(.undoable, ids.count == 1 ? String(localized: "Row deleted") : String(localized: "\(ids.count) rows deleted"), actionTitle: String(localized: "Undo")) { [weak self] in
                 self?.undoFromNotice(change.id)
             }
         }
@@ -435,7 +457,7 @@ public final class PageTableStore: Identifiable {
                 let e = try await undo(changeId)
                 let kept = e.kept ?? 0
                 page?.notice = kept == 0 ? nil
-                    : PageDataNotice(.info, kept == 1 ? "Undone. One value stays, because it changed again." : "Undone. \(kept) values stay, because they changed again.")
+                    : PageDataNotice(.info, kept == 1 ? String(localized: "Undone. One value stays, because it changed again.") : String(localized: "Undone. \(kept) values stay, because they changed again."))
             } catch {
                 page?.notice = PageDataNotice(.failed, AcornError.from(error).message)
             }
@@ -455,12 +477,12 @@ public final class PageTableStore: Identifiable {
         drop(opId)
         rebuild()
         if case .edit(let rowId, let cells, _, let move) = op, let c = error as? Changed {
-            let name = c.column?.name ?? "This value"
+            let name = c.column?.name ?? String(localized: "This value")
             let now = c.column.map { DataCells.display($0, c.now) } ?? ""
-            let who = c.by?.type == .user ? "It" : c.by?.name ?? "The bot"
-            let did = c.by?.type == .user ? "changed on another device" : "changed “\(name)” while you did"
-            page?.notice = PageDataNotice(.conflict, "\(who == "It" ? "“\(name)”" : who) \(did). It is now \(now.isEmpty ? "empty" : "“\(now)”").",
-                                          actionTitle: "Use Mine") { [weak self] in self?.edit(rowId, cells, move: move) }
+            let did = c.by?.type == .user ? String(localized: "“\(name)” changed on another device.")
+                : String(localized: "\(c.by?.name ?? String(localized: "The bot")) changed “\(name)” while you did.")
+            page?.notice = PageDataNotice(.conflict, did + " " + (now.isEmpty ? String(localized: "It is now empty.") : String(localized: "It is now “\(now)”.")),
+                                          actionTitle: String(localized: "Use Mine")) { [weak self] in self?.edit(rowId, cells, move: move) }
             return
         }
         let e = AcornError.from(error)
@@ -471,6 +493,6 @@ public final class PageTableStore: Identifiable {
             return
         }
         // Nothing typed is lost: the change can be sent again.
-        page?.notice = PageDataNotice(.failed, "Not saved. " + e.message, actionTitle: "Try Again") { [weak self] in self?.enqueue(op) }
+        page?.notice = PageDataNotice(.failed, String(localized: "Not saved. \(e.message)"), actionTitle: String(localized: "Try Again")) { [weak self] in self?.enqueue(op) }
     }
 }

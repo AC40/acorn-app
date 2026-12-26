@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// It asks for the levels itself and moves layers. SwiftUI hears nothing of
 /// it: ten changes a second would lay out the whole window ten times.
-struct LevelMeter: PlatformRepresentable {
+struct LevelMeter: LayerView {
     /// 1: the microphone. 2: the others as well.
     var shows: Int
     var levels: () -> RecordingLevels
@@ -23,14 +23,13 @@ struct LevelMeter: PlatformRepresentable {
                 bars = (0..<shows * 5).map { _ in CALayer() }
                 for b in bars { rootLayer?.addSublayer(b) }
             }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            let mine = cgColor(AcornColor.accent), theirs = cgColor(AcornColor.sky)
-            for (i, b) in bars.enumerated() {
-                b.backgroundColor = i < 5 ? mine : theirs
-                b.cornerRadius = 1.5
+            still {
+                let mine = cgColor(AcornColor.accent), theirs = cgColor(AcornColor.sky)
+                for (i, b) in bars.enumerated() {
+                    b.backgroundColor = i < 5 ? mine : theirs
+                    b.cornerRadius = 1.5
+                }
             }
-            CATransaction.commit()
             draw()
             timer?.invalidate()
             timer = nil
@@ -57,26 +56,11 @@ struct LevelMeter: PlatformRepresentable {
         }
     }
 
-    private func make() -> Host {
-        let v = Host()
-        v.shows = shows
-        v.levels = levels
-        v.prepare()
-        return v
+    func update(_ host: Host) {
+        host.levels = levels
+        // A refresh starts the timer again: only for another number of bars.
+        if host.shows != shows { host.shows = shows; host.refresh() }
     }
-
-    private func update(_ v: Host) {
-        v.levels = levels
-        if v.shows != shows { v.shows = shows; v.refresh() }
-    }
-
-    #if os(macOS)
-    func makeNSView(context: Context) -> Host { make() }
-    func updateNSView(_ v: Host, context: Context) { update(v) }
-    #else
-    func makeUIView(context: Context) -> Host { make() }
-    func updateUIView(_ v: Host, context: Context) { update(v) }
-    #endif
 }
 
 /// A dot with a ring that grows and fades: something is recorded now.

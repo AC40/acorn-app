@@ -38,115 +38,65 @@ func watchEvery(w domain.WatchConfig) time.Duration {
 // triggerChanges says what saveTriggers must do besides writing the rows.
 type triggerChanges struct {
 	newKeys        []string // webhook triggers that need a key
-	resetBaselines []string // watches whose source changed
+	resetBaselines []string // triggers that start again from what they see now
 }
 
 // prepareTriggers checks the wanted trigger list against the stored one:
 // it keeps ids and state of triggers that stay, makes ids for new ones and
-// works out their next times. Callers hold trigMu.
-func (s *Service) prepareTriggers(old, in []domain.Trigger, now time.Time) ([]domain.Trigger, triggerChanges, error) {
+// works out their next times. cameOn is true when the routine is turned on
+// again: what happened meanwhile is the past. Callers hold trigMu.
+func (s *Service) prepareTriggers(ctx context.Context, old, in []domain.Trigger, cameOn bool, now time.Time) ([]domain.Trigger, triggerChanges, error) {
 	var ch triggerChanges
 	if len(in) > MaxTriggers {
 		return nil, ch, invalid("a routine can have at most %d triggers", MaxTriggers)
 	}
-	byID := map[string]domain.Trigger{}
-	for _, t := range old {
-		byID[t.ID] = t
+	left := map[string]*domain.Trigger{}
+	for i := range old {
+		left[old[i].ID] = &old[i]
 	}
-	seen := map[string]bool{}
 	out := make([]domain.Trigger, 0, len(in))
-	for i, t := range in {
-		t.Type = strings.TrimSpace(t.Type)
-		if t.Type == "" {
-			switch {
-			case t.Schedule != nil:
-				t.Type = domain.TriggerSchedule
-			case t.Watch != nil:
-				t.Type = domain.TriggerWatch
-			case t.Event != nil:
-				t.Type = domain.TriggerEvent
-			case t.Webhook != nil:
-				t.Type = domain.TriggerWebhook
-			}
-		}
-		prev, known := byID[t.ID]
-		if !known || prev.Type != t.Type || seen[t.ID] {
-			known = false
-			t.ID = domain.NewID()
-			t.State = domain.TriggerState{}
-			t.CreatedAt = now
+	for i, w := range in {
+		t := domain.Trigger{ID: w.ID, Type: typeOf(w), Paused: w.Paused, CreatedAt: now}
+		prev := left[t.ID]
+		if prev != nil && prev.Type == t.Type {
+			t.State, t.CreatedAt = prev.State, prev.CreatedAt
+			delete(left, t.ID) // a second one with this id is a new one
 		} else {
-			t.State = prev.State
-			t.CreatedAt = prev.CreatedAt
+			prev, t.ID = nil, domain.NewID()
 		}
-		seen[t.ID] = true
-		t.HumanText = ""
-		n := i + 1
-		switch t.Type {
-		case domain.TriggerSchedule:
-			if t.Schedule == nil {
-				return nil, ch, invalid("trigger %d: a schedule trigger needs \"schedule\"", n)
-			}
-			if err := Validate(*t.Schedule); err != nil {
-				return nil, ch, invalid("%v", err)
-			}
-			t.Webhook, t.Watch, t.Event = nil, nil, nil
-			t.State.NextRunAt = Next(*t.Schedule, now, t.State.LastFiredAt)
-		case domain.TriggerWebhook:
-			t.Schedule, t.Watch, t.Event = nil, nil, nil
-			t.Webhook = nil
-			t.State.NextRunAt = nil
-			if !known {
+		resumed := prev != nil && prev.Paused && !t.Paused
+		var err error
+		reset := false
+		switch {
+		case t.Type == domain.TriggerSchedule && w.Schedule != nil:
+			t.Schedule = w.Schedule
+			err = prepareSchedule(&t, prev, resumed || cameOn, now)
+		case t.Type == domain.TriggerWebhook:
+			if prev == nil {
 				ch.newKeys = append(ch.newKeys, t.ID)
 			}
-		case domain.TriggerWatch:
-			if t.Watch == nil {
-				return nil, ch, invalid("trigger %d: a watch trigger needs \"watch\"", n)
-			}
-			w := *t.Watch
-			if err := normalizeWatch(&w); err != nil {
-				return nil, ch, invalid("%v", err)
-			}
-			t.Watch = &w
-			t.Schedule, t.Webhook, t.Event = nil, nil, nil
-			if !known || sourceKey(prev.Watch) != sourceKey(&w) {
-				// A new source starts with a new baseline.
-				t.State = domain.TriggerState{}
-				ch.resetBaselines = append(ch.resetBaselines, t.ID)
-				t.State.NextRunAt = &now
-			} else if prev.Watch != nil && prev.Watch.EverySeconds != w.EverySeconds && t.State.LastCheckAt != nil {
-				next := t.State.LastCheckAt.Add(watchEvery(w))
-				t.State.NextRunAt = &next
-			}
-		case domain.TriggerEvent:
-			src := s.eventSource()
-			if t.Event == nil || src == nil {
-				return nil, ch, invalid("trigger %d: an event trigger needs \"event\"", n)
-			}
-			e := *t.Event
-			if err := src.Normalize(context.Background(), &e); err != nil {
-				return nil, ch, invalid("%v", err)
-			}
-			t.Event = &e
-			t.Schedule, t.Webhook, t.Watch = nil, nil, nil
-			// Another source, or a pause: start from now, not from the past.
-			if !known || !appsources.SameSource(prev.Event, &e) || prev.Paused && !t.Paused {
-				failed := t.State.PausedReason != nil
-				if !failed || !known || !appsources.SameSource(prev.Event, &e) {
-					t.State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt}
-					ch.resetBaselines = append(ch.resetBaselines, t.ID)
-				}
-				t.State.NextRunAt = &now
-			}
+		case t.Type == domain.TriggerWatch && w.Watch != nil:
+			t.Watch = domain.Ptr(*w.Watch)
+			reset, err = prepareWatch(&t, prev, now)
+		case t.Type == domain.TriggerEvent && w.Event != nil:
+			t.Event = domain.Ptr(*w.Event)
+			reset, err = s.prepareEvent(ctx, &t, prev, cameOn, now)
+		case t.Type == domain.TriggerSchedule || t.Type == domain.TriggerWatch || t.Type == domain.TriggerEvent:
+			err = fmt.Errorf("trigger %d: a trigger of type %s needs %q", i+1, t.Type, t.Type)
 		default:
-			return nil, ch, invalid("trigger %d: type must be schedule, webhook, watch or event", n)
+			err = fmt.Errorf("trigger %d: type must be schedule, webhook, watch or event", i+1)
 		}
-		if known && prev.Paused && !t.Paused {
-			// Resumed: start over with the counting of failures.
-			t.State.PausedReason, t.State.PausedItemID = nil, nil
-			t.State.Failures = 0
-			t.State.LastError = nil
-			if t.Type == domain.TriggerWatch {
+		if err != nil {
+			return nil, ch, invalid("%v", err)
+		}
+		if reset {
+			startOver(&t, now)
+			ch.resetBaselines = append(ch.resetBaselines, t.ID)
+		}
+		if resumed {
+			// The counting of failures starts again, and the next look is now.
+			t.State.Failures, t.State.LastError = 0, nil
+			if t.Watch != nil || t.Event != nil {
 				t.State.NextRunAt = &now
 			}
 		}
@@ -158,13 +108,83 @@ func (s *Service) prepareTriggers(old, in []domain.Trigger, now time.Time) ([]do
 	return out, ch, nil
 }
 
-func sourceKey(w *domain.WatchConfig) string {
-	if w == nil {
-		return ""
+// typeOf is the type of a trigger; a bot may leave it out.
+func typeOf(t domain.Trigger) domain.TriggerType {
+	if given := strings.TrimSpace(string(t.Type)); given != "" {
+		return domain.TriggerType(given)
 	}
-	b, _ := json.Marshal(w.Source)
-	return string(b)
+	switch {
+	case t.Schedule != nil:
+		return domain.TriggerSchedule
+	case t.Watch != nil:
+		return domain.TriggerWatch
+	case t.Event != nil:
+		return domain.TriggerEvent
+	case t.Webhook != nil:
+		return domain.TriggerWebhook
+	}
+	return ""
 }
+
+// startOver makes a watch or an event trigger look now and count nothing that
+// happened before. Its baseline must be emptied with it.
+func startOver(t *domain.Trigger, now time.Time) {
+	t.State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, PausedReason: t.State.PausedReason, PausedItemID: t.State.PausedItemID, NextRunAt: &now}
+}
+
+// prepareSchedule works out when a schedule runs next. A run that is due stays
+// due, unless the schedule rested: then its missed runs are the past.
+func prepareSchedule(t, prev *domain.Trigger, rested bool, now time.Time) error {
+	if err := Validate(*t.Schedule); err != nil {
+		return err
+	}
+	same := prev != nil && sameSchedule(*prev.Schedule, *t.Schedule)
+	if same && !rested && t.State.NextRunAt != nil {
+		return nil
+	}
+	t.State.NextRunAt = Next(*t.Schedule, now, t.State.LastFiredAt)
+	if once := t.Schedule.Type == domain.ScheduleOnce; once && !same && t.State.NextRunAt == nil && t.State.LastFiredAt == nil {
+		t.State.NextRunAt = &now // "now" is a moment ago when it gets here
+	}
+	return nil
+}
+
+// sameSchedule compares schedules; a client may send a time without its
+// fraction of a second.
+func sameSchedule(a, b domain.Schedule) bool {
+	if a.At != nil && b.At != nil && a.At.Truncate(time.Second).Equal(b.At.Truncate(time.Second)) {
+		a.At = b.At
+	}
+	return a == b
+}
+
+func prepareWatch(t, prev *domain.Trigger, now time.Time) (reset bool, err error) {
+	if err := normalizeWatch(t.Watch); err != nil {
+		return false, err
+	}
+	if prev == nil || sourceKey(prev.Watch) != sourceKey(t.Watch) {
+		return true, nil
+	}
+	if last := t.State.LastCheckAt; last != nil && prev.Watch.EverySeconds != t.Watch.EverySeconds {
+		t.State.NextRunAt = domain.Ptr(last.Add(watchEvery(*t.Watch)))
+	}
+	return false, nil
+}
+
+// prepareEvent: another source, or a rest that the user wanted, starts from
+// now and not from the past. After a pause by the server the events of
+// that time are still wanted.
+func (s *Service) prepareEvent(ctx context.Context, t, prev *domain.Trigger, cameOn bool, now time.Time) (reset bool, err error) {
+	if err := s.apps.Normalize(ctx, t.Event); err != nil {
+		return false, err
+	}
+	if prev == nil || !appsources.SameSource(prev.Event, t.Event) {
+		return true, nil
+	}
+	return !t.Paused && (cameOn || prev.Paused && prev.State.PausedReason == nil), nil
+}
+
+func sourceKey(w *domain.WatchConfig) string { return string(domain.MustJSON(w.Source)) }
 
 // normalizeWatch checks a watch and fills defaults.
 func normalizeWatch(w *domain.WatchConfig) error {
@@ -252,7 +272,9 @@ func (s *Service) saveTriggers(ctx context.Context, routineID string, ts []domai
 		}
 	}
 	for _, id := range ch.resetBaselines {
-		_ = s.store.SetTriggerBaseline(ctx, id, "")
+		if err := s.store.SetTriggerBaseline(ctx, id, ""); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -326,47 +348,24 @@ func (s *Service) SetWebhookSigningSecret(ctx context.Context, routineID, trigge
 
 // triggerText says in words when a trigger starts the routine.
 func (s *Service) triggerText(ctx context.Context, t domain.Trigger) string {
-	if src := s.eventSource(); t.Event != nil && src != nil {
-		return EventText(*t.Event, src.AccountName(ctx, t.Event.AccountID))
+	if t.Event != nil {
+		return EventText(*t.Event, s.apps.AccountName(ctx, t.Event.AccountID))
 	}
-	return TriggerText(t, s.connName(ctx))
+	return TriggerText(t, connNames(ctx, s.store))
 }
 
 func (s *Service) sourceLabel(ctx context.Context, src domain.WatchSource) string {
-	return SourceLabel(src, s.connName(ctx))
+	return SourceLabel(src, connNames(ctx, s.store))
 }
 
-func (s *Service) connName(ctx context.Context) func(string) string {
+// connNames turns the id of a connection into its name.
+func connNames(ctx context.Context, st *store.Store) func(string) string {
 	return func(id string) string {
-		if c, err := s.store.Connection(ctx, id); err == nil {
+		if c, err := st.Connection(ctx, id); err == nil {
 			return c.Name
 		}
 		return id
 	}
-}
-
-// Check validates a routine without making it and says in words when it
-// would run (for the suggestions of bots).
-func (s *Service) Check(ctx context.Context, in domain.RoutineInput) (string, error) {
-	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.Prompt) == "" {
-		return "", invalid("a routine needs a name and a prompt")
-	}
-	if in.Notify != "" && !validNotify(in.Notify) {
-		return "", invalid("notify must be always, on_findings or never")
-	}
-	now := s.now()
-	if err := s.checkOptions(&in.RoutineOptions, in.Enabled, now); err != nil {
-		return "", err
-	}
-	ts, _, err := s.prepareTriggers(nil, in.Triggers, now)
-	if err != nil {
-		return "", err
-	}
-	words := make([]string, 0, len(ts))
-	for _, t := range ts {
-		words = append(words, s.triggerText(ctx, t))
-	}
-	return strings.Join(words, " · "), nil
 }
 
 // Describe says in words when a routine runs, from its stored triggers
@@ -376,26 +375,15 @@ func Describe(ctx context.Context, st *store.Store, r domain.Routine) string {
 	if err != nil {
 		return ""
 	}
-	if len(ts) == 0 && r.Schedule.Type != "" {
-		// A routine row written without its triggers (older code, tests).
-		return Human(r.Schedule)
-	}
-	names := func(id string) string {
-		if c, err := st.Connection(ctx, id); err == nil {
-			return c.Name
-		}
-		return id
-	}
-	var words []string
-	for _, t := range ts {
-		w := TriggerText(t, names)
-		if t.Paused {
-			w += " (paused)"
-		}
-		words = append(words, w)
-	}
-	if len(words) == 0 {
+	if len(ts) == 0 {
 		return "only when run by hand"
+	}
+	words := make([]string, len(ts))
+	for i, t := range ts {
+		words[i] = TriggerText(t, connNames(ctx, st))
+		if t.Paused {
+			words[i] += " (paused)"
+		}
 	}
 	return strings.Join(words, " · ")
 }

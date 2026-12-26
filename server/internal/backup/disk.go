@@ -1,14 +1,20 @@
 package backup
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
+	"time"
+
+	"acorn/internal/events"
 )
 
 const (
-	kb = 1 << 10
 	mb = 1 << 20
 	gb = 1 << 30
 )
@@ -91,7 +97,8 @@ func Usage(dataDir string) []Part {
 			return nil
 		}
 		rel, _ := filepath.Rel(dataDir, p)
-		sizes[partOf(topOf(rel))] += onDisk(fi)
+		top, _, _ := strings.Cut(rel, string(filepath.Separator))
+		sizes[partOf(top)] += onDisk(fi)
 		return nil
 	})
 	out := []Part{}
@@ -109,19 +116,107 @@ func Usage(dataDir string) []Part {
 	return out
 }
 
-func topOf(rel string) string {
-	for {
-		dir := filepath.Dir(rel)
-		if dir == "." {
-			return rel
-		}
-		rel = dir
-	}
-}
-
 func onDisk(fi fs.FileInfo) int64 {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 		return int64(st.Blocks) * 512
 	}
 	return fi.Size()
+}
+
+// size is an amount for people. Decimal, as the apps and macOS count.
+func size(n int64) string {
+	const kb, mb, gb = 1000, 1000 * 1000, 1000 * 1000 * 1000
+	switch {
+	case n >= 10*gb:
+		return fmt.Sprintf("%d GB", n/gb)
+	case n >= gb:
+		return fmt.Sprintf("%.1f GB", float64(n)/gb)
+	case n >= mb:
+		return fmt.Sprintf("%d MB", n/mb)
+	}
+	return fmt.Sprintf("%d KB", max(1, n/kb))
+}
+
+// guard writes a file and stops before the disk or the limit is full.
+type guard struct {
+	f       *os.File
+	limit   int64 // for all backups together; 0: no limit
+	left    int64 // of the limit, for this file
+	check   int64 // bytes until the disk is asked again
+	disk    func() (Disk, error)
+	written int64
+}
+
+const guardEvery = 16 * mb
+
+func (g *guard) Write(p []byte) (int, error) {
+	n := int64(len(p))
+	if g.limit > 0 && g.written+n > g.left {
+		return 0, &Problem{"backup_limit", fmt.Sprintf("The backup would not fit into the limit of %s for all backups.", size(g.limit)),
+			"Delete an old backup, or raise the limit."}
+	}
+	if g.check -= n; g.check <= 0 {
+		g.check = guardEvery
+		if d, err := g.disk(); err == nil && d.Free < d.Reserve()+guardEvery {
+			return 0, diskFull(d)
+		}
+	}
+	k, err := g.f.Write(p)
+	g.written += int64(k)
+	return k, err
+}
+
+func diskFull(d Disk) error {
+	return &Problem{"disk_low", fmt.Sprintf("There is not enough room on the server's disk (%s free).", size(d.Free)),
+		"Free some space on the server and try again. Acorn always leaves a little room for itself."}
+}
+
+// Storage is the room on the server and what uses it.
+type Storage struct {
+	Disk  Disk   `json:"disk"`
+	Parts []Part `json:"parts"`
+}
+
+// ReadStorage measures the data folder (at most every 5 minutes).
+func (s *Service) ReadStorage() (Storage, error) {
+	d, err := s.Disk(s.DataDir)
+	if err != nil {
+		return Storage{}, err
+	}
+	s.useMu.Lock()
+	defer s.useMu.Unlock()
+	if s.usage == nil || time.Since(s.usageAt) > 5*time.Minute {
+		s.usage, s.usageAt = Usage(s.DataDir), time.Now()
+	}
+	return Storage{Disk: d, Parts: s.usage}, nil
+}
+
+// watchDisk tells the user once when the disk gets low, and once more when
+// it gets critical. It is ready to tell again when there is clearly more
+// room. was is the level that the apps know; the new one comes back.
+func (s *Service) watchDisk(ctx context.Context, was string) string {
+	d, err := s.Disk(s.DataDir)
+	if err != nil {
+		s.Log.Warn("backup: read the disk", "err", err)
+		return was
+	}
+	if was != d.Level {
+		s.Bus.Publish(events.TypeServerDisk, d)
+	}
+	told, err := s.Store.Setting(ctx, diskKey)
+	if err != nil {
+		s.Log.Error("backup: read the last disk warning", "err", err)
+		return d.Level
+	}
+	switch {
+	case d.Level == DiskCritical && told != DiskCritical:
+		_ = s.Store.SetSetting(ctx, diskKey, DiskCritical)
+		s.note(ctx, "The server's disk is almost full", fmt.Sprintf("Only %s are free. When it is full, bots cannot save anything and Acorn may stop. Settings › Backup & Storage shows what takes the room.", size(d.Free)))
+	case d.Level == DiskLow && told == "":
+		_ = s.Store.SetSetting(ctx, diskKey, DiskLow)
+		s.note(ctx, "The server's disk is getting full", fmt.Sprintf("%s of %s are free. Settings › Backup & Storage shows what takes the room.", size(d.Free), size(d.Total)))
+	case d.Free > d.WarnBelow+d.WarnBelow/4 && told != "":
+		_ = s.Store.DeleteSetting(ctx, diskKey)
+	}
+	return d.Level
 }

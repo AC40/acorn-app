@@ -26,8 +26,9 @@ func handoffs(t *testing.T, items []domain.Item) (modes []string, data []domain.
 }
 
 func TestFallbackTakesOverAndGoesBack(t *testing.T) {
-	var limited atomic.Bool
-	var reset time.Time
+	t.Parallel()
+	var limited, later atomic.Bool
+	reset := time.Now().Add(time.Hour)
 	var fakeTurns atomic.Int32
 	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		fakeTurns.Add(1)
@@ -36,14 +37,20 @@ func TestFallbackTakesOverAndGoesBack(t *testing.T) {
 			return runtime.TurnResult{}, quotaError(reset)
 		}
 		return fakeruntime.Echo(ctx, r, req)
-	}, nil)
+	}, func(cfg *engine.Config) {
+		cfg.Now = func() time.Time {
+			if later.Load() {
+				return reset.Add(time.Second)
+			}
+			return time.Now()
+		}
+	})
 	b := s.bot("ada", domain.BotPermissions{})
 	b.Fallback = &domain.Fallback{Mode: domain.FallbackOwn, Brain: &otherBrain}
-	if err := s.store.UpdateBot(s.ctx, b); err != nil {
+	if err := s.store.UpdateBot(s.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	s.talk(b, "warm up")
-	reset = time.Now().Add(2 * time.Second)
 	limited.Store(true)
 	s.talk(b, "first task")
 	items := s.items(b)
@@ -73,7 +80,7 @@ func TestFallbackTakesOverAndGoesBack(t *testing.T) {
 		t.Fatalf("%v, own brain asked %d times", m, fakeTurns.Load())
 	}
 	limited.Store(false)
-	time.Sleep(time.Until(reset) + 20*time.Millisecond)
+	later.Store(true)
 	s.say(b, "third task")
 	s.waitFor("third", func() bool { return count(s.items(b), domain.KindTurnSummary) == 4 && s.idle(b) })
 	if m, _ := handoffs(t, s.items(b)); len(m) != 2 || m[1] != domain.HandoffFallbackEnd {
@@ -92,6 +99,7 @@ func TestFallbackTakesOverAndGoesBack(t *testing.T) {
 }
 
 func TestNoFallbackUnlessChosenAndReady(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		fb      *domain.Fallback
 		server  *domain.Brain
@@ -113,7 +121,7 @@ func TestNoFallbackUnlessChosenAndReady(t *testing.T) {
 			_ = s.eng.SetTurnSettings(s.ctx, domain.TurnSettings{Fallback: c.server})
 			b := s.bot("ada", domain.BotPermissions{})
 			b.Fallback = c.fb
-			_ = s.store.UpdateBot(s.ctx, b)
+			_ = s.store.UpdateBot(s.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil })
 			s.say(b, "hi")
 			s.waitFor("end", func() bool {
 				return count(s.items(b), domain.KindTurnSummary)+count(s.items(b), domain.KindError) == 1
@@ -131,6 +139,7 @@ func TestNoFallbackUnlessChosenAndReady(t *testing.T) {
 }
 
 func TestSwitchByHandWhileOnFallback(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		return runtime.TurnResult{}, quotaError(time.Now().Add(time.Hour))
 	}, nil)

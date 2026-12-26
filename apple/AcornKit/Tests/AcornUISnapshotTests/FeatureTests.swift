@@ -14,10 +14,9 @@ struct FeatureTests {
         return (AppModel(store: store), store)
     }
 
-    @Test func anOldServerHasEverything() {
+    @Test func untilTheServerSaysItEverythingIsOn() {
         let store = Fixtures.store()
         store.featureStates = nil
-        #expect(!store.featuresSupported)
         #expect(Feature.allCases.allSatisfy(store.has))
     }
 
@@ -92,11 +91,16 @@ struct AllBotsTests {
     @Test func theFilterLooksAtNamesAndAtWhoHasIt() async throws {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: [])
-        let c = try #require(store.connections.first)
-        let item = AccessItem.connection(c.id)
-        #expect(AccessFilter(query: String(c.name.prefix(3)).uppercased()).matches(item, store))
-        #expect(!AccessFilter(query: "xyzzy").matches(item, store))
-        let shows: [AccessFilter.Show] = [.some, .none].filter { AccessFilter(show: $0).matches(item, store) }
-        #expect(shows == (store.share(of: item) == .some ? [.some] : store.share(of: item) == .none ? [.none] : []))
+        let forSome = AccessItem.connection("conn_gmail"), forAll = AccessItem.connection("conn_github")
+        #expect(AccessFilter(query: "GMA").matches(forSome, store))
+        #expect(!AccessFilter(query: "xyzzy").matches(forSome, store))
+        func lists(_ item: AccessItem) -> [AccessFilter.Show] { AccessFilter.Show.allCases.filter { AccessFilter(show: $0).matches(item, store) } }
+        #expect(lists(forSome) == [.everything, .some])
+        #expect(lists(forAll) == [.everything])
+        var c = try #require(store.connections.first { $0.id == "conn_gmail" })
+        c.id = "conn_unused"
+        c.botIds = []
+        store.apply(.connectionUpdated(c))
+        #expect(lists(.connection(c.id)) == [.everything, .none])
     }
 }

@@ -1,16 +1,25 @@
 package agents
 
-import "testing"
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+)
 
 // Bots share the operator's sign-in, but not the connections of that account.
 func TestClaudeBotsGetNoAccountConnections(t *testing.T) {
-	if v := profiles["claude-acp"].Env["ENABLE_CLAUDEAI_MCP_SERVERS"]; v != "false" {
-		t.Fatalf("bots start with ENABLE_CLAUDEAI_MCP_SERVERS=%q", v)
-	}
-	for in, want := range map[string]string{"": "false", "0": "false", "false": "false", "odd": "false", "true": "true", "1": "true"} {
-		t.Setenv("ENABLE_CLAUDEAI_MCP_SERVERS", in)
-		if got := claudeAIConnections(); got != want {
-			t.Errorf("%q gives %q", in, got)
+	for on, want := range map[bool]string{false: "false", true: "true"} {
+		s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), ClaudeAIConnections: on})
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts, err := s.runtimeOptions(t.Context(), claudeAgent, &install{ID: claudeAgent}, t.TempDir(), nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(opts.Command.Env, "ENABLE_CLAUDEAI_MCP_SERVERS="+want) {
+			t.Errorf("allowed %v: not %s in the environment of a bot", on, want)
 		}
 	}
 }
@@ -43,5 +52,23 @@ func TestCodexHookConfig(t *testing.T) {
 	}
 	if got := withCodexHook("{broken", "C", nil); got != "{broken" {
 		t.Fatal(got)
+	}
+}
+
+// A bot that is stopped while Codex is asked for its hook does not wait for
+// the answer.
+func TestCodexHookEndsWithTheCall(t *testing.T) {
+	s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if st := s.codexHookState(ctx, &install{ID: "codex-acp", Command: program(t, "sleep 60\n")}, "{}", "hook"); st != nil {
+		t.Error("a hook without an answer:", st)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("waited %v", d)
 	}
 }

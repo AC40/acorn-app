@@ -6,8 +6,53 @@ struct EventDraft: Hashable {
         var id = UUID()
         var field: String
         var op: EventFilterOp
-        /// Several values with commas between them.
+        /// Several values with commas between them. A value that has a comma
+        /// itself stands in quotes.
         var text: String
+
+        init(field: String, op: EventFilterOp, text: String) {
+            self.field = field
+            self.op = op
+            self.text = text
+        }
+
+        init(_ f: EventFilter) { self.init(field: f.field, op: f.op, text: f.values.map(Self.written).joined(separator: ", ")) }
+
+        static func written(_ value: String) -> String {
+            guard value.contains(",") || value.hasPrefix("\"") || value != value.trimmed else { return value }
+            return "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+
+        var values: [String] {
+            var values: [String] = [], rest = text[...]
+            while !rest.isEmpty {
+                let next: String
+                if let quoted = Self.quoted(&rest) { next = quoted } else {
+                    let end = rest.firstIndex(of: ",") ?? rest.endIndex
+                    next = String(rest[..<end]).trimmed
+                    rest = rest[end...].dropFirst()
+                }
+                if !next.isEmpty { values.append(next) }
+            }
+            return values
+        }
+
+        /// Takes a value in quotes with its comma from the start of `rest`.
+        /// Nil, and nothing taken, when it is not one from end to end.
+        private static func quoted(_ rest: inout Substring) -> String? {
+            var i = rest.drop(while: \.isWhitespace)
+            guard i.popFirst() == "\"" else { return nil }
+            var value = ""
+            while let c = i.popFirst() {
+                if c != "\"" { value.append(c); continue }
+                if i.first == "\"" { value.append("\""); i.removeFirst(); continue }
+                i = i.drop(while: \.isWhitespace)
+                guard i.isEmpty || i.popFirst() == "," else { return nil }
+                rest = i
+                return value
+            }
+            return nil
+        }
     }
 
     var source: String
@@ -34,7 +79,7 @@ struct EventDraft: Hashable {
         source = c.source
         accountId = c.accountId ?? ""
         events = Set(c.events)
-        filters = (c.filters ?? []).map { Filter(field: $0.field, op: $0.op, text: $0.values.joined(separator: ", ")) }
+        filters = (c.filters ?? []).map(Filter.init)
         repos = c.repos ?? []
         folder = c.folder ?? ""
         leadMinutes = c.leadMinutes ?? 15
@@ -45,10 +90,7 @@ struct EventDraft: Hashable {
     /// The selection to send. An empty filter row counts as none.
     var config: EventConfig {
         var c = EventConfig(source: source, accountId: accountId.isEmpty ? nil : accountId, events: events.sorted())
-        let list = filters.compactMap { f -> EventFilter? in
-            let values = f.text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            return values.isEmpty ? nil : EventFilter(field: f.field, op: f.op, values: values)
-        }
+        let list = filters.map { EventFilter(field: $0.field, op: $0.op, values: $0.values) }.filter { !$0.values.isEmpty }
         c.filters = list.isEmpty ? nil : list
         if app == .github { c.repos = repos + (Self.repoName(repo).map { repos.contains($0) ? [] : [$0] } ?? []) }
         if app == .email, !folder.isEmpty { c.folder = folder }
@@ -58,10 +100,10 @@ struct EventDraft: Hashable {
 
     /// What is missing, in words; nil when it can be saved.
     func missing(_ label: String) -> String? {
-        if events.isEmpty { return "Pick at least one \(label) event." }
-        if app == .github, config.repos?.isEmpty != false { return "Pick a repository, written as owner/name." }
-        if app == .email, accountId.isEmpty { return "Connect a mailbox for the “New mail” trigger first." }
-        if app == .linear, accountId.isEmpty { return "Connect Linear for its trigger first." }
+        if events.isEmpty { return String(localized: "Pick at least one \(label) event.") }
+        if app == .github, config.repos?.isEmpty != false { return String(localized: "Pick a repository, written as owner/name.") }
+        if app == .email, accountId.isEmpty { return String(localized: "Connect a mailbox for the “New mail” trigger first.") }
+        if app == .linear, accountId.isEmpty { return String(localized: "Connect Linear for its trigger first.") }
         return nil
     }
 
@@ -120,7 +162,7 @@ struct EventTriggerFields: View {
         }
         .task(id: draft.accountId) { await loadOptions() }
         .sheet(isPresented: $connecting) {
-            if let app = draft.app { EventAccountSheet(app: app) { draft.accountId = $0 } }
+            if let account = draft.app?.account { EventAccountSheet(account) { draft.accountId = $0 } }
         }
     }
 
@@ -130,7 +172,7 @@ struct EventTriggerFields: View {
         let accounts = store.eventCatalog?.accounts(of: def.id) ?? []
         if def.account != "none" {
             if !accounts.isEmpty {
-                PopUpPicker(def.id == "email" ? "Mailbox" : "Account", selection: $draft.accountId) {
+                PopUpPicker(def.id == "email" ? String(localized: "Mailbox") : String(localized: "Account"), selection: $draft.accountId) {
                     if def.account == "optional" { Text("None, public repositories only").tag("") } else if draft.accountId.isEmpty { Text("Choose…").tag("") }
                     ForEach(accounts) { Text($0.name).tag($0.id) }
                     if !draft.accountId.isEmpty, !accounts.contains(where: { $0.id == draft.accountId }) { Text("Disconnected account").tag(draft.accountId) }
@@ -140,7 +182,7 @@ struct EventTriggerFields: View {
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
             Button { connecting = true } label: {
-                Label(accounts.isEmpty ? (draft.app?.connectTitle ?? "Connect") : "Connect another account", systemImage: "person.badge.plus")
+                Label(accounts.isEmpty ? (draft.app?.account?.connectTitle ?? String(localized: "Connect")) : String(localized: "Connect another account"), systemImage: "person.badge.plus")
             }
             .buttonStyle(.borderless)
             if let optionsError {
@@ -155,8 +197,8 @@ struct EventTriggerFields: View {
         guard !draft.accountId.isEmpty else { return }
         let id = draft.accountId
         do {
-            let o = try await store.eventOptions(account: id)
-            if id == draft.accountId { withAnimation(Motion.gentle(Motion.quick)) { options = o } }
+            let o = try await store.api.eventOptions(account: id)
+            if id == draft.accountId { withAnimation(Motion.quick) { options = o } }
         } catch {
             if id == draft.accountId, !Task.isCancelled { optionsError = AcornError.from(error) }
         }
@@ -170,7 +212,7 @@ struct EventTriggerFields: View {
                 Image(systemName: "folder").foregroundStyle(AcornColor.inkTertiary)
                 Text(repo).font(.acornMono)
                 Spacer()
-                removeButton("Remove \(repo)") { draft.repos.removeAll { $0 == repo } }
+                removeButton(String(localized: "Remove \(repo)")) { draft.repos.removeAll { $0 == repo } }
             }
         }
         let choices = (options?.repos ?? []).filter { !draft.repos.contains($0) }
@@ -188,7 +230,7 @@ struct EventTriggerFields: View {
                 Button("Add", action: addRepo).buttonStyle(.borderless)
             } else if !choices.isEmpty {
                 Menu("Choose") {
-                    ForEach(choices.prefix(100), id: \.self) { r in Button(r) { withAnimation(Motion.gentle(Motion.standard)) { draft.repos.append(r) } } }
+                    ForEach(choices.prefix(100), id: \.self) { r in Button(r) { withAnimation(Motion.standard) { draft.repos.append(r) } } }
                 }
                 .menuStyle(.button).buttonStyle(.borderless).fixedSize()
             }
@@ -197,7 +239,7 @@ struct EventTriggerFields: View {
 
     private func addRepo() {
         guard let name = EventDraft.repoName(draft.repo) else { return }
-        withAnimation(Motion.gentle(Motion.standard)) {
+        withAnimation(Motion.standard) {
             if !draft.repos.contains(where: { $0.lowercased() == name.lowercased() }) { draft.repos.append(name) }
             draft.repo = ""
         }
@@ -206,7 +248,7 @@ struct EventTriggerFields: View {
     @ViewBuilder private var folder: some View {
         let folders = options?.folders ?? []
         if !folders.isEmpty {
-            PopUpPicker("Folder", selection: $draft.folder) {
+            PopUpPicker(String(localized: "Folder"), selection: $draft.folder) {
                 Text("Inbox").tag("")
                 ForEach(folders.filter { $0.uppercased() != "INBOX" }, id: \.self) { Text($0).tag($0) }
                 if draft.folder.uppercased() == "INBOX" { Text("Inbox").tag(draft.folder) }
@@ -222,7 +264,7 @@ struct EventTriggerFields: View {
             DisclosureGroup(isExpanded: $showsEvents) { eventToggles(def) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Events")
-                    Text(def.events.filter { draft.events.contains($0.name) }.map(\.label).joined(separator: ", ").nonEmpty ?? "None picked")
+                    Text(def.events.filter { draft.events.contains($0.name) }.map(\.label).joined(separator: ", ").nonEmpty ?? String(localized: "None picked"))
                         .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
                 }
                 .togglesDisclosure($showsEvents)
@@ -235,7 +277,7 @@ struct EventTriggerFields: View {
     private func eventToggles(_ def: EventSourceDef) -> some View {
         ForEach(def.events, id: \.name) { e in
             Toggle(e.label, isOn: Binding(get: { draft.events.contains(e.name) }, set: { on in
-                withAnimation(Motion.gentle(Motion.standard)) { if on { draft.events.insert(e.name) } else { draft.events.remove(e.name) } }
+                withAnimation(Motion.standard) { if on { draft.events.insert(e.name) } else { draft.events.remove(e.name) } }
             }))
             .tint(AcornColor.moss)
         }
@@ -243,7 +285,7 @@ struct EventTriggerFields: View {
 
     @ViewBuilder private var calendar: some View {
         if draft.events.contains("event.starts_soon") {
-            PopUpPicker("Start", selection: $draft.leadMinutes) {
+            PopUpPicker(String(localized: "Start"), selection: $draft.leadMinutes) {
                 ForEach(Array(Set([5, 10, 15, 30, 60, 120, 1440, draft.leadMinutes])).sorted(), id: \.self) { m in
                     Text(Self.lead(m)).tag(m)
                 }
@@ -254,9 +296,9 @@ struct EventTriggerFields: View {
     }
 
     static func lead(_ m: Int) -> String {
-        if m == 1440 { return "1 day before" }
-        if m % 60 == 0 { return m == 60 ? "1 hour before" : "\(m / 60) hours before" }
-        return "\(m) minutes before"
+        if m == 1440 { return String(localized: "1 day before") }
+        if m % 60 == 0 { return m == 60 ? String(localized: "1 hour before") : String(localized: "\(m / 60) hours before") }
+        return String(localized: "\(m) minutes before")
     }
 
     // MARK: Filters
@@ -267,19 +309,19 @@ struct EventTriggerFields: View {
             let ready = options?.values(for: f.field) ?? []
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    PopUpPicker("Field", selection: $f.field) {
+                    PopUpPicker(String(localized: "Field"), selection: $f.field) {
                         ForEach(def.fields, id: \.name) { Text($0.label).tag($0.name) }
                     }
                     .labelsHidden().fixedSize()
-                    PopUpPicker("Rule", selection: $f.op) {
+                    PopUpPicker(String(localized: "Rule"), selection: $f.op) {
                         ForEach(EventFilterOp.allCases.filter { $0 != .contains || field?.text == true || f.op == .contains }, id: \.self) { Text($0.label).tag($0) }
                     }
                     .labelsHidden().fixedSize()
                     Spacer(minLength: 0)
-                    removeButton("Remove Filter") { draft.filters.removeAll { $0.id == f.id } }
+                    removeButton(String(localized: "Remove Filter")) { draft.filters.removeAll { $0.id == f.id } }
                 }
                 HStack(spacing: 8) {
-                    TextField("Value", text: $f.text, prompt: Text(field?.example ?? "Value"))
+                    TextField("Value", text: $f.text, prompt: Text(field?.example ?? String(localized: "Value")))
                         .labelsHidden()
                         .autocorrectionDisabled()
                         #if os(iOS)
@@ -288,7 +330,7 @@ struct EventTriggerFields: View {
                     if !ready.isEmpty {
                         Menu("Choose") {
                             ForEach(ready, id: \.self) { v in
-                                Button(v) { f.text = f.text.trimmingCharacters(in: .whitespaces).isEmpty ? v : f.text + ", " + v }
+                                Button(v) { f.text = (f.text.trimmed.isEmpty ? "" : f.text + ", ") + EventDraft.Filter.written(v) }
                             }
                         }
                         .menuStyle(.button).buttonStyle(.borderless).fixedSize()
@@ -302,7 +344,7 @@ struct EventTriggerFields: View {
         Menu {
             ForEach(def.fields, id: \.name) { d in
                 Button(d.label) {
-                    withAnimation(Motion.gentle(Motion.standard)) {
+                    withAnimation(Motion.standard) {
                         draft.filters.append(.init(field: d.name, op: d.text ? .contains : .is, text: ""))
                     }
                 }
@@ -315,7 +357,7 @@ struct EventTriggerFields: View {
         .fixedSize()
         #endif
         if !draft.filters.isEmpty {
-            Text("All filters must fit. In one filter, separate several values with commas; one of them is enough.")
+            Text("All filters must fit. In one filter, separate several values with commas; one of them is enough. Put a value that has a comma in quotes.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
         }
     }
@@ -349,31 +391,31 @@ struct EventTriggerFields: View {
     }
 
     private func look(_ config: EventConfig) {
-        withAnimation(Motion.gentle(Motion.quick)) { sampling = true }
+        withAnimation(Motion.quick) { sampling = true }
         Task {
             do {
-                let s = try await store.eventSample(botId: botId, event: config)
-                withAnimation(Motion.gentle(Motion.standard)) { sample = s; sampleError = nil; sampled = config }
+                let s = try await store.api.eventSample(botId: botId, event: config)
+                withAnimation(Motion.standard) { sample = s; sampleError = nil; sampled = config }
             } catch {
-                withAnimation(Motion.gentle(Motion.standard)) { sample = nil; sampleError = AcornError.from(error); sampled = config }
+                withAnimation(Motion.standard) { sample = nil; sampleError = AcornError.from(error); sampled = config }
             }
-            withAnimation(Motion.gentle(Motion.quick)) { sampling = false }
+            withAnimation(Motion.quick) { sampling = false }
         }
     }
 
     private func timing(_ def: EventSourceDef) -> String {
         let often: String
         switch draft.app {
-        case .calendar: often = "Looks every 5 minutes"
-        case .github where draft.accountId.isEmpty: often = "Looks every 10 minutes for each repository"
-        default: often = "Looks every 2 minutes"
+        case .calendar: often = String(localized: "Looks every 5 minutes and starts with events from now on.")
+        case .github where draft.accountId.isEmpty: often = String(localized: "Looks every 10 minutes for each repository and starts with events from now on.")
+        default: often = String(localized: "Looks every 2 minutes and starts with events from now on.")
         }
-        return often + " and starts with events from now on. Several at once make one run."
-            + (def.instant ? " For events within seconds, open the routine after you save it." : "")
+        return often + " " + String(localized: "Several events at once make one run.")
+            + (def.instant ? " " + String(localized: "For events within seconds, open the routine after you save it.") : "")
     }
 
     private func removeButton(_ label: String, action: @escaping () -> Void) -> some View {
-        Button { withAnimation(Motion.gentle(Motion.standard), action) } label: { Image(systemName: "minus.circle") }
+        Button { withAnimation(Motion.standard, action) } label: { Image(systemName: "minus.circle") }
             .buttonStyle(.borderless)
             .help(label)
             .accessibilityLabel(label)
@@ -408,41 +450,23 @@ struct EventStatus: View {
     var trigger: RoutineTrigger
     var event: EventConfig
     @Environment(AcornStore.self) private var store
-    @State private var checking = false
     @State private var connecting = false
-    @State private var error: AcornError?
 
     var body: some View {
-        let state = trigger.state
         VStack(alignment: .leading, spacing: 6) {
-            Text(lines(state).joined(separator: " · ").capitalizedFirst).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-            if let n = state?.waiting, n > 0 {
-                Label(n == 1 ? "1 event waits for its run" : "\(n) events wait for one run", systemImage: "tray.and.arrow.down")
-                    .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-            }
-            if let reason = state?.pausedReason {
-                Text(reason).font(.acornCaption).foregroundStyle(AcornColor.rust).fixedSize(horizontal: false, vertical: true)
-            } else if let e = state?.lastError {
-                Text("Last check failed: \(e)").font(.acornCaption).foregroundStyle(AcornColor.rust).fixedSize(horizontal: false, vertical: true)
-            }
-            if let error { Text(error.message).font(.acornCaption).foregroundStyle(AcornColor.rust) }
-            HStack(spacing: 10) {
-                if trigger.paused {
-                    Button { run { try await store.resume(routine, trigger: trigger.id) } } label: { Label("Resume", systemImage: "play") }
-                        .buttonStyle(.acornSecondary(small: true))
-                    if state?.pausedReason != nil, event.accountId != nil, let app = event.app {
-                        Button { connecting = true } label: { Label("Sign In Again…", systemImage: "person.badge.key") }
-                            .buttonStyle(.acornSecondary(small: true))
-                            .sheet(isPresented: $connecting) {
-                                EventAccountSheet(app: app) { reconnected($0) }
-                            }
-                    }
-                } else if !(event.signed == true && event.accountId == nil) {
-                    Button { check() } label: { Label("Check Now", systemImage: "arrow.clockwise") }
-                        .buttonStyle(.acornSecondary(small: true))
-                        .disabled(checking || !routine.enabled)
+            TriggerStatus(routine: routine, trigger: trigger, facts: facts, canCheck: !trigger.paused && !(event.signed == true && event.accountId == nil)) {
+                if let n = trigger.state?.waiting, n > 0 {
+                    Label(n == 1 ? "1 event waits for its run" : "\(n) events wait for one run", systemImage: "tray.and.arrow.down")
+                        .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
-                if checking { ProgressView().controlSize(.small).transition(.opacity) }
+            } actions: { run in
+                if trigger.paused, trigger.state?.pausedReason != nil, event.accountId != nil, let account = event.app?.account {
+                    Button { connecting = true } label: { Label("Sign In Again…", systemImage: "person.badge.key") }
+                        .buttonStyle(.acornSecondary(small: true))
+                        .sheet(isPresented: $connecting) {
+                            EventAccountSheet(account) { id in run { try await reconnected(id) } }
+                        }
+                }
             }
             if store.eventCatalog?.source(event.source)?.instant == true, let url = event.url, let app = event.app {
                 InstantDelivery(routine: routine, triggerId: trigger.id, app: app, url: store.fullURL(url), repos: event.repos ?? [], signed: event.signed == true)
@@ -451,58 +475,34 @@ struct EventStatus: View {
         .task { if store.eventCatalog == nil { await store.refreshEventCatalog() } }
     }
 
-    private func lines(_ state: TriggerState?) -> [String] {
+    private var facts: [String] {
+        let state = trigger.state
         var parts: [String] = []
         // The words of a mail trigger name the mailbox already.
         if event.app != .email, let id = event.accountId, let c = store.eventCatalog {
-            parts.append(c.accounts.first { $0.id == id }?.name ?? "Disconnected account")
+            parts.append(c.accounts.first { $0.id == id }?.name ?? String(localized: "Disconnected account"))
         }
-        if event.signed == true { parts.append("events come at once") }
-        if let at = state?.lastCheckAt { parts.append("checked " + at.formatted(.relative(presentation: .named))) }
-        else if event.signed != true { parts.append("not checked yet") }
-        if let at = state?.lastChangeAt { parts.append("last event " + at.formatted(.relative(presentation: .named))) }
+        if event.signed == true { parts.append(String(localized: "events come at once")) }
+        if let at = state?.lastCheckAt { parts.append(String(localized: "checked \(at.formatted(.relative(presentation: .named)))")) }
+        else if event.signed != true { parts.append(String(localized: "not checked yet")) }
+        if let at = state?.lastChangeAt { parts.append(String(localized: "last event \(at.formatted(.relative(presentation: .named)))")) }
         return parts
     }
 
     /// The same account keeps its id; another one takes its place in this
     /// trigger. Either way the trigger goes on and catches up.
-    private func reconnected(_ id: String) {
-        run {
-            if id != event.accountId {
-                var input = routine.input
-                input.triggers = routine.triggers.map { t in
-                    guard t.id == trigger.id else { return t }
-                    var n = t
-                    n.event?.accountId = id
-                    return n
-                }
-                try await store.saveRoutine(id: routine.id, input)
+    private func reconnected(_ id: String) async throws {
+        if id != event.accountId {
+            var input = routine.input
+            input.triggers = routine.triggers.map { t in
+                guard t.id == trigger.id else { return t }
+                var n = t
+                n.event?.accountId = id
+                return n
             }
-            try await store.resume(routine, trigger: trigger.id)
+            try await store.saveRoutine(id: routine.id, input)
         }
-    }
-
-    private func run(_ work: @escaping () async throws -> Void) {
-        Task {
-            do { try await work(); error = nil; Haptics.success() } catch { self.error = AcornError.from(error) }
-        }
-    }
-
-    private func check() {
-        let before = trigger.state?.lastCheckAt
-        withAnimation(Motion.gentle(Motion.quick)) { checking = true }
-        Task {
-            do {
-                try await store.checkWatch(routineId: routine.id, triggerId: trigger.id)
-                error = nil
-                for _ in 0..<60 {
-                    let now = store.routines.first { $0.id == routine.id }?.triggers.first { $0.id == trigger.id }?.state?.lastCheckAt
-                    if now != before { break }
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-            } catch { self.error = AcornError.from(error) }
-            withAnimation(Motion.gentle(Motion.quick)) { checking = false }
-        }
+        try await store.resume(routine, trigger: trigger.id)
     }
 }
 
@@ -529,7 +529,7 @@ struct InstantDelivery: View {
                         .foregroundStyle(AcornColor.inkSecondary)
                 }
                 if app == .github {
-                    Text("1. Open the webhook page of \(repos.count == 1 ? "the repository" : "each repository").")
+                    Text(repos.count == 1 ? "1. Open the webhook page of the repository." : "1. Open the webhook page of each repository.")
                     ForEach(repos, id: \.self) { r in
                         if let u = URL(string: "https://github.com/\(r)/settings/hooks/new") { Link(r, destination: u).foregroundStyle(AcornColor.accent) }
                     }
@@ -538,9 +538,9 @@ struct InstantDelivery: View {
                     Text("1. In Linear, open Settings › API › Webhooks, add a webhook with this address, and pick Issues and Comments.")
                     if let u = URL(string: "https://linear.app/settings/api") { Link("Open Linear's API settings", destination: u).foregroundStyle(AcornColor.accent) }
                 }
-                copyRow("Address", url)
+                copyRow(String(localized: "Address"), url)
                 if app == .github {
-                    if let shown { copyRow("Secret", shown) } else {
+                    if let shown { copyRow(String(localized: "Secret"), shown) } else {
                         Button(signed ? "Show the Secret" : "Make a Secret") { makeOrShow() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
                     }
                 } else if !signed {
@@ -590,16 +590,17 @@ struct InstantDelivery: View {
 
     private func makeOrShow() {
         act {
-            let s = signed ? try await store.webhookSecrets(routineId: routine.id, triggerId: triggerId).signingSecret ?? ""
-                : try await store.setSigningSecret(routineId: routine.id, triggerId: triggerId, secret: nil)
-            withAnimation(Motion.gentle(Motion.standard)) { shown = s }
+            let s = signed ? try await store.api.webhookSecrets(routine: routine.id, trigger: triggerId).signingSecret
+                : try await store.api.setSigningSecret(routine: routine.id, trigger: triggerId, secret: nil)
+            guard let s else { throw AcornError(code: "no_secret", message: String(localized: "The server has no secret for this address."), hint: String(localized: "Turn it off here and make a new one.")) }
+            withAnimation(Motion.standard) { shown = s }
             await store.refreshRoutines()
         }
     }
 
     private func save(_ s: String) {
         act {
-            _ = try await store.setSigningSecret(routineId: routine.id, triggerId: triggerId, secret: s)
+            _ = try await store.api.setSigningSecret(routine: routine.id, trigger: triggerId, secret: s)
             secret = ""
             await store.refreshRoutines()
         }
@@ -607,59 +608,9 @@ struct InstantDelivery: View {
 
     private func off() {
         act {
-            try await store.deleteSigningSecret(routineId: routine.id, triggerId: triggerId)
+            try await store.api.deleteSigningSecret(routine: routine.id, trigger: triggerId)
             shown = nil
             await store.refreshRoutines()
         }
-    }
-}
-
-/// Copies a text and shows a tick for a moment.
-struct CopyButton: View {
-    var text: String
-    /// Words next to the picture; the caller gives the button its look then.
-    var title: String?
-    @State private var copied = false
-
-    var body: some View {
-        Button {
-            Clipboard.copy(text)
-            Haptics.success()
-            withAnimation(Motion.gentle(Motion.quick)) { copied = true }
-            Task {
-                try? await Task.sleep(for: .seconds(1.5))
-                withAnimation(Motion.gentle(Motion.quick)) { copied = false }
-            }
-        } label: {
-            let picture = Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)).frame(width: textScaled(18))
-            if let title { Label { Text(title) } icon: { picture } } else { picture }
-        }
-        .modifier(Plain(on: title == nil))
-        .help(title ?? "Copy")
-        .accessibilityLabel(copied ? "Copied" : title ?? "Copy")
-    }
-
-    private struct Plain: ViewModifier {
-        var on: Bool
-        func body(content: Content) -> some View { if on { content.buttonStyle(.borderless) } else { content } }
-    }
-}
-
-extension String {
-    /// nil for an empty text.
-    var nonEmpty: String? { isEmpty ? nil : self }
-}
-
-extension View {
-    /// On a Mac only the small arrow of a disclosure group takes clicks; this
-    /// makes its label work, too, as on an iPhone.
-    func togglesDisclosure(_ open: Binding<Bool>) -> some View {
-        #if os(macOS)
-        frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { withAnimation(Motion.gentle(Motion.standard)) { open.wrappedValue.toggle() } }
-        #else
-        self
-        #endif
     }
 }

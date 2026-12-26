@@ -14,44 +14,21 @@ struct RoutineOptionFields: View {
     /// Runs so far, for "3 of 10 done".
     var runCount = 0
     @Environment(AcornStore.self) private var store
-    @State private var showsPicker = false
 
     var body: some View {
         let bot = store.bot(botId)
         let otherSource = options.brain.map { b in bot.map { !b.sameSource(as: $0.brain) } ?? false } ?? false
         Section {
             LabeledContent("Model") {
-                HStack(spacing: 8) {
-                    if options.brain != nil {
-                        Button { options.brain = nil } label: { Image(systemName: "arrow.uturn.backward") }
-                            .buttonStyle(.borderless)
-                            .help("Use the bot's model")
-                            .accessibilityLabel("Use the bot's model")
-                    }
-                    Button { showsPicker = true } label: {
-                        if let brain = options.brain {
-                            BrainChipLabel(brain: brain)
-                        } else {
-                            Chip("Same as the bot", icon: "cpu")
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(bot == nil)
-                    .accessibilityLabel(options.brain == nil ? "Model: same as the bot" : "Model")
-                    .popover(isPresented: $showsPicker) {
-                        if let current = options.brain ?? bot?.brain {
-                            BrainPicker(current: current, switchNote: "Another agent always runs beside the chat.") { options.brain = $0 }
-                                .presentationCompactAdaptation(.sheet)
-                        }
-                    }
-                }
+                OptionalBrainPicker(brain: $options.brain, start: bot?.brain, automatic: String(localized: "Same as the bot"), reset: String(localized: "Use the bot's model"),
+                                    switchNote: String(localized: "Another agent always runs beside the chat."))
             }
             Toggle("Run beside the chat", isOn: Binding(get: { options.beside || otherSource }, set: { options.beside = $0 }))
                 .tint(AcornColor.moss)
                 .disabled(otherSource)
             Toggle("Remember what it told you", isOn: $options.remember).tint(AcornColor.moss)
             if scheduled {
-                PopUpPicker("When a run was missed", selection: $options.missed) {
+                PopUpPicker(String(localized: "When a run was missed"), selection: $options.missed) {
                     Text("Run once, late").tag(MissedPolicy.runOnce)
                     Text("Skip it").tag(MissedPolicy.skip)
                     Text("Tell me").tag(MissedPolicy.tell)
@@ -66,7 +43,7 @@ struct RoutineOptionFields: View {
         }
         Section("End") {
             Toggle("End on a date", isOn: Binding(get: { options.endsAt != nil }, set: { on in
-                withAnimation(Motion.gentle(Motion.standard)) { options.endsAt = on ? Self.endOfDay(Date().addingTimeInterval(30 * 86_400)) : nil }
+                withAnimation(Motion.standard) { options.endsAt = on ? Self.endOfDay(Date().addingTimeInterval(30 * 86_400)) : nil }
             }))
             .tint(AcornColor.moss)
             if let end = options.endsAt {
@@ -74,7 +51,7 @@ struct RoutineOptionFields: View {
                            in: min(end, Date())..., displayedComponents: .date)
             }
             Toggle("End after a number of runs", isOn: Binding(get: { options.maxRuns > 0 }, set: { on in
-                withAnimation(Motion.gentle(Motion.standard)) { options.maxRuns = on ? 10 : 0 }
+                withAnimation(Motion.standard) { options.maxRuns = on ? 10 : 0 }
             }))
             .tint(AcornColor.moss)
             if options.maxRuns > 0 {
@@ -122,7 +99,7 @@ struct RoutineExampleList: View {
                             Text(example.schedule.humanText).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                                 .multilineTextAlignment(.trailing).lineLimit(2)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 9)
+                        .groupRow(vertical: 9)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.acornRow)
@@ -130,7 +107,7 @@ struct RoutineExampleList: View {
                     .accessibilityHint("Opens it in the editor")
                 }
             }
-            .acornSurface()
+            .acornGroup()
         }
     }
 }
@@ -163,17 +140,17 @@ extension Routine {
         let o = options
         var parts: [String] = []
         if let brain = o.brain { parts.append(model(brain)) }
-        if o.beside { parts.append("Beside the chat") }
+        if o.beside { parts.append(String(localized: "Beside the chat")) }
         if triggers.contains(where: { $0.type == .schedule }) {
             switch o.missed {
             case .runOnce: break
-            case .skip: parts.append("Skips missed runs")
-            case .tell: parts.append("Tells you about missed runs")
+            case .skip: parts.append(String(localized: "Skips missed runs"))
+            case .tell: parts.append(String(localized: "Tells you about missed runs"))
             }
         }
-        if let end = o.endsAt, endedAt == nil { parts.append("Until " + end.formatted(date: .abbreviated, time: .omitted)) }
-        if o.maxRuns > 0 { parts.append("\(min(runCount, o.maxRuns)) of \(o.maxRuns) runs done") }
-        if !o.remember { parts.append("Does not remember") }
+        if let end = o.endsAt, endedAt == nil { parts.append(String(localized: "Until \(end.formatted(date: .abbreviated, time: .omitted))")) }
+        if o.maxRuns > 0 { parts.append(String(localized: "\(min(runCount, o.maxRuns)) of \(o.maxRuns) runs done")) }
+        if !o.remember { parts.append(String(localized: "Does not remember")) }
         return parts
     }
 
@@ -181,8 +158,8 @@ extension Routine {
     var endedText: String? {
         guard !enabled, endedAt != nil else { return nil }
         switch endedReason {
-        case .runs: return maxRuns.map { $0 == 1 ? "Ended after its run" : "Ended after \($0.formatted()) runs" } ?? "Ended after its last run"
-        default: return "Ended: its last day is over"
+        case .runs: return maxRuns.map { $0 == 1 ? String(localized: "Ended after its run") : String(localized: "Ended after \($0.formatted()) runs") } ?? String(localized: "Ended after its last run")
+        default: return String(localized: "Ended: its last day is over")
         }
     }
 
@@ -190,12 +167,12 @@ extension Routine {
         guard let m = missedRuns, m.count > 0 else { return nil }
         let last = Calendar.current.isDateInToday(m.last) ? m.last.formatted(date: .omitted, time: .shortened)
             : m.last.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-        return m.count == 1 ? "Missed a run: \(last)" : "Missed \(m.count.formatted()) runs, the last: \(last)"
+        return m.count == 1 ? String(localized: "Missed a run: \(last)") : String(localized: "Missed \(m.count.formatted()) runs, the last: \(last)")
     }
 
     var pausedText: String? {
         guard enabled, let t = pausedByServer.first else { return nil }
-        return t.type == .watch ? "Paused after failed checks" : "Paused after failed runs"
+        return t.type == .watch ? String(localized: "Paused after failed checks") : String(localized: "Paused after failed runs")
     }
 }
 
@@ -267,6 +244,7 @@ struct RoutineReportsSection: View {
                             Text(r.createdAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                         }
                         .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isStaticText)
                     }
                     if !reports.isEmpty {
                         HStack {
@@ -295,7 +273,7 @@ struct RoutineReportsSection: View {
     }
 
     private func load() async {
-        do { reports = try await store.routineReports(routine.id); error = nil } catch is CancellationError {} catch { self.error = AcornError.from(error) }
+        do { reports = try await store.api.routineReports(routine.id); error = nil } catch is CancellationError {} catch { self.error = AcornError.from(error) }
     }
 
     private func forget() {
@@ -310,16 +288,12 @@ struct RoutineReportsSection: View {
 /// A routine sheet over the main window, opened from a card in a thread.
 public enum RoutineSheet: Identifiable, Hashable, Sendable {
     case detail(String)
-    case edit(String)
-    case new(botId: String)
     /// "Edit" on a routine a bot suggested.
     case suggestion(Item)
 
     public var id: String {
         switch self {
         case .detail(let id): return "detail-" + id
-        case .edit(let id): return "edit-" + id
-        case .new(let bot): return "new-" + bot
         case .suggestion(let item): return "suggestion-" + item.id
         }
     }
@@ -327,13 +301,10 @@ public enum RoutineSheet: Identifiable, Hashable, Sendable {
 
 struct RoutineSheetView: View {
     var sheet: RoutineSheet
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
         switch sheet {
         case .detail(let id): RoutineDetail(routineId: id)
-        case .edit(let id): RoutineEditor(routine: store.routines.first { $0.id == id }, botId: "")
-        case .new(let botId): RoutineEditor(routine: nil, botId: botId)
         case .suggestion(let item): RoutineEditor(suggestion: item)
         }
     }

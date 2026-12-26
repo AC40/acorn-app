@@ -23,6 +23,8 @@ public struct APIClient: Sendable {
     public let baseURL: URL
     public var token: String?
     public let transport: any HTTPTransport
+    /// Finds the address that answers. Nil: only `baseURL`.
+    public var route: ServerRoute?
 
     public init(baseURL: URL, token: String? = nil, transport: any HTTPTransport = URLSessionTransport()) {
         self.baseURL = baseURL
@@ -36,12 +38,12 @@ public struct APIClient: Sendable {
 
     public func makeRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, contentType: String = "application/json") throws -> URLRequest {
         guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
-            throw AcornError(code: "network_bad_url", message: "That isn't a valid server address.")
+            throw AcornError(code: "network_bad_url", message: String(localized: "That isn't a valid server address."))
         }
         let basePath = comps.path.hasSuffix("/") ? String(comps.path.dropLast()) : comps.path
         comps.percentEncodedPath = basePath + path
-        if !query.isEmpty { comps.queryItems = query }
-        guard let url = comps.url else { throw AcornError(code: "network_bad_url", message: "That isn't a valid server address.") }
+        if !query.isEmpty { comps.setQuery(query) }
+        guard let url = comps.url else { throw AcornError(code: "network_bad_url", message: String(localized: "That isn't a valid server address.")) }
         var req = URLRequest(url: url)
         req.httpMethod = method.rawValue
         req.timeoutInterval = 30
@@ -58,15 +60,12 @@ public struct APIClient: Sendable {
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await transport.send(request)
+            (data, response) = try await noting(addressed(request)) { try await transport.send($0) }
         } catch {
             throw AcornError.from(error)
         }
         guard (200..<300).contains(response.statusCode) else {
-            if let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: data) {
-                throw AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: response.statusCode)
-            }
-            throw AcornError.httpStatus(response.statusCode)
+            throw AcornError.answer(status: response.statusCode, body: data)
         }
         return data
     }
@@ -77,6 +76,8 @@ public struct APIClient: Sendable {
         do {
             return try AcornJSON.decoder.decode(T.self, from: data.isEmpty ? Data("{}".utf8) : data)
         } catch {
+            if let part = AcornJSON.readablePart(of: T.self, in: data) { return part }
+            UnreadParts.note(error, reading: T.self)
             throw AcornError.from(error)
         }
     }
@@ -87,8 +88,8 @@ public struct APIClient: Sendable {
     }
 
     private func localFile(_ url: URL) async throws -> Data {
-        guard url.pathComponents.contains(Outbox.folderName) else { throw AcornError(code: "not_found", message: "This file isn't on this device.") }
-        do { return try Data(contentsOf: url) } catch { throw AcornError(code: "not_found", message: "This file isn't on this device anymore.") }
+        guard url.pathComponents.contains(Outbox.folderName) else { throw AcornError(code: "not_found", message: String(localized: "This file isn't on this device.")) }
+        do { return try Data(contentsOf: url) } catch { throw AcornError(code: "not_found", message: String(localized: "This file isn't on this device anymore.")) }
     }
 
     static func esc(_ s: String) -> String {
@@ -97,13 +98,21 @@ public struct APIClient: Sendable {
 }
 
 extension AcornError {
-    static func httpStatus(_ status: Int) -> AcornError {
+    /// The server's own words, or a general sentence for the status.
+    static func answer(status: Int, body: Data) -> AcornError {
+        guard let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: body) else { return httpStatus(status) }
+        // The sentence is the only difference to a thing that is gone, which is a 404 `not_found` too.
+        if status == 404, env.error.message == "There is no such API endpoint." { return .olderServer }
+        return AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: status)
+    }
+
+    private static func httpStatus(_ status: Int) -> AcornError {
         switch status {
-        case 401: return AcornError(code: "unauthorized", message: "This device isn't signed in to the server anymore.", hint: "Pair it again with a new code from `acorn pair`.", status: status)
-        case 403: return AcornError(code: "forbidden", message: "This device may not do that.", status: status)
-        case 404: return AcornError(code: "not_found", message: "The server doesn't know this item.", hint: "It may have been deleted. Pull to refresh.", status: status)
-        case 502, 503, 504: return AcornError(code: "unavailable", message: "The server is starting or overloaded.", hint: "Try again in a moment.", status: status)
-        default: return AcornError(code: "http_\(status)", message: "The server answered with an error (\(status)).", status: status)
+        case 401: return AcornError(code: "unauthorized", message: String(localized: "This device isn't signed in to the server anymore."), hint: String(localized: "Pair it again with a new code from `acorn pair`."), status: status)
+        case 403: return AcornError(code: "forbidden", message: String(localized: "This device may not do that."), status: status)
+        case 404: return AcornError(code: "not_found", message: String(localized: "The server doesn't know this item."), hint: String(localized: "It may have been deleted. Pull to refresh."), status: status)
+        case 502, 503, 504: return AcornError(code: "unavailable", message: String(localized: "The server is starting or overloaded."), hint: String(localized: "Try again in a moment."), status: status)
+        default: return AcornError(code: "http_\(status)", message: String(localized: "The server answered with an error (\(String(status)))."), status: status)
         }
     }
 }
@@ -116,7 +125,6 @@ extension APIClient {
     public func pair(_ body: PairRequest) async throws -> PairResponse { try await request(.post, "/api/pair", body: body) }
     public func devices() async throws -> [Device] { try await request(.get, "/api/devices") }
     public func revokeDevice(_ id: String) async throws { try await send(.delete, "/api/devices/\(Self.esc(id))") }
-    public func createPairingCode() async throws -> PairingCode { try await request(.post, "/api/devices/pairing-code", body: Empty()) }
     @discardableResult
     public func updateThisDevice(_ patch: DevicePatch) async throws -> Device { try await request(.patch, "/api/devices/me", body: patch) }
 
@@ -227,11 +235,7 @@ extension APIClient {
     /// `POST /api/uploads` (multipart, field `file`).
     public func upload(fileName: String, mimeType: String, data: Data) async throws -> AttachmentRef {
         let boundary = "acorn-\(UUID().uuidString)"
-        var body = Data()
-        let safeName = fileName.replacingOccurrences(of: "\"", with: "'")
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\nContent-Type: \(mimeType)\r\n\r\n".utf8))
-        body.append(data)
-        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        let body = MultipartFile.head(name: fileName, mimeType: mimeType, boundary: boundary) + data + MultipartFile.end(boundary: boundary)
         var req = try makeRequest(.post, "/api/uploads", body: body, contentType: "multipart/form-data; boundary=\(boundary)")
         req.timeoutInterval = 300
         let out = try await raw(req)
@@ -263,13 +267,11 @@ extension APIClient {
     public func cancelLogin(_ id: String) async throws { try await send(.delete, "/api/login-flows/\(Self.esc(id))") }
     public func logoutAgent(_ id: String) async throws { try await send(.post, "/api/agents/\(Self.esc(id))/logout", body: Empty()) }
     public func uninstallAgent(_ id: String) async throws { try await send(.delete, "/api/agents/\(Self.esc(id))") }
-    public func agentModels(_ id: String) async throws -> [ModelInfo] { try await request(.get, "/api/agents/\(Self.esc(id))/models") }
     public func providers() async throws -> [ProviderInfo] { try await request(.get, "/api/providers") }
     public func saveProvider(_ id: String, _ input: ProviderInput) async throws -> ProviderInfo {
         try await request(.put, "/api/providers/\(Self.esc(id))", body: input)
     }
     public func deleteProvider(_ id: String) async throws { try await send(.delete, "/api/providers/\(Self.esc(id))") }
-    public func providerModels(_ id: String) async throws -> [ModelInfo] { try await request(.get, "/api/providers/\(Self.esc(id))/models") }
     public func brains() async throws -> BrainCatalog { try await request(.get, "/api/brains") }
 
     // Memory
@@ -385,11 +387,14 @@ extension APIClient {
     /// One decision, with the rules it can become.
     public func autoDecision(_ id: String) async throws -> AutoDecision { try await request(.get, "/api/decisions/\(Self.esc(id))") }
     public func makeRule(decision id: String, action: RuleAction, scope: RuleScope?) async throws -> ApprovalRule {
-        struct Body: Encodable { var action: RuleAction; var choice: String?; var allBots: Bool }
-        return try await request(.post, "/api/decisions/\(Self.esc(id))/rule", body: Body(action: action, choice: scope?.choice, allBots: scope?.allBots ?? false))
+        struct Body: Encodable { var action: RuleAction; var choice: String?; var allBots: Bool; var end: String? }
+        return try await request(.post, "/api/decisions/\(Self.esc(id))/rule", body: Body(action: action, choice: scope?.choice, allBots: scope?.allBots ?? false, end: scope?.end))
     }
-    public func approvalRules() async throws -> [ApprovalRule] { try await request(.get, "/api/approval-rules") }
+    public func approvalRules() async throws -> [ApprovalRule] { try await request(.get, "/api/approval-rules", query: [URLQueryItem(name: "ended", value: "1")]) }
     public func createRule(_ input: ApprovalRuleInput) async throws -> ApprovalRule { try await request(.post, "/api/approval-rules", body: input) }
+    public func ruleSuggestions() async throws -> [RuleSuggestion] { try await request(.get, "/api/rule-suggestions") }
+    public func answerSuggestion(_ id: String, accept: Bool) async throws { try await send(.post, "/api/rule-suggestions/\(Self.esc(id))", body: ["accept": accept]) }
+    public func previewRule(_ input: ApprovalRuleInput) async throws -> RulePreview { try await request(.post, "/api/approval-rules/preview", body: input) }
     public func updateRule(_ id: String, _ input: ApprovalRuleInput) async throws -> ApprovalRule { try await request(.patch, "/api/approval-rules/\(Self.esc(id))", body: input) }
     public func deleteRule(_ id: String) async throws { try await send(.delete, "/api/approval-rules/\(Self.esc(id))") }
 
@@ -424,24 +429,24 @@ extension APIClient {
     }
     public func connectionCatalog() async throws -> [ConnectionTemplate] { try await request(.get, "/api/connection-catalog") }
 
-    // Channels (Telegram, email)
+    // Channels (Telegram, Slack, email)
     public func channels() async throws -> [Channel] { try await request(.get, "/api/channels") }
     public func createChannel(_ input: ChannelInput) async throws -> Channel { try await request(.post, "/api/channels", body: input) }
     public func updateChannel(_ id: String, _ input: ChannelInput) async throws -> Channel { try await request(.patch, "/api/channels/\(Self.esc(id))", body: input) }
     public func deleteChannel(_ id: String) async throws { try await send(.delete, "/api/channels/\(Self.esc(id))") }
-    /// Telegram: a new one-time link code.
+    /// Telegram, Slack: a new one-time link code.
     public func newChannelLink(_ id: String) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/link", body: Empty()) }
     public func unlinkChannelChat(_ id: String, chatId: String) async throws -> Channel {
         try await request(.delete, "/api/channels/\(Self.esc(id))/chats/\(Self.esc(chatId))")
     }
-    /// "Send test" (Telegram) or "Check now" (email).
+    /// "Send test" (Telegram, Slack) or "Check now" (email).
     public func testChannel(_ id: String) async throws -> ChannelTestResult { try await request(.post, "/api/channels/\(Self.esc(id))/test", body: Empty()) }
     /// Email: sign in again with a new Zoho grant code.
     public func channelSignIn(_ id: String, _ input: EmailInput) async throws -> Channel { try await request(.post, "/api/channels/\(Self.esc(id))/signin", body: input) }
 
-    // Skills and agent commands. An older server has neither: a 404 reads as an empty list.
+    // Skills and agent commands
     public func skills() async throws -> [Skill] {
-        try await Self.emptyIfMissing { try await request(.get, "/api/skills", as: FlexibleList<Skill>.self).items }
+        try await request(.get, "/api/skills", as: [Skill].self)
     }
     public func skill(_ name: String) async throws -> Skill { try await request(.get, "/api/skills/\(Self.esc(name))") }
     public func createSkill(_ input: SkillInput) async throws -> Skill { try await request(.post, "/api/skills", body: input) }
@@ -450,10 +455,10 @@ extension APIClient {
     }
     public func deleteSkill(_ name: String) async throws { try await send(.delete, "/api/skills/\(Self.esc(name))") }
     public func commands(bot id: String) async throws -> [AgentCommand] {
-        try await Self.emptyIfMissing { try await request(.get, "/api/bots/\(Self.esc(id))/commands", as: FlexibleList<AgentCommand>.self).items }
+        try await request(.get, "/api/bots/\(Self.esc(id))/commands", as: [AgentCommand].self)
     }
 
-    // Usage. An older server has no usage endpoints: limits read as an empty list.
+    // Usage
     public func usage(range: UsageRange, botId: String? = nil) async throws -> UsageReport {
         var q = [URLQueryItem(name: "range", value: range.rawValue)]
         if let botId { q.append(URLQueryItem(name: "botId", value: botId)) }
@@ -461,24 +466,20 @@ extension APIClient {
     }
     public func usageLimits(refresh: Bool = false) async throws -> [ProviderLimits] {
         let q = refresh ? [URLQueryItem(name: "refresh", value: "1")] : []
-        return try await Self.emptyIfMissing { try await request(.get, "/api/usage/limits", query: q, as: UsageLimitsPayload.self).providers }
+        return try await request(.get, "/api/usage/limits", query: q, as: UsageLimitsPayload.self).providers
     }
 
-    static func emptyIfMissing<T>(_ work: () async throws -> [T]) async throws -> [T] {
-        do { return try await work() } catch let e as AcornError where e.status == 404 || e.status == 405 { return [] }
-    }
-
-    // Pages. An older server has none: the list reads as empty.
+    // Pages
     public func pages(botId: String? = nil, query: String? = nil) async throws -> [Page] {
         var q: [URLQueryItem] = []
         if let botId { q.append(URLQueryItem(name: "botId", value: botId)) }
         if let query, !query.isEmpty { q.append(URLQueryItem(name: "q", value: query)) }
-        return try await Self.emptyIfMissing { try await request(.get, "/api/pages", query: q, as: FlexibleList<Page>.self).items }
+        return try await request(.get, "/api/pages", query: q, as: [Page].self)
     }
     public func page(_ id: String) async throws -> Page { try await request(.get, "/api/pages/\(Self.esc(id))") }
     public func deletePage(_ id: String) async throws { try await send(.delete, "/api/pages/\(Self.esc(id))") }
     public func pageVersions(_ id: String) async throws -> [PageVersion] {
-        try await request(.get, "/api/pages/\(Self.esc(id))/versions", as: FlexibleList<PageVersion>.self).items
+        try await request(.get, "/api/pages/\(Self.esc(id))/versions", as: [PageVersion].self)
     }
     public func pageVersion(_ id: String, version: Int) async throws -> PageVersion {
         try await request(.get, "/api/pages/\(Self.esc(id))/versions/\(version)")
@@ -513,11 +514,15 @@ extension APIClient {
         try await request(.post, "/api/threads/\(Self.esc(thread))/suggestion")
     }
 
-    /// Downloads an attachment or other server path that needs auth.
+    /// Downloads an attachment or other server path that needs auth. Only from
+    /// this server: the request carries the token of the device.
     public func download(serverPath: String) async throws -> Data {
         // A picture of a message that is not sent yet is still on this device.
         if let url = URL(string: serverPath), url.isFileURL { return try await localFile(url) }
-        let url = URL(string: serverPath, relativeTo: baseURL)?.absoluteURL ?? baseURL
+        guard let url = URL(string: ServerAddress.full(serverPath, server: baseURL)),
+              url.scheme == baseURL.scheme, url.host() == baseURL.host(), url.port == baseURL.port else {
+            throw AcornError(code: "bad_file_url", message: String(localized: "This file isn't on your server."))
+        }
         var req = URLRequest(url: url)
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         req.timeoutInterval = 300
@@ -552,7 +557,7 @@ extension APIClient {
     }
 
     // Deleted things
-    public func deletedThings() async throws -> [DeletedThing] { try await request(.get, "/api/deleted", as: FlexibleList<DeletedThing>.self).items }
+    public func deletedThings() async throws -> [DeletedThing] { try await request(.get, "/api/deleted", as: [DeletedThing].self) }
     public func restoreDeleted(_ kind: DeletedKind, id: String) async throws -> RestoreResult {
         try await request(.post, "/api/deleted/\(kind.rawValue)/\(Self.esc(id))/restore", body: Empty())
     }
@@ -583,12 +588,11 @@ extension APIClient {
     public func saveVoiceSettings(_ patch: VoiceSettingsPatch) async throws -> VoiceSettings {
         try await request(.patch, "/api/voice/settings", body: patch)
     }
-    public func voices() async throws -> [VoiceOption] { try await request(.get, "/api/voice/voices") }
     /// Opens a voice session with the bot of a thread.
     public func startVoice(thread: String) async throws -> VoiceJoin {
         try await request(.post, "/api/threads/\(Self.esc(thread))/voice", body: Empty())
     }
-    /// Turns a recording into text on the server (ElevenLabs).
+    /// Turns a recording into text on the server.
     public func transcribe(fileName: String, data: Data) async throws -> String {
         struct Out: Decodable { var text: String }
         var req = try makeRequest(.post, "/api/voice/transcribe", query: [URLQueryItem(name: "name", value: fileName)], body: data,
@@ -598,18 +602,18 @@ extension APIClient {
         do { return try AcornJSON.decoder.decode(Out.self, from: out).text } catch { throw AcornError.from(error) }
     }
 
-    /// Makes sound (mp3) of a piece of text with the bot's ElevenLabs voice,
-    /// or with `voiceId`.
-    public func speech(text: String, botId: String? = nil, voiceId: String? = nil) async throws -> Data {
-        struct Body: Encodable { var text: String; var botId: String?; var voiceId: String? }
-        var req = try makeRequest(.post, "/api/voice/speech", body: AcornJSON.encoder.encode(Body(text: text, botId: botId, voiceId: voiceId)))
-        req.setValue("audio/mpeg, application/json", forHTTPHeaderField: "Accept")
+    /// Makes sound (mp3 or wav) of a piece of text with the bot's voice, or
+    /// with `voiceId` of `provider` (nil = ElevenLabs).
+    public func speech(text: String, botId: String? = nil, voiceId: String? = nil, provider: String? = nil) async throws -> Data {
+        struct Body: Encodable { var text: String; var botId: String?; var voiceId: String?; var provider: String? }
+        var req = try makeRequest(.post, "/api/voice/speech", body: AcornJSON.encoder.encode(Body(text: text, botId: botId, voiceId: voiceId, provider: provider)))
+        req.setValue("audio/mpeg, audio/wav, application/json", forHTTPHeaderField: "Accept")
         req.timeoutInterval = 60
         return try await raw(req)
     }
 
     // Names and terms that speech should know
-    public func voiceTerms() async throws -> [VoiceTerm] { try await request(.get, "/api/voice/terms", as: FlexibleList<VoiceTerm>.self).items }
+    public func voiceTerms() async throws -> [VoiceTerm] { try await request(.get, "/api/voice/terms", as: [VoiceTerm].self) }
     /// Adds a term (`id` nil) or changes one.
     public func saveVoiceTerm(_ id: String?, _ input: VoiceTermInput) async throws -> VoiceTerm {
         if let id { return try await request(.patch, "/api/voice/terms/\(Self.esc(id))", body: input) }
@@ -617,15 +621,22 @@ extension APIClient {
     }
     public func deleteVoiceTerm(_ id: String) async throws { try await send(.delete, "/api/voice/terms/\(Self.esc(id))") }
 
-    /// The WebSocket URL for `/api/ws`, resuming after `since` when given.
-    public func webSocketURL(since: Int?) -> URL? {
-        guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+    /// The WebSocket URL for `/api/ws`, resuming after `since` when given. The
+    /// token goes in the header only: a proxy writes addresses into its log.
+    public func webSocketURL(since: Int?, at base: URL? = nil) -> URL? {
+        guard var comps = URLComponents(url: base ?? baseURL, resolvingAgainstBaseURL: false) else { return nil }
         comps.scheme = comps.scheme == "https" ? "wss" : "ws"
         let basePath = comps.path.hasSuffix("/") ? String(comps.path.dropLast()) : comps.path
         comps.path = basePath + "/api/ws"
-        var q = [URLQueryItem(name: "token", value: token ?? "")]
-        if let since { q.append(URLQueryItem(name: "since", value: String(since))) }
-        comps.queryItems = q
+        if let since { comps.setQuery([URLQueryItem(name: "since", value: String(since))]) }
         return comps.url
+    }
+}
+
+extension URLComponents {
+    /// `queryItems` leaves a "+" as it is, and a server reads that as a space.
+    mutating func setQuery(_ items: [URLQueryItem]) {
+        queryItems = items
+        percentEncodedQuery = percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
     }
 }

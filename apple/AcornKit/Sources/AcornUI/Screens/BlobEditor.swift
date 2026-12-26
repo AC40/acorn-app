@@ -27,7 +27,7 @@ public struct BlobEditor: View {
             }
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(Array(AcornColor.blobPalettes.enumerated()), id: \.offset) { i, palette in
-                    choice("Color theme \(i + 1)", selected: palette.map { $0.lowercased() } == avatar.colors.map { $0.lowercased() }) { avatar.colors = palette } label: {
+                    choice(String(localized: "Color theme \(i + 1)"), selected: palette.map { $0.lowercased() } == avatar.colors.map { $0.lowercased() }) { avatar.colors = palette } label: {
                         TangramSwatch(look: Avatar(colors: palette, seed: 0).look)
                     }
                 }

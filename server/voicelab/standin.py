@@ -75,7 +75,7 @@ class StandIn:
         queues, tasks = {}, []
 
         async def talk(cid, q):
-            buf, at = "", 0.0
+            buf = ""
             while True:
                 m = await q.get()
                 buf += m.get("text") or ""

@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension EnvironmentValues {
-    /// The side chat whose thread is shown, nil elsewhere.
-    @Entry var threadSide: SideChat? = nil
-}
-
 extension SideChat {
     /// Without the status: a row must not be drawn again while the bot works.
     var forRows: SideChat {
@@ -15,14 +10,8 @@ extension SideChat {
 }
 
 /// What the window's side panel shows in place of the details.
-enum PanelContent: Hashable {
+public enum PanelContent: Hashable, Sendable {
     case task(String), side(String)
-}
-
-extension AppModel {
-    var panel: PanelContent? {
-        if let openSide { .side(openSide) } else { openTask.map { .task($0) } }
-    }
 }
 
 struct PanelView: View {
@@ -39,8 +28,8 @@ struct PanelView: View {
 
     var title: String {
         switch content {
-        case .task: "Background task"
-        case .side: "Side question"
+        case .task: String(localized: "Background task")
+        case .side: String(localized: "Side question")
         }
     }
 }
@@ -67,7 +56,7 @@ struct SidePanel: View {
             let side = store.side(of: botId)
             VStack(spacing: 0) {
                 if hasHeader {
-                SideHeader(side: side, takesPage: takesPage) { app.openSide = nil }
+                SideHeader(side: side, takesPage: takesPage) { app.panel = nil }
                 RowDivider(inset: 0)
                 }
                 // The bot's id, not the thread's: the view stays the same
@@ -77,7 +66,7 @@ struct SidePanel: View {
             .background(AcornColor.canvas)
             .task(id: botId) { await store.loadSide(botId: botId) }
         } else {
-            EmptyStateView(symbol: "questionmark", title: "Bot not found", message: "It may have been deleted.")
+            EmptyStateView(symbol: "questionmark", title: String(localized: "Bot not found"), message: String(localized: "It may have been deleted."))
         }
     }
 }
@@ -101,14 +90,14 @@ struct SideHeader: View {
             IconTile(symbol: AppAction.sideQuestion.symbol, tint: AcornColor.sky)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Side question").font(.acornHeadline).foregroundStyle(AcornColor.ink)
-                Text(SideWords.state(side, name: store.bot(side.botId)?.name ?? "the bot"))
+                Text(SideWords.state(side, name: store.bot(side.botId)?.name ?? String(localized: "the bot")))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
             }
             Spacer(minLength: 4)
             SideMoveButton(side: side)
             if !side.isDraft {
                 Menu { SideMenuItems(side: side) } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button).buttonStyle(.acornIcon(size: 28)).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.acornIcon(size: 28)).menuIndicator(.hidden).fixedSize().fingerMenu()
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("side.menu")
             }
@@ -126,8 +115,8 @@ struct SideHeader: View {
 
 enum SideWords {
     static func state(_ side: SideChat, name: String) -> String {
-        if side.isDraft { return "Not in the chat with \(name)" }
-        return side.status.state.isBusy ? side.status.detail ?? "\(name) is answering" : "Only here"
+        if side.isDraft { return String(localized: "Not in the chat with \(name)") }
+        return side.status.state.isBusy ? side.status.detail ?? String(localized: "\(name) is answering") : String(localized: "Only here")
     }
 }
 
@@ -164,7 +153,7 @@ struct SideIntro: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let name = store.bot(side.botId)?.name ?? "The bot"
+        let name = store.bot(side.botId)?.name ?? String(localized: "The bot")
         VStack(spacing: 8) {
             if let bot = store.bot(side.botId) {
                 BlobView(avatar: bot.avatar, mood: .idle, animated: false).frame(width: 52, height: 52)
@@ -188,16 +177,13 @@ struct SideCaption: View {
     }
 }
 
-extension Item {
-    var isFromSide: Bool { data?["side"].map { !$0.isNull } ?? false }
-}
-
 /// The side question as a sheet: on the iPhone, and in a chat's own window.
 struct SideSheet: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
     private struct Shown: Identifiable { var id: String }
+    private var shown: Shown? { if case .side(let botId)? = app.panel { Shown(id: botId) } else { nil } }
 
     /// An iPad with room shows the question beside the chat.
     private var isBeside: Bool {
@@ -209,7 +195,7 @@ struct SideSheet: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.sheet(item: Binding(get: { isBeside ? nil : app.openSide.map(Shown.init) }, set: { app.openSide = $0?.id })) { shown in
+        content.sheet(item: Binding(get: { isBeside ? nil : shown }, set: { if $0 == nil, shown != nil { app.panel = nil } })) { shown in
             Group {
                 #if os(macOS)
                 SidePanel(botId: shown.id).frame(width: 480, height: 560)
@@ -229,7 +215,7 @@ struct SideSheet: ViewModifier {
                 .navigationTitle("Side Question")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { app.openSide = nil }.accessibilityIdentifier("side.close") }
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { app.panel = nil }.accessibilityIdentifier("side.close") }
                     if !side.isDraft {
                         ToolbarItem(placement: .primaryAction) {
                             Menu { SideMenuItems(side: side) } label: { Image(systemName: "ellipsis") }

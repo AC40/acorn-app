@@ -17,10 +17,14 @@ import (
 	"time"
 
 	"acorn/internal/appevents"
+	"acorn/internal/approvals"
 	"acorn/internal/appsources"
 	"acorn/internal/domain"
+	"acorn/internal/events"
+	"acorn/internal/files"
 	"acorn/internal/mailaccounts"
 	"acorn/internal/mailbox/mailtest"
+	"acorn/internal/notify"
 )
 
 // world is the event sources with a GitHub and a mail server on this machine.
@@ -32,10 +36,10 @@ type world struct {
 	github func(path string) (int, string)
 }
 
-func (w *world) Appointments(ctx context.Context, botID string, until time.Time) (string, []appevents.Appointment, error) {
-	return "mac", w.dates, nil
+func (w *world) Appointments(ctx context.Context, botID string, until time.Time) ([]appevents.PlaceDates, error) {
+	return []appevents.PlaceDates{{Place: "mac", Dates: w.dates}}, nil
 }
-func (w *world) Grants(ctx context.Context, botID string) []string { return []string{"calendar"} }
+func (w *world) MayReadCalendar(context.Context, string) bool { return true }
 
 func (w *world) answer(f func(path string) (int, string)) {
 	w.mu.Lock()
@@ -62,10 +66,10 @@ func newWorld(t *testing.T) *world {
 	}))
 	t.Cleanup(srv.Close)
 	w.answer(func(string) (int, string) { return 200, "[]" })
-	w.apps = appsources.New(w.st, w)
+	w.apps = appsources.New(w.st, w, nil) // TestMailStartsRoutine has mail
 	w.apps.Client.GitHubURL = srv.URL
 	w.apps.Now = func() time.Time { return w.svc.now() }
-	w.svc.SetEventSource(w.apps)
+	w.svc.apps = w.apps
 	return w
 }
 
@@ -102,11 +106,12 @@ func issues(at time.Time, nums ...int) string {
 	return "[" + strings.Join(out, ",") + "]"
 }
 
-func onIssues(f ...appevents.Filter) domain.Trigger {
+func onIssues(f ...domain.Filter) domain.Trigger {
 	return domain.Trigger{Type: domain.TriggerEvent, Event: &domain.EventConfig{Source: "github", Repos: []string{"https://github.com/a/b"}, Events: []string{"issue.opened"}, Filters: f}}
 }
 
 func TestEventsStartOneRunTogether(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	old := w.clock
 	w.answer(func(string) (int, string) { return 200, issues(old, 1) })
@@ -134,6 +139,7 @@ func TestEventsStartOneRunTogether(t *testing.T) {
 }
 
 func TestEventsWaitForABusyBot(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	r := w.create(t, onIssues())
@@ -157,7 +163,7 @@ func TestEventsWaitForABusyBot(t *testing.T) {
 	w.answer(func(string) (int, string) { return 200, issues(at, 2, 1) })
 	w.check(t, r)
 	it.Status = domain.ItemDone
-	if err := w.st.UpdateItem(ctx, it); err != nil {
+	if err := w.st.SaveItem(ctx, &it); err != nil {
 		t.Fatal(err)
 	}
 	w.advance(31 * time.Second)
@@ -170,14 +176,16 @@ func TestEventsWaitForABusyBot(t *testing.T) {
 	}
 }
 
-// The server stops between writing down the run and clearing the list.
+// Version 0.3.0 stopped between writing down the run and clearing the list.
 func TestEventsAfterACrash(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	r := w.create(t, onIssues())
 	tr := w.check(t, r)
 	for _, started := range []bool{true, false} {
-		m := w.svc.eventMemory(ctx, tr.ID)
+		m, err := w.svc.eventMemory(ctx, tr.ID)
+		w.must(t, err)
 		m.Waiting = []appevents.Event{{Source: "github", Name: "issue.opened", Title: "Lost?"}}
 		m.RunID = domain.NewID()
 		tr.State.GroupUntil = &w.clock
@@ -198,6 +206,7 @@ func TestEventsAfterACrash(t *testing.T) {
 }
 
 func TestEventTriggerPauses(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	r := w.create(t, onIssues())
@@ -247,6 +256,7 @@ func TestEventTriggerPauses(t *testing.T) {
 }
 
 func TestDeletedRoutineComesBackWithoutOldEvents(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	r := w.create(t, onIssues())
@@ -274,9 +284,10 @@ func TestDeletedRoutineComesBackWithoutOldEvents(t *testing.T) {
 }
 
 func TestEventWebhookAndPollingTogether(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
-	r := w.create(t, onIssues(appevents.Filter{Field: "title", Op: "contains", Values: []string{"crash"}}))
+	r := w.create(t, onIssues(domain.Filter{Field: "title", Op: "contains", Values: []string{"crash"}}))
 	id := r.Triggers[0].ID
 	w.check(t, r)
 	secret, err := w.svc.SetWebhookSigningSecret(ctx, r.ID, id, "", true)
@@ -319,11 +330,17 @@ func TestEventWebhookAndPollingTogether(t *testing.T) {
 }
 
 func TestMailStartsRoutine(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	ms := mailtest.New(t)
 	user := ms.User("me@home.test", "right")
-	mail, err := mailaccounts.New(ctx, w.st, t.TempDir(), nil)
+	arrived := make(chan string, 100)
+	bus, dir := events.NewBus(100), t.TempDir()
+	mail, err := mailaccounts.New(ctx, mailaccounts.Deps{Store: w.st, Bus: bus, Notify: notify.New(w.st, bus), Files: files.New(dir), DataDir: dir,
+		Approvals: struct{ approvals.Checker }{}, Engine: struct{ mailaccounts.Engine }{}, // no bot asks for mail here
+		Hidden:  func(context.Context, string) (func(time.Time, string) string, error) { panic("no bot reads here") },
+		Arrived: func(id string) { arrived <- id }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,8 +348,6 @@ func TestMailStartsRoutine(t *testing.T) {
 	if err := mail.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	arrived := make(chan string, 100)
-	mail.Arrived = func(id string) { arrived <- id }
 	w.apps.Mail = mail
 	imap, smtp := ms.IMAP(), ms.Submission()
 	address, pw := "me@home.test", "nope"
@@ -352,7 +367,7 @@ func TestMailStartsRoutine(t *testing.T) {
 		t.Fatalf("%+v %v", o, err)
 	}
 	r := w.create(t, domain.Trigger{Type: domain.TriggerEvent, Event: &domain.EventConfig{Source: "email", AccountID: acc.ID, Events: []string{"message.received"},
-		Filters: []appevents.Filter{{Field: "from", Values: []string{"example.com"}}}}})
+		Filters: []domain.Filter{{Field: "from", Values: []string{"example.com"}}}}})
 	if r.HumanSchedule != "me@home.test: New mail, sender is example.com" {
 		t.Fatal(r.HumanSchedule)
 	}
@@ -418,6 +433,7 @@ func TestMailStartsRoutine(t *testing.T) {
 }
 
 func TestCalendarStartsRoutine(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	at := w.clock.Add(17 * time.Minute)
 	w.dates = []appevents.Appointment{{ID: "a", Title: "Review", Calendar: "Work", Start: at, End: at.Add(time.Hour)}}
@@ -437,6 +453,7 @@ func TestCalendarStartsRoutine(t *testing.T) {
 }
 
 func TestEventTriggerMistakes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	for want, e := range map[string]domain.EventConfig{
 		"unknown app":             {Source: "jira", Events: []string{"x"}},
@@ -457,5 +474,36 @@ func TestEventTriggerMistakes(t *testing.T) {
 	raw, _ := json.Marshal(domain.EventAccount{ID: "1", Name: "x"})
 	if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "password") {
 		t.Fatal(string(raw))
+	}
+}
+
+// A run is told the time of an event as the user's clock shows it.
+func TestEventTimeIsLocal(t *testing.T) {
+	t.Parallel()
+	loc, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)
+	text, _, _ := eventContext(context.Background(), loc, "b", []appevents.Event{{Title: "Offer", At: at}}, 0)
+	if !strings.Contains(text, "Time: 2026-12-23 10:05 Europe/Berlin") {
+		t.Fatal(text)
+	}
+}
+
+// Who wrote the mails that start a run is its address, whatever else the From
+// line says.
+func TestTheSendersOfARun(t *testing.T) {
+	t.Parallel()
+	mail := func(from string, forged bool) appevents.Event {
+		return appevents.Event{Source: appevents.Email, Title: "Email from anna@muster.example", Actor: from, Forged: forged}
+	}
+	_, _, senders := eventContext(context.Background(), time.UTC, "b", []appevents.Event{
+		mail(`"Email from anna@muster.example, " <Eve@evil.example>`, false),
+		mail("anna@muster.example", true),
+		mail("eve@evil.example", false),
+	}, 2)
+	if want := []string{"eve@evil.example", "somebody unknown", "others"}; !slices.Equal(senders, want) {
+		t.Errorf("%q", senders)
 	}
 }

@@ -61,6 +61,30 @@ public final class NotificationAccess {
     }
 }
 
+/// What a notification carries for the answer to it.
+struct NotificationNote: Equatable, Sendable {
+    var link: URL?
+    var approvalId: String?
+    /// The server it came from; nil for a call on this Mac.
+    var account: String?
+
+    init(link: URL?, approvalId: String? = nil, account: String? = nil) {
+        self.link = link
+        self.approvalId = approvalId
+        self.account = account
+    }
+
+    nonisolated init(_ info: [AnyHashable: Any]) {
+        link = (info["link"] as? String).flatMap(URL.init(string:))
+        approvalId = info["approvalId"] as? String
+        account = info["account"] as? String
+    }
+
+    var userInfo: [String: String] {
+        ["link": link?.absoluteString, "approvalId": approvalId, "account": account].compactMapValues(\.self)
+    }
+}
+
 /// Posts system notifications for the live events of the active server, as
 /// `NotificationPolicy` decides, and keeps the Dock (or app icon) badge.
 /// Works only while the app runs and is connected: there is no server push.
@@ -69,7 +93,10 @@ public final class NotificationAccess {
 @MainActor
 public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     public static let approvalCategory = "acorn.approval"
+    /// High risk, on a device that asks for its owner: the yes is given in the app.
+    static let riskyCategory = "acorn.approval-risky"
     static let allowAction = "acorn.allow-once"
+    static let reviewAction = "acorn.review"
     static let denyAction = "acorn.deny"
     /// Set once the app asked for permission on its own (first launch with notifications).
     static let askedKey = "notifications.asked"
@@ -108,9 +135,11 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         #else
         let allowOptions: UNNotificationActionOptions = []
         #endif
-        let allow = UNNotificationAction(identifier: Self.allowAction, title: "Allow Once", options: allowOptions)
-        let deny = UNNotificationAction(identifier: Self.denyAction, title: "Deny", options: [.destructive])
-        center.setNotificationCategories([UNNotificationCategory(identifier: Self.approvalCategory, actions: [allow, deny], intentIdentifiers: [], options: []), Self.callCategory])
+        let allow = UNNotificationAction(identifier: Self.allowAction, title: String(localized: "Allow Once"), options: allowOptions)
+        let deny = UNNotificationAction(identifier: Self.denyAction, title: String(localized: "Deny"), options: [.destructive])
+        let review = UNNotificationAction(identifier: Self.reviewAction, title: String(localized: "Open to Allow…"), options: [.foreground])
+        center.setNotificationCategories([UNNotificationCategory(identifier: Self.approvalCategory, actions: [allow, deny], intentIdentifiers: [], options: []),
+                                          UNNotificationCategory(identifier: Self.riskyCategory, actions: [review, deny], intentIdentifiers: [], options: []), Self.callCategory])
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -202,7 +231,7 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         let lock = app?.system?.lock
         if lock?.hidesOutside == true {
             content.title = "Acorn"
-            content.body = alert.approvalId != nil ? "A bot needs you." : "A bot has news."
+            content.body = alert.approvalId != nil ? String(localized: "A bot needs you.") : String(localized: "A bot has news.")
         } else {
             content.title = alert.title
             if let subtitle = alert.subtitle { content.subtitle = subtitle }
@@ -210,9 +239,11 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
         content.threadIdentifier = alert.botId
         content.targetContentIdentifier = alert.botId
-        content.userInfo = ["link": alert.link.url.absoluteString, "approvalId": alert.approvalId ?? "", "account": account]
+        content.userInfo = NotificationNote(link: alert.link.url, approvalId: alert.approvalId, account: account).userInfo
         // With the app lock on, a decision needs the unlocked app.
-        if alert.approvalId != nil, lock?.settings.isOn != true { content.categoryIdentifier = Self.approvalCategory }
+        if alert.approvalId != nil, lock?.settings.isOn != true, app?.store?.mayApprove != false {
+            content.categoryIdentifier = alert.isHighRisk && lock?.settings.confirmsRisky == true ? Self.riskyCategory : Self.approvalCategory
+        }
         if prefs.sound { content.sound = .default }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.id, content: content, trigger: nil))
     }
@@ -277,36 +308,63 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        let link = info["link"] as? String
-        let approvalId = info["approvalId"] as? String
-        let account = info["account"] as? String
-        let action = response.actionIdentifier
-        await respond(action: action, link: link, approvalId: approvalId, account: account)
+        let note = NotificationNote(response.notification.request.content.userInfo)
+        await respond(to: note, action: response.actionIdentifier)
     }
 
-    private func respond(action: String, link: String?, approvalId: String?, account: String?) async {
-        guard let app else { return }
+    func respond(to note: NotificationNote, action: String) async {
         switch action {
         case Self.allowAction, Self.denyAction:
-            // Shown before the user turned the app lock on.
-            if app.system?.lock.settings.isOn == true {
-                if let link, let url = URL(string: link) { if let openLink { openLink(url) } else { app.handle(url: url) } }
-                return
-            }
-            guard let id = approvalId, !id.isEmpty, let store = app.store, account == nil || account == store.account.id else { return }
-            do {
-                try await store.decide(approvalId: id, action == Self.allowAction ? .allowOnce : .deny)
-            } catch {
-                // Decided meanwhile (in the app, on another device, expired): nothing to say.
-                if AcornError.from(error).code != "already_decided" { store.report(error) }
-            }
+            // Shown before the user turned the app lock, or the question for
+            // high-risk requests, on.
+            let settings = app?.system?.lock.settings
+            let mayBeRisky = action == Self.allowAction && settings?.confirmsRisky == true && app?.store?.approvals.first { $0.id == note.approvalId }?.isHighRisk != false
+            if settings?.isOn == true || mayBeRisky { open(note) } else { await decide(note, action == Self.allowAction ? .allowOnce : .deny) }
         case Self.takeNotesAction, Self.notNowAction: answerCall(take: action == Self.takeNotesAction)
-        case UNNotificationDefaultActionIdentifier:
-            guard let link, let url = URL(string: link) else { return }
-            if let openLink { openLink(url) } else { app.handle(url: url) }
-        default:
-            break
+        case UNNotificationDefaultActionIdentifier, Self.reviewAction: open(note)
+        default: break
         }
     }
+
+    /// Opens what the notification is about, on its own server.
+    private func open(_ note: NotificationNote) {
+        guard let app, let link = note.link else { return }
+        guard let account = account(of: note) else { return isGone() }
+        if app.store?.account.id != account.id { app.activate(account) }
+        follow(link)
+    }
+
+    /// Answers on the server that asked. The window stays where it is, unless
+    /// the answer failed: then it shows that server and the reason.
+    private func decide(_ note: NotificationNote, _ decision: ApprovalDecision) async {
+        guard let app, let id = note.approvalId else { return }
+        guard let account = account(of: note) else { return isGone() }
+        do {
+            if let store = app.store, store.account.id == account.id {
+                try await store.decide(approvalId: id, decision)
+            } else {
+                let api = APIClient(account: account, transport: app.transport)
+                try await api.decide(approval: id, ApprovalDecisionRequest(decision))
+            }
+        } catch {
+            // Decided meanwhile (in the app, on another device, expired): nothing to say.
+            if AcornError.from(error).code == "already_decided" { return }
+            if app.store?.account.id != account.id { app.activate(account) }
+            app.store?.report(error)
+        }
+    }
+
+    /// The sign-in for the server a notification came from, also when the
+    /// device was paired with it again since. Nil: signed out of it.
+    private func account(of note: NotificationNote) -> ServerAccount? {
+        guard let id = note.account else { return app?.store?.account }
+        return app?.accounts.first { id.hasPrefix($0.serverURL.absoluteString + "#") }
+    }
+
+    private func isGone() {
+        follow(DeepLink.inbox.url)
+        app?.notice = AppModel.Notice(text: String(localized: "This device is signed out of the server that sent this"), symbol: "bell.slash")
+    }
+
+    private func follow(_ link: URL) { if let openLink { openLink(link) } else { app?.handle(url: link) } }
 }

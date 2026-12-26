@@ -7,25 +7,47 @@ source and fail with the name of the part to use. All paths are in
 | Need | Part |
 | --- | --- |
 | A box, a pill, an outline, something that floats | `acornSurface`, `acornPill`, `acornOutline`, `acornFloating` (`Design/Surfaces.swift`) |
+| A page that nothing shows through (lock, share sheet, widget) | `SolidPage` (`Design/Surfaces.swift`) |
 | Corners | `Radius.xs, s, m, l, panel, xl`; a box in a box: `Radius.inside` |
 | The top of a page | `PageHeader`. Its text has no fixed height: on a page that does not scroll, that pushed the whole window up |
 | A symbol on a tile | `SymbolTile` (soft tint), `IconTile` (settings) |
 | A row or tile that is a button | `.acornRow`, `.acornRow(inset:)`, `.acornTile(radius)`; a row with other buttons in it: `.opens {}` |
 | A word that does something | `.acornLink` |
 | "Add …" at the end of a group | `AddRow` |
+| Copy a text | `CopyButton`; one that has to ask the server first: `CopyButton { await … }` |
+| Open a part of a form by its whole row | `togglesDisclosure` (`Design/Disclosure.swift`) |
+| A mark between two parts of a thread (a day, "New messages") | `LabeledRule` |
 | Arrows | `RowChevron`, `PopUpChevron` |
+| A text that is no SwiftUI literal | `String(localized: "…")` ([Languages](TRANSLATING.md)) |
 | A form that shows more than it asks | `.formStyle(.acornPage)` (`Design/PageForm.swift`); a form with fields stays `.grouped` |
-| A choice in a settings row | `PopUpPicker` |
+| A choice in a settings row | `PopUpPicker`; a menu that is more than one list: `ChoiceMenu` (`Design/PopUpPicker.swift`). With very large text it goes below the title; one that stands beside other things in the row needs `.holdsChoice()` for that |
+| A setting with a few choices, side by side under its words | `ChoiceRow` (`Design/SegmentedChoice.swift`) |
+| A model for one thing, or the usual one | `OptionalBrainPicker` |
+| A field of a form for code (an address, a command) | `MonoField` |
+| An item of a menu that shows which one is chosen | `CheckedLabel` |
 | A quiet control on any ground | `AcornColor.control` (a veil, not a fixed colour) |
 | Colours in a list with a selected row | `Color.inRow(selected:)`, or the row is dark on the Mac's accent colour |
+| A scale with a few steps (effort) | `LevelSlider` (`Thread/BrainPicker.swift`). It leaves out names that would overlap |
 | Switches | `.toggleStyle(.switch).tint(AcornColor.moss)` |
 | Motion | `Design/Motion.swift` |
 | A thing bots use, in a list | `AccessRow` (picture, name, state, bots); its picture alone: `AccessIcon` |
 | The switch "may this bot use it" | `AccessSwitch`, `AccessPicker` (all bots), `AccessToggles` (in a form). Never a list of ids of your own |
+| Bots with a switch each, chosen before it is saved | `BotSwitches` (a group of a page), `BotAccessPicker` (in a form). Both start with "All bots" |
 | Which bots, at the end of a row | `BotFaces` |
 | The top of a settings page | comes from `SettingsSection` (`title`, `purpose`, symbol, `parent`); a page draws no header |
 | A link from one settings page to another | `SettingsPageLink` |
 | "This bot differs from the setting for all" | `BotOwnNote` in the bot's group, `BotsWithOwn` on the page for all |
+| A group of rows on a page | `acornGroup()`; the room in a row: `.groupRow(vertical:)`, the line between rows: `RowDivider`. Both move with the group |
+| A group in a `List` | `ListGroup`; a row that opens a page: `ListPageRow`, any other row that is a button: `ListRowButton` |
+| A sheet | `SheetScaffold`; one that opens at half height: `.acornPartSheet()`; one that shows a table or a result large: `ViewerSheet` |
+| A pie with its legend | `PieChart` |
+| One line that offers something, with its button | `HintRow` |
+| How far something is | `ProgressLine`; the steps of something that takes a while: `StepLine` |
+| Steps the user follows, with numbers | `NumberedSteps` |
+| Chips and words that wrap | `FlowLayout`, from the left or from the right |
+| A titled part of the side panel | `InspectorSection` |
+| A box to write in | `.acornField(isFocused:)` |
+| The words under a small title | `.acornPageNote()` |
 
 Menus come from one list, `Root/AppMenus.swift`: the menu bar, the menu of a
 chat and the title's menu read it. A new action goes into `AppAction` and into
@@ -34,6 +56,38 @@ that list, nowhere else. Order: open first, delete last after a divider.
 Texts: buttons and menu items are titles ("Try Again"), American spelling, no
 space before "%", no dash between words. A `confirmationDialog` always has
 `titleVisibility: .visible`; without it the iPhone leaves the question out.
+
+## iPhone: with the system
+
+The iPhone app uses the bar, the list, the search field, the tab bar and the
+sheet of the system. The parts are in `Design/PhoneNative.swift`.
+
+- **Titles.** The first page of a tab and the pages of the Library have a large
+  title that folds into the bar. A page under them has a small one from the
+  start: `acornInlineTitle()`. A page with a big face and name in its content
+  (bot, group) uses `titleUnderHero`: the name fades into the bar at the point
+  where it goes under it. A chat has `ThreadTitle`, a button to the page of the bot.
+- **Bars.** Buttons of a page are `ToolbarItem`s, never glass in the content. A bar
+  under the title is a `safeAreaBar`, so that text fades out behind it. The tab
+  bar does not shrink: it carries the number of the Inbox.
+- **Search.** `.searchable` on the first page of a tab, `acornSearch` on a pushed
+  page. The system hides the field there, and the page then jumps at the first drag.
+  A page that is only sometimes long: `PageSearch(isOn:)`. `SearchField` stays for a list
+  inside a page or a panel.
+- **Rows.** A row turns gray from edge to edge under the finger, stays gray while
+  its page is open and fades on the way back. `listRowBackground` turns this off
+  in a `List`, so rows go through `ListRowButton`.
+- **Glass** is for what floats: bars, the composer, a sheet at half height. A page, a
+  group and a row are solid, and so is the sheet once it is pulled up. Nothing is
+  blurred because it was tapped.
+- **Questions** ("Delete?") hang on the button or the row they are about, because the
+  iPhone points at it: `.confirmationDialog` there, never on the page. For a list:
+  `isPresented: $deleting.holds(row)`. What has no button of its own is an `.alert`.
+- **Folders** are pushed pages, so the swipe from the left edge goes one up.
+- **Colours.** `AcornColor.page` is the ground under groups, `AcornColor.canvas` the ground of
+  chats and plain lists. On the Mac both are the same.
+- **Sizes.** Rows are at least 52 points high, text starts 16 points inside a group
+  (`PageMetrics`), and what can be tapped is at least 44 points.
 
 ## What is what
 
@@ -47,7 +101,7 @@ One word for each thing, in the app, the docs and the answers of the bots.
 | Access | Which bot may use which ability, connection or secret | Settings › Access for all bots, Bot Settings › Access for one. The same switches |
 | Approval | When a bot must ask you first | Settings › Approvals for all, Bot Settings › Approvals for one |
 | Feature | Something that is on or off as a whole | its page in Settings; all of them in Settings › Overview. Routines, meetings, tasks, pages, skills, voice and channels have a switch (`Feature`) |
-| Own setting | A bot's choice in place of the one for all (voice, fallback brain, notifications) | Bot Settings; marked there and listed on the page for all |
+| Own setting | A bot's choice in place of the one for all (voice, fallback brain, spending limit, notifications, limits) | Bot Settings; marked there and listed on the page for all |
 
 Rules for a new feature:
 
@@ -66,3 +120,21 @@ Rules for a new feature:
 8. A list that can grow long shows the first rows and "Show 72 More"
    (`AccessPart`, `FoldRow`), and gets a search field from about 12 rows on.
    Try it with 10 bots, 15 services and 80 secrets.
+9. An ability that can be given in part ("Use the internet": only some websites)
+   keeps its switch in the lists of bots, with a note of what the bot has
+   (`accessNote`). The choice itself is on the bot's Access page. Turning the
+   switch off and on again brings the part back, never more.
+
+## Size of the apps
+
+- `AcornCore` (`apple/project.yml`) holds AcornUI once, for the app, the share sheet
+  and the widgets. What AcornUI is made of (AcornKit, AcornWire, AcornBlob,
+  AcornTangram, AcornSpeech) is in one framework each; Xcode makes those by itself.
+- So no app or extension names AcornKit, AcornUI, AcornWire, AcornBlob, AcornTangram
+  or AcornSpeech as a package product, only `AcornCore`. Named a second time, a module is
+  built into the app twice, and the app crashes seconds after the start. An app or
+  extension target can still `import` all of them.
+- `apple/Tools/slim-app.sh` takes out what only a debugger or a compiler needs, and
+  stops when a module is in the app twice. The release and both install scripts call it.
+- New icons go through `go run apple/Tools/calm-icons.go <png>…` before the commit.
+  It takes the random noise out of the gradients; no color moves by more than 2 of 255.

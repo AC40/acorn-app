@@ -1,3 +1,4 @@
+import AcornWire
 import Foundation
 
 /// A name or term the user taught Acorn.
@@ -21,21 +22,21 @@ public enum SpeechText {
     /// addresses. What is left out is named, so the listener knows.
     public static func plain(_ markdown: String) -> String {
         var out: [String] = []
-        var fence: String?
+        var fence: CodeFence?
         var inTable = false
         for raw in markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if let open = fence {
-                if line.hasPrefix(open) { fence = nil }
+                if open.closes(line) { fence = nil }
                 continue
             }
-            if line.hasPrefix("```") || line.hasPrefix("~~~") {
-                fence = String(line.prefix(3))
-                out.append("There is code here, on your screen.")
+            fence = CodeFence(line)
+            if fence != nil {
+                out.append(String(localized: "There is code here, on your screen."))
                 continue
             }
             if line.hasPrefix("|") || (inTable && line.contains("|")) {
-                if !inTable { out.append("There is a table here, on your screen.") }
+                if !inTable { out.append(String(localized: "There is a table here, on your screen.")) }
                 inTable = true
                 continue
             }
@@ -58,7 +59,7 @@ public enum SpeechText {
 
     private static func inline(_ line: String) -> String {
         var t = line
-        t.replace(/!\[([^\]]*)\]\([^)]*\)/) { $0.output.1.isEmpty ? "" : "Picture: \($0.output.1)." }
+        t.replace(/!\[([^\]]*)\]\([^)]*\)/) { $0.output.1.isEmpty ? "" : String(localized: "Picture: \($0.output.1).") }
         t.replace(/\[([^\]]+)\]\([^)]*\)/) { String($0.output.1) }
         t.replace(/<?https?:\/\/(?:www\.)?([^\/\s>)]+)[^\s>)]*>?/) { String($0.output.1) }
         t.replace(/`+([^`]*)`+/) { String($0.output.1) }

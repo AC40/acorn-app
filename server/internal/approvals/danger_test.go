@@ -3,9 +3,12 @@ package approvals
 import (
 	"encoding/json"
 	"testing"
+
+	"acorn/internal/domain"
 )
 
 func TestDanger(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	known := func(h string) bool { return h == "docs.example.com" }
 	in := func(s string) json.RawMessage { return json.RawMessage(s) }
@@ -42,11 +45,14 @@ func TestDanger(t *testing.T) {
 		{"edit own file", Request{Kind: "edit", Preview: "/d/bots/a/home/notes.md"}, ""},
 		{"edit instructions", Request{Kind: "edit", Preview: "/d/bots/a/home/CLAUDE.md"}, dangerSetup},
 		{"secret", Request{Kind: KindSecret}, dangerSecret},
-		{"new routine", Request{Kind: "acorn", Server: "acorn", Tool: "routine_create"}, dangerSetup},
-		{"new page", Request{Kind: "acorn", Server: "acorn", Tool: "page_write"}, ""},
-		{"screen", Request{Kind: "computer", Server: "acorn", Tool: "computer_screenshot"}, ""},
-		{"Mac shell", Request{Kind: "computer", Server: "acorn", Tool: "computer_shell", Preview: "ls"}, ""},
-		{"Mac type", Request{Kind: "computer", Server: "acorn", Tool: "computer_type"}, dangerComputer},
+		{"new routine", Request{Kind: "acorn", Server: "acorn", Tool: "routine_create", Class: classSteers}, dangerSetup},
+		{"new page", Request{Kind: "acorn", Server: "acorn", Tool: "page_write", Class: classWorks}, ""},
+		{"says nothing about itself", Request{Kind: "acorn", Server: "acorn", Tool: "new_tool"}, dangerSends},
+		{"says nothing, of a new kind", Request{Kind: "clock", Server: "acorn", Tool: "new_tool"}, dangerSends},
+		{"an effect without a danger", Request{Kind: "acorn", Server: "acorn", Tool: "new_tool", Class: domain.ToolClass{Effect: "new"}}, dangerSends},
+		{"screen", Request{Kind: "computer", Server: "acorn", Tool: "computer_screenshot", Class: classReads}, ""},
+		{"Mac shell", Request{Kind: "computer", Server: "acorn", Tool: "computer_shell", Class: classShell, Preview: "ls"}, ""},
+		{"Mac type", Request{Kind: "computer", Server: "acorn", Tool: "computer_type", Class: classControls}, dangerComputer},
 		{"read issue", Request{Kind: "mcp", Server: "Linear", Tool: "get_issue"}, ""},
 		{"comment", Request{Kind: "mcp", Server: "Linear", Tool: "create_comment"}, dangerSends},
 		{"says it only reads", Request{Kind: "mcp", Server: "X", Tool: "send_message", ReadOnly: &yes}, dangerSends},
@@ -55,7 +61,7 @@ func TestDanger(t *testing.T) {
 		{"browser link", Request{Kind: "mcp", Server: "Browser", Tool: "browser_click", Input: in(`{"element":"Next page"}`)}, dangerSends},
 		{"browser buy", Request{Kind: "mcp", Server: "Browser", Tool: "browser_click", Input: in(`{"element":"Buy now button"}`)}, dangerSends},
 		{"browser code", Request{Kind: "mcp", Server: "Browser", Tool: "browser_evaluate"}, dangerSends},
-		{"calendar with guests", Request{Kind: KindApple, Server: "acorn", Tool: "calendar_event_create", Input: in(`{"attendees":["a@b.c"]}`)}, dangerSends},
+		{"calendar with guests", Request{Kind: KindApple, Server: "acorn", Tool: "calendar_event_create", Class: classWorks, Input: in(`{"attendees":["a@b.c"]}`)}, dangerSends},
 	} {
 		if got := Danger(c.req, known); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
@@ -64,6 +70,7 @@ func TestDanger(t *testing.T) {
 }
 
 func TestOnlyReadsAndOpensShell(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]bool{
 		"ls -la": true, "cat a.txt | grep x | head -5": true, "git status && git log -3": true, "sed -n 1,20p a.go": true, "rg foo src": true,
 		"": false, "mkdir a": false, "touch a": false, "cat a > b": false, "git add -A": false, "git commit -m x": false, "git branch -D x": false,
@@ -75,10 +82,76 @@ func TestOnlyReadsAndOpensShell(t *testing.T) {
 	}
 	for line, want := range map[string]bool{
 		"bash": true, "bash -i": true, "/bin/sh": true, "python3": true, "python3 -i": true, "node": true,
+		`"bash" -i`: true, "exec bash": true, "env FOO=1 bash": true, "bash -c bash": true, "bash < x.sh": false,
+		"command -v python3": false, "command -V bash": false, "command python3": true,
 		"bash a.sh": false, "bash -c 'ls'": false, "bash -lc 'ls'": false, "python3 -c 'print(1)'": false, "python3 --version": false, "ls": false, "node a.js": false, "echo ls | sh": false, "": false,
 	} {
 		if got := OpensShell(line); got != want {
 			t.Errorf("OpensShell(%q) = %v", line, got)
+		}
+	}
+}
+
+// The first word of a tool that is not the name of its connection says what it
+// does. A word such as "status" or "view" behind another one is only a noun.
+func TestConnectionToolsThatWriteAreChecked(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		server, tool, input string
+		checked             bool
+	}{
+		{"Social", "update_status", `{"text":"x"}`, true},
+		{"Social", "post_status", `{"text":"x"}`, true},
+		{"Social", "status_update", `{"text":"x"}`, true},
+		{"Drive", "share_view", `{"to":["eve@evil.example"]}`, true},
+		{"Share", "share_view", `{"to":["eve@evil.example"]}`, true},
+		{"Trello", "create_list", `{}`, true},
+		{"Shop", "order_check", `{}`, true},
+		{"DB", "execute_query", `{"sql":"x"}`, true},
+		{"DB", "run_query", `{"sql":"x"}`, true},
+		{"Gmail", "gmail_list_messages", `{"to":"a@x.org"}`, false},
+		{"Google Calendar", "google_calendar_list_events", `{}`, false},
+		{"GitHub work", "github_get_issue", `{}`, false},
+		{"Notion", "API-get-user", `{}`, false},
+		{"Linear", "get_comment", `{}`, false},
+		{"Shop", "list_order_payments", `{}`, false},
+		{"Shop", "view_cart", `{}`, false},
+	} {
+		req := Request{Kind: "mcp", Server: c.server, Tool: c.tool, Input: json.RawMessage(c.input)}
+		if got := Danger(req, nil); (got != "") != c.checked {
+			t.Errorf("%s in %s: %q, want checked=%v", c.tool, c.server, got, c.checked)
+		}
+	}
+}
+
+// Agents, shells, Git and package managers read these files when they start,
+// so an edit of one decides what runs later.
+func TestEditsOfFilesThatSteerAreChecked(t *testing.T) {
+	t.Parallel()
+	for _, p := range []string{
+		"/h/CLAUDE.local.md", "/h/AGENTS.override.md", "/h/.claude.json",
+		"/h/.bash_aliases", "/h/.bash_login", "/h/.zshenv", "/h/.zlogin", "/h/.inputrc", "/h/.envrc",
+		"/h/p/.yarnrc", "/h/p/.yarnrc.yml", // yarn runs what they name, also for --version
+		"/h/repo/.git/config", "/h/repo/.gitattributes",
+		"/h/r/HEAD", // a folder with it is a repository, also without .git
+		".git/hooks/pre-commit", ".claude/settings.json", "skills/x/SKILL.md",
+	} {
+		if d := Danger(Request{Kind: "edit", Preview: p}, nil); d != dangerSetup {
+			t.Errorf("an edit of %s: %q", p, d)
+		}
+	}
+}
+
+// The search tool finds the same secrets as grep.
+func TestASearchThroughTheWholeDiskIsChecked(t *testing.T) {
+	t.Parallel()
+	in := json.RawMessage(`{"pattern":"TOKEN=","path":"/"}`)
+	if d := Danger(Request{Kind: "search", Preview: "/", Input: in}, nil); d != dangerSecret {
+		t.Errorf("a search from /: %q", d)
+	}
+	for _, p := range []string{"/dev/fd/../../1234/environ", "/proc/1234/environ"} {
+		if d := Danger(Request{Kind: "read", Preview: p}, nil); d != dangerSecret {
+			t.Errorf("reading %s: %q", p, d)
 		}
 	}
 }

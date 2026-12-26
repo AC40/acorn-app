@@ -13,7 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
+	"acorn/internal/runtime"
 )
 
 // Updates of installed agents.
@@ -44,8 +45,8 @@ var flatInstalls = map[string][]string{
 }
 
 // updatable says whether the registry has a newer version than the installed one.
-func updatable(in *Install, a RegistryAgent) bool {
-	return in.Type != "local" && newerVersion(a.Version, in.Version)
+func updatable(in *install, a registryAgent) bool {
+	return newerVersion(a.Version, in.Version)
 }
 
 // newerVersion compares two versions as semantic versioning does. Versions
@@ -115,7 +116,7 @@ func comparePre(a, b string) int {
 // --- folders ---
 
 // use returns the installed version and keeps its files until release is called.
-func (s *Service) use(id string) (in *Install, release func(), ok bool) {
+func (s *Service) use(id string) (in *install, release func(), ok bool) {
 	s.useMu.Lock()
 	defer s.useMu.Unlock()
 	in, ok = s.readInstall(id)
@@ -137,14 +138,15 @@ func (s *Service) holdLocked(id, dir string) func() {
 			}
 			s.useMu.Unlock()
 			if last {
-				go s.prune(id) // a bot may wait for this to end
+				// Beside: a bot may wait for release to return.
+				s.background(func(context.Context) { s.prune(id) })
 			}
 		})
 	}
 }
 
 // newVersionDir names a free folder for a version and holds it.
-func (s *Service) newVersionDir(a RegistryAgent) (string, func()) {
+func (s *Service) newVersionDir(a registryAgent) (string, func()) {
 	s.useMu.Lock()
 	defer s.useMu.Unlock()
 	base := filepath.Join(s.agentDir(a.ID), versionPrefix+sanitize(a.Version))
@@ -160,7 +162,7 @@ func (s *Service) newVersionDir(a RegistryAgent) (string, func()) {
 
 // topOf is the entry of the agent's folder that holds an install ("" when it
 // lies elsewhere).
-func (s *Service) topOf(in *Install) string {
+func (s *Service) topOf(in *install) string {
 	rel, err := filepath.Rel(s.agentDir(in.ID), in.Command)
 	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
 		return ""
@@ -175,11 +177,14 @@ func (s *Service) prune(id string) {
 	dir := s.agentDir(id)
 	s.useMu.Lock()
 	in, ok := s.readInstall(id)
-	if !ok || in.Type == "local" {
-		s.useMu.Unlock()
-		return // nothing says which files Acorn installed
+	keep := ""
+	if ok {
+		keep = s.topOf(in)
 	}
-	keep := s.topOf(in)
+	if keep == "" {
+		s.useMu.Unlock()
+		return // nothing says which version is the one to keep
+	}
 	entries, _ := os.ReadDir(dir)
 	var gone []string
 	for _, e := range entries {
@@ -226,20 +231,18 @@ func (s *Service) InstalledVersion(id string) string {
 
 // Update installs the newest version of an installed agent in the background
 // and returns at once (updating=true).
-func (s *Service) Update(ctx context.Context, id string) (AgentInfo, error) {
+func (s *Service) Update(ctx context.Context, id string) error {
 	a, started, err := s.startUpdate(ctx, id)
-	if err != nil {
-		return AgentInfo{}, err
+	if err != nil || !started {
+		return err
 	}
-	if started {
-		s.notify(id)
-		go func() { _ = s.update(context.Background(), a) }()
-	}
-	return s.info(a), nil
+	s.notify(id)
+	s.background(func(ctx context.Context) { _ = s.update(ctx, a) })
+	return nil
 }
 
-// UpdateWait is Update that waits for the end.
-func (s *Service) UpdateWait(ctx context.Context, id string) error {
+// updateWait is Update that waits for the end.
+func (s *Service) updateWait(ctx context.Context, id string) error {
 	a, started, err := s.startUpdate(ctx, id)
 	if err != nil || !started {
 		return err
@@ -248,7 +251,7 @@ func (s *Service) UpdateWait(ctx context.Context, id string) error {
 	return s.update(ctx, a)
 }
 
-func (s *Service) startUpdate(ctx context.Context, id string) (a RegistryAgent, started bool, err error) {
+func (s *Service) startUpdate(ctx context.Context, id string) (a registryAgent, started bool, err error) {
 	a, ok := s.find(ctx, id)
 	if !ok {
 		return a, false, notFound(id)
@@ -264,15 +267,15 @@ func (s *Service) startUpdate(ctx context.Context, id string) (a RegistryAgent, 
 		return a, false, nil
 	}
 	if !updatable(in, a) {
-		return a, false, &Error{Code: "agent_current", Message: a.Name + " is up to date.", Status: 409}
+		return a, false, &runtime.Problem{Code: "agent_current", Message: a.Name + " is up to date.", Status: 409}
 	}
 	st.updating, st.updateError = true, ""
 	return a, true, nil
 }
 
-func (s *Service) update(ctx context.Context, a RegistryAgent) error {
+func (s *Service) update(ctx context.Context, a registryAgent) error {
 	s.updateMu.Lock()
-	_, err := s.installAgent(ctx, a, nil, s.starts)
+	_, err := s.installAgent(ctx, a, s.starts)
 	s.updateMu.Unlock()
 	s.mu.Lock()
 	st := s.st(a.ID)
@@ -294,34 +297,34 @@ func (s *Service) update(ctx context.Context, a RegistryAgent) error {
 	// The new version may have other models.
 	pctx, cancel := context.WithTimeout(ctx, s.cfg.ProbeTimeout)
 	defer cancel()
-	_, _ = s.Probe(pctx, a.ID)
+	_, _ = s.probe(pctx, a.ID)
 	return nil
 }
 
 // starts checks that a new version starts and speaks ACP. It needs no sign-in.
-func (s *Service) starts(ctx context.Context, in *Install) error {
+func (s *Service) starts(ctx context.Context, in *install) error {
 	ctx, cancel := context.WithTimeout(ctx, checkStart)
 	defer cancel()
-	a, err := acp.Start(ctx, acp.Command{Path: in.Command, Args: in.Args, Env: s.agentEnv(in, s.cfg.AgentHome, profiles[in.ID].Env), Dir: s.agentDir(in.ID)},
-		acp.StartOptions{ClientVer: s.cfg.ClientVersion})
+	a, err := s.startAgent(ctx, in, s.cfg.AgentHome, s.agentDir(in.ID), s.profileEnv(in.ID))
 	if err != nil {
-		return &Error{Code: "update_failed", Message: "Version " + in.Version + " does not start.", Hint: err.Error()}
+		return &runtime.Problem{Code: "update_failed", Message: "Version " + in.Version + " does not start.", Hint: err.Error()}
 	}
 	return a.Close()
 }
 
 // CheckUpdates asks the registry for new versions now.
-func (s *Service) CheckUpdates(ctx context.Context) ([]AgentInfo, error) {
-	if src, err := s.RefreshRegistry(ctx); err != nil || src != "network" {
-		return nil, &Error{Code: "registry_unreachable", Message: "The list of agents could not be loaded.", Hint: "Check the server's internet connection, then try again.", Status: 502}
+func (s *Service) CheckUpdates(ctx context.Context) ([]domain.AgentInfo, error) {
+	if err := s.reg.refresh(ctx); err != nil {
+		return nil, &runtime.Problem{Code: "registry_unreachable", Message: "The list of agents could not be loaded.",
+			Hint: "Check the server's internet connection, then try again. (" + err.Error() + ")", Status: 502}
 	}
 	s.announce(ctx)
-	return s.List(ctx)
+	return s.List(ctx), nil
 }
 
 // announce tells the apps of updates they have not heard of.
 func (s *Service) announce(ctx context.Context) {
-	for _, id := range s.Installed() {
+	for _, id := range s.installed() {
 		a, ok := s.find(ctx, id)
 		in, installed := s.readInstall(id)
 		if !ok || !installed || !updatable(in, a) {
@@ -351,7 +354,7 @@ func (s *Service) releasesPath() string { return filepath.Join(s.cfg.DataDir, "u
 // RunUpdates looks for new versions and, when the user wants it, installs
 // them. It also removes versions that a stop of the server left behind.
 func (s *Service) RunUpdates(ctx context.Context) {
-	for _, id := range s.Installed() {
+	for _, id := range s.installed() {
 		s.prune(id)
 	}
 	wait := 5 * time.Minute // the start of the server is busy enough
@@ -380,7 +383,7 @@ func (s *Service) updateDue(ctx context.Context, now time.Time) {
 		}
 	}
 	defer save()
-	for _, id := range s.Installed() {
+	for _, id := range s.installed() {
 		a, ok := s.find(ctx, id)
 		in, installed := s.readInstall(id)
 		if !ok || !installed || !updatable(in, a) {
@@ -400,7 +403,7 @@ func (s *Service) updateDue(ctx context.Context, now time.Time) {
 		w.Due = now.Add(autoUpdateWait)
 		waiting[id] = w
 		save()
-		if err := s.UpdateWait(ctx, id); err != nil && errors.Is(err, context.Canceled) {
+		if err := s.updateWait(ctx, id); err != nil && errors.Is(err, context.Canceled) {
 			return
 		}
 	}

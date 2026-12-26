@@ -24,23 +24,21 @@ const appID = "1a2b3c4d-1111-2222-3333-444455556666"
 
 // login is Microsoft's sign-in server, as far as Acorn needs it.
 type login struct {
-	mu       sync.Mutex
-	verifier string // hash that the browser brought
-	refresh  string
-	n        int
-	expires  int
-	refuse   bool
-	issued   func(token string)
-	seen     []url.Values
-	paths    []string
-	says     string // the answer when it refuses
+	mu      sync.Mutex
+	refresh string
+	n       int
+	expires int
+	refuse  bool
+	issued  func(token string)
+	paths   []string
+	says    string // the answer when it refuses
 }
 
 func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	_ = r.ParseForm()
-	l.seen, l.paths = append(l.seen, r.PostForm), append(l.paths, r.URL.Path)
+	l.paths = append(l.paths, r.URL.Path)
 	w.Header().Set("Content-Type", "application/json")
 	good := r.PostForm.Get("client_id") == appID && !l.refuse
 	switch r.PostForm.Get("grant_type") {
@@ -184,7 +182,11 @@ func (l *login) set(refuse bool, says string) {
 }
 
 func TestMicrosoftRefusals(t *testing.T) {
-	for _, x := range []struct{ address, name, text, code, want string }{
+	for _, x := range []struct {
+		address, name, text string
+		code                ErrorCode
+		want                string
+	}{
 		{"me@firm.test", "access_denied", "AADSTS90094: Administrator consent is required.", CodeAdminApproval, "administrator"},
 		{"me@firm.test", "invalid_grant", "AADSTS65001: The user or administrator has not consented to use the application.", CodeAdminApproval, "administrator"},
 		{"me@firm.test", "access_denied", "AADSTS90095: ask for it", CodeAdminApproval, "administrator"},
@@ -201,6 +203,54 @@ func TestMicrosoftRefusals(t *testing.T) {
 		if err := microsoftRefused(x.address, x.name, x.text); !errors.As(err, &ue) || ue.Code != x.code || !strings.Contains(ue.Msg, x.want) {
 			t.Errorf("%s %s: %+v", x.name, x.text, ue)
 		}
+	}
+}
+
+// Each key works once: whoever throws the token away must not bring back a key
+// that a renewal has just used up.
+func TestMicrosoftKeyIsNotLost(t *testing.T) {
+	d, l, _, sign := work(t, "me@firm.test")
+	l.expires = 60 // too short: every use renews
+	a, _, err := sign()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ready(a)
+	renewed := make(chan error, 1)
+	d.mu.Lock()
+	d.seal = func() {
+		go func() { _, err := d.s.ms.token(d.ctx, a.ID); renewed <- err }()
+		select {
+		case err := <-renewed:
+			renewed <- err
+		case <-time.After(100 * time.Millisecond): // it waits for its turn
+		}
+	}
+	d.mu.Unlock()
+	d.s.ms.dropAccess(d.ctx, a.ID)
+	if err := <-renewed; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.s.ms.token(d.ctx, a.ID); err != nil {
+		t.Fatal("the key of the renewal is gone: ", err)
+	}
+}
+
+// The address moved to Microsoft from another provider.
+func TestMicrosoftAccountHasTheServersOfMicrosoft(t *testing.T) {
+	d := newDesk(t)
+	_, a := d.add("me@firm.test", d.ada.ID)
+	b, err := d.s.microsoftAccount(d.ctx, "ME@firm.test", Input{})
+	if err != nil || b.ID != a.ID || len(b.BotIDs) != 1 || b.IMAP.Host != "outlook.office365.com" || b.SMTP.Host != "smtp.office365.com" {
+		t.Fatalf("%+v %v", b, err)
+	}
+	// Who signs in again keeps the servers that worked.
+	own := domain.MailServer{Host: "mail.firm.test", Port: 993, Security: domain.MailTLS}
+	if _, err := d.st.UpdateMailAccount(d.ctx, a.ID, nil, func(a *domain.MailAccount) error { a.Auth, a.IMAP = domain.MailAuthMicrosoft, own; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := d.s.microsoftAccount(d.ctx, a.Address, Input{}); err != nil || b.IMAP != own {
+		t.Fatalf("%+v %v", b, err)
 	}
 }
 
@@ -297,7 +347,7 @@ func TestMicrosoftTenant(t *testing.T) {
 	}
 	all, _ := d.st.MailAccounts(d.ctx)
 	d.s.ms.dropAccess(d.ctx, all[0].ID)
-	if _, err := d.s.ms.token(d.ctx, all[0].ID, nil); err != nil {
+	if _, err := d.s.ms.token(d.ctx, all[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	l.mu.Lock()
@@ -377,80 +427,6 @@ func TestMicrosoftReadingSwitchedOff(t *testing.T) {
 	d.mail.Break()
 	d.until("the state", func() bool { return d.s.status(a.ID).State == StateSignIn })
 	contains(t, d.s.status(a.ID).Message, "does not open the mailbox", "IMAP")
-}
-
-func TestHandler(t *testing.T) {
-	d := newDesk(t)
-	u := d.mail.User("me@home.test", "pw")
-	u.Put("INBOX", mailtest.Mail("1", "kim@work.test", "me@home.test", "Hi", "x"))
-	h := d.s.Handler()
-	do := func(method, path string, body any, status int) map[string]any {
-		t.Helper()
-		b, _ := json.Marshal(body)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(string(b))))
-		if w.Code != status {
-			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
-		}
-		if strings.Contains(w.Body.String(), "top-secret") {
-			t.Fatal("the password is in an answer")
-		}
-		out := map[string]any{}
-		_ = json.Unmarshal(w.Body.Bytes(), &out)
-		return out
-	}
-	u.SetPassword("top-secret")
-	if ov := do("GET", "/api/mail", nil, 200); len(ov["accounts"].([]any)) != 0 || ov["keepDays"].(float64) != 90 {
-		t.Fatalf("%v", ov)
-	}
-	in := d.input("me@home.test", "wrong", d.ada.ID)
-	e := do("POST", "/api/mail/accounts", in, 422)["error"].(map[string]any)
-	if e["code"] != "password" {
-		t.Fatalf("%v", e)
-	}
-	in = d.input("me@home.test", "top-secret", d.ada.ID)
-	a := do("POST", "/api/mail/accounts", in, 201)
-	id := a["id"].(string)
-	path := "/api/mail/accounts/" + id
-	if v := do("PATCH", path, map[string]any{"name": "Home", "botIds": []string{d.ada.ID, d.bob.ID}}, 200); v["name"] != "Home" || len(v["botIds"].([]any)) != 2 {
-		t.Fatalf("%v", v)
-	}
-	if v := do("POST", path+"/check", nil, 200); v["status"].(map[string]any)["state"] == StateOffline {
-		t.Fatalf("%v", v)
-	}
-	if v := do("PATCH", "/api/mail/settings", map[string]any{"keepDays": 30}, 200); v["keepDays"].(float64) != 30 {
-		t.Fatalf("%v", v)
-	}
-	do("PATCH", "/api/mail/settings", map[string]any{"keepDays": 31}, 400)
-	do("PATCH", "/api/mail/accounts/none", map[string]any{"name": "x"}, 404)
-	do("POST", "/api/mail/lookup", map[string]any{"address": "x"}, 422)
-	if l := do("POST", "/api/mail/lookup", map[string]any{"address": "anna@gmail.com"}, 200); l["provider"] != "Gmail" || l["found"] != true || l["passwordUrl"] == nil {
-		t.Fatalf("%v", l)
-	}
-	if ov := do("DELETE", path, nil, 200); len(ov["accounts"].([]any)) != 0 {
-		t.Fatalf("%v", ov)
-	}
-}
-
-// A mailbox that a trigger used before Acorn could send finds its server for
-// sending by itself.
-func TestMovedAccountLearnsToSend(t *testing.T) {
-	d := newDesk(t)
-	d.mail.User("me@home.test", "pw")
-	d.s.Finder.Probe = func(_ context.Context, m domain.MailServer) bool { return false }
-	a := domain.MailAccount{ID: domain.NewID(), Address: "me@home.test", Auth: domain.MailAuthPassword, IMAP: d.mail.IMAP(), BotIDs: []string{d.ada.ID}, CreatedAt: time.Now()}
-	if err := d.st.SaveMailAccount(d.ctx, a, []byte("pw")); err != nil {
-		t.Fatal(err)
-	}
-	d.s.startWorker(a.ID)
-	d.ready(a)
-	d.no("mailbox_send", note("kim@work.test"), "reading only") // nobody knows the server
-	out := d.mail.Submission()
-	b, err := d.s.Update(d.ctx, a.ID, Input{SMTP: &out, Sending: ptr(domain.MailSendingOn)}) // no password needed
-	if err != nil || b.Sending != domain.MailSendingOn {
-		t.Fatalf("%+v %v", b, err)
-	}
-	d.ok("mailbox_send", note("kim@work.test"))
 }
 
 func ptr[T any](v T) *T { return &v }

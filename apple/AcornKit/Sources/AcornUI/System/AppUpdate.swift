@@ -7,7 +7,7 @@ import Security
 #endif
 
 /// Looks once a day for a new version of Acorn. The Mac app installs it
-/// itself; for the server it shows the command.
+/// itself; Settings › Server & Devices offers it for the server.
 @MainActor @Observable
 public final class AppUpdate {
     public static let shared = AppUpdate()
@@ -24,7 +24,6 @@ public final class AppUpdate {
         self.latest = latest
     }
 
-    public static var own: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     public static let settingKey = "update.look"
     static var isOn: Bool { UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true }
 
@@ -36,7 +35,7 @@ public final class AppUpdate {
         clock = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
             while !Task.isCancelled {
-                if Self.isOn { await self?.look(quiet: true) }
+                if Self.isOn, !Demo.isOn { await self?.look(quiet: true) }
                 try? await Task.sleep(for: .seconds(86_400))
             }
         }
@@ -51,8 +50,8 @@ public final class AppUpdate {
     }
 
     #if os(macOS)
-    /// Downloads the new app, checks that the same developer signed it, puts
-    /// it in the place of this one and starts it.
+    /// Downloads the new app, checks the signature of the release and that the
+    /// same developer signed the app, puts it in the place of this one and starts it.
     public func install() async {
         guard !isInstalling else { return }
         isInstalling = true
@@ -61,11 +60,11 @@ public final class AppUpdate {
         do {
             let here = Bundle.main.bundleURL
             guard !here.path.contains("/AppTranslocation/"), !here.path.hasPrefix("/Volumes/"), FileManager.default.isWritableFile(atPath: here.deletingLastPathComponent().path) else {
-                throw AcornError(code: "update_place", message: "Acorn cannot update itself in this place.", hint: "Quit Acorn, move it into the Applications folder, and open it there.")
+                throw AcornError(code: "update_place", message: String(localized: "Acorn cannot update itself in this place."), hint: String(localized: "Quit Acorn, move it into the Applications folder, and open it there."))
             }
             let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: here, create: true)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let zip = try await release.download("Acorn-mac.zip", into: folder)
+            let zip = try await release.download("Acorn-mac.zip", into: folder, oldest: DeviceFacts.appVersion)
             let new = try await Self.unpack(zip, into: folder)
             try Self.checkSigner(of: new)
             _ = try FileManager.default.replaceItemAt(here, withItemAt: new)
@@ -81,7 +80,7 @@ public final class AppUpdate {
         p.waitUntilExit()
         let app = folder.appendingPathComponent("new/Acorn.app", isDirectory: true)
         guard p.terminationStatus == 0, FileManager.default.fileExists(atPath: app.path) else {
-            throw AcornError(code: "bad_release", message: "The new version could not be unpacked.", hint: "Try again.")
+            throw AcornError(code: "bad_release", message: String(localized: "The new version could not be unpacked."), hint: String(localized: "Try again."))
         }
         return app
     }
@@ -92,7 +91,7 @@ public final class AppUpdate {
               SecCodeCopyDesignatedRequirement(own, [], &rule) == errSecSuccess, let rule,
               SecStaticCodeCreateWithPath(app as CFURL, [], &new) == errSecSuccess, let new,
               SecStaticCodeCheckValidity(new, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), rule) == errSecSuccess else {
-            throw AcornError(code: "update_signer", message: "The new version is not signed by the maker of this one, so it was not installed.", hint: "Download Acorn again from its website.")
+            throw AcornError(code: "update_signer", message: String(localized: "The new version is not signed by the maker of this one, so it was not installed."), hint: String(localized: "Download Acorn again from its website."))
         }
     }
 

@@ -14,27 +14,18 @@ import (
 // else the last thing the bot wrote in it, else the message it works on.
 // It is nil when no turn runs.
 func (p *Provider) noteItem(ctx context.Context, call tools.Call) *string {
-	if call.TaskID != "" {
+	if call.TaskID() != "" {
 		// The work is in the task's own thread: its card in the chat leads there.
-		if t, err := p.Store.Task(ctx, call.TaskID); err == nil {
+		if t, err := p.Store.Task(ctx, call.TaskID()); err == nil {
 			return domain.StrPtr(t.CardItemID)
 		}
 		return nil
 	}
-	key, turn := p.sessionKey(ctx, call), call.TurnID
-	if turn == "" && p.Messenger != nil {
-		turn = p.Messenger.CurrentTurn(key)
-	}
-	if turn == "" {
+	bot, at, err := p.callBot(ctx, call)
+	if err != nil || at.Turn == "" {
 		return nil
 	}
-	var threadID string
-	if g, ok := p.callGroup(ctx, call); ok {
-		threadID = g.ThreadID
-	} else if b, err := p.Store.Bot(ctx, call.BotID); err == nil {
-		threadID = b.ThreadID
-	}
-	items, err := p.Store.TurnItems(ctx, threadID, turn)
+	items, err := p.Store.TurnItems(ctx, bot.ThreadID, at.Turn)
 	if err != nil {
 		return nil
 	}
@@ -56,8 +47,8 @@ func (p *Provider) noteItem(ctx context.Context, call tools.Call) *string {
 			}
 		}
 	}
-	if written == "" && p.Messenger != nil {
-		written = p.Messenger.CurrentInputItem(key)
+	if written == "" {
+		written = p.Engine.CurrentInputItem(at.Session)
 	}
 	return domain.StrPtr(written)
 }

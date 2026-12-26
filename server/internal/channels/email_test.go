@@ -3,20 +3,19 @@ package channels_test
 import (
 	"context"
 	"encoding/json"
-	"slices"
+	"fmt"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"acorn/internal/channels"
 	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
 
-const (
-	inbox = "9000000002014"
-)
+const inbox = "9000000002014"
+
+// checkedByZoho is what Zoho writes on top of a mail whose sender is real.
+const checkedByZoho = "Authentication-Results: mx.zohomail.eu;\r\n\tspf=pass (zohomail.eu: domain of example.com designates 192.0.2.1)  smtp.mailfrom=me@example.com;\r\n\tdmarc=pass(p=none dis=none)  header.from=example.com\r\n"
 
 func (h *harness) zohoChannel(z *fakeZoho, bot domain.Bot, extra map[string]any) channels.Channel {
 	in := map[string]any{"provider": "zoho", "dataCenter": "eu", "accountsUrl": z.srv.URL, "apiUrl": z.srv.URL,
@@ -31,33 +30,115 @@ func (h *harness) zohoChannel(z *fakeZoho, bot domain.Bot, extra map[string]any)
 }
 
 func (h *harness) checkNow(id string) channels.TestResult {
+	h.t.Helper()
 	var res channels.TestResult
 	h.do("POST", "/api/channels/"+id+"/test", nil, 200, &res)
 	return res
 }
 
-func emails(items []domain.Item) []domain.Item {
+// mailer is a bot with a mailbox whose first check is over. The mailbox may
+// send from the address of the bot.
+func mailer(t *testing.T, extra map[string]any) (*harness, *fakeZoho, domain.Bot, channels.Channel) {
+	t.Helper()
+	h, z := newHarness(t), newFakeZoho(t)
+	z.aliases = []string{"bot@example.com"}
+	bot := h.createBot("Mailer", nil)
+	c := h.zohoChannel(z, bot, extra)
+	if res := h.checkNow(c.ID); !res.OK {
+		t.Fatalf("first check: %+v", res)
+	}
+	return h, z, bot, c
+}
+
+func (h *harness) emails(bot domain.Bot) []domain.Item {
+	h.t.Helper()
 	var out []domain.Item
-	for _, it := range userMessages(items) {
-		if s := sourceOf(it); s != nil && s.Kind == "email" {
+	for _, it := range userMessages(h.items(bot.ThreadID)) {
+		if s := sourceOf(it); s != nil && s.Kind == domain.SourceEmail {
 			out = append(out, it)
 		}
 	}
 	return out
 }
 
-func TestZohoEmailChannel(t *testing.T) {
-	h := newHarness(t)
-	z := newFakeZoho(t)
-	z.aliases = []string{"bot@example.com"}
-	bot := h.createBot("Mailer", nil)
+// email returns the message that a mail became, or nil.
+func (h *harness) email(bot domain.Bot, mailID string) *domain.Item {
+	h.t.Helper()
+	for _, it := range h.emails(bot) {
+		if sourceOf(it).Ref == mailID {
+			return &it
+		}
+	}
+	return nil
+}
+
+func (h *harness) secretValue(name string) string {
+	h.t.Helper()
+	v, err := h.app.Store.SecretValue(context.Background(), name, domain.Now())
+	if err != nil {
+		h.t.Fatal(name, err)
+	}
+	return v
+}
+
+func (h *harness) secretNames() (out []string) {
+	h.t.Helper()
+	secs, err := h.app.Store.Secrets(context.Background())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	for _, s := range secs {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// tool calls a tool of the bot; the answer comes when the call is over.
+func (h *harness) tool(bot domain.Bot, name string, args map[string]any) <-chan tools.Result {
+	h.t.Helper()
 	ctx := context.Background()
+	ts, err := h.app.Tools.ToolsFor(ctx, bot.ID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	for _, tl := range ts {
+		if tl.Name != name {
+			continue
+		}
+		out := make(chan tools.Result, 1)
+		go func() {
+			r, err := tl.Handler(ctx, tools.Call{Session: domain.ChatSession(bot.ID), Args: domain.MustJSON(args)})
+			if err != nil {
+				h.t.Error(err)
+			}
+			out <- r
+		}()
+		return out
+	}
+	h.t.Fatalf("no tool %s", name)
+	return nil
+}
 
-	// Already in the inbox before the channel starts.
-	old := z.add(inbox, zMsg{From: "alice@example.org", FromName: "Alice", To: "Bot <bot@example.com>", Subject: "Old one", Body: "<p>old</p>"})
-	private := z.add(inbox, zMsg{From: "bank@example.org", FromName: "Bank", To: "me@example.com", Subject: "Your statement", Body: "<p>secret</p>"})
+func (h *harness) pending() domain.ApprovalRequest {
+	h.t.Helper()
+	var ps []domain.ApprovalRequest
+	waitFor(h.t, "approval", func() bool {
+		h.do("GET", "/api/approvals?state=pending", nil, 200, &ps)
+		return len(ps) == 1
+	})
+	return ps[0]
+}
 
-	// A wrong code is refused with a clear message, and nothing is kept.
+func (z *fakeZoho) sentMails() []map[string]any {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	return append([]map[string]any(nil), z.sends...)
+}
+
+func TestZohoSecretsStayInTheVault(t *testing.T) {
+	h, z := newHarness(t), newFakeZoho(t)
+	bot := h.createBot("Mailer", nil)
+
 	var e struct {
 		Error struct{ Message, Hint string }
 	}
@@ -67,8 +148,8 @@ func TestZohoEmailChannel(t *testing.T) {
 	if !strings.Contains(e.Error.Message, "did not accept the code") {
 		t.Fatalf("error %+v", e)
 	}
-	if secs, _ := h.app.Store.Secrets(ctx); len(secs) != 0 {
-		t.Fatalf("secrets left after a failed add: %d", len(secs))
+	if left := h.secretNames(); len(left) != 0 {
+		t.Fatalf("secrets left after a failed add: %v", left)
 	}
 
 	c := h.zohoChannel(z, bot, nil)
@@ -76,9 +157,9 @@ func TestZohoEmailChannel(t *testing.T) {
 		t.Fatalf("secrets %+v", c.Email)
 	}
 	for _, name := range []string{"ZOHO_CLIENT_SECRET", "ZOHO_REFRESH_TOKEN"} {
-		s, err := h.app.Store.Secret(ctx, name)
+		s, err := h.app.Store.Secret(context.Background(), name)
 		if err != nil || s.BotIDs == nil || len(s.BotIDs) != 0 {
-			t.Fatalf("secret %s: %+v %v", name, s, err)
+			t.Fatalf("a bot can use %s: %+v %v", name, s, err)
 		}
 	}
 	raw := string(h.do("GET", "/api/channels", nil, 200, nil))
@@ -86,239 +167,367 @@ func TestZohoEmailChannel(t *testing.T) {
 		t.Fatal("a secret value is shown in the API")
 	}
 
-	res := h.checkNow(c.ID)
-	if !res.OK || !strings.Contains(res.Message, "1 mail that was already there was moved") {
-		t.Fatalf("first check: %+v", res)
+	h.do("DELETE", "/api/channels/"+c.ID, nil, 204, nil)
+	if left := h.secretNames(); len(left) != 0 {
+		t.Fatalf("secrets left: %v", left)
 	}
-	acornFolder := ""
-	for _, f := range z.folders {
-		if f.Name == "Acorn" {
-			acornFolder = f.ID
+}
+
+// A change that Zoho does not accept leaves the channel as it was.
+func TestZohoRefusedPatchKeepsTheSignIn(t *testing.T) {
+	h, z, _, c := mailer(t, nil)
+	secret, refresh := h.secretValue("ZOHO_CLIENT_SECRET"), h.secretValue("ZOHO_REFRESH_TOKEN")
+	for name, in := range map[string]map[string]any{
+		"wrong client secret":         {"clientSecret": "wrong"},
+		"wrong secret and a code":     {"clientSecret": "wrong", "grantCode": "1000.any"},
+		"wrong sign-in":               {"refreshToken": "1000.wrong"},
+		"address that is not there":   {"accountAddress": "nobody@example.com", "refreshToken": refresh},
+		"right secret, wrong sign-in": {"clientSecret": secret, "refreshToken": "1000.wrong"},
+	} {
+		h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"email": in}, 400, nil)
+		if h.secretValue("ZOHO_CLIENT_SECRET") != secret || h.secretValue("ZOHO_REFRESH_TOKEN") != refresh || len(h.secretNames()) != 2 {
+			t.Fatalf("%s: the vault has changed: %v", name, h.secretNames())
 		}
 	}
-	if acornFolder == "" {
-		t.Fatal("the Acorn folder was not made")
+	z.mu.Lock()
+	z.access = map[string]bool{}
+	z.mu.Unlock()
+	if res := h.checkNow(c.ID); !res.OK {
+		t.Fatalf("the channel does not work any more: %+v", res)
 	}
-	if z.folderOf(old) != acornFolder || z.folderOf(private) != inbox {
+}
+
+func TestZohoFirstCheckDeliversNothing(t *testing.T) {
+	h, z := newHarness(t), newFakeZoho(t)
+	z.aliases = []string{"bot@example.com"}
+	bot := h.createBot("Mailer", nil)
+	old := z.add(inbox, zMsg{From: "alice@example.org", FromName: "Alice", To: "Bot <bot@example.com>", Subject: "Old one", Body: "<p>old</p>"})
+	private := z.add(inbox, zMsg{From: "bank@example.org", FromName: "Bank", To: "me@example.com", Subject: "Your statement", Body: "<p>secret</p>"})
+
+	c := h.zohoChannel(z, bot, nil)
+	res := h.checkNow(c.ID)
+	if !res.OK || !strings.HasSuffix(res.Message, "moved to Acorn without delivery: 1 mail.") {
+		t.Fatalf("first check: %+v", res)
+	}
+	if z.folderOf(old) != z.folder("Acorn") || z.folderOf(private) != inbox {
 		t.Fatalf("old in %s, private in %s", z.folderOf(old), z.folderOf(private))
 	}
-	if n := len(emails(h.items(bot.ThreadID))); n != 0 {
+	if n := len(h.emails(bot)); n != 0 {
 		t.Fatalf("old mail delivered (%d)", n)
 	}
 	cv := h.channel(c.ID)
-	if cv.Status.State != channels.StateConnected || cv.Email.FromAddress == nil || *cv.Email.FromAddress != "bot@example.com" {
+	if cv.Status.State != channels.StateConnected || domain.Deref(cv.Email.FromAddress) != "bot@example.com" {
 		t.Fatalf("channel %+v %+v", cv.Status, cv.Email)
 	}
+}
 
-	// New mail: matched by To (case), Cc, Delivered-To, a plus address;
-	// one mail is for the user only.
-	byTo := z.add(inbox, zMsg{From: "carol@example.org", FromName: "Carol", To: "\"Bot\" <BOT@Example.com>", Subject: "Hello bot",
+func TestZohoFindsTheMailForTheBot(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	cases := []struct {
+		name   string
+		mail   zMsg
+		forBot bool
+	}{
+		{"To, in other letters", zMsg{To: "\"Bot\" <BOT@Example.com>"}, true},
+		{"Cc", zMsg{To: "someone@example.org", Cc: "bot@example.com"}, true},
+		{"Delivered-To", zMsg{To: "list@example.net", Headers: "Delivered-To: bot@example.com\r\n"}, true},
+		{"plus address", zMsg{To: "bot+news@example.com"}, true},
+		{"X-Original-To", zMsg{To: "undisclosed-recipients:;", Headers: "X-Original-To: bot@example.com\r\n"}, true},
+		{"a broken line above", zMsg{To: "list@example.net", Headers: "this is no header\r\nDelivered-To: bot@example.com\r\n"}, true},
+		{"the user", zMsg{To: "me@example.com", Headers: "Delivered-To: me@example.com\r\n"}, false},
+	}
+	ids := make([]string, len(cases))
+	for i, x := range cases {
+		x.mail.From, x.mail.Subject, x.mail.Body = "carol@example.org", x.name, "<p>text</p>"
+		ids[i] = z.add(inbox, x.mail)
+	}
+	for range 2 { // the second check brings nothing again
+		if res := h.checkNow(c.ID); !res.OK {
+			t.Fatalf("check: %+v", res)
+		}
+	}
+	if n := len(h.emails(bot)); n != len(cases)-1 {
+		t.Errorf("%d mails delivered, want %d", n, len(cases)-1)
+	}
+	for i, x := range cases {
+		if got := h.email(bot, ids[i]) != nil; got != x.forBot {
+			t.Errorf("%s: delivered %v", x.name, got)
+		}
+		if moved := z.folderOf(ids[i]) == z.folder("Acorn"); moved != x.forBot {
+			t.Errorf("%s: moved %v", x.name, moved)
+		}
+		if !x.forBot {
+			for _, r := range z.readsOf(ids[i]) {
+				if r != "header" {
+					t.Errorf("%s: read %v", x.name, z.readsOf(ids[i]))
+				}
+			}
+		}
+	}
+}
+
+func TestZohoMailAsTheBotGetsIt(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	id := z.add(inbox, zMsg{From: "carol@example.org", FromName: "Carol", To: "bot@example.com", Subject: "Hello bot",
 		Body: `<div>Hi bot,<br>please check the <a href="https://example.org/x">report</a>.</div><div class="zmail_extra"><blockquote>old stuff</blockquote></div>`,
 		Atts: map[string][]byte{"report.txt": []byte("numbers")}})
-	byCc := z.add(inbox, zMsg{From: "dave@example.org", FromName: "Dave", To: "someone@example.org", Cc: "bot@example.com", Subject: "Cc'd"})
-	byDelivered := z.add(inbox, zMsg{From: "erin@example.org", FromName: "Erin", To: "list@example.net", Subject: "Via list",
-		Headers: "Delivered-To: bot@example.com\r\n", Body: "Plain text\n\nOn Mon, 1 Dec 2026 Erin wrote:\n> quoted"})
-	byPlus := z.add(inbox, zMsg{From: "frank@example.org", FromName: "Frank", To: "bot+news@example.com", Subject: "News"})
-	byXOrig := z.add(inbox, zMsg{From: "gina@example.org", FromName: "Gina", To: "undisclosed-recipients:;", Subject: "Bcc",
-		Headers: "X-Original-To: bot@example.com\r\n"})
-	notForBot := z.add(inbox, zMsg{From: "harry@example.org", FromName: "Harry", To: "me@example.com", Subject: "Dinner?",
-		Headers: "Delivered-To: me@example.com\r\n", Body: "<p>private</p>"})
-	fromMe := z.add(inbox, zMsg{From: "me@example.com", FromName: "Me", To: "bot@example.com", Subject: "Task for you"})
-
-	res = h.checkNow(c.ID)
-	if !res.OK {
-		t.Fatalf("check: %+v", res)
+	other := z.add(inbox, zMsg{From: "jiri@example.org", FromName: "=?windows-1250?Q?Ji=F8=ED?=", To: "bot@example.com", Subject: "Dopis"})
+	h.checkNow(c.ID)
+	it := h.email(bot, id)
+	if it == nil {
+		t.Fatal("the mail did not come")
 	}
-	for _, id := range []string{byTo, byCc, byDelivered, byPlus, byXOrig, fromMe} {
-		if z.folderOf(id) != acornFolder {
-			t.Fatalf("mail %s not moved", id)
-		}
-	}
-	if z.folderOf(notForBot) != inbox {
-		t.Fatal("mail for the user was moved")
-	}
-	for _, r := range z.readsOf(notForBot) {
-		if r != "header" {
-			t.Fatalf("mail for the user was read: %v", z.readsOf(notForBot))
-		}
-	}
-	if len(z.readsOf(private)) > 1 {
-		t.Fatalf("private mail read again: %v", z.readsOf(private))
-	}
-	var got []domain.Item
-	waitFor(t, "six emails", func() bool { got = emails(h.items(bot.ThreadID)); return len(got) == 6 })
-	// By id, not by place: a message that waited moves to the end when its turn starts.
-	i := slices.IndexFunc(got, func(it domain.Item) bool { return sourceOf(it).Ref == byTo })
-	if i < 0 {
-		t.Fatal("the first email is missing")
-	}
-	first := got[i]
-	src := sourceOf(first)
-	if src.From != "Carol <carol@example.org>" || src.Subject != "Hello bot" || src.Ref != byTo || src.FromUser ||
-		src.MessageID != "<"+byTo+"@mail.example>" || src.Date == nil || src.ChannelID != c.ID {
+	src := sourceOf(*it)
+	if src.From != "Carol <carol@example.org>" || src.Subject != "Hello bot" || src.FromUser ||
+		src.MessageID != "<"+id+"@mail.example>" || src.Date == nil || src.ChannelID != c.ID {
 		t.Fatalf("source %+v", src)
 	}
-	text := domain.Deref(first.Text)
-	if !strings.Contains(text, "report (https://example.org/x)") || strings.Contains(text, "old stuff") {
+	if text := domain.Deref(it.Text); !strings.Contains(text, "report (https://example.org/x)") || strings.Contains(text, "old stuff") {
 		t.Fatalf("text %q", text)
 	}
 	var d domain.UserMessageData
-	_ = json.Unmarshal(first.Data, &d)
+	_ = json.Unmarshal(it.Data, &d)
 	if len(d.Attachments) != 1 || d.Attachments[0].Name != "report.txt" || d.Attachments[0].Size != 7 {
 		t.Fatalf("attachments %+v", d.Attachments)
 	}
-	for _, it := range got {
-		s := sourceOf(it)
-		if s.Subject == "Via list" && strings.Contains(domain.Deref(it.Text), "quoted") {
-			t.Fatalf("quoted history kept: %q", domain.Deref(it.Text))
-		}
-		if s.Subject == "Task for you" && !s.FromUser {
-			t.Fatal("mail from the mailbox owner not marked")
-		}
+	if from := sourceOf(*h.email(bot, other)).From; from != "Jiří <jiri@example.org>" {
+		t.Fatalf("sender %q", from)
 	}
-	// The brain is told it is an email from an outside sender.
-	waitFor(t, "turns", func() bool {
-		n := 0
-		for _, it := range h.items(bot.ThreadID) {
-			if it.Kind == domain.KindAssistantMessage {
-				n++
+	// The brain hears that an outsider wrote it.
+	waitFor(t, "the note for the brain", func() bool {
+		for _, a := range h.items(bot.ThreadID) {
+			if text := domain.Deref(a.Text); a.Kind == domain.KindAssistantMessage && strings.Contains(text, "mail id "+it.ID) {
+				return strings.Contains(text, "NOT the user")
 			}
 		}
-		return n >= 6
+		return false
 	})
-	foundNote := false
-	for _, it := range h.items(bot.ThreadID) {
-		if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "mail id "+first.ID) &&
-			strings.Contains(domain.Deref(it.Text), "NOT the user") {
-			foundNote = true
-		}
-	}
-	if !foundNote {
-		t.Fatal("the brain did not get the email note")
-	}
-	// Nothing is delivered twice.
-	h.checkNow(c.ID)
-	time.Sleep(200 * time.Millisecond)
-	if n := len(emails(h.items(bot.ThreadID))); n != 6 {
-		t.Fatalf("delivered %d after a second check", n)
-	}
+}
 
-	// email_reply asks; "Always allow" makes a rule for that recipient.
-	call := func(tool string, args map[string]any) tools.Result {
-		ts, err := h.app.Tools.ToolsFor(ctx, bot.ID)
-		if err != nil {
-			t.Fatal(err)
+// Anybody can write the address of the user into From. It counts only when
+// Zoho has checked it.
+func TestZohoOnlyACheckedSenderIsTheUser(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	failed := strings.ReplaceAll(checkedByZoho, "dmarc=pass", "dmarc=fail")
+	for _, x := range []struct {
+		name string
+		mail zMsg
+		user bool
+	}{
+		{"checked by Zoho", zMsg{From: "me@example.com", Trace: checkedByZoho}, true},
+		{"no result", zMsg{From: "me@example.com"}, false},
+		{"Zoho says no", zMsg{From: "me@example.com", Trace: failed}, false},
+		{"a result that the sender wrote", zMsg{From: "me@example.com", Headers: checkedByZoho}, false},
+		{"a result that the sender wrote, and Zoho says no", zMsg{From: "me@example.com", Trace: failed, Headers: checkedByZoho}, false},
+		{"a result of another server", zMsg{From: "me@example.com", Trace: strings.ReplaceAll(checkedByZoho, "mx.zohomail.eu", "mx.example.net")}, false},
+		{"a pass in a comment", zMsg{From: "me@example.com", Trace: "Authentication-Results: mx.zohomail.eu; spf=none (dmarc=pass)\r\n"}, false},
+		{"somebody else, checked", zMsg{From: "eve@example.org", Trace: checkedByZoho}, false},
+	} {
+		x.mail.To, x.mail.Subject = "bot@example.com", x.name
+		id := z.add(inbox, x.mail)
+		h.checkNow(c.ID)
+		it := h.email(bot, id)
+		if it == nil {
+			t.Fatalf("%s: not delivered", x.name)
 		}
-		for _, tl := range ts {
-			if tl.Name == tool {
-				r, err := tl.Handler(ctx, tools.Call{BotID: bot.ID, Args: domain.MustJSON(args)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				return r
-			}
+		if got := sourceOf(*it).FromUser; got != x.user {
+			t.Errorf("%s: from the user %v, want %v", x.name, got, x.user)
 		}
-		t.Fatalf("no tool %s", tool)
-		return tools.Result{}
 	}
-	decideNext := func(decision string) *domain.ApprovalRequest {
-		var pending []domain.ApprovalRequest
-		waitFor(t, "approval", func() bool {
-			h.do("GET", "/api/approvals?state=pending", nil, 200, &pending)
-			return len(pending) == 1
-		})
-		h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": decision}, 200, nil)
-		return &pending[0]
+}
+
+// A fault in the middle of a check loses no mail and delivers none twice.
+func TestZohoMailSurvivesFaults(t *testing.T) {
+	h, z, bot, c := mailer(t, map[string]any{"matchAll": true})
+	id := z.add(inbox, zMsg{From: "kim@example.org", To: "me@example.com", Subject: "Hello", Body: "<p>hi</p>"})
+	count := func() int { return len(h.emails(bot)) }
+
+	z.breakAt("/content")
+	h.checkNow(c.ID)
+	if count() != 0 || z.folderOf(id) != inbox {
+		t.Fatalf("%d delivered, in %s", count(), z.folderOf(id))
 	}
-	var wg sync.WaitGroup
-	var res1 tools.Result
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		res1 = call("email_reply", map[string]any{"mailId": first.ID, "text": "Thanks, Carol!"})
-	}()
-	ap := decideNext("allow_always")
-	wg.Wait()
+	z.breakAt("updatemessage")
+	h.checkNow(c.ID)
+	if count() != 1 || z.folderOf(id) != inbox {
+		t.Fatalf("%d delivered while the move fails, in %s", count(), z.folderOf(id))
+	}
+	z.breakAt("")
+	h.checkNow(c.ID)
+	h.checkNow(c.ID)
+	if count() != 1 || z.folderOf(id) == inbox {
+		t.Fatalf("%d delivered, in %s", count(), z.folderOf(id))
+	}
+}
+
+// A check that ends while a file comes in leaves the mail for the next one:
+// the bot gets it with its files.
+func TestZohoStopDuringADownloadKeepsTheFiles(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	z.mu.Lock()
+	z.onAttachment = cancel
+	z.mu.Unlock()
+	id := z.add(inbox, zMsg{From: "kim@example.org", To: "bot@example.com", Subject: "Files", Atts: map[string][]byte{"a.txt": []byte("one"), "b.txt": []byte("two")}})
+	if res, err := h.app.Channels.Test(ctx, c.ID); err != nil || res.OK || h.email(bot, id) != nil {
+		t.Fatalf("a check that was stopped: %+v %v", res, err)
+	}
+	h.checkNow(c.ID)
+	var d domain.UserMessageData
+	if it := h.email(bot, id); it == nil || json.Unmarshal(it.Data, &d) != nil || len(d.Attachments) != 2 {
+		t.Fatalf("mail %+v", it)
+	}
+}
+
+// While its bot is deleted, a channel says so and leaves the mail alone.
+func TestChannelOfADeletedBotRests(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	h.do("DELETE", "/api/bots/"+bot.ID, nil, 204, nil)
+	gone := func() bool {
+		s := h.channel(c.ID).Status
+		return s.State == channels.StateError && strings.Contains(domain.Deref(s.Message), "was deleted")
+	}
+	waitFor(t, "the channel says that the bot is gone", gone)
+	if res := h.checkNow(c.ID); res.OK || !strings.Contains(res.Message, "was deleted") || !gone() {
+		t.Fatalf("check: %+v", res)
+	}
+	id := z.add(inbox, zMsg{From: "kim@example.org", To: "bot@example.com", Subject: "Are you there?"})
+	h.checkNow(c.ID)
+	if z.folderOf(id) != inbox || !gone() {
+		t.Fatalf("mail in %s, status %+v", z.folderOf(id), h.channel(c.ID).Status)
+	}
+	h.do("POST", "/api/deleted/bot/"+bot.ID+"/restore", nil, 200, nil)
+	waitFor(t, "the mail for the restored bot", func() bool { return h.email(bot, id) != nil })
+	if s := h.channel(c.ID).Status; s.State == channels.StateError {
+		t.Fatalf("status %+v", s)
+	}
+}
+
+func TestEmailReplyAsksUntilThereIsARule(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	id := z.add(inbox, zMsg{From: "carol@example.org", FromName: "Carol", To: "bot@example.com", Subject: "Hello bot"})
+	h.checkNow(c.ID)
+	mail := h.email(bot, id)
+
+	reply := h.tool(bot, "email_reply", map[string]any{"mailId": mail.ID, "text": "Thanks, Carol!"})
+	ap := h.pending()
 	if ap.Tool != "email_reply" || domain.Deref(ap.Preview) != "carol@example.org" || ap.Risk != domain.RiskMedium {
 		t.Fatalf("approval %+v", ap)
 	}
-	if res1.IsError || !strings.Contains(res1.Content[0].Text, "Reply sent from bot@example.com to carol@example.org") {
-		t.Fatalf("reply result %+v", res1)
+	h.do("POST", "/api/approvals/"+ap.ID, map[string]any{"decision": "allow_always"}, 200, nil)
+	if r := <-reply; r.IsError || !strings.Contains(r.Content[0].Text, "Reply sent from bot@example.com to carol@example.org") {
+		t.Fatalf("reply result %+v", r)
 	}
-	z.mu.Lock()
-	sent := z.sends[0]
-	z.mu.Unlock()
-	if sent["replyTo"] != byTo || sent["action"] != "reply" || sent["toAddress"] != "carol@example.org" ||
+	sent := z.sentMails()[0]
+	if sent["replyTo"] != id || sent["action"] != "reply" || sent["toAddress"] != "carol@example.org" ||
 		sent["fromAddress"] != "bot@example.com" || sent["subject"] != "Re: Hello bot" || sent["content"] != "Thanks, Carol!" {
 		t.Fatalf("sent %+v", sent)
 	}
-	// Same recipient again: the rule allows it without a card.
-	res2 := call("email_reply", map[string]any{"mailId": first.ID, "text": "One more thing."})
-	if res2.IsError || !strings.Contains(res2.Content[0].Text, "Reply sent") {
-		t.Fatalf("second reply %+v", res2)
+	if r := <-h.tool(bot, "email_reply", map[string]any{"mailId": mail.ID, "text": "One more thing."}); r.IsError || len(z.sentMails()) != 2 {
+		t.Fatalf("the rule does not hold: %+v", r)
 	}
-	// Another recipient asks again; Deny keeps the mail back.
-	var res3 tools.Result
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		res3 = call("email_send", map[string]any{"to": []string{"zed@example.org"}, "subject": "Hi", "text": "Hello"})
-	}()
-	decideNext("deny")
-	wg.Wait()
-	if !strings.Contains(res3.Content[0].Text, "did not allow") {
-		t.Fatalf("denied send %+v", res3)
+}
+
+func TestEmailSendDenied(t *testing.T) {
+	h, z, bot, _ := mailer(t, nil)
+	send := h.tool(bot, "email_send", map[string]any{"to": []string{"zed@example.org"}, "subject": "Hi", "text": "Hello"})
+	h.do("POST", "/api/approvals/"+h.pending().ID, map[string]any{"decision": "deny"}, 200, nil)
+	if r := <-send; !strings.Contains(r.Content[0].Text, "did not allow") || len(z.sentMails()) != 0 {
+		t.Fatalf("%+v, sent %v", r, z.sentMails())
 	}
-	z.mu.Lock()
-	if len(z.sends) != 2 {
-		t.Fatalf("sends %d", len(z.sends))
+}
+
+// The user changes the mail on the card: that version goes out, from the
+// same sender, and the bot is told.
+func TestEmailChangedOnTheCard(t *testing.T) {
+	h, z, bot, _ := mailer(t, nil)
+	send := h.tool(bot, "email_send", map[string]any{"to": []string{"zed@example.org"}, "subject": "Hi", "text": "Hello", "reason": "You asked me to"})
+	ap := h.pending()
+	if ap.Editable != "email" || ap.Reason != "You asked me to" || strings.Contains(string(ap.Input), "reason") {
+		t.Fatalf("card %+v %s", ap.ApprovalDetails, ap.Input)
 	}
-	z.mu.Unlock()
-	// The user changes the mail on the card: that version goes out, from the
-	// same sender, and the bot is told.
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		res3 = call("email_send", map[string]any{"to": []string{"zed@example.org"}, "subject": "Hi", "text": "Hello", "reason": "You asked me to"})
-	}()
-	var open []domain.ApprovalRequest
-	waitFor(t, "editable card", func() bool {
-		h.do("GET", "/api/approvals?state=pending", nil, 200, &open)
-		return len(open) == 1
-	})
-	if open[0].Editable != "email" || open[0].Reason != "You asked me to" || strings.Contains(string(open[0].Input), "reason") {
-		t.Fatalf("card %+v %s", open[0].ApprovalDetails, open[0].Input)
-	}
-	h.do("POST", "/api/approvals/"+open[0].ID, map[string]any{"decision": "allow_once",
+	h.do("POST", "/api/approvals/"+ap.ID, map[string]any{"decision": "allow_once",
 		"email": map[string]any{"from": "ceo@example.org", "to": []string{"Yan <yan@example.org>"}, "cc": []string{"zed@example.org"}, "subject": "Hi both", "text": "Hello you two"}}, 200, nil)
-	wg.Wait()
-	z.mu.Lock()
-	sent = z.sends[len(z.sends)-1]
-	z.mu.Unlock()
+	out := (<-send).Content[0].Text
+	sent := z.sentMails()[0]
 	if sent["toAddress"] != "yan@example.org" || sent["ccAddress"] != "zed@example.org" || sent["subject"] != "Hi both" ||
 		sent["content"] != "Hello you two" || sent["fromAddress"] != "bot@example.com" {
 		t.Fatalf("sent %+v", sent)
 	}
-	if out := res3.Content[0].Text; !strings.Contains(out, "The user changed the email") || !strings.Contains(out, "Hello you two") || !strings.Contains(out, "yan@example.org") {
+	if !strings.Contains(out, "The user changed the email") || !strings.Contains(out, "Hello you two") || !strings.Contains(out, "yan@example.org") {
 		t.Fatalf("bot was told %q", out)
 	}
-	// A bot without an email channel has no email tools.
+}
+
+// The user turns the channel off while the card is still open.
+func TestEmailStaysWhenTheChannelIsOff(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	send := h.tool(bot, "email_send", map[string]any{"to": "zed@example.org", "subject": "Hi", "text": "Hello"})
+	ap := h.pending()
+	h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"enabled": false}, 200, nil)
+	h.do("POST", "/api/approvals/"+ap.ID, map[string]any{"decision": "allow_once"}, 200, nil)
+	if r := <-send; !r.IsError || !strings.Contains(r.Content[0].Text, "changed or removed meanwhile") || len(z.sentMails()) != 0 {
+		t.Fatalf("%+v, sent %v", r, z.sentMails())
+	}
+}
+
+// The card names the sender, also when a change of the channel has made Acorn
+// forget it and the next check has not found it yet.
+func TestEmailCardNamesTheSender(t *testing.T) {
+	h, z, bot, c := mailer(t, nil)
+	id := z.add(inbox, zMsg{From: "carol@example.org", To: "bot@example.com", Subject: "Hello bot"})
+	h.checkNow(c.ID)
+	for tool, args := range map[string]map[string]any{
+		"email_send":  {"to": "zed@example.org", "subject": "Hi", "text": "Hello"},
+		"email_reply": {"mailId": h.email(bot, id).ID, "text": "Hello"},
+	} {
+		z.breakAt("/folders")
+		h.do("PATCH", "/api/channels/"+c.ID, map[string]any{"email": map[string]any{"pollSeconds": 1800}}, 200, nil)
+		waitFor(t, "a check that fails", func() bool { return h.channel(c.ID).Status.State == channels.StateError })
+		z.breakAt("")
+		call := h.tool(bot, tool, args)
+		ap := h.pending()
+		if !strings.Contains(string(ap.Input), `"from":"bot@example.com"`) {
+			t.Errorf("%s: card %s", tool, ap.Input)
+		}
+		h.do("POST", "/api/approvals/"+ap.ID, map[string]any{"decision": "deny"}, 200, nil)
+		<-call
+	}
+}
+
+// Who allows a mail in Telegram has read it there: the card shows all of it.
+func TestTelegramCardShowsTheWholeMail(t *testing.T) {
+	h, _, bot, _ := mailer(t, nil)
+	h.linkedTelegram(bot, map[string]any{"sendApprovals": true})
+	h.tool(bot, "email_send", map[string]any{"to": "zed@example.org", "subject": "The offer", "text": "We pay 900 euros."})
+	waitFor(t, "the card", func() bool { return h.tg.got(chat, "zed@example.org") == 1 })
+	if h.tg.got(chat, "Subject: The offer") != 1 || h.tg.got(chat, "We pay 900 euros.") != 1 {
+		t.Fatalf("%+v", h.tg.sentTo(chat))
+	}
+}
+
+func TestEmailToolsNeedAChannel(t *testing.T) {
+	h, _, _, _ := mailer(t, nil)
 	other := h.createBot("Other", nil)
-	ts, _ := h.app.Tools.ToolsFor(ctx, other.ID)
+	ts, err := h.app.Tools.ToolsFor(context.Background(), other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tl := range ts {
 		if strings.HasPrefix(tl.Name, "email_") {
 			t.Fatal("email tool for a bot without a channel")
 		}
 	}
+}
 
-	// The refresh token stops working: the channel asks to sign in again.
+func TestZohoSignInAgain(t *testing.T) {
+	h, z, _, c := mailer(t, nil)
 	z.mu.Lock()
 	z.refresh = ""
 	z.access = map[string]bool{}
 	z.grantCodes["1000.new-code"] = true
 	z.mu.Unlock()
-	res = h.checkNow(c.ID)
-	if res.OK || res.Channel.Status.State != channels.StateNeedsSignIn || !strings.Contains(res.Message, "Sign in again") {
+	if res := h.checkNow(c.ID); res.OK || res.Channel.Status.State != channels.StateNeedsSignIn || !strings.Contains(res.Message, "Sign in again") {
 		t.Fatalf("after revoke: %+v", res)
 	}
 	var cs channels.Channel
@@ -326,14 +535,8 @@ func TestZohoEmailChannel(t *testing.T) {
 	if cs.Email.RefreshTokenSecret != "ZOHO_REFRESH_TOKEN" {
 		t.Fatalf("refresh secret %s", cs.Email.RefreshTokenSecret)
 	}
-	if res = h.checkNow(c.ID); !res.OK || res.Channel.Status.State != channels.StateConnected {
+	if res := h.checkNow(c.ID); !res.OK || res.Channel.Status.State != channels.StateConnected {
 		t.Fatalf("after sign-in: %+v", res)
-	}
-
-	// Removing the channel removes the secrets it made.
-	h.do("DELETE", "/api/channels/"+c.ID, nil, 204, nil)
-	if secs, _ := h.app.Store.Secrets(ctx); len(secs) != 0 {
-		t.Fatalf("secrets left: %d", len(secs))
 	}
 }
 
@@ -341,7 +544,6 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 	h := newHarness(t)
 	z := newFakeZoho(t)
 	bot := h.createBot("Mailer", nil)
-	ctx := context.Background()
 	// The lead puts the values into the vault and points at them by name.
 	h.do("POST", "/api/secrets", map[string]any{"name": "MY_ZOHO_SECRET", "label": "x", "value": z.clientSecret, "botIds": []string{}}, 201, nil)
 	h.do("POST", "/api/secrets", map[string]any{"name": "MY_ZOHO_REFRESH", "label": "x", "value": "1000.refresh-pre", "botIds": []string{}}, 201, nil)
@@ -362,8 +564,8 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 	}
 	cv := h.channel(c.ID)
 	// No alias: mail goes out from the account address, and the app says why.
-	if cv.Email.FromAddress == nil || *cv.Email.FromAddress != "me@example.com" || cv.Email.FromNote == nil ||
-		!strings.Contains(*cv.Email.FromNote, "does not let this account send from the bot address") {
+	if domain.Deref(cv.Email.FromAddress) != "me@example.com" ||
+		!strings.Contains(domain.Deref(cv.Email.FromNote), "does not let this account send from the bot address") {
 		t.Fatalf("from %+v", cv.Email)
 	}
 	if z.folderOf(m) != inbox {
@@ -383,32 +585,86 @@ func TestZohoSecretRefsAndAccountFrom(t *testing.T) {
 		t.Fatalf("token calls %d → %d", calls, z.tokenCalls)
 	}
 	z.mu.Unlock()
-	waitFor(t, "delivery", func() bool { return len(emails(h.items(bot.ThreadID))) == 1 })
-	if z.folderOf(n) != inbox {
-		t.Fatal("moved with moving switched off")
+	if h.email(bot, n) == nil || z.folderOf(n) != inbox {
+		t.Fatalf("delivered %v, in %s", h.email(bot, n), z.folderOf(n))
 	}
 	// Removing the channel keeps secrets it did not make.
 	h.do("DELETE", "/api/channels/"+c.ID, nil, 204, nil)
-	if secs, _ := h.app.Store.Secrets(ctx); len(secs) != 2 {
-		t.Fatalf("secrets %d", len(secs))
+	if left := h.secretNames(); len(left) != 2 {
+		t.Fatalf("secrets %v", left)
 	}
 }
 
-func TestZohoAllowedSendersAndMatchAll(t *testing.T) {
-	h := newHarness(t)
-	z := newFakeZoho(t)
-	bot := h.createBot("Mailer", nil)
-	c := h.zohoChannel(z, bot, map[string]any{"matchAll": true, "allowedSenders": []string{"*@trusted.org"}})
+func TestZohoAllowedSenders(t *testing.T) {
+	h, z, bot, c := mailer(t, map[string]any{"matchAll": true, "allowedSenders": []string{"*@trusted.org"}})
+	good := z.add(inbox, zMsg{From: "ok@trusted.org", To: "whoever@example.com", Subject: "A"})
+	forged := z.add(inbox, zMsg{From: "boss@trusted.org", To: "whoever@example.com", Subject: "B",
+		Trace: "Authentication-Results: mx.zohomail.eu; dmarc=fail(p=reject) header.from=trusted.org\r\n"})
+	stranger := z.add(inbox, zMsg{From: "spam@evil.org", To: "whoever@example.com", Subject: "C"})
 	h.checkNow(c.ID)
-	a := z.add(inbox, zMsg{From: "ok@trusted.org", To: "whoever@example.com", Subject: "A"})
-	b := z.add(inbox, zMsg{From: "spam@evil.org", To: "whoever@example.com", Subject: "B"})
-	h.checkNow(c.ID)
-	waitFor(t, "one delivery", func() bool { return len(emails(h.items(bot.ThreadID))) == 1 })
-	if z.folderOf(a) == inbox || z.folderOf(b) == inbox {
-		t.Fatal("every mail in the mailbox belongs to the bot and must be moved")
+	if h.email(bot, good) == nil || len(h.emails(bot)) != 1 {
+		t.Fatalf("delivered %+v", h.emails(bot))
+	}
+	for _, id := range []string{good, forged, stranger} {
+		if z.folderOf(id) == inbox {
+			t.Fatal("every mail in the mailbox belongs to the bot and must be moved")
+		}
 	}
 	cv := h.channel(c.ID)
-	if cv.Email.Skipped != 1 || cv.Status.Message == nil || !strings.Contains(*cv.Status.Message, "spam@evil.org") {
+	if cv.Email.Skipped != 2 || !strings.Contains(domain.Deref(cv.Status.Message), "spam@evil.org") {
 		t.Fatalf("skipped %+v %+v", cv.Email, cv.Status)
 	}
+}
+
+// Mail that came in between the backup and the restore was answered already.
+// Without "move" nothing in the mailbox shows that.
+func TestMailAfterABackup(t *testing.T) {
+	for _, move := range []bool{true, false} {
+		t.Run(fmt.Sprintf("move %v", move), func(t *testing.T) {
+			h, z, bot, c := mailer(t, map[string]any{"move": move})
+			ctx := context.Background()
+			key := "channel:" + c.ID
+			backup, err := h.app.Store.Setting(ctx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answered := z.add(inbox, zMsg{From: "a@example.org", To: "bot@example.com", Subject: "Answered"})
+			h.checkNow(c.ID)
+			if h.email(bot, answered) == nil {
+				t.Fatal("not delivered")
+			}
+			h.app.Channels.Close()
+
+			h.app.Store.SetSetting(ctx, key, backup)
+			if err := channels.AfterBackup(ctx, h.app.Store); err != nil {
+				t.Fatal(err)
+			}
+			waiting := z.add(inbox, zMsg{From: "b@example.org", To: "bot@example.com", Subject: "Not answered"})
+			s := restarted(t, h)
+			for range 2 {
+				if res, err := s.Test(ctx, c.ID); err != nil || !res.OK {
+					t.Fatalf("%+v %v", res, err)
+				}
+			}
+			want := 1
+			if move {
+				want = 2 // what still lies in the folder was not answered
+			}
+			if n := len(h.emails(bot)); n != want || (h.email(bot, waiting) != nil) != move {
+				t.Fatalf("%d mails with the bot, want %d", n, want)
+			}
+		})
+	}
+}
+
+// restarted is the service of a server that starts again on the same data.
+func restarted(t *testing.T, h *harness) *channels.Service {
+	t.Helper()
+	s := channels.New(channels.Deps{Store: h.app.Store, Bus: h.app.Bus, Engine: h.app.Engine, Approvals: h.app.Approvals,
+		Files: h.app.Files, Mail: h.app.Mail, Log: h.app.Opts.Log, TelegramURL: h.tg.srv.URL, AppOnline: h.app.Apple.AppOnline})
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	return s
 }

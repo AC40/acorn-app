@@ -18,9 +18,8 @@ extension AcornStore {
         }
     }
 
-    /// No system notifications from this chat. An older server has no field
-    /// for it; this device's own setting counts then.
-    public func isMuted(_ id: String) -> Bool { supportsChatList ? chatList.place(id).muted : NotificationPrefs.load().isMuted(id) }
+    /// No system notifications from this chat.
+    public func isMuted(_ id: String) -> Bool { chatList.place(id).muted }
 
     /// Chats with an approval or a question that waits for the user.
     public var chatsWithApprovals: Set<String> {
@@ -38,23 +37,13 @@ extension AcornStore {
 
     // MARK: The list
 
-    public func refreshChatList() async {
-        do {
-            chatList = try await api.chatList()
-            supportsChatList = true
-        } catch {
-            let e = AcornError.from(error)
-            if e.status == 404 || e.status == 405 { supportsChatList = false }
-        }
-    }
-
     /// Shows a change at once and takes it back when the server refuses it.
     private func change(to shown: ChatList, _ work: () async throws -> ChatList) async throws {
         let before = chatList
         chatList = shown
         do { chatList = try await work() } catch {
             if chatList == shown { chatList = before }
-            throw AcornError.from(error)
+            throw error
         }
     }
 
@@ -69,7 +58,7 @@ extension AcornStore {
     }
 
     public func addSection(name: String, chatIds: [String] = []) async throws {
-        do { chatList = try await api.addSection(name: name, chatIds: chatIds) } catch { throw AcornError.from(error) }
+        chatList = try await api.addSection(name: name, chatIds: chatIds)
     }
 
     public func updateSection(_ id: String, name: String? = nil, folded: Bool? = nil, index: Int? = nil) async throws {
@@ -86,32 +75,11 @@ extension AcornStore {
     }
 
     public func deleteSection(_ id: String) async throws {
-        do { chatList = try await api.deleteSection(id) } catch { throw AcornError.from(error) }
-    }
-
-    /// Mute was a setting of each device; now the server keeps it. What this
-    /// device had muted moves there once.
-    func adoptLocalMutes(defaults: UserDefaults = .standard) async {
-        guard supportsChatList else { return }
-        var prefs = NotificationPrefs.load(defaults)
-        // Bots of other servers stay in the set until that server is open.
-        let mine = prefs.mutedBots.filter { chat($0) != nil }
-        guard !mine.isEmpty else { return }
-        for id in mine {
-            if !chatList.place(id).muted, (try? await updateChat(id, ChatPlacePatch(muted: true))) == nil { continue }
-            prefs.mutedBots.remove(id)
-        }
-        prefs.save(defaults)
+        chatList = try await api.deleteSection(id)
     }
 
     public func setMuted(_ id: String, _ muted: Bool) async throws {
-        if supportsChatList {
-            try await updateChat(id, ChatPlacePatch(muted: muted))
-        } else {
-            var prefs = NotificationPrefs.load()
-            prefs.setNotifies(!muted, botId: id)
-            prefs.save()
-        }
+        try await updateChat(id, ChatPlacePatch(muted: muted))
     }
 
     // MARK: Bots
@@ -153,8 +121,7 @@ extension AcornStore {
     /// Brings a deleted thing back and reads the lists it belongs to.
     @discardableResult
     public func restore(_ kind: DeletedKind, id: String) async throws -> RestoreResult {
-        let result: RestoreResult
-        do { result = try await api.restoreDeleted(kind, id: id) } catch { throw AcornError.from(error) }
+        let result = try await api.restoreDeleted(kind, id: id)
         deletedThings?.removeAll { $0.kind == kind && $0.id == id }
         switch kind {
         case .bot: await refreshAll()
@@ -171,7 +138,7 @@ extension AcornStore {
     }
 
     public func purge(_ thing: DeletedThing) async throws {
-        do { try await api.purgeDeleted(thing.kind, id: thing.id) } catch { throw AcornError.from(error) }
+        try await api.purgeDeleted(thing.kind, id: thing.id)
         deletedThings?.removeAll { $0.kind == thing.kind && $0.id == thing.id }
     }
 }

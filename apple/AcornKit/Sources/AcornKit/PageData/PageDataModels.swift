@@ -131,7 +131,6 @@ public struct PageDataChange: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var rows: Int
     @Lenient public var details: [Detail]
     public var createdAt: Date
-    public var undoOf: String?
     public var undoneBy: String?
 
     public var canUndo: Bool { undoneBy == nil && kind != "create" }
@@ -210,12 +209,10 @@ public struct PageRowAdd: Encodable, Sendable {
     public var id: String?
     public var cells: PageCells
     public var after: String?
-    public var first: Bool?
-    public init(id: String? = nil, cells: PageCells, after: String? = nil, first: Bool? = nil) {
+    public init(id: String? = nil, cells: PageCells, after: String? = nil) {
         self.id = id
         self.cells = cells
         self.after = after
-        self.first = first
     }
 }
 
@@ -226,14 +223,12 @@ public struct PageRowEdit: Encodable, Sendable {
     public var cells: PageCells?
     public var after: String?
     public var before: String?
-    public var first: Bool?
-    public init(id: String, version: Int? = nil, cells: PageCells? = nil, after: String? = nil, before: String? = nil, first: Bool? = nil) {
+    public init(id: String, version: Int? = nil, cells: PageCells? = nil, after: String? = nil, before: String? = nil) {
         self.id = id
         self.version = version
         self.cells = cells
         self.after = after
         self.before = before
-        self.first = first
     }
 }
 
@@ -243,7 +238,7 @@ extension APIClient {
     }
 
     public func pageData(_ page: String) async throws -> PageDataOverview { try await request(.get, dataPath(page)) }
-    /// `limit`: only the first rows (an older server sends all).
+    /// `limit`: only the first rows.
     public func pageTable(_ page: String, _ table: String, limit: Int? = nil) async throws -> PageCollectionContent {
         try await request(.get, dataPath(page, table), query: limit.map { [URLQueryItem(name: "limit", value: String($0))] } ?? [])
     }
@@ -263,14 +258,10 @@ extension APIClient {
         return try await request(.post, dataPath(page, table, "/rows/delete"), body: Body(ids: ids, via: via))
     }
 
-    public func deletePageTable(_ page: String, _ table: String) async throws -> PageDataEvent {
-        try await request(.delete, dataPath(page, table))
-    }
-
-    public func pageDataChanges(_ page: String, _ table: String, before: Int? = nil, limit: Int = 50) async throws -> [PageDataChange] {
+    public func pageDataChanges(_ page: String, _ table: String, before: Int?, limit: Int) async throws -> [PageDataChange] {
         var q = [URLQueryItem(name: "limit", value: "\(limit)")]
         if let before { q.append(URLQueryItem(name: "before", value: "\(before)")) }
-        return try await request(.get, dataPath(page, table, "/changes"), query: q, as: FlexibleList<PageDataChange>.self).items
+        return try await request(.get, dataPath(page, table, "/changes"), query: q, as: [PageDataChange].self)
     }
 
     public func undoPageData(_ page: String, _ table: String, change: String?) async throws -> PageDataEvent {

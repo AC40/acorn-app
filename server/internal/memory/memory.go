@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"acorn/internal/domain"
 	"acorn/internal/store"
@@ -15,13 +16,17 @@ import (
 
 // Service manages memories.
 type Service struct {
-	store *store.Store
-	// Changed hears of an item whose text ForgetEverywhere has changed.
-	Changed func(ctx context.Context, it domain.Item)
+	store  *store.Store
+	writer Writer
+}
+
+// Writer changes the items of a chat and tells the apps (threads.Writer).
+type Writer interface {
+	Update(ctx context.Context, it *domain.Item) error
 }
 
 // New returns a service.
-func New(s *store.Store) *Service { return &Service{store: s} }
+func New(s *store.Store, w Writer) *Service { return &Service{store: s, writer: w} }
 
 // ErrEmpty is returned for empty content.
 var ErrEmpty = errors.New("memory content is empty")
@@ -29,32 +34,58 @@ var ErrEmpty = errors.New("memory content is empty")
 // MaxContent is the longest memory accepted.
 const MaxContent = 4000
 
-func validKind(k string) bool {
-	return k == domain.MemoryCore || k == domain.MemoryFact || k == domain.MemoryEpisode
+func checkKind(k domain.MemoryKind) error {
+	switch k {
+	case domain.MemoryCore, domain.MemoryFact, domain.MemoryEpisode:
+		return nil
+	}
+	return domain.Invalid("kind must be core, fact or episode")
+}
+
+// checkContent returns the text as it is stored.
+func checkContent(text string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", ErrEmpty
+	}
+	if n := utf8.RuneCountInString(text); n > MaxContent {
+		return "", domain.Invalid(fmt.Sprintf("memory is too long (%d characters, max %d)", n, MaxContent))
+	}
+	return text, nil
 }
 
 // Save stores a new memory. botID "" makes it shared by all bots.
-func (s *Service) Save(ctx context.Context, botID, kind, content, source string) (domain.Memory, error) {
-	return s.save(ctx, domain.Memory{BotID: domain.StrPtr(botID), Kind: kind, Content: content, Source: source})
+func (s *Service) Save(ctx context.Context, botID string, kind domain.MemoryKind, content string, source domain.MemorySource) (domain.Memory, error) {
+	m, err := s.save(ctx, domain.Memory{BotID: domain.StrPtr(botID), Kind: kind, Content: content, Source: source})
+	if err == nil && source == domain.SourceUser {
+		err = s.userChanged(ctx, domain.Memory{}, m)
+	}
+	return m, err
 }
 
 func (s *Service) save(ctx context.Context, m domain.Memory) (domain.Memory, error) {
-	m.Content = strings.TrimSpace(m.Content)
-	if m.Content == "" {
-		return domain.Memory{}, ErrEmpty
+	m, err := fresh(m)
+	if err != nil {
+		return m, err
 	}
-	if n := len([]rune(m.Content)); n > MaxContent {
-		return domain.Memory{}, fmt.Errorf("memory is too long (%d characters, max %d)", n, MaxContent)
+	return m, s.store.CreateMemory(ctx, m)
+}
+
+// fresh checks a new memory and gives it its id and time.
+func fresh(m domain.Memory) (domain.Memory, error) {
+	var err error
+	if m.Content, err = checkContent(m.Content); err != nil {
+		return domain.Memory{}, err
 	}
 	if m.Kind == "" {
 		m.Kind = domain.MemoryFact
 	}
-	if !validKind(m.Kind) {
-		return domain.Memory{}, fmt.Errorf("kind must be core, fact or episode")
+	if err := checkKind(m.Kind); err != nil {
+		return domain.Memory{}, err
 	}
 	m.ID, m.CreatedAt = domain.NewID(), domain.Now()
 	m.UpdatedAt = m.CreatedAt
-	return m, s.store.CreateMemory(ctx, m)
+	return m, nil
 }
 
 // Get returns one memory.
@@ -64,49 +95,32 @@ func (s *Service) Get(ctx context.Context, id string) (domain.Memory, error) {
 
 // Update changes content and/or pinned, for the user: a text they edited is
 // their own word from then on.
-func (s *Service) Update(ctx context.Context, id string, content *string, pinned *bool, kind *string) (domain.Memory, error) {
+func (s *Service) Update(ctx context.Context, id string, content *string, pinned *bool, kind *domain.MemoryKind) (domain.Memory, error) {
 	m, err := s.store.Memory(ctx, id)
 	if err != nil {
 		return m, err
 	}
-	if content == nil {
-		return s.change(ctx, m, nil, m.Past, pinned, kind)
-	}
-	m, gone, err := s.settle(ctx, m, *content, true)
-	if err != nil {
-		return m, err
-	}
-	if m, err = s.change(ctx, m, content, m.Past, pinned, kind); err != nil {
-		return m, err
-	}
-	return m, s.drop(ctx, gone)
-}
-
-func (s *Service) change(ctx context.Context, m domain.Memory, content *string, past string, pinned *bool, kind *string) (domain.Memory, error) {
+	before := m
+	var gone []string
 	if content != nil {
-		c := strings.TrimSpace(*content)
-		if c == "" {
-			return m, ErrEmpty
+		if m, gone, err = s.settle(ctx, m, *content, true); err != nil {
+			return m, err
 		}
-		if n := len([]rune(c)); n > MaxContent {
-			return m, fmt.Errorf("memory is too long (%d characters, max %d)", n, MaxContent)
-		}
-		m.Content, m.Past, m.UpdatedAt = c, past, domain.Now()
 	}
 	if pinned != nil {
 		m.Pinned = *pinned
 	}
 	if kind != nil {
-		if !validKind(*kind) {
-			return m, fmt.Errorf("kind must be core, fact or episode")
+		if err := checkKind(*kind); err != nil {
+			return m, err
 		}
 		m.Kind = *kind
 	}
-	return m, s.store.UpdateMemory(ctx, m)
+	if err := s.store.UpdateMemory(ctx, m, gone...); err != nil {
+		return m, err
+	}
+	return m, s.userChanged(ctx, before, m)
 }
-
-// Delete removes a memory.
-func (s *Service) Delete(ctx context.Context, id string) error { return s.store.DeleteMemory(ctx, id) }
 
 // List returns a bot's memories plus shared ones; with query it searches.
 func (s *Service) List(ctx context.Context, botID, query string) ([]domain.Memory, error) {

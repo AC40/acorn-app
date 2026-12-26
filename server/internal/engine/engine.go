@@ -18,13 +18,14 @@ import (
 	"time"
 
 	"acorn/internal/approvals"
+	"acorn/internal/approvals/evidence"
 	"acorn/internal/auth"
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/files"
 	"acorn/internal/memory"
 	"acorn/internal/notify"
-	"acorn/internal/outside"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
 	"acorn/internal/skills"
@@ -38,9 +39,12 @@ type RoutineSink interface {
 	SetRunItem(ctx context.Context, runID, itemID string)
 	// FinishRun ends a run (see routines.RunResult).
 	FinishRun(ctx context.Context, runID string, res routines.RunResult)
+	// RetryRun runs a routine again for a run that failed. prepare gets the id
+	// of the new run before it starts.
+	RetryRun(ctx context.Context, runID string, prepare func(newRunID string)) (domain.RoutineRun, error)
 }
 
-// Deps are the services the engine uses.
+// Deps are the services the engine uses. Log has a default.
 type Deps struct {
 	Store     *store.Store
 	Bus       events.Publisher
@@ -49,13 +53,17 @@ type Deps struct {
 	Memory    *memory.Service
 	Files     *files.Manager
 	Tokens    *auth.BotTokens
-	Routines  RoutineSink     // may be nil
-	Skills    *skills.Library // may be nil
-	Usage     UsageRecorder   // may be nil
-	// Models lists the models of a brain's agent or provider (may be nil).
-	Models func(ctx context.Context, b runtime.Brain) []string
-	Notify *notify.Service // may be nil
-	Log    *slog.Logger
+	Routines  RoutineSink
+	Skills    *skills.Library
+	Usage     UsageRecorder
+	Notify    *notify.Service
+	// Sites keeps bots to the websites the user chose (sites.go).
+	Sites SiteGate
+	// Spending knows the user's spending limits (spending.go).
+	Spending Spending
+	// LimitNote tells a bot what its programs may take ("" = nothing to say).
+	LimitNote func(ctx context.Context, botID string) string
+	Log       *slog.Logger
 }
 
 // UsageRecorder stores the token use of turns and summaries (usage.Service).
@@ -65,22 +73,15 @@ type UsageRecorder interface {
 
 // Config tunes the engine.
 type Config struct {
+	// Factories make the brains. Earlier ones win.
+	Factories []runtime.Factory
 	// BaseURL is how agent processes reach this server (MCP endpoints).
 	BaseURL string
-	// IdleTimeout closes a runtime that had no turn for this long.
-	IdleTimeout time.Duration
-	// HopLimit is the longest chain of bot-to-bot messages.
-	HopLimit int
-	// RecentMessages is how many messages a handoff carries.
-	RecentMessages int
-	// SummarizeTimeout bounds the summary request on brain switch.
-	SummarizeTimeout time.Duration
 	// CancelGrace is how long a cancelled turn may take to stop before its
 	// context is cancelled.
 	CancelGrace time.Duration
-	// TasksRunning and TasksPerBot are how many background tasks work at
-	// the same time, on the server and for one bot.
-	TasksRunning, TasksPerBot int
+	// TasksRunning is how many background tasks work at the same time.
+	TasksRunning int
 	// FreeAfter is how long a turn in a chat may take before another session
 	// of the bot answers the user (front.go). Below 0: never.
 	FreeAfter time.Duration
@@ -96,8 +97,6 @@ type Config struct {
 	Extensions []Extension
 	// Kept is the feature that keeps routines of its own. Optional.
 	Kept Kept
-	// CompactTimeout bounds a compaction the user asked for.
-	CompactTimeout time.Duration
 	// ResumeDelay is how long after a limit starts again its work goes on;
 	// ResumeStart how long after the start of the server waiting work does.
 	ResumeDelay, ResumeStart time.Duration
@@ -112,30 +111,15 @@ type Config struct {
 	BrainVersion func(b runtime.Brain) string
 	// SourceName names an agent ("acp") or provider ("api") the engine does
 	// not know by itself. Optional.
-	SourceName func(ctx context.Context, kind, id string) string
+	SourceName func(ctx context.Context, kind runtime.BrainKind, id string) string
 	// ReviewDir is the empty folder the safety check runs in.
 	ReviewDir string
 	// SmallBrain picks a small, fast model of the same agent or provider
-	// for the safety check. nil = the brain itself.
+	// for the safety check and for suggestions. nil = the brain itself.
 	SmallBrain func(ctx context.Context, b runtime.Brain) runtime.Brain
 }
 
 func (c *Config) defaults() {
-	if c.IdleTimeout <= 0 {
-		c.IdleTimeout = 15 * time.Minute
-	}
-	if c.HopLimit <= 0 {
-		c.HopLimit = 6
-	}
-	if c.RecentMessages <= 0 {
-		c.RecentMessages = 30
-	}
-	if c.SummarizeTimeout <= 0 {
-		c.SummarizeTimeout = 45 * time.Second
-	}
-	if c.CompactTimeout <= 0 {
-		c.CompactTimeout = 5 * time.Minute
-	}
 	if c.ResumeDelay <= 0 {
 		c.ResumeDelay = time.Minute
 	}
@@ -151,9 +135,6 @@ func (c *Config) defaults() {
 	if c.FreeAfter == 0 {
 		c.FreeAfter = 20 * time.Second
 	}
-	if c.TasksPerBot <= 0 {
-		c.TasksPerBot = 4
-	}
 	if c.Now == nil {
 		// In milliseconds, as the database keeps it: an event made from memory must
 		// not look newer than the next one read from there.
@@ -165,17 +146,17 @@ func (c *Config) defaults() {
 // Engine owns the bot actors.
 type Engine struct {
 	Deps
-	cfg Config
+	cfg      Config
+	evidence *evidence.Finder
 
-	mu        sync.Mutex
-	factories []runtime.Factory
-	actors    map[string]*actor // by actor key: botID, or botID@groupID
-	groups    map[string]*groupRunner
-	ctx       context.Context
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	pairs     pairGuard
-	suggest   suggester
+	mu      sync.Mutex
+	actors  map[domain.Session]*actor
+	groups  map[string]*groupRunner
+	ctx     context.Context
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	pairs   pairGuard
+	suggest suggester
 	// restored are the routine runs Start put back into the queues; written
 	// only there.
 	restored map[string]bool
@@ -183,6 +164,7 @@ type Engine struct {
 	besideN  int // turns running beside chats
 	newsMu   sync.Mutex
 	tasks    taskBoard
+	siteAsks siteAsks
 
 	// Work that goes on after an error or a restart (recovery.go).
 	resumeMu   sync.Mutex
@@ -190,51 +172,44 @@ type Engine struct {
 	resumeWake chan struct{}
 	runsAgain  sync.Map // routine run id -> *continuation
 	wakesAgain sync.Map // batch id -> *continuation
-	lostRuns   sync.Map // routine ids whose lost run has a card already
+	lostRuns   sync.Map // ids of routine runs: lost, and the card says so
 	contexts   contextStore
-	sideMu     sync.Mutex
+	sideMu     sync.Mutex // side chats: opened, written to, moved and closed one at a time
+	askMu      sync.Mutex // AskAgain
 	reviews    reviewPool
+	newTools   sync.Map // names of agent tools Acorn does not know, once in the log
 }
 
 // Errors.
 var (
-	ErrNoRuntime  = errors.New("no installed brain can run this bot")
-	ErrNotQueued  = errors.New("the message is not waiting in the queue")
-	ErrHopLimit   = errors.New("too many messages passed between bots in a row")
-	ErrSelf       = errors.New("a bot cannot message itself")
-	ErrNotStarted = errors.New("engine is not running")
+	ErrNoRuntime = errors.New("no installed brain can run this bot")
+	ErrNotQueued = errors.New("the message is not waiting in the queue")
+	ErrHopLimit  = errors.New("too many messages passed between bots in a row")
+	ErrStopped   = errors.New("the server is stopping")
+	ErrSelf      = errors.New("a bot cannot message itself")
 )
 
-// New returns an engine. Call Start before use.
-func New(d Deps, cfg Config) *Engine {
+// New returns an engine and puts it into ref. Call Start before use.
+func New(ref *Ref, d Deps, cfg Config) *Engine {
 	cfg.defaults()
+	deps.Check("engine", d, "Log")
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	e := &Engine{Deps: d, cfg: cfg, actors: map[string]*actor{}, groups: map[string]*groupRunner{},
+	e := &Engine{Deps: d, cfg: cfg, evidence: evidence.New(d.Store, d.Files, d.Approvals, cfg.Now),
+		actors: map[domain.Session]*actor{}, groups: map[string]*groupRunner{},
+		siteAsks: siteAsks{open: map[siteKey]*siteAsk{}, refused: dayMarks{}, told: dayMarks{}},
 		resuming: map[string]*input{}, resumeWake: make(chan struct{}, 1),
 		contexts: contextStore{m: map[string]*domain.BotContext{}, sent: map[string]time.Time{}, late: map[string]bool{}}}
+	e.ctx, e.cancel = context.WithCancel(context.Background())
+	e.suggest.one = make(chan struct{}, 1)
 	e.reviews.slots = make(chan struct{}, reviewers)
-	if d.Approvals != nil {
-		h := &d.Approvals.Safety
-		h.Turn, h.Ask, h.Warm, h.Checked, h.Blocked = e.TurnInfo, e.AskReviewer, e.WarmReviewer, e.checked, e.blocked
-		d.Approvals.Observe(e.onApproval)
-		d.Approvals.TurnAlive, d.Approvals.OnLate = e.turnAlive, e.lateDecision
-	}
+	ref.Engine = e
 	return e
 }
 
-// Register adds a runtime factory. Earlier factories win.
-func (e *Engine) Register(f runtime.Factory) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.factories = append(e.factories, f)
-}
-
 func (e *Engine) factoryFor(b runtime.Brain) runtime.Factory {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for _, f := range e.factories {
+	for _, f := range e.cfg.Factories {
 		if f.Supports(b) {
 			return f
 		}
@@ -242,14 +217,11 @@ func (e *Engine) factoryFor(b runtime.Brain) runtime.Factory {
 	return nil
 }
 
-// CanRun reports whether a registered factory supports the brain.
+// CanRun reports whether a factory supports the brain.
 func (e *Engine) CanRun(b runtime.Brain) bool { return e.factoryFor(b) != nil }
 
 // Start recovers state left by a previous run and starts accepting inputs.
 func (e *Engine) Start(ctx context.Context) error {
-	e.mu.Lock()
-	e.ctx, e.cancel = context.WithCancel(context.WithoutCancel(ctx))
-	e.mu.Unlock()
 	e.restored = map[string]bool{}
 	now := e.cfg.Now()
 	s := e.Store
@@ -260,7 +232,9 @@ func (e *Engine) Start(ctx context.Context) error {
 	if err := s.FinishStreamingItems(ctx, now); err != nil {
 		return err
 	}
-	if stale, err := s.ExpireStaleApprovals(ctx, now); err == nil {
+	if stale, err := s.ExpireStaleApprovals(ctx, now); err != nil {
+		e.Log.Error("engine: end approvals of the last run", "err", err)
+	} else {
 		for _, r := range stale {
 			if r.ItemID == "" {
 				continue
@@ -272,17 +246,14 @@ func (e *Engine) Start(ctx context.Context) error {
 		}
 	}
 	e.goOnAfterRestart(ctx, cut) // before what waited behind these turns
+	e.restoreRounds(ctx)
 	if err := e.restoreQueues(ctx); err != nil {
 		return err
 	}
 	if err := e.restoreTasks(ctx); err != nil {
 		return err
 	}
-	e.wg.Add(1)
-	go func() {
-		defer e.wg.Done()
-		e.resumeLoop(e.ctx)
-	}()
+	e.spawn(func() { e.resumeLoop(e.ctx) })
 	return nil
 }
 
@@ -292,26 +263,27 @@ func (e *Engine) Start(ctx context.Context) error {
 func (e *Engine) restoreQueues(ctx context.Context) error {
 	byBot := map[string][]*input{}
 	var bots []string
-	for _, kind := range []string{domain.KindUserMessage, domain.KindBotMessage, domain.KindRoutineRun} {
+	for _, kind := range []domain.ItemKind{domain.KindUserMessage, domain.KindBotMessage, domain.KindRoutineRun} {
 		items, err := e.Store.ItemsWithStatus(ctx, kind, domain.ItemQueued)
 		if err != nil {
 			return err
 		}
 		for _, it := range items {
-			bot, err := e.Store.BotByThread(ctx, it.ThreadID)
-			if err != nil {
-				if sd, serr := e.Store.SideByThread(ctx, it.ThreadID); serr == nil {
-					if in, ok := inputFromItem(ctx, e.Store, it); ok {
-						e.actorFor(sideKey(sd.BotID, sd.ID)).enqueue(in)
-					}
-					continue
-				}
-				if g, gerr := e.Store.GroupByThread(ctx, it.ThreadID); gerr == nil && it.Kind == domain.KindUserMessage {
-					e.groupRunnerFor(g.ID).enqueue(groupMsgFromItem(it))
-				}
-				continue
+			p, err := e.placeOf(ctx, it.ThreadID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
 			}
-			in, ok := inputFromItem(ctx, e.Store, it)
+			if p.group != nil && kind == domain.KindUserMessage {
+				e.groupRunnerFor(p.group.ID).enqueue(&groupMsg{message: userMessage(it)})
+			}
+			in, ok := inputFromItem(it)
+			if p.side != nil && ok {
+				e.actorFor(p.session("")).enqueue(in)
+			}
+			if p.bot == nil {
+				continue // what waits for a task starts with it (restoreTasks)
+			}
+			bot := *p.bot
 			if it.Kind == domain.KindRoutineRun {
 				if in, ok = e.waitingRunFromItem(ctx, it); ok {
 					e.restored[in.runID] = true
@@ -323,7 +295,7 @@ func (e *Engine) restoreQueues(ctx context.Context) error {
 				continue
 			}
 			if in.routine != nil && runsBeside(*in.routine, bot) {
-				e.actorFor(besideKey(bot.ID, in.routine.ID)).enqueue(in)
+				e.actorFor(domain.RoutineSession(bot.ID, in.routine.ID)).enqueue(in)
 				continue
 			}
 			if _, ok := byBot[bot.ID]; !ok {
@@ -336,7 +308,7 @@ func (e *Engine) restoreQueues(ctx context.Context) error {
 		ins := byBot[id]
 		slices.SortStableFunc(ins, func(x, y *input) int { return cmp.Compare(x.seq, y.seq) })
 		for _, in := range e.restoreOrder(ctx, id, ins) {
-			e.actorFor(id).enqueue(in)
+			e.actorFor(domain.ChatSession(id)).enqueue(in)
 		}
 	}
 	return nil
@@ -357,7 +329,7 @@ func (e *Engine) waitingRunFromItem(ctx context.Context, it domain.Item) (*input
 	if err != nil || !r.Enabled && run.Trigger != domain.TriggerManual {
 		return nil, false
 	}
-	in := routineInput(it, r, run.ID, d)
+	in := routineInput(it, r, run, d)
 	e.runTakesUpAgain(ctx, in)
 	return in, true
 }
@@ -365,53 +337,75 @@ func (e *Engine) waitingRunFromItem(ctx context.Context, it domain.Item) (*input
 // RunRestored implements routines.Enqueuer.
 func (e *Engine) RunRestored(runID string) bool { return e.restored[runID] }
 
-func routineInput(it domain.Item, r domain.Routine, runID string, d domain.RoutineRunData) *input {
+func routineInput(it domain.Item, r domain.Routine, run domain.RoutineRun, d domain.RoutineRunData) *input {
 	text := domain.Deref(it.Text)
 	if c := domain.Deref(d.Context); c != "" {
 		text += "\n\n" + c
 	}
-	return &input{kind: triggerRoutine, itemID: it.ID, seq: it.Seq, text: text, eventFrom: outside.FirstLabel(domain.Deref(d.Context)),
-		routine: &r, runID: runID, runTrigger: d.Trigger, scheduledFor: d.ScheduledFor}
+	return &input{kind: domain.TurnByRoutine, message: message{itemID: it.ID, seq: it.Seq, text: text}, routine: &r, runID: run.ID, senders: run.Senders,
+		runTrigger: d.Trigger, scheduledFor: d.ScheduledFor}
 }
 
-// Stop cancels running turns, closes runtimes and waits for the actors.
+// Stop cancels running turns, closes runtimes and waits for the actors. The
+// next Start goes on with the turns (restart.go) and with what is sent to the
+// engine from now on: it waits in the store.
 func (e *Engine) Stop() {
 	defer e.closeReviewers()
-	e.mu.Lock()
-	cancel := e.cancel
+	e.mu.Lock() // whoever holds it can count on wg until it lets go
+	e.cancel()
 	e.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
 	e.wg.Wait()
 }
 
-// actorFor returns the actor of a key: a bot id for the bot's own thread,
-// actorKey(botID, groupID) for its session in a group.
-func (e *Engine) actorFor(key string) *actor {
+// spawn runs f on a goroutine that Stop waits for. It is false when the engine
+// has stopped: then f does not run.
+func (e *Engine) spawn(f func()) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if a, ok := e.actors[key]; ok {
+	if e.ctx.Err() != nil {
+		return false
+	}
+	e.wg.Go(f)
+	return true
+}
+
+// whileRunning ends the context of a question that a request asks a brain
+// beside the turns, with ErrStopped as its cause, when the engine stops.
+func (e *Engine) whileRunning(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	// AfterFunc calls on a goroutine of its own, also for a stop that is over:
+	// without this check the caller could start its question first.
+	if e.ctx.Err() != nil {
+		cancel(ErrStopped)
+		return ctx, func() {}
+	}
+	off := context.AfterFunc(e.ctx, func() { cancel(ErrStopped) })
+	return ctx, func() { off(); cancel(nil) }
+}
+
+// actorFor returns the actor of a session, and starts it when there is none.
+// After Stop it is one that has ended already and takes nothing.
+func (e *Engine) actorFor(s domain.Session) *actor {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if a, ok := e.actors[s]; ok {
 		return a
 	}
-	ctx := e.ctx
-	if ctx == nil {
-		ctx = context.Background()
+	a := newActor(e, s, e.ctx)
+	if e.ctx.Err() != nil {
+		a.drained = true
+		close(a.done)
+		return a
 	}
-	a := newActor(e, key, ctx)
-	e.actors[key] = a
-	e.wg.Add(1)
-	go func() {
-		defer e.wg.Done()
-		a.run()
-	}()
+	e.actors[s] = a
+	e.wg.Go(a.run)
 	return a
 }
 
-func (e *Engine) existingActor(key string) *actor {
+func (e *Engine) existingActor(s domain.Session) *actor {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.actors[key]
+	return e.actors[s]
 }
 
 // --- public operations ---
@@ -446,37 +440,14 @@ func (e *Engine) SendUserMessage(ctx context.Context, botID string, m MessageInp
 	if err != nil {
 		return domain.Item{}, err
 	}
-	if it, ok := e.sentBefore(ctx, bot.ThreadID, m.ClientID); ok {
-		return it, nil
-	}
-	if m.Empty() {
-		return domain.Item{}, errors.New("the message is empty")
-	}
-	mentions, err := cleanMentions(m.Mentions)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	reply, err := e.replyRef(ctx, bot, m.ReplyTo, m.ReplyQuote)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	quotes, err := e.quoteRefs(ctx, bot, m.Quotes)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	data := domain.UserMessageData{Attachments: domain.NonNil(m.Attachments), Prepared: m.Prepared, Others: m.Others, Voice: m.Voice, ClientID: domain.StrPtr(m.ClientID),
-		Mentions: mentions, ReplyTo: reply, Quotes: quotes, Source: m.Source}
-	it := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(),
-		Status: domain.ItemQueued, Text: domain.Ptr(m.Text), Data: domain.MustJSON(data)}
-	if repeat, err := e.Writer.CreateOnce(ctx, &it, m.ClientID); err != nil || repeat {
+	it, msg, repeat, err := e.newMessage(ctx, bot.ThreadID, m)
+	if err != nil || repeat {
 		return it, err
 	}
 	if m.Source == nil {
 		_ = e.Store.MarkRead(ctx, bot.ThreadID, it.Seq) // the user saw everything before writing
 	}
-	e.actorFor(bot.ID).enqueue(&input{kind: triggerUser, itemID: it.ID, seq: it.Seq, text: m.Text,
-		attachments: m.Attachments, voice: m.Voice, mentions: mentions, replyTo: reply, quotes: quotes, source: m.Source,
-		prepared: m.Prepared, others: m.Others, hold: m.Hold})
+	e.actorFor(domain.ChatSession(bot.ID)).enqueue(&input{kind: domain.TurnByUser, message: msg, hold: m.Hold})
 	return it, nil
 }
 
@@ -490,9 +461,9 @@ func (e *Engine) Cancel(ctx context.Context, botID string) bool {
 	return stopped
 }
 
-// RemoveQueued removes a waiting message from a bot's queue.
-func (e *Engine) RemoveQueued(ctx context.Context, botID, itemID string) error {
-	a := e.queueActor(botID, itemID)
+// RemoveQueued removes a waiting message from the queue of a session.
+func (e *Engine) RemoveQueued(ctx context.Context, s domain.Session, itemID string) error {
+	a := e.queueActor(s, itemID)
 	if a == nil || !a.removeQueued(itemID) {
 		return ErrNotQueued
 	}
@@ -521,13 +492,15 @@ func (e *Engine) SwitchBrain(ctx context.Context, botID string, brain runtime.Br
 	if !e.CanRun(brain) {
 		return bot, ErrNoRuntime
 	}
-	from := bot.Brain
-	bot.Brain = brain
-	bot.UpdatedAt = domain.Now()
-	if err := e.Store.UpdateBot(ctx, bot); err != nil {
+	var from runtime.Brain
+	if err := e.Store.UpdateBot(ctx, botID, func(b *domain.Bot) error {
+		from = b.Brain
+		b.Brain, b.UpdatedAt = brain, domain.Now()
+		return nil
+	}); err != nil {
 		return bot, err
 	}
-	e.actorFor(bot.ID).requestSwitch(from, brain)
+	e.actorFor(domain.ChatSession(bot.ID)).requestSwitch(from, brain)
 	bot, err = e.Store.Bot(ctx, botID)
 	if err == nil {
 		e.Decorate(&bot)
@@ -540,7 +513,7 @@ func (e *Engine) BotRemoved(ctx context.Context, botID string) {
 	e.mu.Lock()
 	var stop []*actor
 	for k, a := range e.actors {
-		if a.botID == botID {
+		if a.BotID == botID {
 			stop = append(stop, a)
 			delete(e.actors, k)
 		}
@@ -550,14 +523,11 @@ func (e *Engine) BotRemoved(ctx context.Context, botID string) {
 		a.stop()
 	}
 	e.tasksOfDeletedBot(ctx, botID)
-	e.removeFromGroups(ctx, botID)
-	if e.Approvals != nil {
-		e.Approvals.CancelPending(ctx, botID)
-	}
+	e.Approvals.CancelPending(ctx, botID)
 	_ = e.Store.DeleteRuntimeSessions(ctx, botID, "")
-	_ = e.Store.DeleteSetting(ctx, commandsKey(botID))
-	_ = e.Store.DeleteSetting(ctx, besideNewsPrefix+botID)
-	_ = e.Store.DeleteSetting(ctx, frontToldPrefix+botID)
+	e.dropState(ctx, commandsKey(botID))
+	e.dropState(ctx, besideNewsPrefix+botID)
+	e.dropState(ctx, frontToldPrefix+botID)
 	e.forgetSession(ctx, botID)
 }
 
@@ -569,7 +539,7 @@ func (e *Engine) StatusOf(bot domain.Bot) domain.BotStatus {
 }
 
 func (e *Engine) chatStatus(bot domain.Bot) domain.BotStatus {
-	if a := e.existingActor(bot.ID); a != nil {
+	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
 		st := a.status()
 		if st.State != domain.StateIdle {
 			return st
@@ -578,7 +548,7 @@ func (e *Engine) chatStatus(bot domain.Bot) domain.BotStatus {
 	if !e.CanRun(bot.Brain) {
 		return domain.BotStatus{State: domain.StateOffline, Detail: domain.Ptr("No installed brain can run " + BrainLabel(bot.Brain) + ".")}
 	}
-	if a := e.existingActor(bot.ID); a != nil {
+	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
 		return a.status()
 	}
 	return domain.BotStatus{State: domain.StateIdle}
@@ -607,21 +577,19 @@ func (e *Engine) EnqueueRoutine(ctx context.Context, r domain.Routine, run domai
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		return err
 	}
-	if e.Routines != nil {
-		e.Routines.SetRunItem(ctx, run.ID, it.ID)
-	}
-	key := bot.ID
+	e.Routines.SetRunItem(ctx, run.ID, it.ID)
+	session := domain.ChatSession(bot.ID)
 	if beside {
-		key = besideKey(bot.ID, r.ID)
+		session = domain.RoutineSession(bot.ID, r.ID)
 	}
-	in := routineInput(it, r, run.ID, data)
+	in := routineInput(it, r, run, data)
 	if c, ok := e.runsAgain.LoadAndDelete(run.ID); ok {
 		// Called inside resume, which holds resumeMu.
 		in.again = c.(*continuation)
 		e.resuming[in.again.Item] = in
-		_ = e.Store.SetSetting(ctx, runAgainPrefix+run.ID, string(domain.MustJSON(in.again)))
+		e.saveState(ctx, runAgainPrefix+run.ID, in.again)
 	}
-	e.actorFor(key).enqueue(in)
+	e.actorFor(session).enqueue(in)
 	return nil
 }
 
@@ -639,8 +607,9 @@ func (e *Engine) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 		}
 		return tasks
 	}
-	if in := a.currentInput(); in != nil && in.runID == runID {
-		a.cancelTurn()
+	runs := false
+	a.cancelTurnIf(func(t *turnState) bool { runs = t.in.runID == runID; return runs })
+	if runs {
 		return true
 	}
 	in := a.removeQueuedRun(runID)
@@ -656,13 +625,11 @@ func (e *Engine) StopRoutineRun(ctx context.Context, botID, runID string) bool {
 	}
 	a.publishStatus()
 	e.giveUp(ctx, in)
-	if e.Routines != nil {
-		var itemID *string
-		if in.itemID != "" {
-			itemID = &in.itemID
-		}
-		e.Routines.FinishRun(ctx, runID, routines.RunResult{Cancelled: true, ItemID: itemID, Reason: "Stopped before it started."})
+	var itemID *string
+	if in.itemID != "" {
+		itemID = &in.itemID
 	}
+	e.Routines.FinishRun(ctx, runID, routines.RunResult{Cancelled: true, ItemID: itemID, Reason: "Stopped before it started."})
 	return true
 }
 
@@ -673,12 +640,18 @@ func (e *Engine) PostRoutineNote(ctx context.Context, botID, code, text string) 
 	if err != nil {
 		return err
 	}
-	if code == "routine_lost" && e.lostRunHasCard(ctx, bot, text) {
-		return nil
-	}
 	it := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindSystem, Author: threads.SystemAuthor(),
 		Status: domain.ItemDone, Text: &text, Data: domain.MustJSON(domain.SystemData{Level: "info", Code: domain.StrPtr(code)})}
 	return e.Writer.Create(ctx, &it)
+}
+
+// RunLost implements routines.Enqueuer. A run that has its card with
+// "Continue" already gets no second line that says the same.
+func (e *Engine) RunLost(ctx context.Context, botID, runID, text string) error {
+	if _, hasCard := e.lostRuns.LoadAndDelete(runID); hasCard {
+		return nil
+	}
+	return e.PostRoutineNote(ctx, botID, "routine_lost", text)
 }
 
 // SendSystem queues a system input (e.g. "a file arrived") for a bot.
@@ -686,14 +659,13 @@ func (e *Engine) SendSystem(ctx context.Context, botID, text string) error {
 	if _, err := e.Store.Bot(ctx, botID); err != nil {
 		return err
 	}
-	e.actorFor(botID).enqueue(&input{kind: triggerSystem, text: text})
+	e.actorFor(domain.ChatSession(botID)).enqueue(&input{kind: domain.TurnBySystem, message: message{text: text}})
 	return nil
 }
 
-// CurrentTurn returns the running turn id of a bot ("" when idle).
-// CurrentTrigger reports the kind of input the bot is working on.
-func (e *Engine) CurrentTrigger(botID string) string {
-	if a := e.existingActor(botID); a != nil {
+// CurrentTrigger reports the kind of input a session works on.
+func (e *Engine) CurrentTrigger(s domain.Session) domain.TurnTrigger {
+	if a := e.existingActor(s); a != nil {
 		if in := a.currentInput(); in != nil {
 			return in.kind
 		}
@@ -701,18 +673,33 @@ func (e *Engine) CurrentTrigger(botID string) string {
 	return ""
 }
 
-func (e *Engine) CurrentTurn(botID string) string {
-	if a := e.existingActor(botID); a != nil {
+// CurrentTurn returns the running turn id of a session ("" when idle).
+func (e *Engine) CurrentTurn(s domain.Session) string {
+	if a := e.existingActor(s); a != nil {
 		return a.currentTurnID()
 	}
 	return ""
 }
 
-// CurrentInputItem returns the item of the input the bot is working on
+// TurnOver is closed when a turn of a session does not run (any more).
+func (e *Engine) TurnOver(s domain.Session, turnID string) <-chan struct{} {
+	if a := e.existingActor(s); a != nil {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.turn != nil && a.turn.id == turnID {
+			return a.turn.over
+		}
+	}
+	over := make(chan struct{})
+	close(over)
+	return over
+}
+
+// CurrentInputItem returns the item of the input a session works on
 // (the user's message, the bot message or the routine marker), "" when
 // idle or for a system notice.
-func (e *Engine) CurrentInputItem(botID string) string {
-	if a := e.existingActor(botID); a != nil {
+func (e *Engine) CurrentInputItem(s domain.Session) string {
+	if a := e.existingActor(s); a != nil {
 		if in := a.currentInput(); in != nil {
 			return in.itemID
 		}
@@ -720,17 +707,19 @@ func (e *Engine) CurrentInputItem(botID string) string {
 	return ""
 }
 
-func (e *Engine) onApproval(r domain.ApprovalRequest) {
-	key := r.BotID
-	if g, err := e.Store.GroupByThread(context.Background(), r.ThreadID); err == nil {
-		key = actorKey(r.BotID, g.ID)
-	} else if t, err := e.Store.TaskByThread(context.Background(), r.ThreadID); err == nil {
-		e.taskApproval(t.ID, r)
-		key = taskKey(t.WorkerID, t.ID)
-	} else if s, err := e.Store.SideByThread(context.Background(), r.ThreadID); err == nil {
-		key = sideKey(s.BotID, s.ID)
+// ApprovalChanged shows a request where its bot works.
+func (e *Engine) ApprovalChanged(r domain.ApprovalRequest) {
+	p, err := e.placeOf(context.Background(), r.ThreadID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			e.Log.Error("engine: show a request for approval", "request", r.ID, "err", err)
+		}
+		return
 	}
-	a := e.existingActor(key)
+	if p.task != nil {
+		e.taskApproval(p.task.ID, r)
+	}
+	a := e.existingActor(p.session(r.BotID))
 	if b := e.besideOfTurn(r.BotID, r.TurnID); b != nil {
 		a = b
 	} else if f := e.frontOfTurn(r.BotID, r.TurnID); f != nil {
@@ -745,11 +734,11 @@ func (e *Engine) onApproval(r domain.ApprovalRequest) {
 // BrainLabel names a brain for people, e.g. "claude-acp (claude-opus-5-5)".
 func BrainLabel(b runtime.Brain) string {
 	name := b.AgentID
-	if b.Kind == "api" {
+	if b.Kind == runtime.BrainAPI {
 		name = b.Provider
 	}
 	if name == "" {
-		name = b.Kind
+		name = string(b.Kind)
 	}
 	if b.Model != "" {
 		return name + " (" + b.Model + ")"

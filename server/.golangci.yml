@@ -1,0 +1,25 @@
+# Few linters, only those whose findings are nearly always faults. Style is
+# gofmt and nothing else. tools/check.sh runs this.
+version: "2"
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - rowserrcheck # a query that breaks off halfway looks like a short list
+    - staticcheck
+    - unused
+  settings:
+    staticcheck:
+      # SA: faults, S: simpler ways. Not ST and QF, which are style.
+      checks: ["SA*", "S*", "-ST*", "-S1034"]
+  exclusions:
+    rules:
+      # Tests of the bots, run by hand: what one run leaves out does no harm.
+      - path: ^eval/
+        linters: [unused, rowserrcheck]
+      - path: _test\.go$
+        linters: [rowserrcheck]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

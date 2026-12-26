@@ -29,7 +29,7 @@
       {
         "id": "reject",
         "name": "Deny",
-        "kind": "reject_once"
+        "kind": "deny"
       }
     ],
     "state": "pending",
@@ -53,6 +53,13 @@
     },
     "preview": "pip install pandas matplotlib",
     "risk": "low",
+    "ruleChoices": [
+      {
+        "id": "exact",
+        "title": "Only this command",
+        "match": { "kind": "execute", "pattern": "pip install pandas matplotlib", "exact": true }
+      }
+    ],
     "options": [],
     "state": "pending",
     "decidedBy": null,

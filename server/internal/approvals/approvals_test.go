@@ -2,6 +2,7 @@ package approvals
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -9,10 +10,12 @@ import (
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/threads"
 )
 
 func TestGlob(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		p, s string
 		want bool
@@ -39,6 +42,7 @@ func TestGlob(t *testing.T) {
 }
 
 func TestBestRulePrecedence(t *testing.T) {
+	t.Parallel()
 	bot := "B1"
 	rules := []domain.ApprovalRule{
 		{ID: "global-exec", Match: domain.RuleMatch{Kind: "execute"}, Action: domain.ActionAsk},
@@ -69,18 +73,19 @@ func TestBestRulePrecedence(t *testing.T) {
 }
 
 func TestPresets(t *testing.T) {
+	t.Parallel()
 	yes := true
 	cases := []struct {
-		preset string
+		preset domain.Preset
 		req    Request
-		want   string
+		want   domain.RuleAction
 	}{
 		{domain.PresetCareful, Request{Kind: "read"}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "think"}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "execute"}, domain.ActionAsk},
 		// careful: a connection's readOnlyHint is the remote server's claim.
 		{domain.PresetCareful, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAsk},
-		{domain.PresetCareful, Request{Kind: "acorn", Server: "acorn", Tool: "memory_search", ReadOnly: &yes}, domain.ActionAllow},
+		{domain.PresetCareful, Request{Kind: "acorn", Server: "acorn", Tool: "memory_search", Class: classReads}, domain.ActionAllow},
 		{domain.PresetCareful, Request{Kind: "search"}, domain.ActionAllow},
 		{domain.PresetBalanced, Request{Kind: "mcp", Server: "github", Tool: "list", ReadOnly: &yes}, domain.ActionAllow},
 		// Secrets leave the vault only with a card or a rule.
@@ -90,11 +95,12 @@ func TestPresets(t *testing.T) {
 		{domain.PresetBalanced, Request{Kind: "execute"}, domain.ActionAllow},
 		{domain.PresetBalanced, Request{Kind: "delete"}, domain.ActionAsk},
 		{domain.PresetBalanced, Request{Kind: "mcp", Destructive: &yes}, domain.ActionAsk},
-		{domain.PresetBalanced, Request{Kind: "computer", Tool: "computer_click", Server: "acorn"}, domain.ActionAsk},
-		{domain.PresetBalanced, Request{Kind: "computer", Tool: "computer_screenshot", Server: "acorn", ReadOnly: &yes}, domain.ActionAsk},
-		{domain.PresetAutonomous, Request{Kind: "computer", Tool: "computer_click", Server: "acorn"}, domain.ActionAllow},
+		{domain.PresetBalanced, Request{Kind: "computer", Tool: "computer_click", Class: classControls, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetBalanced, Request{Kind: "computer", Tool: "computer_screenshot", Class: classReads, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetAutonomous, Request{Kind: "computer", Tool: "computer_click", Class: classControls, Server: "acorn"}, domain.ActionAllow},
 		{domain.PresetAutonomous, Request{Kind: "delete"}, domain.ActionAllow},
-		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "bot_delete", Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "bot_delete", Class: classDeleteBot, Server: "acorn"}, domain.ActionAsk},
+		{domain.PresetAutonomous, Request{Kind: "acorn", Tool: "new_tool", Server: "acorn"}, domain.ActionAsk}, // says nothing about itself
 		{domain.PresetAutonomous, Request{Kind: KindQuestion}, domain.ActionAsk},
 	}
 	for _, c := range cases {
@@ -104,26 +110,69 @@ func TestPresets(t *testing.T) {
 	}
 }
 
+// fakeEngine is an engine in which no turn runs and no check answers, but for
+// what a test puts in.
+type fakeEngine struct {
+	turn  func(ctx context.Context, botID, turnID, threadID string) TurnInfo
+	ask   func(ctx context.Context, botID, prompt string) (string, string, error)
+	alive func(turnID string) bool
+	late  func(r domain.ApprovalRequest, d Decision)
+}
+
+func (e *fakeEngine) TurnInfo(ctx context.Context, botID, turnID, threadID string) TurnInfo {
+	return e.turn(ctx, botID, turnID, threadID)
+}
+func (e *fakeEngine) TurnAlive(turnID string) bool { return e.alive(turnID) }
+func (e *fakeEngine) AskReviewer(ctx context.Context, botID, prompt string) (string, string, error) {
+	return e.ask(ctx, botID, prompt)
+}
+func (*fakeEngine) WarmReviewer(string)                                 {}
+func (*fakeEngine) ReviewAllowed(Request, domain.ApprovalReview)        {}
+func (*fakeEngine) ReviewBlocked(domain.ApprovalRequest)                {}
+func (*fakeEngine) ApprovalChanged(domain.ApprovalRequest)              {}
+func (e *fakeEngine) LateDecision(r domain.ApprovalRequest, d Decision) { e.late(r, d) }
+
+func testDeps(st *store.Store, bus *events.Bus) Deps {
+	return Deps{Store: st, Bus: bus, Writer: threads.New(st, bus), Scrub: func(_ context.Context, text string) string { return text },
+		Engine: &fakeEngine{
+			turn: func(_ context.Context, botID, _, _ string) TurnInfo {
+				return TurnInfo{Session: domain.ChatSession(botID)}
+			},
+			ask: func(context.Context, string, string) (string, string, error) {
+				return "", "", errors.New("no reviewer")
+			},
+			alive: func(string) bool { return false },
+			late:  func(domain.ApprovalRequest, Decision) {},
+		}}
+}
+
+func testBot() domain.Bot {
+	now := domain.Now()
+	return domain.Bot{ID: domain.NewID(), Handle: "x", Name: "X", ThreadID: domain.NewID(), ApprovalPreset: domain.PresetCareful,
+		CreatedAt: now, UpdatedAt: now}
+}
+
 func newService(t *testing.T) (*Service, *store.Store, domain.Bot) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "a.db")), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Handle: "x", Name: "X", ThreadID: domain.NewID(), ApprovalPreset: domain.PresetCareful,
-		CreatedAt: now, UpdatedAt: now}
-	st.CreateBot(ctx, b)
+	b := testBot()
+	if err := st.CreateBot(ctx, b); err != nil {
+		t.Fatal(err)
+	}
 	bus := events.NewBus(100)
-	return New(st, bus, threads.New(st, bus), nil), st, b
+	return New(testDeps(st, bus)), st, b
 }
 
 func TestAskTimeoutAndQuestion(t *testing.T) {
+	t.Parallel()
 	svc, st, b := newService(t)
 	ctx := context.Background()
 	d := svc.Check(ctx, Request{BotID: b.ID, Kind: "execute", Title: "make", Timeout: 50 * time.Millisecond})
-	if d.Allowed || d.Outcome != domain.ApprovalExpired {
+	if d.Allowed || d.Outcome != OutcomeExpired {
 		t.Fatalf("timeout decision %+v", d)
 	}
 	r, _ := st.ApprovalRequest(ctx, d.RequestID)
@@ -140,24 +189,14 @@ func TestAskTimeoutAndQuestion(t *testing.T) {
 		done <- svc.Ask(ctx, Request{BotID: b.ID, Kind: KindQuestion, Title: "Which color?",
 			Options: []domain.ApprovalOption{{ID: "red", Name: "Red", Kind: "answer"}, {ID: "blue", Name: "Blue", Kind: "answer"}}})
 	}()
-	var pending []domain.ApprovalRequest
-	for range 200 {
-		pending, _ = st.ApprovalRequests(ctx, domain.ApprovalPending, 10)
-		if len(pending) == 1 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if len(pending) != 1 {
-		t.Fatal("question not pending")
-	}
-	if _, err := svc.Decide(ctx, pending[0].ID, "blue", "", "dev"); err != nil {
+	r = pendingOne(t, svc)
+	if _, err := svc.Decide(ctx, r.ID, "blue", "", "dev"); err != nil {
 		t.Fatal(err)
 	}
 	if d := <-done; !d.Allowed || d.Answer != "blue" {
 		t.Fatalf("answer %+v", d)
 	}
-	if _, err := svc.Decide(ctx, pending[0].ID, "red", "", "dev"); err != ErrNotPending {
+	if _, err := svc.Decide(ctx, r.ID, "red", "", "dev"); err != ErrNotPending {
 		t.Fatalf("second decide: %v", err)
 	}
 	rules, _ := st.Rules(ctx)
@@ -166,15 +205,29 @@ func TestAskTimeoutAndQuestion(t *testing.T) {
 	}
 }
 
+// alwaysRule is what "Always allow" makes when the user chose no rule.
+func alwaysRule(t *testing.T, r domain.ApprovalRequest) domain.ApprovalRule {
+	t.Helper()
+	choices, why := allowChoices(r, nil)
+	for _, c := range choices {
+		if c.standard {
+			return c.rule(&r.BotID, domain.ActionAllow, nil)
+		}
+	}
+	t.Fatalf("no rule: %s", why)
+	return domain.ApprovalRule{}
+}
+
 // "Always allow" on a secret card covers the same secrets (and command),
 // not every later secret request.
 func TestAlwaysAllowSecretIsScoped(t *testing.T) {
+	t.Parallel()
 	in := func(names []string, cmd string) []byte {
 		return domain.MustJSON(map[string]any{"names": names, "command": cmd})
 	}
 	card := domain.ApprovalRequest{BotID: "B1", Kind: KindSecret, Server: "acorn", Tool: "secret_run",
 		Title: "Use secrets NPM_TOKEN, GH for: npm publish", Input: in([]string{"NPM_TOKEN", "GH"}, "npm publish")}
-	rule := RuleFromRequest(card, domain.DecisionAllowAlways)
+	rule := alwaysRule(t, card)
 	if rule.Match.Pattern != "GH,NPM_TOKEN: npm publish" || rule.Match.Tool != "secret_run" {
 		t.Fatalf("rule %+v", rule.Match)
 	}
@@ -202,7 +255,7 @@ func TestAlwaysAllowSecretIsScoped(t *testing.T) {
 	// Gateway card: no command; scoped to the names and the connection tool.
 	gw := domain.ApprovalRequest{BotID: "B1", Kind: KindSecret, Server: "github", Tool: "create_issue",
 		Input: domain.MustJSON(map[string]any{"names": []string{"GITHUB_TOKEN"}, "connection": "github", "tool": "create_issue"})}
-	grule := RuleFromRequest(gw, domain.DecisionAllowAlways)
+	grule := alwaysRule(t, gw)
 	if grule.Match.Pattern != "GITHUB_TOKEN" || grule.Match.Server != "github" || grule.Match.Tool != "create_issue" {
 		t.Fatalf("gateway rule %+v", grule.Match)
 	}
@@ -227,9 +280,9 @@ func TestAlwaysAllowSecretIsScoped(t *testing.T) {
 // "Always allow" on a file in the bot's own folder covers that folder, and
 // nothing a path with ".." could reach from it.
 func TestAlwaysAllowFileCoversItsFolder(t *testing.T) {
-	home := "/srv/acorn/bots/qa/home"
+	t.Parallel()
 	card := domain.ApprovalRequest{BotID: "B1", Kind: "edit", Title: "Write a.txt", Preview: domain.StrPtr(home + "/notes/a.txt")}
-	rule := RuleFromRequest(card, domain.DecisionAllowAlways)
+	rule := alwaysRule(t, card)
 	if rule.Match.Pattern != home+"/notes/*" || rule.Match.Kind != "edit" {
 		t.Fatalf("rule %+v", rule.Match)
 	}
@@ -239,6 +292,7 @@ func TestAlwaysAllowFileCoversItsFolder(t *testing.T) {
 	for path, want := range map[string]bool{
 		home + "/notes/b.txt":             true,
 		home + "/notes/deep/c.txt":        true,
+		home + "/notes2/b.txt":            false,
 		home + "/other.txt":               false,
 		home + "/notes/../../../x/secret": false,
 		home + "/notes/./b.txt":           false,
@@ -255,18 +309,19 @@ func TestAlwaysAllowFileCoversItsFolder(t *testing.T) {
 		t.Error("an edit rule covers a command")
 	}
 	// A file at the top of the bot's folder: the whole folder.
-	top := RuleFromRequest(domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr(home + "/a.txt")}, domain.DecisionAllowAlways)
+	top := alwaysRule(t, domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr(home + "/a.txt")})
 	if top.Match.Pattern != home+"/*" || top.Description != "Always allow: files in ~" {
 		t.Fatalf("top rule %+v %q", top.Match, top.Description)
 	}
 	// Outside the bot's folder the rule stays with the one path.
-	out := RuleFromRequest(domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr("/etc/hosts")}, domain.DecisionAllowAlways)
+	out := alwaysRule(t, domain.ApprovalRequest{BotID: "B1", Kind: "edit", Preview: domain.StrPtr("/etc/hosts")})
 	if out.Match.Pattern != "/etc/hosts" {
 		t.Fatalf("outside rule %+v", out.Match)
 	}
 }
 
 func TestRiskOfConnectionTools(t *testing.T) {
+	t.Parallel()
 	yes := true
 	cases := []struct {
 		req  Request
@@ -283,6 +338,35 @@ func TestRiskOfConnectionTools(t *testing.T) {
 	for _, c := range cases {
 		if got := Risk(c.req); got != c.want {
 			t.Errorf("Risk(%s %s %s) = %s, want %s", c.req.Kind, c.req.Server, c.req.Tool, got, c.want)
+		}
+	}
+}
+
+// Only a rule that denies ends a request before Check.
+func TestForbidden(t *testing.T) {
+	svc, st, b := newService(t)
+	ctx := context.Background()
+	req := Request{BotID: b.ID, Kind: KindFetch, Preview: "https://evil.example/x"}
+	if d, ok := svc.Forbidden(ctx, req); ok {
+		t.Fatalf("forbidden without a rule: %+v", d)
+	}
+	for _, action := range []domain.RuleAction{domain.ActionAllow, domain.ActionAsk, domain.ActionDeny} {
+		r, err := svc.CreateRule(ctx, domain.ApprovalRuleInput{Match: &domain.RuleMatch{Kind: KindFetch}, Action: &action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, ok := svc.Forbidden(ctx, req)
+		if ok != (action == domain.ActionDeny) || d.Allowed || ok && d.RuleID != r.ID {
+			t.Errorf("%s: %+v %v", action, d, ok)
+		}
+	}
+	rules, err := st.Rules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		if counted := r.Hits == 1; counted != (r.Action == domain.ActionDeny) {
+			t.Errorf("%s: %d hits", r.Action, r.Hits)
 		}
 	}
 }

@@ -27,7 +27,8 @@
       "useComputer": true,
       "shell": true,
       "network": true,
-      "messageBots": true
+      "messageBots": true,
+      "internet": "all"
     },
     "approvalPreset": "balanced",
     "connectionIds": [
@@ -79,7 +80,9 @@
       "useComputer": false,
       "shell": true,
       "network": true,
-      "messageBots": true
+      "messageBots": true,
+      "internet": "sites",
+      "sites": ["arxiv.org", "github.com", "wikipedia.org"]
     },
     "approvalPreset": "balanced",
     "connectionIds": [
@@ -128,7 +131,8 @@
       "useComputer": false,
       "shell": true,
       "network": true,
-      "messageBots": true
+      "messageBots": true,
+      "internet": "all"
     },
     "approvalPreset": "autonomous",
     "connectionIds": [
@@ -175,7 +179,8 @@
       "useComputer": false,
       "shell": true,
       "network": true,
-      "messageBots": true
+      "messageBots": true,
+      "internet": "all"
     },
     "approvalPreset": "balanced",
     "connectionIds": [
@@ -222,7 +227,8 @@
       "useComputer": false,
       "shell": true,
       "network": true,
-      "messageBots": true
+      "messageBots": true,
+      "internet": "all"
     },
     "approvalPreset": "careful",
     "connectionIds": [

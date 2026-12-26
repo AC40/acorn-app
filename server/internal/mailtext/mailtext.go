@@ -2,34 +2,25 @@
 package mailtext
 
 import (
-	"html"
 	"regexp"
+	"slices"
 	"strings"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
-var (
-	blockTags  = regexp.MustCompile(`(?i)</?(p|div|br|tr|table|h[1-6]|ul|ol|blockquote|pre|hr|section|article|header|footer)\b[^>]*>`)
-	liTag      = regexp.MustCompile(`(?i)<li\b[^>]*>`)
-	dropBlocks = regexp.MustCompile(`(?is)<(script|style|head|title)\b[^>]*>.*?</(script|style|head|title)>`)
-	quoteBlock = regexp.MustCompile(`(?is)<blockquote\b[^>]*>.*</blockquote>`)
-	quoteTag   = regexp.MustCompile(`(?i)</?blockquote\b[^>]*>`)
-	zohoQuote  = regexp.MustCompile(`(?is)<div[^>]*class="[^"]*(zmail_extra|gmail_quote|moz-cite-prefix)[^"]*"[^>]*>.*$`)
-	linkTag    = regexp.MustCompile(`(?is)<a\b[^>]*href="(https?://[^"]+)"[^>]*>(.*?)</a>`)
-	anyTag     = regexp.MustCompile(`(?s)<[^>]+>`)
-	manyBlank  = regexp.MustCompile(`\n{3,}`)
-	spaces     = regexp.MustCompile(`[ \t\x{00a0}]+`)
-)
-
-// FromHTML turns an HTML mail body into plain text. Quoted history
-// (blockquotes, the quote blocks of common mail apps) is left out.
+// FromHTML turns an HTML mail body into plain text without quoted history
+// (blockquotes, the quote blocks of common mail apps). A mail that is nothing
+// but a quote is kept whole.
 func FromHTML(h string) string {
 	if !strings.Contains(h, "<") {
 		return TrimQuoted(h)
 	}
-	h = dropBlocks.ReplaceAllString(seen(h), "")
-	h = zohoQuote.ReplaceAllString(h, "")
-	h = quoteBlock.ReplaceAllString(h, "")
-	return TrimQuoted(plain(h))
+	if t := join(own(render(h, true), true)); t != "" {
+		return t
+	}
+	return Whole(h)
 }
 
 // Whole turns an HTML mail body into plain text with everything in it, also
@@ -38,109 +29,156 @@ func Whole(h string) string {
 	if !strings.Contains(h, "<") {
 		return strings.TrimSpace(h)
 	}
-	h = strings.NewReplacer("\x01", "", "\x02", "").Replace(dropBlocks.ReplaceAllString(seen(h), ""))
-	h = quoteTag.ReplaceAllStringFunc(h, func(m string) string {
-		if m[1] == '/' {
-			return "<br>\x02<br>"
-		}
-		return "<br>\x01<br>"
-	})
-	depth := 0
-	var out []string
-	for _, l := range strings.Split(plain(h), "\n") {
-		switch l {
-		case "\x01":
-			depth++
-		case "\x02":
-			depth = max(0, depth-1)
-		default:
-			if depth > 0 {
-				l = strings.TrimSpace(strings.Repeat("> ", min(depth, 5)) + l)
-			}
-			out = append(out, l)
-		}
-	}
-	return strings.TrimSpace(manyBlank.ReplaceAllString(strings.Join(out, "\n"), "\n\n"))
+	return join(render(h, false))
 }
 
-func plain(h string) string {
-	h = linkTag.ReplaceAllStringFunc(h, func(m string) string {
-		sm := linkTag.FindStringSubmatch(m)
-		text := strings.TrimSpace(anyTag.ReplaceAllString(sm[2], ""))
-		if text == "" || text == sm[1] {
-			return sm[1]
-		}
-		return text + " (" + sm[1] + ")"
-	})
-	h = liTag.ReplaceAllString(h, "\n• ")
-	h = blockTags.ReplaceAllString(h, "\n")
-	h = anyTag.ReplaceAllString(h, "")
-	h = html.UnescapeString(h)
-	lines := strings.Split(h, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimSpace(spaces.ReplaceAllString(l, " "))
+// render returns the lines of an HTML mail that a reader sees.
+func render(h string, boxes bool) []string {
+	w := &writer{boxes: boxes}
+	doc, err := parse(h)
+	cut := err != nil
+	for n := len(h) / 2; err != nil; n /= 2 {
+		// The parser refuses a mail that is nested too deeply. Its start is
+		// not, and there stands what is new.
+		doc, err = parse(h[:n])
 	}
+	w.children(doc)
+	w.newline()
+	if cut {
+		w.lines = append(w.lines, "", "[The rest of the mail was cut off.]")
+	}
+	return w.lines
+}
+
+// parse reads a mail as mail programs do: they run no scripts.
+func parse(h string) (*html.Node, error) {
+	return html.ParseWithOptions(strings.NewReader(h), html.ParseOptionEnableScripting(false))
+}
+
+// notShown are elements whose content is no text for the reader.
+var notShown = map[atom.Atom]bool{atom.Head: true, atom.Title: true, atom.Script: true, atom.Style: true, atom.Template: true, atom.Iframe: true, atom.Noembed: true, atom.Noframes: true}
+
+// blocks start and end with a new line.
+var blocks = map[atom.Atom]bool{atom.P: true, atom.Div: true, atom.Tr: true, atom.Table: true, atom.H1: true, atom.H2: true, atom.H3: true, atom.H4: true, atom.H5: true, atom.H6: true,
+	atom.Ul: true, atom.Ol: true, atom.Pre: true, atom.Section: true, atom.Article: true, atom.Header: true, atom.Footer: true}
+
+// writer collects the text of an HTML tree in lines.
+type writer struct {
+	lines []string
+	line  strings.Builder // the line that is being written
+	depth int             // how many quotes are open
+	// boxes: the parts that mail programs put around a quote ("On … wrote:")
+	// count as quoted, too.
+	boxes bool
+}
+
+var spaces = regexp.MustCompile(`[ \t\r\x{00a0}]+`)
+
+func (w *writer) newline() {
+	l := strings.Repeat("> ", min(w.depth, 5)) + strings.TrimSpace(spaces.ReplaceAllString(w.line.String(), " "))
+	w.line.Reset()
+	w.lines = append(w.lines, strings.TrimSpace(l))
+}
+
+func (w *writer) text(s string) {
+	for i, l := range strings.Split(s, "\n") {
+		if i > 0 {
+			w.newline()
+		}
+		w.line.WriteString(l)
+	}
+}
+
+func (w *writer) children(n *html.Node) {
+	for c := range n.ChildNodes() {
+		w.node(c)
+	}
+}
+
+func (w *writer) node(n *html.Node) {
+	if n.Type == html.TextNode {
+		w.text(n.Data)
+	}
+	if n.Type != html.ElementNode || notShown[n.DataAtom] || slices.ContainsFunc(n.Attr, hides) {
+		return
+	}
+	switch {
+	case n.DataAtom == atom.Br || n.DataAtom == atom.Hr:
+		w.newline()
+	case n.DataAtom == atom.Li:
+		w.text("\n• ")
+		w.children(n)
+	case n.DataAtom == atom.A:
+		w.link(n)
+	case n.DataAtom == atom.Blockquote:
+		w.quote(func() { w.children(n) })
+	case w.boxes && n.DataAtom == atom.Div && hasClass(n, "moz-cite-prefix"):
+		w.quote(func() { w.children(n) })
+	case w.boxes && n.DataAtom == atom.Div && hasClass(n, "gmail_quote", "zmail_extra"):
+		w.box(n)
+	case blocks[n.DataAtom]:
+		w.newline()
+		w.children(n)
+		w.newline()
+	default:
+		w.children(n)
+	}
+}
+
+func (w *writer) quote(f func()) {
+	w.newline()
+	w.depth++
+	f()
+	w.newline()
+	w.depth--
+}
+
+// box writes the block of a mail program with a quote in it. What stands in
+// front of the quote names its writer; what stands after or between quotes is
+// an answer. A box without a quote is a forwarded mail.
+func (w *writer) box(n *html.Node) {
+	c := n.FirstChild
+	w.quote(func() {
+		for ; c != nil && c.DataAtom != atom.Blockquote; c = c.NextSibling {
+			w.node(c)
+		}
+	})
+	for ; c != nil; c = c.NextSibling {
+		w.node(c)
+	}
+	w.newline()
+}
+
+func (w *writer) link(n *html.Node) {
+	href := strings.TrimSpace(attr(n, "href"))
+	if !strings.HasPrefix(href, "http://") && !strings.HasPrefix(href, "https://") {
+		w.children(n)
+		return
+	}
+	in := &writer{boxes: w.boxes}
+	in.children(n)
+	in.newline()
+	if text := join(in.lines); text != "" && text != href {
+		href = text + " (" + href + ")"
+	}
+	w.text(href)
+}
+
+func attr(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func hasClass(n *html.Node, names ...string) bool {
+	return slices.ContainsFunc(strings.Fields(attr(n, "class")), func(c string) bool { return slices.Contains(names, strings.ToLower(c)) })
+}
+
+var manyBlank = regexp.MustCompile(`\n{3,}`)
+
+func join(lines []string) string {
 	return strings.TrimSpace(manyBlank.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
-}
-
-var (
-	wroteLine = regexp.MustCompile(`(?i)^(on .{4,200} wrote:|am .{4,200} schrieb .{1,200}:|le .{4,200} a écrit\s?:|.{0,120}<[^>]+@[^>]+> (wrote|schrieb):?)\s*$`)
-	origLine  = regexp.MustCompile(`(?i)^-{2,}\s*(original message|ursprüngliche nachricht|forwarded message|weitergeleitete nachricht)\s*-{2,}\s*$`)
-	headerish = regexp.MustCompile(`(?i)^(from|von):\s.+`)
-)
-
-// OwnWords is what the writer of a plain text wrote: without quoted lines,
-// also when the answer stands below them. "" when nothing else is there.
-func OwnWords(t string) string {
-	var own []string
-	for _, l := range strings.Split(strings.ReplaceAll(t, "\r\n", "\n"), "\n") {
-		s := strings.TrimSpace(l)
-		if origLine.MatchString(s) {
-			break
-		}
-		if !strings.HasPrefix(s, ">") && !wroteLine.MatchString(s) {
-			own = append(own, l)
-		}
-	}
-	t = strings.TrimSpace(strings.Join(own, "\n"))
-	if first, _, _ := strings.Cut(t, "\n"); headerish.MatchString(first) {
-		return ""
-	}
-	return TrimQuoted(t)
-}
-
-// TrimQuoted cuts plain text at the start of quoted history: "On … wrote:",
-// "-----Original Message-----", a block of "> " lines at the end, or an
-// Outlook-style "From: …" header block after the text.
-func TrimQuoted(t string) string {
-	t = strings.ReplaceAll(t, "\r\n", "\n")
-	lines := strings.Split(t, "\n")
-	cut := len(lines)
-	for i, l := range lines {
-		s := strings.TrimSpace(l)
-		if i > 0 && (wroteLine.MatchString(s) || origLine.MatchString(s)) {
-			cut = i
-			break
-		}
-		if i > 0 && headerish.MatchString(s) && i+1 < len(lines) && strings.Contains(strings.ToLower(strings.Join(lines[i+1:min(i+4, len(lines))], " ")), ":") &&
-			(i == 0 || strings.TrimSpace(lines[i-1]) == "" || strings.HasPrefix(strings.TrimSpace(lines[i-1]), "_")) {
-			cut = i
-			break
-		}
-	}
-	lines = lines[:cut]
-	// Drop trailing "> " lines and blank lines.
-	for len(lines) > 0 {
-		s := strings.TrimSpace(lines[len(lines)-1])
-		if s == "" || strings.HasPrefix(s, ">") {
-			lines = lines[:len(lines)-1]
-			continue
-		}
-		break
-	}
-	out := strings.TrimSpace(strings.Join(lines, "\n"))
-	if out == "" {
-		return strings.TrimSpace(t) // everything was "quoted": keep it all
-	}
-	return out
 }

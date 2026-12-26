@@ -2,6 +2,9 @@
 targetTemplates:
   Extension-iOS:
     platform: iOS
+    dependencies:
+      - target: AcornCore-iOS
+        embed: false
     settings:
       base:
         ACORN_APP_GROUP: group.app.acorn.ios

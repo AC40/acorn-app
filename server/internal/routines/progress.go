@@ -32,7 +32,10 @@ const (
 
 // --- options ---
 
-func (s *Service) checkOptions(o *domain.RoutineOptions, enabled bool, now time.Time) error {
+// checkOptions checks what a routine is to have. chosen says that its brain was
+// picked now; an odd one from before may stay, so that the routine can still be
+// paused or renamed.
+func (s *Service) checkOptions(o *domain.RoutineOptions, enabled, chosen bool, now time.Time) error {
 	switch o.Missed {
 	case "", domain.MissedRunOnce, domain.MissedSkip, domain.MissedTell:
 	default:
@@ -49,7 +52,10 @@ func (s *Service) checkOptions(o *domain.RoutineOptions, enabled bool, now time.
 			o.Brain = nil
 			return nil
 		}
-		if c, ok := s.enqueuer().(interface{ CanRun(domain.Brain) bool }); ok && !c.CanRun(*o.Brain) {
+		if err := o.Brain.Check(); chosen && err != nil {
+			return invalid("%v", err)
+		}
+		if !s.enq.CanRun(*o.Brain) {
 			return invalid("no installed brain can run the model of this routine")
 		}
 	}
@@ -63,7 +69,7 @@ func (s *Service) patchOptions(r *domain.Routine, p domain.RoutinePatch) error {
 		r.Enabled = *p.Enabled
 	}
 	p.RoutineOptionsPatch.Apply(&r.RoutineOptions)
-	if err := s.checkOptions(&r.RoutineOptions, r.Enabled, s.now()); err != nil {
+	if err := s.checkOptions(&r.RoutineOptions, r.Enabled, p.Brain.Set, s.now()); err != nil {
 		return err
 	}
 	if r.MaxRuns != oldMax && (oldMax == 0 || r.MaxRuns <= r.RunCount) {
@@ -111,7 +117,7 @@ func endIfDone(r *domain.Routine, ts []domain.Trigger, now time.Time) {
 
 func onlyActiveSchedules(ts []domain.Trigger) bool {
 	for _, t := range ts {
-		if t.Type != domain.TriggerSchedule || t.Paused {
+		if t.Schedule == nil || t.Paused {
 			return false
 		}
 	}
@@ -139,12 +145,8 @@ func (s *Service) postEnd(ctx context.Context, r domain.Routine) {
 }
 
 func (s *Service) postNotice(ctx context.Context, r domain.Routine, text string, d domain.RoutineNoticeData) *string {
-	enq := s.enqueuer()
-	if enq == nil {
-		return nil
-	}
 	d.RoutineID, d.RoutineName = r.ID, r.Name
-	id, err := enq.PostRoutineNotice(ctx, r.BotID, text, d)
+	id, err := s.enq.PostRoutineNotice(ctx, r.BotID, text, d)
 	if err != nil || id == "" {
 		s.log.Warn("routines: post notice", "routine", r.ID, "err", err)
 		return nil
@@ -184,138 +186,121 @@ func missedBefore(r domain.Routine, run domain.RoutineRun) *domain.MissedRuns {
 	return nil
 }
 
+// missed is what the schedules of a routine did not run while the server was off.
+type missed struct {
+	count       int
+	first, last time.Time
+	// late are the schedules with missed runs, already at their next time.
+	late []domain.Trigger
+	// newest is the one whose last missed run is the latest of all.
+	newest domain.Trigger
+}
+
+// findMissed looks for runs that were due up to until.
+func findMissed(ts []domain.Trigger, now, until time.Time) (m missed) {
+	for _, t := range ts {
+		due := t.State.NextRunAt
+		if t.Schedule == nil || t.Paused || due == nil || now.Sub(*due) < MissedGrace || due.After(until) {
+			continue
+		}
+		n, last := missedRuns(*t.Schedule, *due, until)
+		m.count += n
+		if m.first.IsZero() || due.Before(m.first) {
+			m.first = *due
+		}
+		if last.After(m.last) {
+			m.last, m.newest = last, t
+		}
+		passOver(&t, now)
+		m.late = append(m.late, t)
+	}
+	return m
+}
+
 // catchUp deals with what was due while the server was off, by the
 // routine's choice (run once, skip, tell), and with an end date that has
 // passed. It returns true when the stored routine changed. Callers hold trigMu.
-func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) bool {
+func (s *Service) catchUp(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (bool, error) {
 	ended := r.EndsAt != nil && !r.EndsAt.After(now)
 	until := now
 	if ended {
 		until = *r.EndsAt
 	}
-	var late []domain.Trigger
-	var newest *domain.Trigger
-	total := 0
-	var first, last time.Time
-	for _, t := range ts {
-		if t.Type != domain.TriggerSchedule || t.Paused || t.Schedule == nil || t.State.NextRunAt == nil {
-			continue
-		}
-		due := *t.State.NextRunAt
-		if now.Sub(due) < MissedGrace || due.After(until) {
-			continue
-		}
-		n, end := missedRuns(*t.Schedule, due, until)
-		total += n
-		late = append(late, t)
-		if first.IsZero() || due.Before(first) {
-			first = due
-		}
-		if end.After(last) {
-			last = end
-			newest = &late[len(late)-1]
-		}
+	m := findMissed(ts, now, until)
+	if m.count == 0 && !ended {
+		return false, nil
 	}
-	if len(late) == 0 && !ended {
-		return false
-	}
-	var run domain.RoutineRun
-	var by domain.Trigger
-	if len(late) > 0 {
-		by = *newest
-		run = domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: last}
+	var err error
+	if m.count > 0 {
 		if !ended && (r.Missed == "" || r.Missed == domain.MissedRunOnce) && !s.waitingRun(ctx, r.ID) {
-			for _, t := range late {
-				if t.ID != by.ID {
-					s.moveOn(ctx, t, now)
-				}
-			}
-			run.Missed = total - 1
-			detail := "Ran late, because the server was off."
-			if run.Missed > 0 {
-				detail = fmt.Sprintf("Ran late, because the server was off. It stands for %s missed runs.", grouped(total))
-				r.MissedRuns = &domain.MissedRuns{Count: run.Missed, First: first, Last: last}
-			}
-			run.Detail = &detail
-			if _, err := s.fire(ctx, r, &by, run); err != nil {
-				s.log.Error("routines: late run", "routine", r.ID, "err", err)
-			}
-			return true
+			return true, s.runLate(ctx, r, m)
 		}
-		for _, t := range late {
-			s.moveOn(ctx, t, now)
-		}
-		run.Missed = total
-		s.skip(ctx, r, &by, run, missedReason(total))
-		if m := r.MissedRuns; m != nil {
-			total += m.Count
-			if m.First.Before(first) {
-				first = m.First
-			}
-		}
-		missed := &domain.MissedRuns{Count: total, First: first, Last: last}
-		if r.MissedRuns != nil {
-			missed.ItemID = r.MissedRuns.ItemID
-		}
-		r.MissedRuns = missed
-	}
-	if list, err := s.store.RoutineTriggers(ctx, r.ID); err == nil {
-		r.NextRunAt = nextOf(r, list)
-		if len(late) > 0 && r.NextRunAt == nil && onlyOnce(list) {
-			r.Enabled = false // a one-time run that will not come again
+		if r, err = s.skipMissed(ctx, r, m, now); err != nil {
+			return true, err
 		}
 	}
 	if ended {
-		r.Enabled, r.NextRunAt, r.EndedAt, r.EndedReason = false, nil, &now, domain.EndedDate
+		err = s.endByDate(ctx, r, now)
 	}
-	r.UpdatedAt = now
-	if err := s.store.UpdateRoutine(ctx, r); err != nil {
-		s.log.Error("routines: missed runs", "routine", r.ID, "err", err)
-		return true
+	return true, err
+}
+
+// runLate starts one run that stands for all the missed ones.
+func (s *Service) runLate(ctx context.Context, r domain.Routine, m missed) error {
+	detail := "Ran late, because the server was off."
+	if m.count > 1 {
+		detail = fmt.Sprintf("Ran late, because the server was off. It stands for %s missed runs.", grouped(m.count))
+		r.MissedRuns = &domain.MissedRuns{Count: m.count - 1, First: m.first, Last: m.last}
 	}
-	if len(late) > 0 && r.Missed == domain.MissedTell {
-		text := fmt.Sprintf("%s did not run on %s, because the server was off.", r.Name, s.clock(ctx, last))
-		if run.Missed > 1 {
-			text = fmt.Sprintf("%s missed %s runs, the last one on %s, because the server was off.", r.Name, grouped(run.Missed), s.clock(ctx, last))
+	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: m.last, Missed: m.count - 1, Detail: &detail}
+	_, err := s.fire(ctx, r, run, &m.newest, effects{passed: m.late})
+	return err
+}
+
+// skipMissed writes the missed runs down without a run, and tells the user when
+// the routine wants that.
+func (s *Service) skipMissed(ctx context.Context, r domain.Routine, m missed, now time.Time) (domain.Routine, error) {
+	reason := "Missed: the server was off."
+	if m.count > 1 {
+		reason = fmt.Sprintf("Missed %d runs: the server was off.", m.count)
+	}
+	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: m.last, Missed: m.count}
+	sum := domain.MissedRuns{Count: m.count, First: m.first, Last: m.last}
+	if before := r.MissedRuns; before != nil {
+		sum.Count += before.Count
+		sum.ItemID = before.ItemID
+		if before.First.Before(sum.First) {
+			sum.First = before.First
 		}
-		item := s.postNotice(ctx, r, text, domain.RoutineNoticeData{Event: domain.NoticeMissed, Count: run.Missed})
-		if item != nil && r.MissedRuns != nil {
-			r.MissedRuns.ItemID = item
-			if err := s.store.UpdateRoutine(ctx, r); err != nil {
-				s.log.Warn("routines: missed card", "routine", r.ID, "err", err)
-			}
-		}
-		if s.notify != nil {
-			_, _ = s.notify.Notify(ctx, r.BotID, r.Name+" was missed", text+" You can run it now.", item)
-		}
 	}
-	if ended {
-		s.postEnd(ctx, r)
+	r.MissedRuns = &sum
+	r, err := s.skip(ctx, r, skipped(r, run, m.newest.ID, reason, now), m.late)
+	if err != nil || r.Missed != domain.MissedTell {
+		return r, err
 	}
+	text := fmt.Sprintf("%s did not run on %s, because the server was off.", r.Name, s.clock(ctx, m.last))
+	if m.count > 1 {
+		text = fmt.Sprintf("%s missed %s runs, the last one on %s, because the server was off.", r.Name, grouped(m.count), s.clock(ctx, m.last))
+	}
+	item := s.postNotice(ctx, r, text, domain.RoutineNoticeData{Event: domain.NoticeMissed, Count: m.count})
+	if item != nil {
+		sum.ItemID = item
+		_ = s.saveRoutine(ctx, r)
+		s.publish(ctx, r.ID)
+	}
+	s.tell(ctx, r, r.Name+" was missed", text+" You can run it now.", item)
+	return r, nil
+}
+
+// endByDate switches a routine off whose end date has passed.
+func (s *Service) endByDate(ctx context.Context, r domain.Routine, now time.Time) error {
+	r.Enabled, r.NextRunAt, r.EndedAt, r.EndedReason = false, nil, &now, domain.EndedDate
+	if err := s.saveRoutine(ctx, r); err != nil {
+		return err
+	}
+	s.postEnd(ctx, r)
 	s.publish(ctx, r.ID)
-	return true
-}
-
-func missedReason(n int) string {
-	if n > 1 {
-		return fmt.Sprintf("Missed %d runs: the server was off.", n)
-	}
-	return "Missed: the server was off."
-}
-
-func onlyOnce(ts []domain.Trigger) bool {
-	for _, t := range ts {
-		if t.Schedule == nil || t.Schedule.Type != domain.ScheduleOnce {
-			return false
-		}
-	}
-	return len(ts) > 0
-}
-
-// moveOn sets a schedule to its next time without a run.
-func (s *Service) moveOn(ctx context.Context, t domain.Trigger, now time.Time) {
-	t.State.NextRunAt = Next(*t.Schedule, now, &now)
-	_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
+	return nil
 }
 
 // clock writes a time the way the user reads it ("Mon 2 Jan at 15:04").
@@ -327,7 +312,7 @@ func (s *Service) clock(ctx context.Context, t time.Time) string {
 
 // countFailure counts failed runs of a schedule in a row and pauses the
 // schedule after MaxRunFailures. It returns true when it paused it now.
-func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domain.RoutineRun, ok, cancelled bool, now time.Time) bool {
+func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domain.RoutineRun, ok, cancelled bool) bool {
 	if cancelled {
 		return false
 	}
@@ -338,14 +323,14 @@ func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domai
 	paused := false
 	for i := range ts {
 		t := &ts[i]
-		if t.Type != domain.TriggerSchedule {
+		if t.Schedule == nil {
 			continue
 		}
 		if ok {
 			// It works again, also when it was run by hand.
 			if t.State.Failures > 0 && !t.Paused {
 				t.State.Failures, t.State.LastError = 0, nil
-				_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
+				_ = s.saveState(ctx, *t)
 			}
 			continue
 		}
@@ -363,11 +348,9 @@ func (s *Service) countFailure(ctx context.Context, r *domain.Routine, run domai
 			item := s.postNotice(ctx, *r, text, domain.RoutineNoticeData{Event: domain.NoticePaused, TriggerID: &t.ID,
 				Count: t.State.Failures, Reason: &msg})
 			t.State.PausedItemID = item
-			if s.notify != nil {
-				_, _ = s.notify.Notify(ctx, r.BotID, r.Name+" is paused", reason, item)
-			}
+			s.tell(ctx, *r, r.Name+" is paused", reason, item)
 		}
-		_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
+		_ = s.saveState(ctx, *t)
 	}
 	r.NextRunAt = nextOf(*r, ts)
 	return paused
@@ -427,51 +410,47 @@ func (s *Service) stopRuns(ctx context.Context, id string) {
 	if err != nil {
 		return
 	}
-	enq := s.enqueuer()
 	for _, run := range runs {
-		if run.Status == domain.RunRunning && enq != nil {
-			enq.StopRoutineRun(ctx, r.BotID, run.ID)
+		if run.Status == domain.RunRunning {
+			s.enq.StopRoutineRun(ctx, r.BotID, run.ID)
 		}
 	}
 }
 
-// endLostRuns ends the runs a restart of the server cut off. A run beside
-// the chat has no session to go on with, and nothing in the chat would show
-// that it stopped, so the thread and a notification say it.
-func (s *Service) endLostRuns(ctx context.Context) {
+// endLostRuns ends the runs a restart of the server cut off: those that began
+// before started. The channels follow the bus by then, so the notification
+// reaches them too. A run beside the chat has no session to go on with, and
+// nothing in the chat would show that it stopped, so the thread and a
+// notification say it.
+func (s *Service) endLostRuns(ctx context.Context, started time.Time) {
 	const reason = "The server stopped before the run ended."
-	at := s.now()
 	lost, err := s.store.RunningRoutineRuns(ctx)
 	if err != nil {
 		s.log.Warn("routines: lost runs", "err", err)
 	}
-	enq := s.enqueuer()
 	var waits []string
-	if enq != nil {
-		lost = slices.DeleteFunc(lost, func(run domain.RoutineRun) bool {
-			ok := enq.RunRestored(run.ID)
-			if ok {
-				waits = append(waits, run.ID)
-			}
-			return ok
-		})
+	lost = slices.DeleteFunc(lost, func(run domain.RoutineRun) bool {
+		ok := s.enq.RunRestored(run.ID)
+		if ok {
+			waits = append(waits, run.ID)
+		}
+		return ok
+	})
+	if err := s.store.FailRunningRoutineRuns(ctx, started, reason, waits); err != nil {
+		s.log.Error("routines: end lost runs", "err", err)
+		return
 	}
-	_ = s.store.FailRunningRoutineRuns(ctx, at, reason, waits)
 	for _, run := range lost {
 		r, err := s.store.Routine(ctx, run.RoutineID)
-		if err != nil || run.StartedAt.After(at) || !s.ranBeside(ctx, r, run) {
+		if err != nil || run.StartedAt.After(started) || !s.ranBeside(ctx, r, run) {
 			continue
 		}
 		status := domain.RunError
-		r.LastStatus, r.UpdatedAt = &status, s.now()
-		_ = s.store.UpdateRoutine(ctx, r)
+		r.LastStatus = &status
+		_ = s.saveRoutine(ctx, r)
 		text := fmt.Sprintf("%s did not finish, because the server stopped. Run it again if you need the result.", r.Name)
-		if enq != nil {
-			_ = enq.PostRoutineNote(ctx, r.BotID, "routine_lost", text)
-		}
-		if s.notify != nil {
-			_, _ = s.notify.Notify(ctx, r.BotID, r.Name+" failed", text, run.ItemID)
-		}
+		_ = s.enq.RunLost(ctx, r.BotID, run.ID, text)
+		s.tell(ctx, r, r.Name+" failed", text, run.ItemID)
 		s.publish(ctx, r.ID)
 	}
 }

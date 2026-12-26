@@ -3,12 +3,18 @@ import SwiftUI
 /// Settings › Approvals: the safety check, what was decided
 /// without the user, the rules, and how long a card waits.
 struct ApprovalSettingsView: View {
+    @Environment(AcornStore.self) private var store
+
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SafetySettingsGroup()
-            DecisionsRow(botId: nil)
-            RulesEditor(botId: nil)
-            ApprovalWaitSetting()
+            if store.maySetUp {
+                SafetySettingsGroup()
+                DecisionsRow(botId: nil)
+                RuleSuggestionsGroup()
+                RulesEditor(botId: nil)
+                ApprovalWaitSetting()
+            }
+            RiskyApprovalSetting()
         }
     }
 }
@@ -17,34 +23,29 @@ struct ApprovalWaitSetting: View {
     @Environment(AcornStore.self) private var store
     @State private var seconds: Int?
     @State private var error: AcornError?
-    /// A server from before this setting.
-    @State private var missing = false
 
     var body: some View {
-        if !missing {
-            SettingsGroup("Waiting", footer: "When the time is up, the bot goes on without the action. On the ended card, “Ask Again” gives it back to the bot. Cards that are open now keep their time.") {
-                SettingsRow(icon: "clock", iconTint: AcornColor.amber, title: "A card waits", subtitle: "Then it ends without an answer.") {
-                    if let seconds {
-                        PopUpPicker("A card waits", selection: Binding(get: { seconds }, set: { save($0) })) {
-                            ForEach(ApprovalSettings.choices, id: \.self) { Text(ApprovalSettings.title($0)).tag($0) }
-                        }
-                        .labelsHidden().fixedSize()
-                        .accessibilityLabel("How long a card waits")
-                    } else if error == nil {
-                        ProgressView().controlSize(.small)
+        SettingsGroup(String(localized: "Waiting"), footer: String(localized: "When the time is up, the bot goes on without the action. On the ended card, “Ask Again” gives it back to the bot. Cards that are open now keep their time.")) {
+            SettingsRow(icon: "clock", iconTint: AcornColor.amber, title: String(localized: "A card waits"), subtitle: String(localized: "Then it ends without an answer.")) {
+                if let seconds {
+                    PopUpPicker(String(localized: "A card waits"), selection: Binding(get: { seconds }, set: { save($0) })) {
+                        ForEach(ApprovalSettings.choices, id: \.self) { Text(ApprovalSettings.title($0)).tag($0) }
                     }
+                    .labelsHidden().fixedSize()
+                    .accessibilityLabel("How long a card waits")
+                } else if error == nil {
+                    ProgressView().controlSize(.small)
                 }
-                if let error { ErrorMessageView(error) { Task { await load() } }.padding(12) }
             }
-            .task { await load() }
+            if let error { ErrorMessageView(error) { Task { await load() } }.groupRow(vertical: 12) }
         }
+        .task { await load() }
     }
 
     private func load() async {
         error = nil
         do { seconds = try await store.api.approvalSettings().waitSeconds } catch {
-            let e = AcornError.from(error)
-            if e.code == "not_found" { missing = true } else { self.error = e }
+            self.error = AcornError.from(error)
         }
     }
 

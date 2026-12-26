@@ -10,6 +10,7 @@ import (
 
 // A bot must not read about a tool it does not have.
 func TestGuidesWithoutTurnedOffFeatures(t *testing.T) {
+	t.Parallel()
 	text := func(off ...string) string { return workGuide("/bin", off) + toolGuide(domain.BotPermissions{}, off) }
 	for f, words := range map[string][]string{
 		features.Routines: {"routine_", "event_sources", "a routine can"},

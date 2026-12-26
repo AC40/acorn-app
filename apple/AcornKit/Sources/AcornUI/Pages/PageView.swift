@@ -20,7 +20,6 @@ public struct PageView: View {
     @State private var showsHistory = false
     @State private var confirmDelete = false
     @State private var prompt: LinkPrompt?
-    @State private var sentNote: String?
     @State private var handle = PageWebHandle()
     @State private var data: PageDataContext?
 
@@ -38,8 +37,12 @@ public struct PageView: View {
             header
             RowDivider(inset: 0)
             #endif
+            if !gone, let problem = data?.data.problem {
+                DataNote(symbol: "exclamationmark.triangle", text: problem).padding(.horizontal, 16).padding(.vertical, 10)
+            }
             content
-                .modifier(PageDataHost(context: data, pageTitle: page?.title ?? "Page"))
+                .safeAreaInset(edge: .top, spacing: 0) { staleNote }
+                .modifier(PageDataHost(context: data, pageTitle: page?.title ?? String(localized: "Page")))
         }
         .background(AcornColor.canvas)
         .task(id: data?.data.pageId) { await data?.data.start() }
@@ -47,13 +50,8 @@ public struct PageView: View {
         .task(id: live?.version ?? -1) { await load() }
         .onChange(of: store.deletedPages.contains(pageId)) { _, now in if now { gone = true } }
         .sheet(isPresented: $showsHistory) {
-            PageHistorySheet(pageId: pageId, current: page?.version ?? 0, botName: bot?.name ?? "the bot")
+            PageHistorySheet(pageId: pageId, current: page?.version ?? 0, botName: bot?.name ?? String(localized: "the bot"))
                 .environment(store)
-        }
-        .confirmationDialog("Delete this page?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Page", role: .destructive) { delete() }
-        } message: {
-            Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
         }
         .alert(prompt?.title ?? "", isPresented: Binding(get: { prompt != nil }, set: { if !$0 { prompt = nil } }), presenting: prompt) { p in
             Button(p.confirm) { run(p) }
@@ -61,17 +59,7 @@ public struct PageView: View {
         } message: { p in
             Text(p.message)
         }
-        .overlay(alignment: .bottom) {
-            if let sentNote {
-                Label(sentNote, systemImage: "checkmark.circle.fill")
-                    .font(.acornCallout.weight(.medium))
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .acornFloating(in: Capsule())
-                    .padding(.bottom, 18)
-                    .transition(.opacity)
-            }
-        }
-        .navigationTitle(page?.title ?? live?.title ?? "Page")
+        .navigationTitle(page?.title ?? live?.title ?? String(localized: "Page"))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -102,7 +90,7 @@ public struct PageView: View {
                 BlobView(avatar: bot.avatar, mood: .idle, animated: false).frame(width: 22, height: 22)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(page?.title ?? live?.title ?? "Page").font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                Text(page?.title ?? live?.title ?? String(localized: "Page")).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
                 Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -117,14 +105,14 @@ public struct PageView: View {
 
     private var backLabel: String {
         switch app.pageReturn {
-        case .bot(let id)?: return "Back to \(store.bot(id)?.name ?? "the bot")"
-        case .pages?: return "Back to Pages"
-        default: return "Back"
+        case .bot(let id)?: return String(localized: "Back to \(store.bot(id)?.name ?? String(localized: "the bot"))")
+        case .library(.pages)?: return String(localized: "Back to Pages")
+        default: return String(localized: "Back")
         }
     }
 
     private func goBack() {
-        let target = app.pageReturn ?? .pages
+        let target = app.pageReturn ?? .library(.pages)
         app.pageReturn = nil
         app.selection = target
     }
@@ -135,11 +123,11 @@ public struct PageView: View {
         var parts: [String] = []
         if let bot { parts.append(bot.name.isolated) }
         if let at = data?.data.changedAt, at > p.updatedAt {
-            parts.append("Updated " + PageTime.short(at))
+            parts.append(String(localized: "Updated \(PageTime.short(at))"))
         } else {
-            parts.append((p.updatedBy == "user" ? "Restored " : "Updated ") + PageTime.short(p.updatedAt))
+            parts.append(p.updatedBy == "user" ? String(localized: "Restored \(PageTime.short(p.updatedAt))") : String(localized: "Updated \(PageTime.short(p.updatedAt))"))
         }
-        parts.append("version \(p.version)")
+        parts.append(String(localized: "version \(p.version)"))
         return parts.joined(separator: " · ")
     }
 
@@ -160,8 +148,10 @@ public struct PageView: View {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") { openWindow(id: PageWindow.id, value: pageId) }
             }
             #endif
-            Divider()
-            Button("Delete Page…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            if store.maySetUp {
+                Divider()
+                Button("Delete Page…", systemImage: "trash", role: .destructive) { confirmDelete = true }
+            }
         } label: {
             #if os(macOS)
             Image(systemName: "ellipsis").font(.system(size: 14))
@@ -174,13 +164,18 @@ public struct PageView: View {
         .disabled(page == nil)
         .accessibilityLabel("Page actions")
         .help("Export, delete")
+        .confirmationDialog("Delete this page?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Page", role: .destructive) { delete() }
+        } message: {
+            Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
+        }
     }
 
     private var exportTitle: String {
         #if os(macOS)
-        "Save As"
+        String(localized: "Save As")
         #else
-        "Share As"
+        String(localized: "Share As")
         #endif
     }
 
@@ -188,7 +183,7 @@ public struct PageView: View {
 
     @ViewBuilder private var content: some View {
         if gone {
-            EmptyStateView(symbol: "doc.badge.ellipsis", title: "This page was deleted", message: "Its bot or you deleted it. The bot can make it again.")
+            EmptyStateView(symbol: "doc.badge.ellipsis", title: String(localized: "This page was deleted"), message: String(localized: "Its bot or you deleted it. The bot can make it again."))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let page, let text = page.content {
             switch page.format {
@@ -224,6 +219,17 @@ public struct PageView: View {
         }
     }
 
+    /// Over the version from before, when the newest one did not come. It has a
+    /// place of its own: a notice there may hold a change that was not saved.
+    @ViewBuilder private var staleNote: some View {
+        if let error, page?.content != nil, !gone {
+            ErrorMessageView(AcornError(code: error.code, message: String(localized: "The newest version of this page could not be loaded."), hint: error.message),
+                             retry: { Task { await load() } })
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .background(AcornColor.canvas)
+        }
+    }
+
     // MARK: Actions
 
     private func load() async {
@@ -235,7 +241,9 @@ public struct PageView: View {
         } catch let e as AcornError where e.status == 404 {
             gone = true
         } catch {
-            self.error = AcornError.from(error)
+            let e = AcornError.from(error)
+            // The list says a newer version came, and this is read again.
+            if e.code != "cancelled" { self.error = e }
         }
     }
 
@@ -250,9 +258,9 @@ public struct PageView: View {
     private func ask(_ decision: PageSandbox.Decision) {
         switch decision {
         case .openOutside(let url):
-            prompt = LinkPrompt(decision: decision, title: "Open this link in your browser?", message: url.absoluteString, confirm: "Open")
+            prompt = LinkPrompt(decision: decision, title: String(localized: "Open this link in your browser?"), message: url.absoluteString, confirm: String(localized: "Open"))
         case .send(let text):
-            prompt = LinkPrompt(decision: decision, title: "Send this to \(bot?.name ?? "the bot")?", message: text, confirm: "Send")
+            prompt = LinkPrompt(decision: decision, title: String(localized: "Send this to \(bot?.name ?? String(localized: "the bot"))?"), message: text, confirm: String(localized: "Send"))
         case .allow, .block:
             break
         }
@@ -265,13 +273,9 @@ public struct PageView: View {
         case .send(let text):
             guard let bot else { return }
             // Through the outbox, so that a lost connection loses nothing.
-            store.thread(for: bot).post(MessageDraft(text: text))
+            do { try store.thread(for: bot).post(MessageDraft(text: text)) } catch { return store.report(error) }
             Haptics.tap()
-            withAnimation(Motion.quick) { sentNote = "On its way to \(bot.name)" }
-            Task {
-                try? await Task.sleep(for: .seconds(2))
-                withAnimation(Motion.quick) { sentNote = nil }
-            }
+            data?.data.notice = PageDataNotice(.info, String(localized: "On its way to \(bot.name)"))
         default:
             break
         }
@@ -295,7 +299,7 @@ public struct PageView: View {
                     let data = page.format == .html ? try await handle.pdf() : try PagePDF.markdown(text, data: data)
                     url = try FileExport.temporaryFile(data, name: base + ".pdf")
                 }
-                FileExport.saveOrShare(url)
+                try await FileExport.saveOrShare(url)
             } catch { store.report(error) }
         }
     }
@@ -320,8 +324,8 @@ enum PagePDF {
     static func markdown(_ text: String, data: PageDataContext? = nil) throws -> Data {
         let view = MarkdownView(text)
             .environment(\.markdownDocument, true)
-            .environment(\.pageData, data)
-            .environment(\.pageDataPrint, true)
+            .environment(data)
+            .environment(\.onPaper, true)
             .padding(36)
             .frame(width: 612, alignment: .leading)
             .background(Color.white)
@@ -340,7 +344,7 @@ enum PagePDF {
             ctx.endPDFPage()
             ctx.closePDF()
         }
-        if failed || out.length == 0 { throw AcornError(code: "pdf_failed", message: "The PDF could not be made.") }
+        if failed || out.length == 0 { throw AcornError(code: "pdf_failed", message: String(localized: "The PDF could not be made.")) }
         return out as Data
     }
 }
@@ -358,7 +362,7 @@ struct PageHistorySheet: View {
     @State private var restoring: Int?
 
     var body: some View {
-        SheetScaffold("History", size: CGSize(width: 520, height: 560), cancelTitle: "Done") {
+        SheetScaffold(String(localized: "History"), size: CGSize(width: 520, height: 560), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("The last 20 versions are kept. Restoring one makes it the newest version; \(botName) sees the page as restored. The data in its tables stays as it is now.")
@@ -390,12 +394,12 @@ struct PageHistorySheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("Version \(v.version)").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
-                    if v.version == current { Chip("Current") }
+                    if v.version == current { Chip(String(localized: "Current")) }
                 }
                 Text(detail(v)).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
             }
             Spacer(minLength: 6)
-            Button("View") { preview = v }.buttonStyle(.acornSecondary(small: true))
+            Button(String(localized: "View (look at)", defaultValue: "View")) { preview = v }.buttonStyle(.acornSecondary(small: true))
             if v.version != current {
                 Button {
                     restore(v)
@@ -406,12 +410,12 @@ struct PageHistorySheet: View {
                 .disabled(restoring != nil)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .groupRow(vertical: 9)
     }
 
     private func detail(_ v: PageVersion) -> String {
         var parts = [PageTime.short(v.createdAt)]
-        if let from = v.restoredFrom { parts.append("restored from version \(from)") } else if v.source == "update" { parts.append("changed in part") }
+        if let from = v.restoredFrom { parts.append(String(localized: "restored from version \(from)")) } else if v.source == "update" { parts.append(String(localized: "changed in part")) }
         parts.append(ByteCountFormatter.string(fromByteCount: Int64(v.size), countStyle: .file))
         return parts.joined(separator: " · ")
     }
@@ -438,11 +442,12 @@ struct PageVersionPreview: View {
     var version: PageVersion
     @Environment(AcornStore.self) private var store
     @State private var full: PageVersion?
+    @State private var error: AcornError?
     @State private var handle = PageWebHandle()
     @State private var data: PageDataContext?
 
     var body: some View {
-        SheetScaffold("Version \(version.version)", size: CGSize(width: 720, height: 640), cancelTitle: "Done") {
+        SheetScaffold(String(localized: "Version \(version.version)"), size: CGSize(width: 720, height: 640), cancelTitle: String(localized: "Done")) {
             Group {
                 if let full, let text = full.content {
                     if full.format == .html {
@@ -453,21 +458,28 @@ struct PageVersionPreview: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                } else if let error {
+                    ErrorMessageView(error, retry: { Task { await load() } }).padding(20)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
-        .environment(\.pageData, data)
-        .task {
-            // The tables show what is in them now; nothing can be changed here.
-            let d = PageDataContext(pageId: pageId, store: store, readOnly: true)
-            await d.data.start()
-            if version.format == .html { await d.loadAll() }
-            data = d
-            full = try? await store.api.pageVersion(pageId, version: version.version)
-        }
+        .environment(data)
+        .task { await load() }
         .onDisappear { data?.data.stop() }
+    }
+
+    private func load() async {
+        error = nil
+        // The tables show what is in them now; nothing can be changed here.
+        // Kept before it starts, so that a sheet closed early stops it too.
+        let context = data ?? PageDataContext(pageId: pageId, store: store, readOnly: true)
+        data = context
+        await context.data.start()
+        if version.format == .html { await context.loadAll() }
+        do { full = try await store.api.pageVersion(pageId, version: version.version) } catch { self.error = AcornError.from(error) }
     }
 
     private func preview(_ html: String) -> String {

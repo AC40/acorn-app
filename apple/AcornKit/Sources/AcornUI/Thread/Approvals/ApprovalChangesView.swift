@@ -51,7 +51,7 @@ struct ApprovalChangesView: View {
         }
         .font(.acornCallout)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(c.before.isEmpty ? "\(c.label): \(c.after)" : "\(c.label): was \(c.before), becomes \(c.after.isEmpty ? "empty" : c.after)")
+        .accessibilityLabel(c.before.isEmpty ? "\(c.label): \(c.after)" : "\(c.label): was \(c.before), becomes \(c.after.isEmpty ? String(localized: "empty") : c.after)")
     }
 
     @ViewBuilder private func diff(_ lines: [TextDiff.Line], isNew: Bool) -> some View {
@@ -69,9 +69,9 @@ struct ApprovalChangesView: View {
     @ViewBuilder private func row(_ l: TextDiff.Line, isNew: Bool) -> some View {
         switch l {
         case .same(let s): line(" ", s, AcornColor.inkSecondary, nil, "")
-        case .removed(let s): line("−", s, AcornColor.ink, AcornColor.rust, "Removed: ")
+        case .removed(let s): line("−", s, AcornColor.ink, AcornColor.rust, String(localized: "Removed:") + " ")
         // A new text is all "added": the colour would say nothing.
-        case .added(let s): line(isNew ? " " : "+", s, AcornColor.ink, isNew ? nil : AcornColor.moss, isNew ? "" : "Added: ")
+        case .added(let s): line(isNew ? " " : "+", s, AcornColor.ink, isNew ? nil : AcornColor.moss, isNew ? "" : String(localized: "Added:") + " ")
         case .gap(let n):
             Text(n == 1 ? "1 line without changes" : "\(n) lines without changes").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).padding(.vertical, 3).padding(.leading, 16)
         }

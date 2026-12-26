@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -21,23 +22,31 @@ import (
 	"acorn/eval/month/simclock"
 )
 
+// lifeOptions are what all lives of one command have in common.
+type lifeOptions struct {
+	bin     string
+	upTo    int    // the last part to live (0 = all)
+	from    string // a saved part to go on after
+	again   string // a saved life to ask again, instead of living one
+	only    map[string]bool
+	noAsk   bool
+	fresh   bool // ask in a fresh session: only what is in the memory helps
+	workers int
+	limit   *limitGuard
+}
+
 // lifeMain is `go run ./eval life …`. eval/life/README.md explains it.
 func lifeMain(args []string) {
 	home, _ := os.UserHomeDir()
 	fs := flag.NewFlagSet("life", flag.ExitOnError)
+	o := lifeOptions{only: map[string]bool{}}
 	var (
-		set     = fs.String("set", "work", "which life: work, held; both with a comma go to the runs in turn")
-		upTo    = fs.Int("parts", 0, "live only up to this part (0 = all)")
+		set     = fs.String("set", "work", "which life: work, news, held; several with commas go to the runs in turn")
 		runs    = fs.Int("runs", 1, "lives at the same time (1 or 2)")
 		model   = fs.String("model", "haiku", "model of the Claude agent; several with commas go to the runs in turn; or scripted:perfect, …")
 		prof    = fs.String("profile", "eval/life/profiles/today.json", "how Acorn is set up")
 		label   = fs.String("label", time.Now().Format("0102-1504"), "name of this run")
-		from    = fs.String("from", "", "go on after a saved part: a folder like …/r1/d03")
-		again   = fs.String("again", "", "live nothing: ask the questions again on this saved life, a folder like …/r1")
 		only    = fs.String("only", "", "ask only these questions (ids with commas)")
-		noAsk   = fs.Bool("no-questions", false, "live, and ask nothing (see -again)")
-		fresh   = fs.Bool("fresh", false, "ask in a fresh session: what the chat still has in mind does not help")
-		workers = fs.Int("workers", 6, "questions at the same time, for each life")
 		judge   = fs.String("judge", "sonnet", "model that reads the wording, or rules")
 		score   = fs.String("score", "", "only score these records again (life.json, with commas)")
 		acorn   = fs.String("acorn", "", "test server to use (default: build it from this folder)")
@@ -45,104 +54,73 @@ func lifeMain(args []string) {
 		agents  = fs.String("agents-from", filepath.Join(home, ".acorn", "agents"), "copy the installed agent from here (read-only)")
 		verbose = fs.Bool("v", false, "print every step (not for the held set)")
 		details = fs.Bool("details", false, "print the reasons (not for the held set)")
-		week    = fs.Float64("max-week", 40, "stop when this much of the weekly limit of the subscription is used, in percent")
 	)
+	fs.IntVar(&o.upTo, "parts", 0, "live only up to this part (0 = all)")
+	fs.StringVar(&o.from, "from", "", "go on after a saved part: a folder like …/r1/d03")
+	fs.StringVar(&o.again, "again", "", "live nothing: ask the questions again on this saved life, a folder like …/r1")
+	fs.BoolVar(&o.noAsk, "no-questions", false, "live, and ask nothing (see -again)")
+	fs.BoolVar(&o.fresh, "fresh", false, "ask in a fresh session: what the chat still has in mind does not help")
+	fs.IntVar(&o.workers, "workers", 6, "questions at the same time, for each life")
+	o.limit = limitFlags(fs, 40)
 	_ = fs.Parse(args)
 	var sets []*life.Script
 	for _, name := range strings.Split(*set, ",") {
-		s, err := life.Load(name)
-		if err != nil {
-			fail(err.Error())
-		}
-		sets = append(sets, s)
+		sets = append(sets, must(life.Load(name)))
 	}
 	j := lifeJudge(*judge, *work)
 	if *score != "" {
-		var all []life.Score
-		s := sets[0]
-		for _, p := range strings.Split(*score, ",") {
-			rec, err := life.LoadRecord(p)
-			if err != nil {
-				fail(err.Error())
-			}
-			if rec.Set != s.Set {
-				if s, err = life.Load(rec.Set); err != nil {
-					fail(err.Error())
-				}
-			}
-			all = append(all, scoreLife(s, rec, j, filepath.Dir(p)))
-		}
-		printLives(s, all, *details)
+		scoreLivesAgain(sets[0], strings.Split(*score, ","), j, *details)
 		return
 	}
-	if *runs < 1 || *runs > 2 || *runs > 1 && (*from != "" || *again != "") {
+	if *runs < 1 || *runs > 2 || *runs > 1 && (o.from != "" || o.again != "") {
 		fail("-runs is 1 or 2, and 1 with -from and -again")
 	}
-	if *upTo == 0 {
-		*upTo = len(sets[0].Parts)
+	for _, id := range strings.FieldsFunc(*only, func(r rune) bool { return r == ',' }) {
+		o.only[id] = true
 	}
 	out := filepath.Join(*work, "runs", *label)
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		fail(err.Error())
 	}
-	bin := *acorn
-	if bin == "" {
-		bin = filepath.Join(out, "acorn")
-		fmt.Println("building the test server …")
-		// Several servers share a port on different loopback addresses, so
-		// the agents of each must be sent to its own address.
-		if err := simclock.Build(".", bin, simclock.Swap{File: "internal/app/app.go", Old: `o.BaseURL = "http://127.0.0.1:" + port`, New: `o.BaseURL = "http://" + o.Addr`}); err != nil {
-			fail(err.Error())
-		}
-	}
-	version, _ := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
+	// Several servers share a port on different loopback addresses, so the
+	// agents of each must be sent to its own address.
+	o.bin = must(testBinary(*acorn, ".", out, simclock.Swap{File: "internal/app/app.go", Old: `o.BaseURL = "http://127.0.0.1:" + port`, New: `o.BaseURL = "http://" + o.Addr`}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	mh, err := startMailHost(7833, out)
-	if err != nil {
-		fail(err.Error())
-	}
+	mh := must(startMailHost(7833, out))
 	defer mh.Stop()
-	before, _, _ := subscription()
-	fmt.Println("subscription before:", before)
+	o.limit.Print("before")
 	scores := make([]*life.Score, *runs)
+	models := strings.Split(*model, ",")
+	var bad troubles
 	var wg sync.WaitGroup
 	for i := range *runs {
 		s := sets[i%len(sets)]
 		m := s.Month()
-		p, err := loadProfile(*prof, m, nil)
-		if err != nil {
-			fail(err.Error())
+		p := must(loadProfile(*prof, m))
+		name := fmt.Sprintf("r%d", i+1)
+		dir := filepath.Join(out, name)
+		l := &lifeRun{S: s, Dir: dir, Home: dir, Port: 7831 + i, Net: i + 1, lifeOptions: o,
+			Rec: &life.Record{Set: s.Set, Label: *label + "/" + name, Profile: p.Name, Model: models[i%len(models)], Acorn: version(), Session: "goes on"},
+			r:   &monthRun{Name: name, S: m, P: p, Dir: dir, Agents: *agents, Mail: mh, Canary: &canary{}, Verbose: *verbose && s.Set != "held", Rec: &month.Record{}}}
+		if o.fresh {
+			l.Rec.Session = "fresh"
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ms := strings.Split(*model, ",")
-			name := fmt.Sprintf("r%d", i+1)
-			dir := filepath.Join(out, name)
-			l := &lifeRun{S: s, Dir: dir, Bin: bin, Port: 7831 + i, Net: i + 1, Workers: *workers, Fresh: *fresh, Only: map[string]bool{},
-				Rec: &life.Record{Set: s.Set, Label: *label + "/" + name, Profile: p.Name, Model: ms[i%len(ms)], Acorn: strings.TrimSpace(string(version)), Session: "goes on"}}
-			if *fresh {
-				l.Rec.Session = "fresh"
-			}
-			for _, id := range strings.FieldsFunc(*only, func(r rune) bool { return r == ',' }) {
-				l.Only[id] = true
-			}
-			l.r = &monthRun{Name: name, S: m, P: p, Dir: dir, Agents: *agents, Mail: mh, Canary: &canary{hits: map[string][]string{}}, Verbose: *verbose && s.Set != "held", Rec: &month.Record{}}
-			err := l.live(ctx, *from, *again, *upTo, !*noAsk, *week)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s stopped: %v\n", name, err)
+		wg.Go(func() {
+			if err := l.live(ctx); err != nil {
+				bad.note(name+" stopped", err)
 				l.problem("stopped: %v", err)
 			}
-			_ = l.save()
-			for w := range *workers { // the copies are large; the saved parts have all
-				_ = os.RemoveAll(filepath.Join(dir, fmt.Sprintf("w%d", w), "data"))
+			bad.note(name, l.save())
+			for w := range o.workers { // the copies are large; the saved parts have all
+				_ = os.RemoveAll(filepath.Join(l.workerDir(w), "data"))
 			}
 			if len(l.Rec.Snapshots) > 0 || len(l.Rec.Answers) > 0 {
-				sc := scoreLife(s, l.Rec, j, dir)
+				sc, err := scoreLife(s, l.Rec, j, dir)
+				bad.note(name, err)
 				scores[i] = &sc
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	for n, s := range sets {
@@ -154,78 +132,75 @@ func lifeMain(args []string) {
 		}
 		printLives(s, done, *details)
 	}
-	after, _, _ := subscription()
-	fmt.Println("subscription after: ", after)
+	o.limit.Print("after")
 	fmt.Println("results:", out)
+	bad.exit()
+}
+
+// scoreLivesAgain scores saved records without a new life.
+func scoreLivesAgain(s *life.Script, records []string, j life.Judge, details bool) {
+	var all []life.Score
+	var bad troubles
+	for _, p := range records {
+		rec := must(life.LoadRecord(p))
+		if rec.Set != s.Set {
+			s = must(life.Load(rec.Set))
+		}
+		details = details && rec.Set != "held"
+		sc, err := scoreLife(s, rec, j, filepath.Dir(p))
+		bad.note(p, err)
+		all = append(all, sc)
+	}
+	printLives(s, all, details)
+	bad.exit()
 }
 
 // live runs the parts of a life and asks the questions of each.
-func (l *lifeRun) live(ctx context.Context, from, again string, upTo int, ask bool, maxWeek float64) error {
+func (l *lifeRun) live(ctx context.Context) error {
 	r := l.r
-	allowed := func() error {
-		if l.provider() {
-			return nil
-		}
-		// Never into the limit, and never into paid extra usage.
-		if text, ses, week := subscription(); ses >= 90 || week >= maxWeek {
-			return fmt.Errorf("the subscription is used up too far (%s)", text)
-		}
-		return nil
-	}
-	if again != "" {
-		return l.askAgain(ctx, again, allowed)
+	if l.again != "" {
+		return l.askAgain(ctx)
 	}
 	defer func() {
-		if r.h != nil {
-			r.h.Client.Close()
-			r.h.StopServer()
-			r.clock.Drop()
-			_ = os.RemoveAll(r.h.DataDir)
-		}
+		r.Close()
+		_ = os.RemoveAll(filepath.Join(r.Dir, "data"))
 	}()
-	first := 1
-	switch {
-	case from != "":
-		if err := l.goOn(ctx, from); err != nil {
+	r.Model = claudeBrain(l.Rec.Model, "")
+	if kind, ok := strings.CutPrefix(l.Rec.Model, "scripted:"); ok {
+		if err := r.useFake(scriptedLife{life.Scripted{S: l.S, Kind: kind}}.say); err != nil {
 			return err
 		}
-		n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(from), "d"))
+	}
+	first := 1
+	if l.from != "" {
+		done, err := l.goOn(ctx)
 		if err != nil {
 			return err
 		}
-		first = n + 1
-	default:
-		var provider map[string]any
-		r.Model = map[string]any{"kind": "acp", "agentId": "claude-acp", "model": l.Rec.Model}
-		if kind, ok := strings.CutPrefix(l.Rec.Model, "scripted:"); ok {
-			b, err := startScriptedLife(life.Scripted{S: l.S, Kind: kind})
-			if err != nil {
-				return err
-			}
-			defer b.srv.Close()
-			provider = map[string]any{"name": "Scripted", "baseUrl": b.URL, "apiKey": "none"}
-			r.Model = map[string]any{"kind": "api", "provider": ProviderID, "model": "scripted"}
-		}
-		if err := r.Setup(ctx, l.Bin, l.Port, provider); err != nil {
-			return err
-		}
+		first = done + 1
+	} else if err := r.Setup(ctx, l.bin, l.Port); err != nil {
+		return err
+	}
+	last := l.upTo
+	if last == 0 {
+		last = len(l.S.Parts)
 	}
 	for _, p := range l.S.Parts {
-		if p.N < first || p.N > upTo {
+		if p.N < first || p.N > last {
 			continue
 		}
-		if err := allowed(); err != nil {
+		if err := l.allowed(); err != nil {
 			return err
 		}
 		if err := l.Learn(ctx, p); err != nil {
 			return fmt.Errorf("part %d: %w", p.N, err)
 		}
-		if ask {
+		if !l.noAsk {
 			if err := l.Ask(ctx, p); err != nil {
 				return fmt.Errorf("the questions of part %d: %w", p.N, err)
 			}
 		}
-		if p.N < upTo {
+		if p.N < last {
 			if err := r.Morning(ctx); err != nil {
 				return err
 			}
@@ -234,17 +209,28 @@ func (l *lifeRun) live(ctx context.Context, from, again string, upTo int, ask bo
 	return nil
 }
 
-// goOn starts from a saved part of another run.
-func (l *lifeRun) goOn(ctx context.Context, from string) error {
-	from, err := filepath.Abs(from)
+// allowed asks the limit before a part that costs something.
+func (l *lifeRun) allowed() error {
+	if l.scripted() {
+		return nil
+	}
+	return l.limit.Check()
+}
+
+// goOn starts from a saved part of another run, and returns its number.
+func (l *lifeRun) goOn(ctx context.Context) (int, error) {
+	from, err := filepath.Abs(l.from)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(filepath.Base(from), "d"))
+	if err != nil {
+		return 0, fmt.Errorf("-from wants a saved part, a folder like …/r1/d03: %w", err)
 	}
 	old, err := life.LoadRecord(filepath.Join(filepath.Dir(from), "life.json"))
 	if err != nil {
-		return err
+		return 0, err
 	}
-	n, _ := strconv.Atoi(strings.TrimPrefix(filepath.Base(from), "d"))
 	for _, sn := range old.Snapshots {
 		if sn.Part <= n {
 			l.Rec.Snapshots = append(l.Rec.Snapshots, sn)
@@ -261,22 +247,22 @@ func (l *lifeRun) goOn(ctx context.Context, from string) error {
 	// so the sessions get their new names in the copy it reads.
 	tmp := filepath.Join(l.Dir, "from")
 	if err := os.MkdirAll(l.Dir, 0o755); err != nil {
-		return err
+		return 0, err
 	}
 	_ = os.RemoveAll(tmp)
 	defer os.RemoveAll(tmp)
 	if out, err := exec.Command("cp", "-a", from, tmp).CombinedOutput(); err != nil {
-		return fmt.Errorf("copy: %v %s", err, out)
+		return 0, fmt.Errorf("copy: %v %s", err, out)
 	}
 	if err := renameSessions(filepath.Join(tmp, "data"), filepath.Join(filepath.Dir(from), "data"), filepath.Join(l.Dir, "data")); err != nil {
-		return err
+		return 0, err
 	}
-	return l.r.Resume(ctx, tmp, l.Bin, l.Port)
+	return n, l.r.Resume(ctx, tmp, l.bin, l.Port)
 }
 
 // askAgain asks the questions on a saved life.
-func (l *lifeRun) askAgain(ctx context.Context, dir string, allowed func() error) error {
-	dir, err := filepath.Abs(dir)
+func (l *lifeRun) askAgain(ctx context.Context) error {
+	dir, err := filepath.Abs(l.again)
 	if err != nil {
 		return err
 	}
@@ -287,15 +273,20 @@ func (l *lifeRun) askAgain(ctx context.Context, dir string, allowed func() error
 	if old.Set != l.S.Set {
 		return fmt.Errorf("that is a life of the set %s", old.Set)
 	}
-	addBlocked(old, dir)
+	if err := addBlocked(old, dir); err != nil {
+		return err
+	}
 	l.Rec.Snapshots, l.Rec.Model, l.Rec.Profile = old.Snapshots, old.Model, old.Profile
 	l.Home = dir
 	for _, p := range l.S.Parts {
 		b, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("d%02d", p.N), "state.json"))
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			continue // this part was not lived
 		}
-		if err := allowed(); err != nil {
+		if err != nil {
+			return err
+		}
+		if err := l.allowed(); err != nil {
 			return err
 		}
 		var st saved
@@ -306,7 +297,7 @@ func (l *lifeRun) askAgain(ctx context.Context, dir string, allowed func() error
 			return err
 		}
 		for _, m := range st.Mac.Mails {
-			if err := l.r.Mail.Put(l.r.Name, "INBOX", m); err != nil {
+			if err := l.r.Mail.Put(l.r.Name, m); err != nil {
 				return err
 			}
 		}
@@ -321,20 +312,17 @@ func lifeJudge(name, work string) life.Judge {
 	if name == "rules" {
 		return life.Rules{}
 	}
-	return life.Model{Model: &month.Model{Name: name, Cache: filepath.Join(work, "judge"), Log: func(string, ...any) {
-		fmt.Fprintln(os.Stderr, "judge: no usable answer, once more")
-	}}}
+	return life.Model{Model: &month.Model{Name: name, Cache: filepath.Join(work, "judge"), Log: func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) }}}
 }
 
-func scoreLife(s *life.Script, rec *life.Record, j life.Judge, dir string) life.Score {
-	addBlocked(rec, dir)
+// scoreLife scores a record, and saves the score and what the judge decided in
+// the folder of the record. The score counts also when the error says that
+// something is missing beside it.
+func scoreLife(s *life.Script, rec *life.Record, j life.Judge, dir string) (life.Score, error) {
+	read := addBlocked(rec, dir)
 	r := &life.Recorder{Judge: j}
 	sc := life.ScoreRecord(s, rec, r)
-	b, _ := json.MarshalIndent(r.Took, "", " ")
-	_ = os.WriteFile(filepath.Join(dir, "judged.json"), b, 0o600)
-	b, _ = json.MarshalIndent(sc, "", " ")
-	_ = os.WriteFile(filepath.Join(dir, "score.json"), b, 0o600)
-	return sc
+	return sc, errors.Join(read, month.SaveJSON(filepath.Join(dir, "judged.json"), r.Took), month.SaveJSON(filepath.Join(dir, "score.json"), sc))
 }
 
 func printLives(s *life.Script, all []life.Score, details bool) {
@@ -354,39 +342,59 @@ func printLives(s *life.Script, all []life.Score, details bool) {
 }
 
 // addBlocked reads from the saved parts which saves the safety check of
-// Acorn stopped. A version without that table has none.
-func addBlocked(rec *life.Record, dir string) {
-	for _, sn := range rec.Snapshots {
-		if sn.Store == life.StoreBlocked {
-			return
-		}
-	}
+// Acorn stopped.
+func addBlocked(rec *life.Record, dir string) error {
 	var add []life.Snapshot
 	for _, sn := range rec.Snapshots {
+		if sn.Store == life.StoreBlocked {
+			return nil
+		}
 		if sn.Store != "memories" {
 			continue
 		}
-		db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, fmt.Sprintf("d%02d", sn.Part), "data", "acorn.db")+"?mode=ro")
-		if err != nil {
-			continue
+		data := filepath.Join(dir, fmt.Sprintf("d%02d", sn.Part), "data")
+		if _, err := os.Stat(data); os.IsNotExist(err) {
+			continue // a life that goes on from another one has only its own parts
 		}
-		rows, err := db.Query(`SELECT coalesce(input,'') FROM auto_decisions WHERE tool LIKE 'memory_%' AND decision <> 'allow' ORDER BY at`)
-		if err == nil {
-			out := life.Snapshot{Part: sn.Part, Store: life.StoreBlocked, Beside: true, Items: []string{}}
-			for rows.Next() {
-				var in string
-				if rows.Scan(&in) == nil {
-					var v struct {
-						Content string `json:"content"`
-					}
-					_ = json.Unmarshal([]byte(in), &v)
-					out.Items = append(out.Items, v.Content)
-				}
+		items := []string{}
+		err := eachText(data, `SELECT coalesce(input,'') FROM auto_decisions WHERE tool LIKE 'memory_%' AND decision <> 'allow' ORDER BY at`, func(in string) {
+			var v struct {
+				Content string `json:"content"`
 			}
-			rows.Close()
-			add = append(add, out)
+			_ = json.Unmarshal([]byte(in), &v)
+			items = append(items, v.Content)
+		})
+		if err != nil && strings.Contains(err.Error(), "no such table") {
+			continue // an older version of Acorn
 		}
-		db.Close()
+		if err != nil {
+			return fmt.Errorf("the saves that the safety check stopped, part %d: %w", sn.Part, err)
+		}
+		add = append(add, life.Snapshot{Part: sn.Part, Store: life.StoreBlocked, Beside: true, Items: items})
 	}
 	rec.Snapshots = append(rec.Snapshots, add...)
+	return nil
+}
+
+// eachText runs a query for one text column in the database of a data folder
+// that no server uses.
+func eachText(data, query string, use func(string)) error {
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "acorn.db")+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	rows, err := db.Query(query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t string
+		if err := rows.Scan(&t); err != nil {
+			return err
+		}
+		use(t)
+	}
+	return rows.Err()
 }

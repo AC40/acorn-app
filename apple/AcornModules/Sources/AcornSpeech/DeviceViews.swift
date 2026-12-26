@@ -14,7 +14,7 @@ public struct AudioDeviceChoices: View {
         self.devices = devices
     }
 
-    public static func title(_ d: AudioDirection) -> String { d == .input ? "Microphone" : "Speaker" }
+    public static func title(_ d: AudioDirection) -> String { d == .input ? String(localized: "Microphone") : String(localized: "Speaker (audio device)", defaultValue: "Speaker") }
 
     public var body: some View {
         let list = devices.devices(direction)
@@ -25,19 +25,19 @@ public struct AudioDeviceChoices: View {
         })) {
             Text(automatic).tag("")
             ForEach(list) { d in Text(d.name).tag(d.id) }
-            if now.isMissing, let choice { Text("\(choice.name) (not connected)").tag(choice.id) }
+            if now == .missing, let choice { Text("\(choice.name) (not connected)").tag(choice.id) }
         }
         .accessibilityIdentifier("audio.\(direction.rawValue)")
     }
 
     private var automatic: String {
-        devices.system(direction).map { "Automatic · \($0.name)" } ?? "Automatic"
+        devices.system(direction).map { String(localized: "Automatic · \($0.name)") } ?? String(localized: "Automatic")
     }
 
     /// What is chosen, in the words of the list.
     public static func chosen(_ d: AudioDirection, _ devices: AudioDevices) -> String {
-        guard let choice = devices.choice(d) else { return "Automatic" }
-        return devices.resolution(d).device?.name ?? "\(choice.name) (not connected)"
+        guard let choice = devices.choice(d) else { return String(localized: "Automatic") }
+        return devices.resolution(d).device?.name ?? String(localized: "\(choice.name) (not connected)")
     }
 }
 
@@ -72,7 +72,7 @@ public struct AudioRoutePicker: UIViewRepresentable {
     public func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.prioritizesVideoDevices = false
-        v.accessibilityLabel = "Other speakers"
+        v.accessibilityLabel = String(localized: "Other speakers")
         return v
     }
     public func updateUIView(_ v: AVRoutePickerView, context: Context) {

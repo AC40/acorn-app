@@ -1,6 +1,6 @@
 // Package chatlist keeps how the user arranged the list of bots and groups
 // (pins, sections, hidden and muted chats), so that every device shows the
-// same list, and ends the snoozes of inbox notes when their time is over.
+// same list.
 package chatlist
 
 import (
@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
@@ -39,21 +38,16 @@ type Service struct {
 	store *store.Store
 	bus   events.Publisher
 	log   *slog.Logger
-	now   func() time.Time
 	mu    sync.Mutex
-	wake  chan struct{}
 }
 
-// New returns a service. Run must be started to end the snoozes of notes.
+// New returns a service.
 func New(s *store.Store, bus events.Publisher, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: s, bus: bus, log: log, now: domain.Now, wake: make(chan struct{}, 1)}
+	return &Service{store: s, bus: bus, log: log}
 }
-
-// SetClock replaces the clock (tests).
-func (s *Service) SetClock(now func() time.Time) { s.now = now }
 
 func (s *Service) load(ctx context.Context) (domain.ChatList, error) {
 	l := domain.ChatList{}
@@ -120,6 +114,15 @@ func (s *Service) Get(ctx context.Context) (domain.ChatList, error) {
 	}
 	live, err := s.live(ctx)
 	return visible(l, live), err
+}
+
+// Muted reports whether the user wants no notifications from a chat.
+func (s *Service) Muted(ctx context.Context, id string) bool {
+	l, err := s.load(ctx)
+	if err != nil {
+		s.log.Error("chatlist: is it muted", "chat", id, "err", err)
+	}
+	return l.Chats[id].Muted
 }
 
 // change applies fn to the saved list, saves and publishes it.
@@ -314,60 +317,4 @@ func (s *Service) Forget(ctx context.Context, id string) {
 	if err != nil {
 		s.log.Error("chatlist: forget", "chat", id, "err", err)
 	}
-}
-
-// SnoozeNotification hides an inbox note until a time, or shows it again.
-func (s *Service) SnoozeNotification(ctx context.Context, id string, until *time.Time) (domain.Notification, error) {
-	if until != nil && !until.After(s.now()) {
-		return domain.Notification{}, invalid("choose a time in the future")
-	}
-	if err := s.store.SnoozeNotification(ctx, id, until); err != nil {
-		return domain.Notification{}, err
-	}
-	s.poke()
-	n, err := s.store.Notification(ctx, id)
-	if err == nil {
-		s.bus.Publish(events.TypeNotificationUpdated, n)
-	}
-	return n, err
-}
-
-func (s *Service) poke() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
-}
-
-// Run ends the snoozes of notes until ctx ends.
-func (s *Service) Run(ctx context.Context) {
-	for {
-		t := time.NewTimer(s.Tick(ctx))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-s.wake:
-			t.Stop()
-		case <-t.C:
-		}
-	}
-}
-
-// Tick ends the snoozes of notes that are over and returns how long to sleep. It
-// looks again at least once a minute: the computer may have slept.
-func (s *Service) Tick(ctx context.Context) time.Duration {
-	sleep := time.Minute
-	now := s.now()
-	back, err := s.store.WakeNotifications(ctx, now)
-	if err != nil {
-		s.log.Error("chatlist: end note snooze", "err", err)
-	}
-	for _, n := range back {
-		s.bus.Publish(events.TypeNotificationUpdated, n)
-	}
-	if at, err := s.store.NextNotificationWake(ctx); err == nil && at != nil {
-		sleep = min(sleep, max(at.Sub(now), 10*time.Millisecond))
-	}
-	return sleep
 }

@@ -3,11 +3,15 @@
 package bots
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/rand/v2"
+	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -27,8 +31,14 @@ type Engine interface {
 	BotRemoved(ctx context.Context, botID string)
 	Decorate(bots ...*domain.Bot)
 	CanRun(b domain.Brain) bool
-	// PutBackInGroups gives a restored bot its places in groups again.
-	PutBackInGroups(ctx context.Context, botID string, places []domain.TrashedMembership)
+}
+
+// Groups is what the service needs from the groups.
+type Groups interface {
+	// BotRemoved takes a deleted bot out of its groups.
+	BotRemoved(ctx context.Context, botID string)
+	// PutBack gives a restored bot its places in groups again.
+	PutBack(ctx context.Context, botID string, places []domain.TrashedMembership)
 }
 
 // Routines is what the service needs from the routines.
@@ -37,22 +47,29 @@ type Routines interface {
 	BotRestored(ctx context.Context, botID string)
 }
 
+// Sites is what the service needs from the websites of the bots.
+type Sites interface {
+	// Recheck ends the connections a bot may no longer have.
+	Recheck(ctx context.Context, botID string)
+}
+
 // Service manages bots.
 type Service struct {
-	createMu sync.Mutex // two new bots must not pick the same handle
-	instrMu  sync.Mutex // a change of instructions and its version stay together
+	// mu is held while a bot is made or changed: a handle and its folder, and
+	// the instructions and their version, belong together.
+	mu       sync.Mutex
 	store    *store.Store
 	bus      events.Publisher
 	files    *files.Manager
 	engine   Engine
-
-	// Routines is set by the app (nil in tests without routines).
-	Routines Routines
+	groups   Groups
+	routines Routines
+	sites    Sites
 }
 
 // New returns a service.
-func New(s *store.Store, bus events.Publisher, f *files.Manager, e Engine) *Service {
-	return &Service{store: s, bus: bus, files: f, engine: e}
+func New(s *store.Store, bus events.Publisher, f *files.Manager, e Engine, g Groups, r Routines, w Sites) *Service {
+	return &Service{store: s, bus: bus, files: f, engine: e, groups: g, routines: r, sites: w}
 }
 
 // ErrInvalid wraps validation errors; the text is for people.
@@ -105,35 +122,51 @@ func HandleFrom(name string) string {
 	return h
 }
 
-func (s *Service) uniqueHandle(ctx context.Context, base string) string {
+// handleTaken is the reason why a new handle cannot be used; nil when it is free.
+// The folder of a handle can outlive its bot, and holds its files and sign-ins.
+func (s *Service) handleTaken(ctx context.Context, h string) (taken, err error) {
+	_, err = s.store.Bot(ctx, h)
+	if err == nil {
+		return invalid("the handle @%s is taken", h), nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	_, err = os.Lstat(s.files.BotDir(h))
+	if err == nil {
+		return invalid("the handle @%s is taken: the files of an earlier bot are still there", h), nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return nil, nil
+}
+
+// freeHandle returns base, or base-2, base-3 … when it is taken.
+func (s *Service) freeHandle(ctx context.Context, base string) (string, error) {
 	h := base
 	for i := 2; ; i++ {
-		if _, err := s.store.Bot(ctx, h); errors.Is(err, store.ErrNotFound) {
-			return h
+		taken, err := s.handleTaken(ctx, h)
+		if err != nil || taken == nil {
+			return h, err
 		}
-		h = fmt.Sprintf("%s-%d", base, i)
+		suffix := fmt.Sprintf("-%d", i)
+		h = strings.TrimRight(base[:min(len(base), 32-len(suffix))], "-_") + suffix
 	}
 }
 
-func validPreset(p string) bool {
-	return p == domain.PresetAutonomous || p == domain.PresetBalanced || p == domain.PresetCareful
-}
-
-// ValidBrain checks the fields of a brain choice.
-func ValidBrain(b domain.Brain) error {
-	switch b.Kind {
-	case "acp":
-		if b.AgentID == "" {
-			return invalid("an ACP brain needs an agentId")
-		}
-	case "api":
-		if b.Provider == "" {
-			return invalid("an API brain needs a provider")
-		}
-	default:
-		return invalid("brain kind must be acp or api")
+// newHandle checks a handle that somebody chose. current is the handle of the
+// bot now ("" for a new one).
+func (s *Service) newHandle(ctx context.Context, chosen, current string) (string, error) {
+	h := strings.ToLower(strings.TrimPrefix(chosen, "@"))
+	if !files.ValidHandle(h) {
+		return "", invalid("a handle uses lowercase letters, digits, - and _ (at most 32)")
 	}
-	return nil
+	if h == current {
+		return h, nil
+	}
+	taken, err := s.handleTaken(ctx, h)
+	return h, cmp.Or(err, taken)
 }
 
 // The most characters of a bot's texts. What was saved before stays as it is
@@ -153,62 +186,88 @@ func tooLong(what, now, old string, most int) error {
 
 // Create makes a bot with its thread and home folder.
 func (s *Service) Create(ctx context.Context, in domain.BotInput) (domain.Bot, error) {
+	return s.CreateWith(ctx, in, func(string) error { return nil })
+}
+
+// CreateWith makes a bot, and fill adds to it before anybody hears of it. When
+// a step fails nothing stays of the bot. fill must not call what makes or
+// changes a bot: it would wait for itself.
+func (s *Service) CreateWith(ctx context.Context, in domain.BotInput, fill func(id string) error) (domain.Bot, error) {
 	name := strings.TrimSpace(domain.Deref(in.Name))
 	if name == "" {
 		return domain.Bot{}, invalid("a bot needs a name")
 	}
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Name: name, ThreadID: domain.NewID(), Permissions: DefaultPermissions(),
+	b := domain.Bot{ID: domain.NewID(), ThreadID: domain.NewID(), Permissions: DefaultPermissions(),
 		ApprovalPreset: domain.PresetBalanced, ConnectionIDs: []string{}, Avatar: RandomAvatar(), CreatedAt: now, UpdatedAt: now}
-	if in.Handle != nil && *in.Handle != "" {
-		h := strings.ToLower(strings.TrimPrefix(*in.Handle, "@"))
-		if !files.ValidHandle(h) {
-			return b, invalid("a handle uses lowercase letters, digits, - and _ (at most 32)")
-		}
-		if _, err := s.store.Bot(ctx, h); err == nil {
-			return b, invalid("the handle @%s is taken", h)
-		}
-		b.Handle = h
-	} else {
-		b.Handle = s.uniqueHandle(ctx, HandleFrom(name))
+	if in.Brain == nil {
+		return b, invalid("choose a brain for the bot")
 	}
-	if err := s.apply(&b, in, true); err != nil {
+	if err := in.Brain.Check(); err != nil {
+		return b, invalid("%v", err)
+	}
+	b.Brain = *in.Brain
+	if err := s.apply(&b, in); err != nil {
 		return b, err
 	}
-	if _, err := s.files.EnsureHome(b.Handle); err != nil {
-		return b, fmt.Errorf("create the bot's home folder: %w", err)
+	var err error
+	if chosen := domain.Deref(in.Handle); chosen != "" {
+		b.Handle, err = s.newHandle(ctx, chosen, "")
+	} else {
+		b.Handle, err = s.freeHandle(ctx, HandleFrom(name))
+	}
+	if err != nil {
+		return b, err
 	}
 	if err := s.store.CreateBot(ctx, b); err != nil {
-		if errors.Is(err, store.ErrConflict) {
-			return b, invalid("the handle @%s is taken", b.Handle)
-		}
 		return b, err
 	}
-	if err := s.store.AddInstructionVersion(ctx, b.ID, b.Instructions, s.author(ctx), nil, now); err != nil {
-		return b, err
+	if _, err = s.files.EnsureHome(b.Handle); err != nil {
+		err = fmt.Errorf("create the bot's home folder: %w", err)
 	}
-	out, err := s.Get(ctx, b.ID)
 	if err == nil {
-		s.bus.Publish(events.TypeBotUpdated, out)
+		err = s.store.AddInstructionVersion(ctx, b.ID, b.Instructions, s.author(ctx), nil, now)
 	}
-	return out, err
+	if err == nil {
+		err = fill(b.ID)
+	}
+	if err != nil {
+		return b, errors.Join(err, s.discard(context.WithoutCancel(ctx), b))
+	}
+	return s.announce(ctx, b.ID)
 }
 
-// apply copies set fields of in onto b (brain only when creating; brain
-// changes on existing bots go through the engine).
-func (s *Service) apply(b *domain.Bot, in domain.BotInput, creating bool) error {
+// discard removes a bot that was not finished.
+func (s *Service) discard(ctx context.Context, b domain.Bot) error {
+	if err := s.store.DeleteBot(ctx, b.ID, domain.Now(), domain.BotTrash{}); err != nil {
+		return err
+	}
+	if err := s.store.PurgeBot(ctx, b.ID); err != nil {
+		return err
+	}
+	return os.RemoveAll(s.files.BotDir(b.Handle))
+}
+
+// announce tells the apps how a bot is now.
+func (s *Service) announce(ctx context.Context, id string) (domain.Bot, error) {
+	b, err := s.Get(ctx, id)
+	if err == nil {
+		s.bus.Publish(events.TypeBotUpdated, b)
+	}
+	return b, err
+}
+
+// apply copies set fields of in onto b, but not the handle, which has a folder,
+// and not the brain, which the engine changes.
+func (s *Service) apply(b *domain.Bot, in domain.BotInput) error {
 	if in.Name != nil {
-		if strings.TrimSpace(*in.Name) == "" {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
 			return invalid("a bot needs a name")
 		}
-		name := strings.TrimSpace(*in.Name)
-		old := b.Name
-		if creating {
-			old = ""
-		}
-		if err := tooLong("name", name, old, maxName); err != nil {
+		if err := tooLong("name", name, b.Name, maxName); err != nil {
 			return err
 		}
 		b.Name = name
@@ -231,10 +290,14 @@ func (s *Service) apply(b *domain.Bot, in domain.BotInput, creating bool) error 
 		b.Instructions = *in.Instructions
 	}
 	if in.Permissions != nil {
-		b.Permissions = *in.Permissions
+		p, err := in.Permissions.Over(b.Permissions)
+		if err != nil {
+			return invalid("%v", err)
+		}
+		b.Permissions = p
 	}
 	if in.ApprovalPreset != nil {
-		if !validPreset(*in.ApprovalPreset) {
+		if !in.ApprovalPreset.Valid() {
 			return invalid("approvalPreset must be autonomous, balanced or careful")
 		}
 		b.ApprovalPreset = *in.ApprovalPreset
@@ -249,6 +312,15 @@ func (s *Service) apply(b *domain.Bot, in domain.BotInput, creating bool) error 
 		}
 		b.Fallback = f
 	}
+	if in.Limits != nil {
+		if p := in.Limits.Problem(); p != "" {
+			return invalid("%s", p)
+		}
+		b.Limits = in.Limits
+		if in.Limits.Empty() {
+			b.Limits = nil
+		}
+	}
 	if in.SecretIDs.Set {
 		if in.SecretIDs.Null {
 			b.SecretIDs = nil
@@ -260,15 +332,6 @@ func (s *Service) apply(b *domain.Bot, in domain.BotInput, creating bool) error 
 		if err := applyVoice(b, in.Voice); err != nil {
 			return err
 		}
-	}
-	if creating {
-		if in.Brain == nil {
-			return invalid("choose a brain for the bot")
-		}
-		if err := ValidBrain(*in.Brain); err != nil {
-			return err
-		}
-		b.Brain = *in.Brain
 	}
 	return nil
 }
@@ -284,8 +347,8 @@ func (s *Service) fallback(f domain.Fallback) (*domain.Fallback, error) {
 		if f.Brain == nil {
 			return nil, invalid("choose a fallback brain")
 		}
-		if err := ValidBrain(*f.Brain); err != nil {
-			return nil, err
+		if err := f.Brain.Check(); err != nil {
+			return nil, invalid("%v", err)
 		}
 		if !s.engine.CanRun(*f.Brain) {
 			return nil, invalid("no installed brain can run that fallback")
@@ -320,69 +383,123 @@ func (s *Service) List(ctx context.Context) ([]domain.Bot, error) {
 // Update applies a partial change. A changed brain is switched through the
 // engine (handoff); a changed handle moves the home folder.
 func (s *Service) Update(ctx context.Context, id string, in domain.BotInput) (domain.Bot, error) {
-	if in.Instructions != nil {
-		s.instrMu.Lock()
-		defer s.instrMu.Unlock()
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	b, err := s.store.Bot(ctx, strings.TrimPrefix(id, "@"))
 	if err != nil {
 		return b, err
 	}
-	if err := s.apply(&b, in, false); err != nil {
+	// Everything that can be refused is asked before the first change. The
+	// engine refuses a brain before it stores it, so it comes last of these.
+	draft := b
+	if err := s.apply(&draft, in); err != nil {
 		return b, err
 	}
-	if in.Handle != nil && *in.Handle != b.Handle {
-		h := strings.ToLower(strings.TrimPrefix(*in.Handle, "@"))
-		if !files.ValidHandle(h) {
-			return b, invalid("a handle uses lowercase letters, digits, - and _ (at most 32)")
-		}
-		if other, err := s.store.Bot(ctx, h); err == nil && other.ID != b.ID {
-			return b, invalid("the handle @%s is taken", h)
-		}
-		if err := s.files.Rename(b.Handle, h); err != nil {
-			return b, fmt.Errorf("move the bot's home folder: %w", err)
-		}
-		b.Handle = h
-	}
-	b.UpdatedAt = domain.Now()
-	if err := s.store.UpdateBot(ctx, b); err != nil {
-		return b, err
-	}
-	if in.Instructions != nil {
-		if err := s.store.AddInstructionVersion(ctx, b.ID, b.Instructions, s.author(ctx), nil, b.UpdatedAt); err != nil {
+	handle := b.Handle
+	if in.Handle != nil {
+		if handle, err = s.newHandle(ctx, *in.Handle, b.Handle); err != nil {
 			return b, err
 		}
 	}
 	if in.Brain != nil {
-		if err := ValidBrain(*in.Brain); err != nil {
-			return b, err
-		}
-		if _, err := s.engine.SwitchBrain(ctx, b.ID, *in.Brain); err != nil {
+		if err := s.switchBrain(ctx, b.ID, *in.Brain); err != nil {
 			return b, err
 		}
 	}
-	out, err := s.Get(ctx, b.ID)
-	if err == nil {
-		s.bus.Publish(events.TypeBotUpdated, out)
+	if err := s.change(ctx, b, handle, in); err != nil {
+		if in.Brain != nil {
+			_, _ = s.announce(ctx, b.ID) // the brain is another one all the same
+		}
+		return b, err
 	}
-	return out, err
+	return s.announce(ctx, b.ID)
+}
+
+// AllowSite puts a website on the list of a bot (domain.BotPermissions.WithSite).
+// It adds to the permissions as they are in that moment: what the user changes
+// at the same time stays.
+func (s *Service) AllowSite(ctx context.Context, id, host string) error {
+	now := domain.Now()
+	err := s.store.UpdateBot(ctx, id, func(b *domain.Bot) (err error) {
+		b.Permissions, err = b.Permissions.WithSite(host)
+		b.UpdatedAt = now
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.announce(ctx, id)
+	return err
+}
+
+// change stores what in says about b, and its files follow the handle.
+func (s *Service) change(ctx context.Context, b domain.Bot, handle string, in domain.BotInput) error {
+	if handle != b.Handle {
+		if err := s.files.Rename(b.Handle, handle); err != nil {
+			return fmt.Errorf("move the bot's home folder: %w", err)
+		}
+	}
+	now := domain.Now()
+	err := s.store.UpdateBot(ctx, b.ID, func(b *domain.Bot) error {
+		b.Handle, b.UpdatedAt = handle, now
+		return s.apply(b, in)
+	})
+	if err != nil {
+		if handle != b.Handle {
+			err = errors.Join(err, s.files.Rename(handle, b.Handle))
+		}
+		return err
+	}
+	if in.Permissions != nil {
+		// The new permissions are stored, so they count whatever comes next,
+		// and also when the caller is gone.
+		s.sites.Recheck(context.WithoutCancel(ctx), b.ID)
+	}
+	if in.Instructions != nil {
+		return s.store.AddInstructionVersion(ctx, b.ID, *in.Instructions, s.author(ctx), nil, now)
+	}
+	return nil
+}
+
+// ChangeAccess runs a change of who may use a connection or a secret, and
+// tells the apps about the bots whose lists it touched.
+func (s *Service) ChangeAccess(ctx context.Context, change func() error) error {
+	before, err := s.store.Bots(ctx)
+	if err != nil {
+		return err
+	}
+	if err := change(); err != nil {
+		return err
+	}
+	after, err := s.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, b := range after {
+		if i := slices.IndexFunc(before, func(o domain.Bot) bool { return o.ID == b.ID }); i >= 0 &&
+			(!slices.Equal(before[i].SecretIDs, b.SecretIDs) || !slices.Equal(before[i].ConnectionIDs, b.ConnectionIDs)) {
+			s.bus.Publish(events.TypeBotUpdated, b)
+		}
+	}
+	return nil
 }
 
 // SwitchBrain changes the brain (POST /api/bots/{id}/brain).
 func (s *Service) SwitchBrain(ctx context.Context, id string, brain domain.Brain) (domain.Bot, error) {
-	if err := ValidBrain(brain); err != nil {
-		return domain.Bot{}, err
-	}
 	b, err := s.store.Bot(ctx, strings.TrimPrefix(id, "@"))
 	if err != nil {
 		return b, err
 	}
-	if _, err := s.engine.SwitchBrain(ctx, b.ID, brain); err != nil {
+	if err := s.switchBrain(ctx, b.ID, brain); err != nil {
 		return b, err
 	}
-	out, err := s.Get(ctx, b.ID)
-	if err == nil {
-		s.bus.Publish(events.TypeBotUpdated, out)
+	return s.announce(ctx, b.ID)
+}
+
+func (s *Service) switchBrain(ctx context.Context, id string, brain domain.Brain) error {
+	if err := brain.Check(); err != nil {
+		return invalid("%v", err)
 	}
-	return out, err
+	_, err := s.engine.SwitchBrain(ctx, id, brain)
+	return err
 }

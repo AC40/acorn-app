@@ -63,24 +63,21 @@ extension AcornStore {
     /// which has no text of its own. Then `settling` (else the note) counts as read.
     public func reply(to note: AcornNotification, text: String, settling ids: [String]? = nil) async throws {
         guard let bot = bot(note.botId) else {
-            throw AcornError(code: "bot_deleted", message: "This bot was deleted, so it cannot get your reply.")
+            throw AcornError(code: "bot_deleted", message: String(localized: "This bot was deleted, so it cannot get your reply."))
         }
         let said = PlainText.fromMarkdown(note.body)
         let quote = said.isEmpty ? note.title : said
         var ref: ReplyRef?
         var message = text
-        var item = note.itemId
-        // A note the bot sent from a group points into the group's thread; the
-        // answer goes to the bot's own chat, which cannot point there. (An
-        // older server cannot look items up, and has no such notes.)
-        if let id = item, let there = try? await api.item(id), there.threadId != bot.threadId { item = nil }
-        if let item {
+        // The answer goes to the bot's own chat. It cannot point at an item of
+        // another thread (a note from a group), nor at one that is gone.
+        if let item = note.itemId, (try? await api.item(item))?.threadId == bot.threadId {
             ref = ReplyRef(itemId: item, seq: 0, author: Author(type: .bot, id: bot.id, name: bot.name), quote: quote)
         } else {
-            // A note the bot sent on its own has no message to point at.
+            // No message to point at.
             message = "> \(note.title)\n\n\(text)"
         }
-        try await thread(for: bot).send(text: message, replyTo: ref)
+        try thread(for: bot).post(MessageDraft(text: message, replyTo: ref))
         await markNotificationsRead(ids ?? [note.id])
     }
 }

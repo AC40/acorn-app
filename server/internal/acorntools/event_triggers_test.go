@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/tools"
 )
@@ -11,13 +12,10 @@ import (
 // A bot finds the accounts, but uses one only after the user allowed it;
 // another filter is another question.
 func TestEventTriggerTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
-	preset, name := domain.PresetAutonomous, "Mailer"
-	b, err := a.Bots.Create(ctx, domain.BotInput{Name: &name, Brain: &domain.Brain{Kind: "acp", AgentID: "fake"}, ApprovalPreset: &preset})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	b := mkBotWith(t, a, ctx, "Mailer", domain.BotPermissions{}, domain.PresetAutonomous)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	create, update, sources := find(ts, "routine_create"), find(ts, "routine_update"), find(ts, "event_sources")
 	mail := func(from string) []map[string]any {
 		return []map[string]any{{"type": "event", "event": map[string]any{"source": "email", "events": []string{"message.received"},
@@ -41,21 +39,19 @@ func TestEventTriggerTools(t *testing.T) {
 	if r := call(t, ctx, sources, b.ID, map[string]any{}); !strings.Contains(text(r), "me@home.test") || strings.Contains(text(r), "very-secret") {
 		t.Fatal(text(r))
 	}
-	ask := func(tool *tools.Tool, args map[string]any, decision string) tools.Result {
+	ask := func(tool string, args map[string]any, decision string) tools.Result {
 		t.Helper()
-		done := make(chan tools.Result, 1)
-		go func() { done <- call(t, ctx, tool, b.ID, args) }()
-		p := waitPending(t, a, ctx)
-		if len(p) != 1 || p[0].Tool != "routine_event" || !strings.Contains(domain.Deref(p[0].Preview), "me@home.test: New mail, sender is") {
-			t.Fatalf("pending %+v", p)
-		}
-		a.Approvals.Decide(ctx, p[0].ID, decision, "", "test")
-		return <-done
+		return during(t, a, ctx, b, tool, args, func(r domain.ApprovalRequest) {
+			if r.Tool != "routine_event" || !strings.Contains(domain.Deref(r.Preview), "me@home.test: New mail, sender is") {
+				t.Errorf("card %+v", r)
+			}
+			decide(t, a, ctx, r.ID, approvals.Answer{Decision: decision})
+		})
 	}
-	if r := ask(create, args, domain.DecisionDeny); !r.IsError || !strings.Contains(text(r), "did not allow") {
+	if r := ask("routine_create", args, domain.DecisionDeny); !r.IsError || !strings.Contains(text(r), "did not allow") {
 		t.Fatal(text(r))
 	}
-	if r := ask(create, args, domain.DecisionAllowOnce); r.IsError || !strings.Contains(text(r), "from now on") {
+	if r := ask("routine_create", args, domain.DecisionAllowOnce); r.IsError || !strings.Contains(text(r), "from now on") {
 		t.Fatal(text(r))
 	}
 	rs, _ := a.Routines.List(ctx, b.ID)
@@ -67,7 +63,7 @@ func TestEventTriggerTools(t *testing.T) {
 	if r := call(t, ctx, update, b.ID, map[string]any{"id": rs[0].ID, "triggers": same}); r.IsError {
 		t.Fatal(text(r))
 	}
-	if r := ask(update, map[string]any{"id": rs[0].ID, "triggers": mail("example.com")}, domain.DecisionAllowOnce); r.IsError {
+	if r := ask("routine_update", map[string]any{"id": rs[0].ID, "triggers": mail("example.com")}, domain.DecisionAllowOnce); r.IsError {
 		t.Fatal(text(r))
 	}
 }

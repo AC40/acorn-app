@@ -2,19 +2,13 @@
 
 package stack
 
-import (
-	"fmt"
+import "golang.org/x/sys/unix"
 
-	"golang.org/x/sys/unix"
-)
-
-func roomFor(dir string, need uint64) error {
+// FreeBytes is the room that a user has left on the disk of a folder.
+func FreeBytes(dir string) (int64, error) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(dir, &st); err != nil {
-		return nil
+		return 0, err
 	}
-	if free := uint64(st.Bavail) * uint64(st.Bsize); free < need {
-		return fmt.Errorf("the disk has %d GB free, and the setup needs about %d GB while it builds. Make room and try again", free>>30, need>>30)
-	}
-	return nil
+	return int64(st.Bavail) * int64(st.Bsize), nil //nolint:unconvert // differs between systems
 }

@@ -19,6 +19,7 @@ public struct PagesLibraryView: View {
     @State private var query = ""
     @State private var botFilter: String?
     @State private var loaded = false
+    @State private var error: AcornError?
     @State private var deleting: Page?
 
     public init() {}
@@ -39,7 +40,7 @@ public struct PagesLibraryView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PageMetrics.spacing) {
-                PageHeader("Pages", "Documents your bots keep up to date: reports, trackers, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”")
+                PageHeader(String(localized: "Pages"), String(localized: "Documents your bots keep up to date: reports, trackers, plans. Ask a bot for one, like “Make me a page with my open deals and keep it current.”"))
                 if !store.pages.isEmpty {
                     filters
                 }
@@ -50,31 +51,31 @@ public struct PagesLibraryView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
-        .background(AcornColor.canvas)
-        .task {
-            await store.refreshPages()
-            loaded = true
-        }
-        .refreshable { await store.refreshPages() }
-        .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                            titleVisibility: .visible, presenting: deleting) { p in
-            Button("Delete Page", role: .destructive) {
-                Task { do { try await store.deletePage(p.id) } catch { store.report(error) } }
-            }
-        } message: { _ in
-            Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
-        }
+        .background(AcornColor.page)
+        .task { await load() }
+        .refreshable { await load() }
         .navigationTitle("Pages")
         #if os(iOS)
-        .searchable(text: $query, prompt: "Find a page")
+        .acornSearch($query, prompt: String(localized: "Find a page"))
         .navigationDestination(for: PageRoute.self) { r in PageView(pageId: r.id) }
         #endif
+    }
+
+    private func load() async {
+        do {
+            try await store.loadPages()
+            (loaded, error) = (true, nil)
+        } catch {
+            let e = AcornError.from(error)
+            // An empty list says it in its own place.
+            if store.pages.isEmpty, e.code != "cancelled" { self.error = e } else { store.report(e) }
+        }
     }
 
     private var filters: some View {
         HStack(spacing: 8) {
             #if os(macOS)
-            SearchField("Find a page", text: $query)
+            SearchField(String(localized: "Find a page"), text: $query)
                 .accessibilityIdentifier("pages.search")
                 .frame(maxWidth: 320)
             #endif
@@ -85,7 +86,7 @@ public struct PagesLibraryView: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Chip(store.bot(botFilter)?.name ?? "All bots", icon: "line.3.horizontal.decrease", isOn: botFilter != nil)
+                Chip(store.bot(botFilter)?.name ?? String(localized: "All bots"), icon: "line.3.horizontal.decrease", isOn: botFilter != nil)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -98,9 +99,11 @@ public struct PagesLibraryView: View {
 
     @ViewBuilder private var list: some View {
         if store.pages.isEmpty {
-            if loaded {
-                EmptyStateView(symbol: "doc.richtext", title: "No pages yet",
-                               message: "When a bot makes a page, it shows here and as a card in its chat.")
+            if let error {
+                ErrorMessageView(error, retry: { Task { await load() } })
+            } else if loaded {
+                EmptyStateView(symbol: "doc.richtext", title: String(localized: "No pages yet"),
+                               message: String(localized: "When a bot makes a page, it shows here and as a card in its chat."))
                     .frame(minHeight: 280)
             } else {
                 SkeletonRows(count: 3)
@@ -114,11 +117,23 @@ public struct PagesLibraryView: View {
                     row(p)
                 }
             }
-            .acornSurface()
+            .acornGroup()
         }
     }
 
-    @ViewBuilder private func row(_ p: Page) -> some View {
+    private func row(_ p: Page) -> some View {
+        link(p)
+            .confirmationDialog("Delete “\(deleting?.title ?? "")”?", isPresented: $deleting.holds(p),
+                                titleVisibility: .visible, presenting: deleting) { p in
+                Button("Delete Page", role: .destructive) {
+                    Task { do { try await store.deletePage(p.id) } catch { store.report(error) } }
+                }
+            } message: { _ in
+                Text("Its history is deleted too. This cannot be undone, but the bot can make the page again.")
+            }
+    }
+
+    @ViewBuilder private func link(_ p: Page) -> some View {
         #if os(iOS)
         NavigationLink(value: PageRoute(id: p.id)) { PageRow(page: p, bot: store.bot(p.botId)) }
             .buttonStyle(.acornRow)
@@ -147,7 +162,7 @@ struct PageRow: View {
             SymbolTile(page.format == .html ? "macwindow" : "doc.richtext", tint: AcornColor.sky)
             VStack(alignment: .leading, spacing: 2) {
                 Text(page.title).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
-                Text([bot?.name.isolated, "Updated " + PageTime.short(page.updatedAt)].compactMap { $0 }.joined(separator: " · "))
+                Text([bot?.name.isolated, String(localized: "Updated \(PageTime.short(page.updatedAt))")].compactMap { $0 }.joined(separator: " · "))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
                 if !page.excerpt.isEmpty {
                     Text(page.excerpt.replacingOccurrences(of: "\n", with: " · "))
@@ -157,7 +172,7 @@ struct PageRow: View {
             Spacer(minLength: 8)
             RowChevron()
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .groupRow(vertical: 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -176,7 +191,7 @@ public struct PageWindowContent: View {
                 .environment(store)
                 .acornThemed()
         } else {
-            EmptyStateView(symbol: "doc.richtext", title: "Not connected", message: "Open Acorn and connect to your server.")
+            EmptyStateView(symbol: "doc.richtext", title: String(localized: "Not connected"), message: String(localized: "Open Acorn and connect to your server."))
         }
     }
 }

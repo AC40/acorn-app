@@ -4,35 +4,29 @@ import (
 	"net/http"
 
 	"acorn/internal/engine"
+	"acorn/internal/httpx"
 )
 
 // suggestNext answers with a suggested next message of the user. It is a
 // nicety: when the brain cannot give one, the text is empty and the reason
 // is in the server's log.
 func (s *Server) suggestNext(w http.ResponseWriter, r *http.Request) error {
-	o, err := s.threadOwner(r)
+	th, err := s.thread(r)
 	if err != nil {
 		return err
 	}
-	bot, threadID := o.bot, ""
-	if o.group != nil {
-		threadID = o.group.ThreadID
-		if len(o.group.MemberIDs) == 0 {
-			writeJSON(w, 200, engine.Suggestion{})
-			return nil
-		}
-		lead, err := s.Store.Bot(r.Context(), o.group.MemberIDs[0])
-		if err != nil {
-			return err
-		}
-		bot = &lead
-	} else {
-		threadID = bot.ThreadID
+	bot, err := th.answerer(r.Context())
+	if err != nil {
+		return err
 	}
-	out, err := s.Engine.SuggestNext(r.Context(), *bot, threadID)
+	if bot == nil {
+		httpx.Write(w, 200, engine.Suggestion{})
+		return nil
+	}
+	out, err := s.Engine.SuggestNext(r.Context(), *bot, th.id())
 	if err != nil && r.Context().Err() == nil {
 		s.Log.Info("api: no suggested message", "bot", bot.ID, "err", err)
 	}
-	writeJSON(w, 200, out)
+	httpx.Write(w, 200, out)
 	return nil
 }

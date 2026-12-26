@@ -3,41 +3,22 @@ package acorntools_test
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
-	"acorn/internal/engine"
 )
 
 func TestHistoryTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
 	o := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
-	send := func(bot domain.Bot, text string) domain.Item {
-		t.Helper()
-		it, err := a.Engine.SendUserMessage(ctx, bot.ID, engine.MessageInput{Text: text})
-		if err != nil {
-			t.Fatal(err)
-		}
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			items, _, _ := a.Store.ListItems(ctx, bot.ThreadID, 0, 0, 200)
-			if n := len(items); n > 0 && items[n-1].Kind == domain.KindTurnSummary && items[n-1].Seq > it.Seq {
-				return it
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("turn did not end")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	first := send(b, "The wifi password hint is the cat's name")
+	first := say(t, a, ctx, b, "The wifi password hint is the cat's name")
 	for i := range 6 {
-		send(b, "filler message "+string(rune('a'+i)))
+		say(t, a, ctx, b, "filler message "+string(rune('a'+i)))
 	}
-	send(o, "wifi of another bot")
+	say(t, a, ctx, o, "wifi of another bot")
 
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	for _, n := range []string{"search_history", "read_history", "react"} {
 		if find(ts, n) == nil {
 			t.Fatalf("tool %s missing", n)

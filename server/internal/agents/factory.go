@@ -13,7 +13,7 @@ func (s *Service) Factory() runtime.Factory { return factory{s} }
 
 type factory struct{ s *Service }
 
-func (f factory) Supports(b runtime.Brain) bool { return b.Kind == "acp" && b.AgentID != "" }
+func (f factory) Supports(b runtime.Brain) bool { return b.Kind == runtime.BrainACP && b.AgentID != "" }
 
 func (f factory) New(b runtime.Brain) (runtime.Runtime, error) {
 	if !f.Supports(b) {
@@ -44,32 +44,28 @@ func (r *botRuntime) Open(ctx context.Context, cfg runtime.SessionConfig, host r
 		r.release()
 	}
 	r.release = release
-	env := map[string]string{}
-	for k, v := range cfg.Env {
-		env[k] = v
-	}
-	home := env["HOME"]
+	home := cfg.Env["HOME"]
 	if home == "" {
-		home = r.s.cfg.AgentHome
-		env["HOME"] = home
-	} else if err := LinkCredentials(r.s.cfg.AgentHome, home); err != nil {
+		return "", false, errors.New("agents: the session has no HOME")
+	}
+	if err := r.s.prepareHome(home); err != nil {
 		return "", false, err
 	}
-	cfg.Env = env
-	r.Runtime = acp.New(r.brain, r.s.runtimeOptions(r.brain.AgentID, in, home, env))
+	opts, err := r.s.runtimeOptions(ctx, r.brain.AgentID, in, home, cfg.Env, cfg.Limited)
+	if err != nil {
+		return "", false, err
+	}
+	r.Runtime = acp.New(r.brain, opts)
 	id, resumed, err := r.Runtime.Open(ctx, cfg, host)
 	var ae *acp.AuthRequiredError
 	if errors.As(err, &ae) {
-		r.s.mu.Lock()
-		st := r.s.st(r.brain.AgentID)
-		st.auth = "required"
-		st.methods = ae.Methods
-		r.s.mu.Unlock()
-		r.s.notify(r.brain.AgentID)
-		return "", false, r.s.AuthRequiredError(ctx, r.brain.AgentID)
+		return "", false, r.s.refused(ctx, r.brain.AgentID, ae)
 	}
 	if err == nil {
-		r.s.markSignedIn(r.brain.AgentID)
+		// An open session proves that the sign-in works.
+		if r.s.setAuth(r.brain.AgentID, "ok", "") {
+			r.s.notify(r.brain.AgentID)
+		}
 	}
 	return id, resumed, err
 }
@@ -85,38 +81,10 @@ func (r *botRuntime) Close() error {
 }
 
 func (r *botRuntime) Prompt(ctx context.Context, req runtime.PromptRequest) (runtime.TurnResult, error) {
-	if r.Runtime == nil {
-		return runtime.TurnResult{}, errors.New("agents: runtime not open")
-	}
 	res, err := r.Runtime.Prompt(ctx, req)
 	var ae *acp.AuthRequiredError
 	if errors.As(err, &ae) {
-		r.s.mu.Lock()
-		r.s.st(r.brain.AgentID).auth = "required"
-		r.s.mu.Unlock()
-		r.s.notify(r.brain.AgentID)
-		return res, r.s.AuthRequiredError(ctx, r.brain.AgentID)
+		return res, r.s.refused(ctx, r.brain.AgentID, ae)
 	}
 	return res, err
-}
-
-func (r *botRuntime) Cancel(ctx context.Context) error {
-	if r.Runtime == nil {
-		return nil
-	}
-	return r.Runtime.Cancel(ctx)
-}
-
-func (r *botRuntime) SetModel(ctx context.Context, model string, options map[string]string) error {
-	if r.Runtime == nil {
-		return errors.New("agents: runtime not open")
-	}
-	return r.Runtime.SetModel(ctx, model, options)
-}
-
-func (r *botRuntime) Summarize(ctx context.Context, instructions string) (string, error) {
-	if r.Runtime == nil {
-		return "", errors.New("agents: runtime not open")
-	}
-	return r.Runtime.Summarize(ctx, instructions)
 }

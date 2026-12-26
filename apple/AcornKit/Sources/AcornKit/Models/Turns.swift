@@ -6,7 +6,7 @@ import Foundation
 /// Why a turn ended before it was finished.
 public enum RecoveryCause: String, OpenEnum {
     case signedOut = "signed_out"
-    case key, limit, model
+    case key, limit, spending, model
     case notInstalled = "not_installed"
     case down, interrupted, unknown
     public static var unknownValue: Self { .unknown }
@@ -62,6 +62,8 @@ public struct Recovery: Codable, Hashable, Sendable {
     /// Why no fallback brain took over, when one was wanted.
     public var note: String?
     public var routine: RoutineRef?
+    /// With cause `spending`: the limit, and what could go on without cost.
+    public var spending: SpendingStop?
 }
 
 /// Which brain takes over when a bot's own one cannot work.
@@ -196,150 +198,4 @@ public struct SideAnswer: Codable, Sendable {
 public struct SideMoved: Codable, Hashable, Sendable {
     public var itemId: String
     @Lenient public var seq: Int
-}
-
-// MARK: - API
-
-extension APIClient {
-    public func retryItem(_ id: String) async throws -> Item { try await request(.post, "/api/items/\(Self.esc(id))/retry", body: Empty()) }
-    public func setRecovery(_ id: String, auto: Bool) async throws -> Item {
-        struct Body: Encodable { var auto: Bool }
-        return try await request(.post, "/api/items/\(Self.esc(id))/recovery", body: Body(auto: auto))
-    }
-    public func turnSettings() async throws -> TurnSettings { try await request(.get, "/api/turn-settings") }
-    public func saveTurnSettings(_ s: TurnSettings) async throws -> TurnSettings { try await request(.put, "/api/turn-settings", body: s) }
-
-    /// True when it waits for the running turn.
-    public func compactSession(bot id: String) async throws -> Bool {
-        try await request(.post, "/api/bots/\(Self.esc(id))/session/compact", body: Empty(), as: QueuedAnswer.self).queued
-    }
-    public func freshSession(bot id: String) async throws -> Bool {
-        try await request(.post, "/api/bots/\(Self.esc(id))/session/fresh", body: Empty(), as: QueuedAnswer.self).queued
-    }
-    public func undoFreshSession(bot id: String) async throws { try await send(.post, "/api/bots/\(Self.esc(id))/session/fresh/undo", body: Empty()) }
-    public func previewSwitch(bot id: String, to brain: Brain) async throws -> SwitchPreview {
-        struct Body: Encodable { var brain: Brain }
-        return try await request(.post, "/api/bots/\(Self.esc(id))/brain/preview", body: Body(brain: brain))
-    }
-
-    public func side(bot id: String) async throws -> SideChat? { try await request(.get, "/api/bots/\(Self.esc(id))/side", as: SideEnvelope.self).side }
-    public func askSide(bot id: String, _ body: SendMessageRequest) async throws -> SideAnswer { try await request(.post, "/api/bots/\(Self.esc(id))/side", body: body) }
-    public func moveSide(_ id: String) async throws -> SideMoved { try await request(.post, "/api/side/\(Self.esc(id))/move", body: Empty()) }
-    public func closeSide(_ id: String) async throws { try await send(.delete, "/api/side/\(Self.esc(id))") }
-}
-
-// MARK: - Store
-
-extension AcornStore {
-    /// False on a server older than these functions.
-    public var turnsSupported: Bool { turnSettings != nil }
-
-    // MARK: Turns that failed
-
-    /// The bot goes on with the work of a failed turn.
-    public func retry(_ item: Item) async throws { apply(.itemUpdated(try await api.retryItem(item.id))) }
-
-    /// Goes on by itself when the limit starts again, or not.
-    public func setAutoResume(_ item: Item, _ on: Bool) async throws { apply(.itemUpdated(try await api.setRecovery(item.id, auto: on))) }
-
-    /// Reads the settings for turns that fail. They stay nil on an older server.
-    public func loadTurnSettings() async {
-        if let s = try? await api.turnSettings() { turnSettings = s }
-    }
-
-    public func saveTurnSettings(_ s: TurnSettings) async throws {
-        let before = turnSettings
-        turnSettings = s
-        do { turnSettings = try await api.saveTurnSettings(s) } catch {
-            turnSettings = before
-            throw AcornError.from(error)
-        }
-    }
-
-    /// Whether an agent or provider can be used now (it is in the catalog of ready brains).
-    public func isReady(_ brain: Brain) -> Bool {
-        brain.kind == .acp ? brains.agents.contains { $0.id == brain.agentId } : brains.providers.contains { $0.id == brain.provider }
-    }
-
-    /// The brain that would stand in for a bot: its own choice, or the server's.
-    public func fallbackBrain(for bot: Bot) -> Brain? {
-        let brain: Brain? = switch bot.fallback?.mode ?? .default {
-        case .off: nil
-        case .own: bot.fallback?.brain
-        case .default: turnSettings?.fallback
-        }
-        return brain.flatMap { $0.sameSource(as: bot.brain) && $0.model == bot.brain.model ? nil : $0 }
-    }
-
-    // MARK: The session
-
-    /// True when it waits for the running turn.
-    @discardableResult
-    public func compactSession(botId: String) async throws -> Bool { try await api.compactSession(bot: botId) }
-    @discardableResult
-    public func freshSession(botId: String) async throws -> Bool { try await api.freshSession(bot: botId) }
-    public func undoFreshSession(botId: String) async throws { try await api.undoFreshSession(bot: botId) }
-
-    /// What a switch loses, or nil when the server is too old to say.
-    public func previewSwitch(botId: String, to brain: Brain) async throws -> SwitchPreview? {
-        do { return try await api.previewSwitch(bot: botId, to: brain) } catch {
-            let e = AcornError.from(error)
-            if e.status == 404 { return nil }
-            throw e
-        }
-    }
-
-    // MARK: Side questions
-
-    /// The side chat of a bot; a draft while nothing was asked.
-    public func side(of botId: String) -> SideChat { sides[botId] ?? .draft(botId: botId) }
-
-    func side(ownerId: String) -> SideChat? { sides.values.first { $0.id == ownerId } }
-
-    public func loadSide(botId: String) async {
-        do { setSide(try await api.side(bot: botId), botId: botId) } catch {
-            if AcornError.from(error).status != 404 { report(error) }
-        }
-    }
-
-    func setSide(_ side: SideChat?, botId: String) { sides[botId] = side }
-
-    /// The server opened the side chat for its first question: what else was
-    /// written on the side goes there too.
-    func sideOpened(_ answer: SideAnswer) {
-        let draft = SideChat.draft(botId: answer.side.botId), next = thread(for: answer.side)
-        next.upsert(answer.item)
-        outbox.move(from: draft.threadId, to: next)
-        if !openDrafts[draft.threadId].isEmpty {
-            openDrafts[answer.side.threadId] = openDrafts[draft.threadId]
-            openDrafts[draft.threadId] = MessageDraft()
-        }
-        setSide(answer.side, botId: answer.side.botId)
-    }
-
-    /// Puts the side chat's messages into the bot's chat.
-    public func moveSide(_ side: SideChat) async throws -> SideMoved {
-        let moved = try await api.moveSide(side.id)
-        // What could not be sent on the side stays with the user.
-        if let bot = bot(side.botId) { outbox.move(from: side.threadId, to: thread(for: bot)) }
-        setSide(nil, botId: side.botId)
-        return moved
-    }
-
-    public func closeSide(_ side: SideChat) async throws {
-        if !side.isDraft { try await api.closeSide(side.id) }
-        for m in outbox.messages(thread: side.threadId) { outbox.delete(m.id) }
-        setSide(nil, botId: side.botId)
-    }
-
-    /// A bot-shaped stand-in for a side chat, for the views made for a bot's
-    /// thread. Never sent to the server.
-    public func standIn(for side: SideChat) -> Bot {
-        let bot = bot(side.botId)
-        return Bot(id: side.id, handle: side.id, name: bot?.name ?? "Bot", role: "",
-                   avatar: bot?.avatar ?? Avatar(colors: ["#C9A27E", "#8FA98B", "#7E9CC9"], seed: 7), instructions: "",
-                   brain: bot?.brain ?? Brain(kind: .unknown), permissions: bot?.permissions ?? BotPermissions(),
-                   approvalPreset: bot?.approvalPreset ?? .balanced, connectionIds: [], secretIds: nil, status: side.status,
-                   threadId: side.threadId, createdAt: side.createdAt, updatedAt: side.createdAt, unreadCount: 0, lastItemPreview: nil, lastActivityAt: nil)
-    }
 }

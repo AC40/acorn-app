@@ -6,6 +6,7 @@ Single-binary Go server (`acorn`) that runs bots, manages SQLite state, enforces
 
 ```bash
 go test ./...
+go run ./cmd/acorn setup --data /tmp/acorn-dev   # once: the key and a pairing code
 go run ./cmd/acorn serve --data /tmp/acorn-dev
 ```
 
@@ -31,13 +32,14 @@ For quick isolated instances during development, use [`../tools/testserver.sh`](
 | Package | Responsibility |
 |---|---|
 | `cmd/acorn` | CLI entry point, setup, updater, backup/restore, doctor |
+| `cmd/acorn-sign` | Signs a release (`tools/release.sh` runs it) |
 | `internal/api` | REST endpoints and WebSocket event stream |
 | `internal/engine` | Turn orchestration, queues, steering, background tasks, handoffs |
 | `internal/acp` & `internal/agents` | ACP agent runtime, registry installation, sign-in flows |
 | `internal/native` | Direct API brain loop (Anthropic, OpenAI, OpenRouter, Google, custom) |
 | `internal/acorntools` & `internal/mcpx` | Built-in MCP tools exposed to every brain and external MCP connections |
 | `internal/approvals` & `internal/outside` | Presets, rules, and second-model safety check |
-| `internal/sandbox` | Linux `bubblewrap` isolation per bot |
+| `internal/sandbox` | Isolation per bot: `bubblewrap` on Linux, Seatbelt on macOS |
 | `internal/vault` & `internal/secretrun` | Encrypted secret storage, `{{secret:NAME}}` substitution, output scrubbing |
 | `internal/memory` | Persistent memories and search |
 | `internal/routines` & `internal/appevents` | Cron/interval schedules and event triggers (email, GitHub, Linear, webhooks) |
@@ -51,4 +53,4 @@ For quick isolated instances during development, use [`../tools/testserver.sh`](
 
 - [`eval/`](eval/README.md) — End-to-end agent performance, simulated 30-day chief-of-staff ([`eval/month/`](eval/month/README.md)), and 6-month memory recall ([`eval/life/`](eval/life/README.md)) benchmarks.
 - [`voicelab/`](voicelab/README.md) — Automated latency, interruption, and approval-safety tests for voice mode.
-- `e2e/` — Integration tests against the full HTTP/WebSocket API.
+- `e2e/` — Tests against a running server with real brains. They and the evals share the client in `eval/acornclient/`.

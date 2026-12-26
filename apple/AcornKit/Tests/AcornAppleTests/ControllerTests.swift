@@ -2,11 +2,12 @@ import AcornKit
 import Foundation
 import Testing
 @testable import AcornApple
+import AcornFixtures
 import AppleFixtures
 
 @MainActor @Suite struct ControllerTests {
     let berlin = TimeZone(identifier: "Europe/Berlin")!
-    let defaults = UserDefaults(suiteName: "acorn-test-\(UUID())")!
+    let defaults = MemoryDefaults()
 
     private func controller(_ s: AppleSources, _ p: FakePermissions? = nil) async -> AppleDataController {
         let c = AppleDataController(kinds: AppleKind.onMac, sources: s, permissions: p ?? FakePermissions([:]), defaults: defaults)
@@ -70,7 +71,7 @@ import AppleFixtures
     /// The settings page looks again every two seconds, also while the
     /// system's question is open. That must not show or send "not working".
     @Test func nothingIsReportedWhileTheSystemAsks() async {
-        let permissions = FakePermissions([:]), defaults = UserDefaults(suiteName: "test-\(UUID())")!
+        let permissions = FakePermissions([:])
         let c = AppleDataController(kinds: AppleKind.onPhone, sources: AppleSources(), permissions: permissions, defaults: defaults)
         var reports: [AppleKindState] = []
         c.onChange = { reports.append(c.report[.calendar]) }
@@ -164,7 +165,8 @@ import AppleFixtures
             cursor = r["next"] ?? ""
         }
         #expect(seen.count == 1200 && Set(seen).count == 1200 && cursor.stringValue?.isEmpty == false)
-        #expect((ContinuousClock.now - began) / 6 < .seconds(4), "a page must come well within the server's 25 s")
+        // Generous, because other test programs run beside this one.
+        #expect((ContinuousClock.now - began) / 6 < .seconds(12), "a page must come well within the server's 25 s")
     }
 
     @Test func edgesOfARange() async throws {
@@ -174,7 +176,7 @@ import AppleFixtures
             .init(event("c", "no length", "2026-03-04T00:00", 0, berlin)), .init(event("d", "next day", "2026-03-05T00:00", 30, berlin)),
         ], zone: berlin)
         let c = await controller(s)
-        guard case .array(let items)? = try await ask(c, "calendar_events", range("2026-03-04", "2026-03-04", berlin))["items"] else { return }
+        guard case .array(let items)? = try await ask(c, "calendar_events", range("2026-03-04", "2026-03-04", berlin))["items"] else { Issue.record("no items"); return }
         #expect(items.compactMap { $0["id"]?.stringValue } == ["b", "c"])
         #expect(await code { try await ask(c, "calendar_events", range("2026-03-04", "2026-03-04", berlin, ["calendar": "Nope"])) } == "invalid")
         #expect(await code { try await ask(c, "calendar_events", [:]) } == "invalid")
@@ -232,6 +234,33 @@ import AppleFixtures
         let p = Params(["offset": 5, "limit": 4])
         #expect(AppleActions.part("👨‍👩‍👧bcdefghij", p) == ("fghi", 5, 10))
         #expect(AppleActions.part("abc", p) == ("", 3, 3))
+    }
+
+    /// Cursors and numbers come from the model and can be anything.
+    @Test(arguments: [("-5~x", ["a", "b"]), ("99999~x", []), ("rubbish", ["a", "b"]), ("1~x", ["b", "c"]), ("9~a", ["b", "c"])])
+    func aCursorCanBeAnything(_ cursor: String, _ items: [String]) {
+        #expect(page(["a", "b", "c"], limit: 2, cursor: cursor, id: \.self).items == items)
+    }
+
+    @Test func aNumberTooLargeCountsAsNotGiven() {
+        let p = Params(["offset": 9.3e18, "alarmMinutes": [5, 9.3e18]])
+        #expect(p.int("offset") == nil && p.ints("alarmMinutes") == [5])
+    }
+
+    @Test(arguments: [
+        RepeatRule(every: .day, interval: 3, count: 5), RepeatRule(every: .week, interval: 2, weekdays: [2, 7]),
+        // Days of 23 and 25 hours: the clock changes in Berlin.
+        RepeatRule(every: .month, until: Day("2026-03-29")), RepeatRule(every: .year, until: Day("2026-10-25")),
+    ]) func rulesGoToTheSystemAndBack(_ rule: RepeatRule) {
+        for zone in ["Europe/Berlin", "Pacific/Kiritimati", "America/Los_Angeles"].map({ TimeZone(identifier: $0)! }) {
+            #expect(RepeatRule(rule.rule(in: zone), in: zone) == rule, "\(zone)")
+        }
+    }
+
+    @Test func theLastDayOfARuleCountsWhole() {
+        for day in ["2026-03-28", "2026-03-29", "2026-10-25", "2026-12-31"] {
+            #expect(RepeatRule(every: .day, until: Day(day)).rule(in: berlin).recurrenceEnd?.endDate == time(day + "T23:59", berlin) + 59)
+        }
     }
 
     @Test func daysAndNights() {

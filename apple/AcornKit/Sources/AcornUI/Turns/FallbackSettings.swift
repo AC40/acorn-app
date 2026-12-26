@@ -11,10 +11,10 @@ struct BotFallbackGroup: View {
     var body: some View {
         if let settings = store.turnSettings {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup("When this brain can’t work", footer: "Out of quota, signed out or down: \(bot.name) goes on with the fallback, says so in the chat, and goes back later. \(FallbackWords.cost)") {
-                    FallbackRow(title: "Fallback brain", brain: store.fallbackBrain(for: bot), word: word(settings), picks: bot.fallback?.brain ?? settings.fallback) { choose in
-                        Button { save(.init(mode: .default)) } label: { check("Default (\(settings.fallback.map(store.brainName) ?? "none"))", mode == .default) }
-                        Button { save(.init(mode: .off)) } label: { check("None", mode == .off) }
+                SettingsGroup(String(localized: "When this brain can’t work"), footer: String(localized: "Out of quota, signed out or down: \(bot.name) goes on with the fallback, says so in the chat, and goes back later. \(FallbackWords.cost)")) {
+                    FallbackRow(brain: store.fallbackBrain(for: bot), word: word(settings), picks: bot.fallback?.brain ?? settings.fallback) { choose in
+                        Button { save(.init(mode: .default)) } label: { CheckedLabel(settings.fallback.map { String(localized: "Default (\(store.brainName($0)))") } ?? String(localized: "Default (none)"), isOn: mode == .default) }
+                        Button { save(.init(mode: .off)) } label: { CheckedLabel(String(localized: "None (brain)", defaultValue: "None"), isOn: mode == .off) }
                         Divider()
                         Button("Choose a Brain…", action: choose)
                     } onPick: { save(.own($0)) }
@@ -27,14 +27,10 @@ struct BotFallbackGroup: View {
 
     private func word(_ settings: TurnSettings) -> String {
         switch mode {
-        case .off: "None"
-        case .default: settings.fallback == nil ? "None" : "Default"
+        case .off: String(localized: "None (brain)", defaultValue: "None")
+        case .default: settings.fallback == nil ? String(localized: "None (brain)", defaultValue: "None") : String(localized: "Default")
         case .own: ""
         }
-    }
-
-    @ViewBuilder private func check(_ title: String, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
     }
 
     private func save(_ fallback: BrainFallback) {
@@ -51,11 +47,9 @@ struct TurnSettingsGroup: View {
     var body: some View {
         if let settings = store.turnSettings {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup("When a brain can’t work", footer: "A bot whose brain is out of quota, signed out or down goes on with the fallback and says so in its chat. Each bot can have its own in its Brain settings. \(FallbackWords.cost)") {
-                    FallbackRow(title: "Fallback brain", brain: settings.fallback, word: settings.fallback == nil ? "None" : "", picks: settings.fallback) { choose in
-                        Button { save { $0.fallback = nil } } label: {
-                            if settings.fallback == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
-                        }
+                SettingsGroup(String(localized: "When a brain can’t work"), footer: String(localized: "A bot whose brain is out of quota, signed out or down goes on with the fallback and says so in its chat. Each bot can have its own in its Brain settings. \(FallbackWords.cost)")) {
+                    FallbackRow(brain: settings.fallback, word: settings.fallback == nil ? String(localized: "None (brain)", defaultValue: "None") : "", picks: settings.fallback) { choose in
+                        Button { save { $0.fallback = nil } } label: { CheckedLabel(String(localized: "None (brain)", defaultValue: "None"), isOn: settings.fallback == nil) }
                         Divider()
                         Button("Choose a Brain…", action: choose)
                     } onPick: { brain in save { $0.fallback = brain } }
@@ -69,6 +63,7 @@ struct TurnSettingsGroup: View {
                     }
                     .toggleStyle(.switch).tint(AcornColor.moss)
                     .padding(.horizontal, 12).padding(.vertical, 10)
+                    .spokenAsOneSwitch()
                     .accessibilityIdentifier("turns.autoResume")
                 }
                 if let error { ErrorMessageView(error) }
@@ -85,12 +80,11 @@ struct TurnSettingsGroup: View {
 }
 
 enum FallbackWords {
-    static let cost = "A brain with an API key is paid per use."
+    static let cost = String(localized: "A brain with an API key is paid per use.")
 }
 
 /// A row with the chosen fallback and a menu to change it.
 private struct FallbackRow<Items: View>: View {
-    var title: String
     /// The brain that takes over now, and a word before it ("Default", "None").
     var brain: Brain?
     var word: String
@@ -104,7 +98,7 @@ private struct FallbackRow<Items: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                Text("Fallback brain").font(.acornBody).foregroundStyle(AcornColor.ink)
                 if let brain, !store.isReady(brain) {
                     Text("Not set up any more. Choose another one.").font(.acornCaption).foregroundStyle(AcornColor.amber)
                 } else if brain?.kind == .api {
@@ -125,12 +119,12 @@ private struct FallbackRow<Items: View>: View {
                 .contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .accessibilityLabel("\(title): \([word, brain.map(store.brainName) ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))")
+            .accessibilityLabel("\(String(localized: "Fallback brain")): \([word, brain.map(store.brainName) ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))")
             .accessibilityIdentifier("fallback.menu")
             .popover(isPresented: $picking) {
-                BrainPicker(current: picks ?? Brain(kind: .unknown), switchNote: "Used only while the bot’s own brain can’t work.") { onPick($0) }
+                BrainPicker(current: picks ?? Brain(kind: .unknown), switchNote: String(localized: "Used only while the bot’s own brain can’t work.")) { onPick($0) }
                     .presentationCompactAdaptation(.sheet)
-                    .presentationDetents([.medium, .large])
+                    .acornPartSheet()
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
@@ -161,14 +155,16 @@ struct StandInNote: View {
     }
 
     static func words(_ now: FallbackNow, bot: Bot, store: AcornStore) -> String {
+        if now.cause == .spending { return String(localized: "\(store.brainName(now.brain)) stands in: the spending limit is reached.") }
+        let source = store.sourceName(for: bot.brain), brain = store.brainName(now.brain)
         let why = switch now.cause {
-        case .limit: "has reached its limit"
-        case .signedOut: "is signed out"
-        case .key: "has no working key"
-        case .notInstalled: "is not installed"
-        default: "is not answering"
+        case .limit: String(localized: "\(source) has reached its limit.")
+        case .signedOut: String(localized: "\(source) is signed out.")
+        case .key: String(localized: "\(source) has no working key.")
+        case .notInstalled: String(localized: "\(source) is not installed.")
+        default: String(localized: "\(source) is not answering.")
         }
-        let until = now.until.map { $0 > Date() ? " until \(LimitTime.at($0).replacing(#/^(at|on) /#, with: ""))" : "" } ?? ""
-        return "\(store.brainName(now.brain)) stands in\(until): \(store.sourceName(for: bot.brain)) \(why)."
+        if let until = now.until, until > Date() { return String(localized: "\(brain) stands in \(LimitTime.until(until)): \(why)") }
+        return String(localized: "\(brain) stands in: \(why)")
     }
 }

@@ -12,8 +12,8 @@ npx wrangler secret put GITHUB_TOKEN       # a fine-grained token for that one r
 ```
 
 - **Repository:** `REPO` in `wrangler.jsonc`. It must be private: the issues have
-  what strangers wrote, and pictures of their apps.
-- **Token:** *Issues* and *Contents* (for the pictures), read and write, for this
+  what strangers wrote, pictures of their apps, and the diagnostics they added.
+- **Token:** *Issues* and *Contents* (for pictures and diagnostics), read and write, for this
   repository only. When it ends, the apps say that feedback could not be stored.
 - **Limits:** 5 reports a minute from one address, 30 from all, per Cloudflare
   location.

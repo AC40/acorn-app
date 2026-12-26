@@ -1,7 +1,7 @@
 import AVFAudio
 import Foundation
 
-public enum RecorderPermission: Sendable, Equatable {
+public enum RecorderPermission: String, Codable, Sendable {
     case granted, denied
     /// Nobody has asked the user yet.
     case undetermined

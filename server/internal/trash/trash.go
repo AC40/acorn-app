@@ -12,8 +12,8 @@ import (
 	"acorn/internal/bots"
 	"acorn/internal/chatlist"
 	"acorn/internal/domain"
-	"acorn/internal/engine"
 	"acorn/internal/events"
+	"acorn/internal/groups"
 	"acorn/internal/routines"
 	"acorn/internal/store"
 )
@@ -22,18 +22,22 @@ import (
 // in memory (still sealed): the database forgets it at once.
 const SecretUndo = 2 * time.Minute
 
+// Meetings is what the service needs of the meetings (package meetings).
+type Meetings interface {
+	// Drop removes the files of a meeting that goes for good.
+	Drop(id string) error
+	// Restored goes on with a meeting that came back.
+	Restored(ctx context.Context, id string)
+}
+
 // Service restores and purges.
 type Service struct {
-	// DropMeeting removes the files of a meeting that goes for good.
-	DropMeeting func(id string) error
-	// MeetingBack goes on with a meeting that was restored.
-	MeetingBack func(ctx context.Context, id string)
-
 	store    *store.Store
 	bus      events.Publisher
 	bots     *bots.Service
-	engine   *engine.Engine
+	groups   *groups.Service
 	routines *routines.Service
+	meetings Meetings
 	list     *chatlist.Service
 	log      *slog.Logger
 	now      func() time.Time
@@ -49,11 +53,11 @@ type heldSecret struct {
 }
 
 // New returns a service.
-func New(s *store.Store, bus events.Publisher, b *bots.Service, e *engine.Engine, r *routines.Service, l *chatlist.Service, log *slog.Logger) *Service {
+func New(s *store.Store, bus events.Publisher, b *bots.Service, g *groups.Service, r *routines.Service, m Meetings, l *chatlist.Service, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: s, bus: bus, bots: b, engine: e, routines: r, list: l, log: log, now: domain.Now, secrets: map[string]heldSecret{}}
+	return &Service{store: s, bus: bus, bots: b, groups: g, routines: r, meetings: m, list: l, log: log, now: domain.Now, secrets: map[string]heldSecret{}}
 }
 
 // SetClock replaces the clock (tests).
@@ -105,7 +109,7 @@ func (s *Service) Restore(ctx context.Context, kind, id string) (domain.RestoreR
 		out.Name, out.Note = b.Name, note
 		s.republishList(ctx)
 	case domain.DeletedGroup:
-		g, note, err := s.engine.RestoreGroup(ctx, id)
+		g, note, err := s.groups.Restore(ctx, id)
 		if err != nil {
 			return out, err
 		}
@@ -136,9 +140,7 @@ func (s *Service) Restore(ctx context.Context, kind, id string) (domain.RestoreR
 		if m, err := s.store.Meeting(ctx, id); err == nil {
 			out.Name = m.Title
 			s.bus.Publish(events.TypeMeetingUpdated, m.Listed())
-			if s.MeetingBack != nil {
-				s.MeetingBack(ctx, id)
-			}
+			s.meetings.Restored(ctx, id)
 		}
 	case domain.DeletedSecret:
 		h, ok := s.secrets[id]
@@ -198,8 +200,7 @@ func (s *Service) purge(ctx context.Context, kind, id string) error {
 		s.bots.DropUploads(ctx, uploads)
 		s.list.Forget(ctx, id)
 		return nil
-	}
-	if kind == domain.DeletedMeeting {
+	case domain.DeletedMeeting:
 		m, err := s.store.AnyMeeting(ctx, id)
 		if err != nil {
 			return err
@@ -208,14 +209,13 @@ func (s *Service) purge(ctx context.Context, kind, id string) error {
 			return store.ErrNotFound
 		}
 		// The files first: with the row gone, nobody would find them again.
-		if s.DropMeeting != nil {
-			if err := s.DropMeeting(id); err != nil {
-				return err
-			}
+		if err := s.meetings.Drop(id); err != nil {
+			return err
 		}
 		return s.store.PurgeMeeting(ctx, id)
+	default:
+		return s.store.PurgeMarked(ctx, kind, id)
 	}
-	return s.store.PurgeMarked(ctx, kind, id)
 }
 
 // Sweep removes everything whose time is over and returns how many things

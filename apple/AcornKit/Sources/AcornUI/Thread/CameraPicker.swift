@@ -45,8 +45,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 extension AcornError {
     /// "Open Settings" is offered with it.
-    static let cameraDenied = AcornError(code: "camera_denied", message: "Acorn may not use the camera.",
-                                         hint: "Turn on Camera for Acorn in Settings, then try again.")
-    static let noCamera = AcornError(code: "no_camera", message: "This device has no camera Acorn can use.", hint: "Choose a photo or a file instead.")
+    static let cameraDenied = AcornError(code: "camera_denied", message: String(localized: "Acorn may not use the camera."),
+                                         hint: String(localized: "Turn on Camera for Acorn in Settings, then try again."))
 }
 #endif

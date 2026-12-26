@@ -38,6 +38,13 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
 
     public static let newMessagesId = "new-messages"
 
+    /// How high the row is at least, guessed from its text on the widest
+    /// thread. A long message may be folded: no more than its first part counts.
+    var leastHeight: CGFloat {
+        guard case .item(let item, _) = self, let text = item.text else { return 20 }
+        return min(CGFloat(text.utf8.count / 110 + 1) * 18 + 16, 300)
+    }
+
     /// The newest item in the row (its `seq`).
     public var lastSeq: Int {
         switch self {
@@ -182,7 +189,7 @@ public enum ThreadLayout {
                 continue
             default:
                 flushWork()
-                let isAssistant = item.kind == .assistantMessage || item.kind == .thinking
+                let isAssistant = item.kind == .assistantMessage
                 let key = authorKey(item)
                 if let stack = stacks.stack(at: item) {
                     rows.append(.approvals(stack))

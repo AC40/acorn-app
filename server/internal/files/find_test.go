@@ -14,21 +14,12 @@ func TestFind(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	put := func(p string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	home := m.HomeDir("ada")
-	put(filepath.Join(home, "src", "a.go"))
-	put(filepath.Join(home, "odd:12"))
-	put(filepath.Join(m.HomeDir("bob"), "b.txt"))
-	put(filepath.Join(m.SharedDir(), "s.csv"))
-	put(filepath.Join(data, "token"))
+	put(t, filepath.Join(home, "src", "a.go"), "x")
+	put(t, filepath.Join(home, "odd:12"), "x")
+	put(t, filepath.Join(m.HomeDir("bob"), "b.txt"), "x")
+	put(t, filepath.Join(m.SharedDir(), "s.csv"), "x")
+	put(t, filepath.Join(data, "token"), "x")
 	if err := os.Symlink(filepath.Join(data, "token"), filepath.Join(home, "leak")); err != nil {
 		t.Fatal(err)
 	}
@@ -47,10 +38,17 @@ func TestFind(t *testing.T) {
 		{m.HomeDir("bob") + "/b.txt", "bob", "/b.txt", 0},
 		{m.SharedDir() + "/s.csv", "", "/s.csv", 0},
 		{"shared/s.csv", "ada", "/shared/s.csv", 0},
+		{"~", "ada", "/", 0},
+		{m.SharedDir(), "", "/", 0},
 	} {
 		f, ok := m.Find("ada", c.in)
 		if !ok || f.Handle != c.handle || f.File.Path != c.path || f.Line != c.line {
 			t.Errorf("%q: %v %+v", c.in, ok, f)
+		}
+	}
+	for in, name := range map[string]string{"~": "home", m.SharedDir(): "shared", "shared": "shared"} {
+		if f, _ := m.Find("ada", in); f.File.Name != name {
+			t.Errorf("%q has the name %q", in, f.File.Name)
 		}
 	}
 	for _, in := range []string{"", "nope.go", "../../../token", filepath.Join(data, "token"), "leak", "/etc/passwd", "/etc/passwd:1",

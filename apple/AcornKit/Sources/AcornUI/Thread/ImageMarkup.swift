@@ -13,11 +13,11 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .pen: "Pen"
-            case .arrow: "Arrow"
-            case .box: "Box"
-            case .text: "Text"
-            case .crop: "Crop"
+            case .pen: String(localized: "Pen")
+            case .arrow: String(localized: "Arrow")
+            case .box: String(localized: "Box")
+            case .text: String(localized: "Text")
+            case .crop: String(localized: "Crop")
             }
         }
         var symbol: String {
@@ -32,11 +32,11 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         /// What to do with it, under the picture.
         var hint: String {
             switch self {
-            case .pen: "Draw on the picture."
-            case .arrow: "Drag from the start of the arrow to its point."
-            case .box: "Drag from one corner to the other."
-            case .text: "Press where the text goes, then type."
-            case .crop: "Drag over the part to keep."
+            case .pen: String(localized: "Draw on the picture.")
+            case .arrow: String(localized: "Drag from the start of the arrow to its point.")
+            case .box: String(localized: "Drag from one corner to the other.")
+            case .text: String(localized: "Press where the text goes, then type.")
+            case .crop: String(localized: "Drag over the part to keep.")
             }
         }
         /// The key that picks it, as in other drawing apps.
@@ -249,7 +249,8 @@ struct ImageMarkupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?
     @State private var markup = ImageMarkup(size: .zero)
-    @State private var error: AcornError?
+    @State private var loadError: AcornError?
+    @State private var saveError: AcornError?
     @State private var saving = false
     @AppStorage("markup.tool") private var tool: ImageMarkup.Tool = .arrow
     @AppStorage("markup.ink") private var ink: ImageMarkup.Ink = .red
@@ -357,8 +358,8 @@ struct ImageMarkupSheet: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help(i.rawValue.capitalizedFirst)
-                .accessibilityLabel(i.rawValue.capitalizedFirst)
+                .help(i.title)
+                .accessibilityLabel(i.title)
                 .accessibilityAddTraits(ink == i ? .isSelected : [])
             }
         }
@@ -374,8 +375,8 @@ struct ImageMarkupSheet: View {
                 }
                 .buttonStyle(.acornIcon(size: Self.button - 4))
                 .background(weight == w ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-                .help(["Thin", "Medium", "Thick"][w])
-                .accessibilityLabel(["Thin", "Medium", "Thick"][w])
+                .help([String(localized: "Thin"), String(localized: "Medium"), String(localized: "Thick")][w])
+                .accessibilityLabel([String(localized: "Thin"), String(localized: "Medium"), String(localized: "Thick")][w])
                 .accessibilityAddTraits(weight == w ? .isSelected : [])
             }
         }
@@ -405,6 +406,16 @@ struct ImageMarkupSheet: View {
     // MARK: The picture
 
     private var stage: some View {
+        canvas.overlay(alignment: .bottom) {
+            if let saveError {
+                ErrorMessageView(saveError, retry: save).frame(maxWidth: 420).acornFloating(radius: Radius.m).padding(12)
+            }
+        }
+        // Who draws on gets the picture under the message back.
+        .onChange(of: markup) { saveError = nil }
+    }
+
+    private var canvas: some View {
         GeometryReader { g in
             if let image {
                 let part = markup.visible
@@ -432,8 +443,8 @@ struct ImageMarkupSheet: View {
                 .position(x: g.size.width / 2, y: g.size.height / 2)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Picture \(file.name), \(markup.marks.count) changes")
-            } else if let error {
-                ErrorMessageView(error) { self.error = nil; Task { await load() } }.frame(maxWidth: 380).position(x: g.size.width / 2, y: g.size.height / 2)
+            } else if let loadError {
+                ErrorMessageView(loadError) { self.loadError = nil; Task { await load() } }.frame(maxWidth: 380).position(x: g.size.width / 2, y: g.size.height / 2)
             } else {
                 ProgressView().position(x: g.size.width / 2, y: g.size.height / 2).accessibilityLabel("Loading the picture")
             }
@@ -533,25 +544,25 @@ struct ImageMarkupSheet: View {
         do {
             let data = try await store.bytes(of: file)
             guard let img = await Task.detached(operation: { ImageMarkup.decode(data, maxSide: Self.maxSide) }).value else {
-                throw AcornError(code: "image", message: "This picture can't be opened here.", hint: "You can still send it as it is.")
+                throw AcornError(code: "image", message: String(localized: "This picture can't be opened here."), hint: String(localized: "You can still send it as it is."))
             }
             markup = ImageMarkup(size: CGSize(width: img.width, height: img.height))
             image = img
-        } catch { self.error = AcornError.from(error) }
+        } catch { loadError = AcornError.from(error) }
     }
 
     private func save() {
         commitText()
         guard let image, !markup.isEmpty else { return dismiss() }
         saving = true
+        saveError = nil
         let markup = markup
         let jpeg = file.mimeType == "image/jpeg"
         Task {
             let data = await Task.detached(priority: .userInitiated) { markup.render(on: image).flatMap { ImageMarkup.encode($0, jpeg: jpeg) } }.value
             saving = false
             guard let data else {
-                error = AcornError(code: "image", message: "Couldn't save the drawing.", hint: "Try again, or send the picture as it is.")
-                self.image = nil
+                saveError = AcornError(code: "image", message: String(localized: "Couldn't save the drawing."), hint: String(localized: "Your drawing is still here. Try again, or send the picture as it is."))
                 return
             }
             // A HEIC or WebP becomes a PNG, so its name changes as well.

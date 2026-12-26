@@ -10,6 +10,7 @@ import (
 )
 
 func TestQuotesReachTheBrain(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fakeruntime.Echo)
 	b := e.bot("scout", domain.BotPermissions{})
 	first, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "alpha\nbeta"})
@@ -36,6 +37,7 @@ func TestQuotesReachTheBrain(t *testing.T) {
 
 // Quotes of two members' messages: both answer.
 func TestGroupQuotesRouteToTheirAuthors(t *testing.T) {
+	t.Parallel()
 	e, gb := newGroupEnv(t, nil)
 	a, b, c := e.bot("ann", domain.BotPermissions{}), e.bot("ben", domain.BotPermissions{}), e.bot("cal", domain.BotPermissions{})
 	g := e.group(a, b, c)

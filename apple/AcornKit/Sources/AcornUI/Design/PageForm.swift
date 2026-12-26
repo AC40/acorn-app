@@ -26,7 +26,7 @@ struct PageFormStyle: FormStyle {
     #if os(macOS)
     private func box(_ section: SectionConfiguration) -> some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            if !section.header.isEmpty { section.header.acornSectionLabel().padding(.horizontal, Space.xs) }
+            if !section.header.isEmpty { section.header.acornSectionLabel().padding(.horizontal, PageMetrics.labelInset) }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(section.content) { row in
                     if row.id != section.content.first?.id { RowDivider() }

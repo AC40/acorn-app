@@ -1,4 +1,4 @@
-// Real-run check of background mode (STATUS.md D23) that never disturbs the user:
+// Real-run check of background mode (docs/DECISIONS.md D29) that never disturbs the user:
 // a window of this process sits far off screen, the process never activates, and
 // every action goes through ComputerExecutor exactly as bot requests do.
 // Run: swift run ComputerSelfTest   (exit code 0 = all checks passed)
@@ -6,8 +6,14 @@ import AppKit
 import AcornComputer
 
 final class Target: NSObject {
-    var presses = 0
+    var presses = 0, returns = 0, menus = 0
     @objc func press() { presses += 1 }
+    @objc func entered() { returns += 1 }
+}
+
+/// Counts its context menu and shows none.
+final class MenuButton: NSButton {
+    override func accessibilityPerformShowMenu() -> Bool { (target as? Target)?.menus += 1; return true }
 }
 
 @MainActor enum Checks {
@@ -23,11 +29,14 @@ app.setActivationPolicy(.prohibited)
 let target = Target()
 let window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 360, height: 160), styleMask: [.titled], backing: .buffered, defer: false)
 window.title = "Acorn Background Test"
-let save = NSButton(title: "Save Draft", target: target, action: #selector(Target.press))
+let save = MenuButton(title: "Save Draft", target: target, action: #selector(Target.press))
 save.frame = NSRect(x: 20, y: 20, width: 120, height: 30)
 save.setAccessibilityIdentifier("save-button")
 let field = NSTextField(frame: NSRect(x: 160, y: 22, width: 170, height: 24))
 field.placeholderString = "Subject"
+field.target = target
+field.action = #selector(Target.entered)
+(field.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
 let box = NSButton(checkboxWithTitle: "Remember me", target: nil, action: nil)
 box.frame = NSRect(x: 20, y: 80, width: 200, height: 24)
 let send = NSButton(title: "Send", target: target, action: #selector(Target.press))
@@ -40,7 +49,7 @@ Task { @MainActor in
     try? await Task.sleep(for: .milliseconds(400))
     let safety = ComputerSafety(isEnabled: true)
     safety.showsIndicator = false
-    let executor = ComputerExecutor(safety: safety)
+    let executor = ComputerExecutor(safety: safety, allowsOwnProcess: true)
     let me = JSONValue.string(String(getpid()))
     let pointer = NSEvent.mouseLocation
     let front = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
@@ -66,13 +75,17 @@ Task { @MainActor in
 
     let p1 = await run("ui_press", ["app": me, "query": "save draft"])
     check((try? p1.get())?["action"]?.stringValue == "press" && target.presses == 1, "ui_press by text presses the button")
-    let id = tree?["nodes"]?.arrayValue?.first { $0["title"]?.stringValue == "Save Draft" }?["id"]?.stringValue ?? "?"
+    let line = text.split(separator: "\n").first { $0.contains("button \"Save Draft\"") } ?? "?"
+    let id = String(line.split(separator: " ").first ?? "?")
     _ = await run("ui_press", ["app": me, "element": .string(id)])
     check(target.presses == 2, "ui_press by id \(id) presses the button")
 
     let f = await run("ui_set_value", ["app": me, "query": "Subject", "role": "textfield", "text": "Quarterly report"])
     check(field.stringValue == "Quarterly report", "ui_set_value fills the text field")
     check((try? f.get())?["characters"]?.intValue == 16 && (try? f.get())?["text"] == nil, "ui_set_value does not echo the value")
+    check(target.returns == 0, "ui_set_value does not press Return")
+    _ = await run("ui_press", ["app": me, "query": "save draft", "action": "showmenu"])
+    check(target.menus == 1, "ui_press opens the context menu")
     _ = await run("ui_set_value", ["app": me, "query": "Remember me", "text": "on"])
     check(box.state == .on, "ui_set_value ticks the checkbox")
 

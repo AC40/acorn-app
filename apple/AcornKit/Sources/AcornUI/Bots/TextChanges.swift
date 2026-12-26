@@ -2,13 +2,13 @@ import Foundation
 
 /// What differs between two texts, line by line; in a line that was changed,
 /// word by word. For the history of a bot's instructions.
-struct TextChanges: Equatable, Sendable {
+nonisolated struct TextChanges: Equatable, Sendable {
     /// A piece of a line; `changed` when the other text does not have it.
-    struct Piece: Equatable, Sendable {
+    nonisolated struct Piece: Equatable, Sendable {
         var text: String
         var changed: Bool
     }
-    enum Row: Equatable, Sendable {
+    nonisolated enum Row: Equatable, Sendable {
         case same(String)
         case removed([Piece])
         case added([Piece])
@@ -63,9 +63,11 @@ struct TextChanges: Equatable, Sendable {
 
     /// "2 lines changed, 1 added".
     var summary: String {
-        let parts = [(changed, "changed"), (added, "added"), (removed, "removed")].filter { $0.0 > 0 }
-        guard let first = parts.first else { return "No difference" }
-        return ([first.0 == 1 ? "1 line \(first.1)" : "\(first.0) lines \(first.1)"] + parts.dropFirst().map { "\($0.0) \($0.1)" }).joined(separator: ", ")
+        var parts: [String] = []
+        if changed > 0 { parts.append(changed == 1 ? String(localized: "1 line changed") : String(localized: "\(changed) lines changed")) }
+        if added > 0 { parts.append(!parts.isEmpty ? String(localized: "\(added) added") : added == 1 ? String(localized: "1 line added") : String(localized: "\(added) lines added")) }
+        if removed > 0 { parts.append(!parts.isEmpty ? String(localized: "\(removed) removed") : removed == 1 ? String(localized: "1 line removed") : String(localized: "\(removed) lines removed")) }
+        return parts.isEmpty ? String(localized: "No difference") : parts.joined(separator: ", ")
     }
 
     private static func lines(_ text: String) -> [String] {

@@ -1,6 +1,6 @@
 """Wording bench: what the talking model says, without sound or a server.
 
-    python lines.py [--talker openrouter/gpt-6-luna ...] [--repeat 3]
+    python lines.py [--model openai/gpt-6-luna ...] [--repeat 3]
 
 It gives the worker's own prompt and tools to the model, plays short
 conversations as text and looks at the one line that follows. A call takes a
@@ -22,6 +22,8 @@ from livekit.agents import APIConnectOptions, llm, utils  # noqa: E402
 import lab  # noqa: E402
 import talk  # noqa: E402
 from acorn_voice import talker_models  # noqa: E402
+from called import Called  # noqa: E402
+from listen import Conversation  # noqa: E402
 
 PROMPT = """# Who you are
 
@@ -42,7 +44,6 @@ The call started on Tuesday, 3 March 2026 at 09:12, Europe/Berlin.
 """
 
 RESULT = "Note: The result is in for \"{}\":\n\n{}"
-TELL = "Tell the user the outcome now, in one or two spoken sentences: the thing they wanted to know first. " + getattr(talk, "PLAINLY", "")
 
 # name: (what was said, oldest first: u user, b bot, n note, c work it started; what must happen)
 # "task": work starts and a line is said. "talk": only talk. "tell": a result is told.
@@ -122,7 +123,7 @@ def ctx_of(lines, prompt, behavior):
             continue
         ctx.add_message(role={"u": "user", "b": "assistant", "n": "system"}[l[0]], content=l[2:])
     if lines[-1][0] == "n":
-        ctx.add_message(role="system", content=TELL)
+        ctx.add_message(role="system", content=talk.OUTCOME)
     if lines[-1] == "u [The call connects.]":
         ctx.add_message(role="system", content=talk.GREETING)
     return talk.plain(ctx)
@@ -171,7 +172,7 @@ def grade(rows, key):
 
 async def run(name, a, key):
     model = talker_models({"id": "openrouter/lab", "baseUrl": lab.ROUTER, "apiKey": key, "model": name, "fallbacks": [], "hosts": []})[0]
-    tools = talk.Talker(None, None, "", [model]).tools
+    tools = talk.Talker(None, None, Conversation(Called("Pip", [], None), None), "", [model], None, turns=None, write_like=None).tools
     gate, rows = asyncio.Semaphore(a.parallel), []
 
     async def one(case, i):

@@ -3,16 +3,17 @@ package acorntools_test
 import (
 	"strings"
 	"testing"
-	"time"
 
+	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/skills"
 )
 
 func TestSkillTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Skilled", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 
 	if r := call(t, ctx, find(ts, "skills_list"), b.ID, map[string]any{}); r.IsError || !strings.Contains(text(r), "No skills") {
 		t.Fatalf("empty list: %s", text(r))
@@ -45,33 +46,17 @@ func TestSkillTools(t *testing.T) {
 }
 
 func TestSkillCreateAsksInCareful(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
-	b := mkBot(t, a, ctx, "Careful", domain.BotPermissions{})
-	preset := domain.PresetCareful
-	if _, err := a.Bots.Update(ctx, b.ID, domain.BotInput{ApprovalPreset: &preset}); err != nil {
-		t.Fatal(err)
-	}
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
-	done := make(chan string, 1)
-	go func() {
-		r := call(t, ctx, find(ts, "skill_create"), b.ID, map[string]any{"content": "---\nname: x\ndescription: y\n---\n"})
-		done <- text(r)
-	}()
-	var pending []domain.ApprovalRequest
-	for i := 0; i < 200 && len(pending) == 0; i++ {
-		pending, _ = a.Store.ApprovalRequests(ctx, domain.ApprovalPending, 10)
-		if len(pending) == 0 {
-			time.Sleep(10 * time.Millisecond)
+	b := mkBotWith(t, a, ctx, "Careful", domain.BotPermissions{}, domain.PresetCareful)
+	r := during(t, a, ctx, b, "skill_create", map[string]any{"content": "---\nname: x\ndescription: y\n---\n"}, func(r domain.ApprovalRequest) {
+		if r.Tool != "skill_create" || domain.Deref(r.Preview) != "skill x" {
+			t.Errorf("card %+v", r)
 		}
-	}
-	if len(pending) != 1 || pending[0].Tool != "skill_create" || domain.Deref(pending[0].Preview) != "skill x" {
-		t.Fatalf("approval %+v", pending)
-	}
-	if _, err := a.Approvals.Decide(ctx, pending[0].ID, "deny", "", "test"); err != nil {
-		t.Fatal(err)
-	}
-	if got := <-done; !strings.Contains(got, "did not allow") {
-		t.Fatalf("after deny: %s", got)
+		decide(t, a, ctx, r.ID, approvals.Answer{Decision: domain.DecisionDeny})
+	})
+	if !r.IsError || !strings.Contains(text(r), "did not allow") {
+		t.Fatalf("after deny: %s", text(r))
 	}
 	if _, err := a.Skills.Get(ctx, "x"); err == nil {
 		t.Fatal("denied skill was saved")

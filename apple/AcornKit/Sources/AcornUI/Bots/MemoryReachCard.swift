@@ -2,11 +2,13 @@ import SwiftUI
 
 extension Memory {
     /// Whose words it holds: "added by you", "saved by Pip", "says Anna Berg".
-    func savedBy(_ bot: String) -> String {
+    /// Without a name (the bot is gone) it is "saved by a bot".
+    func savedBy(_ bot: String?) -> String {
         switch source {
-        case .user: return "added by you"
-        case .outside: return "says \(saidBy ?? "a text from outside"), not checked"
-        case .bot, .auto: return "saved by \(bot)"
+        case .user: return String(localized: "added by you")
+        case .imported: return String(localized: "from another assistant, added by you")
+        case .outside: return String(localized: "says \(saidBy ?? String(localized: "a text from outside")), not checked")
+        case .bot, .auto: return bot.map { String(localized: "saved by \($0)") } ?? String(localized: "saved by a bot")
         }
     }
 }
@@ -48,7 +50,7 @@ struct MemoryReachCard: View {
                     meter.padding(.top, 3)
                 }
             }
-            .padding(12)
+            .groupRow(vertical: 12)
             let shown = showsAll ? reach.leftOut : Array(reach.leftOut.prefix(Self.first))
             ForEach(shown) { m in
                 RowDivider(inset: 44)
@@ -56,11 +58,11 @@ struct MemoryReachCard: View {
             }
             if reach.leftOut.count > shown.count {
                 RowDivider(inset: 44)
-                foldButton("Show \(reach.leftOut.count - shown.count) More") { Motion.toggle(opening: true) { showsAll = true } }
+                FoldRow(title: String(localized: "Show \(reach.leftOut.count - shown.count) More"), inset: 44) { Motion.toggle(opening: true) { showsAll = true } }
             }
             if !largest.isEmpty {
                 RowDivider(inset: 44)
-                foldButton("What Takes the Most Room", open: showsLargest) { Motion.toggle(opening: !showsLargest) { showsLargest.toggle() } }
+                FoldRow(title: String(localized: "What Takes the Most Room"), isOpen: showsLargest, inset: 44) { Motion.toggle(opening: !showsLargest) { showsLargest.toggle() } }
                 if showsLargest {
                     VStack(spacing: 0) {
                         ForEach(largest) { m in
@@ -115,36 +117,21 @@ struct MemoryReachCard: View {
                 Divider()
                 Button("Forget", systemImage: "trash", role: .destructive) { onForget(m) }
             } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize().fingerMenu()
                 .accessibilityLabel("More for this memory")
         }
         .padding(.leading, 44).padding(.trailing, 12).padding(.vertical, 9)
     }
 
     private func facts(_ m: Memory, _ size: Int) -> String {
-        let parts: [String?] = [m.pinned ? "pinned" : nil, "\(Self.count(size)) characters", m.savedBy(botName), m.botId == nil ? "shared by all bots" : nil]
+        let parts: [String?] = [m.pinned ? String(localized: "pinned") : nil, String(localized: "\(Self.count(size)) characters"), m.savedBy(botName), m.botId == nil ? String(localized: "shared by all bots") : nil]
         return parts.compactMap(\.self).joined(separator: " · ")
-    }
-
-    private func foldButton(_ title: String, open: Bool? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title)
-                if let open { Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true) }
-                Spacer(minLength: 0)
-            }
-            .font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
-            .padding(.leading, 44).padding(.trailing, 12).padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.acornRow)
-        .accessibilityValue(open.map { $0 ? "Open" : "Closed" } ?? "")
     }
 
     private static func count(_ n: Int) -> String { n.formatted(.number) }
 
     /// What the bot is asked to do; the user sees it and sends it.
     static func request(_ n: Int) -> String {
-        "Your key memories no longer all fit in front of you (\(n) left out). Please look through your key and pinned memories, merge the ones that belong together and shorten long ones, without losing a fact. Then tell me in a few lines what you changed."
+        String(localized: "Your key memories no longer all fit in front of you (\(n) left out). Please look through your key and pinned memories, merge the ones that belong together and shorten long ones, without losing a fact. Then tell me in a few lines what you changed.")
     }
 }

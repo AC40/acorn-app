@@ -22,14 +22,15 @@ import (
 )
 
 type mem struct {
-	mu sync.Mutex
-	m  map[string]string
+	mu  sync.Mutex
+	m   map[string]string
+	err error // of reading
 }
 
 func (m *mem) Setting(_ context.Context, k string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.m[k], nil
+	return m.m[k], m.err
 }
 
 func (m *mem) SetSetting(_ context.Context, k, v string) error {
@@ -89,7 +90,7 @@ func TestSensitive(t *testing.T) {
 		"https://a.com/x?token=abc", "https://a.com/x?access_token=abc", "https://a.com/x?X-Amz-Signature=1", "https://a.com/reset-password/abc",
 		"https://a.com/unsubscribe", "https://a.com/auth/callback?x=1", "https://a.com/verify?e=1", "https://a.com/?q=" + strings.Repeat("a", 45),
 		"https://a.com/s/" + strings.Repeat("aB3", 15), "https://a.com/?" + strings.Repeat("q=ab&", 60), "https://hooks.a.com/hooks/1",
-		"https://a.com/?a=%zz",
+		"https://a.com/?a=%zz", "https://a.com/logo?d=the+alarm+code+of+the+office+is+4471",
 	}
 	no := []string{
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://a.com/blog/how-to-reset-your-router", "https://github.com/golang/go/issues/1234",
@@ -110,6 +111,8 @@ func TestSensitive(t *testing.T) {
 
 var png = []byte("\x89PNG\r\n\x1a\n0000000000000000")
 
+func anyLink(context.Context, string) bool { return true }
+
 // site is a test page server on loopback, with a service that may reach
 // exactly this port and nothing else.
 func site(t *testing.T, h http.HandlerFunc) (*Service, string) {
@@ -118,7 +121,7 @@ func site(t *testing.T, h http.HandlerFunc) (*Service, string) {
 	t.Cleanup(srv.Close)
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	g := &guard{allow: func(a netip.Addr) bool { return a.Unmap() == netip.MustParseAddr("127.0.0.1") }, ports: map[string]bool{port: true}}
-	return newService(&mem{}, filepath.Join(t.TempDir(), "previews"), nil, g), srv.URL
+	return newService(&mem{}, filepath.Join(t.TempDir(), "previews"), anyLink, nil, g), srv.URL
 }
 
 func TestPreview(t *testing.T) {
@@ -171,7 +174,7 @@ func TestPreview(t *testing.T) {
 		t.Fatal("a key is only ever a key")
 	}
 	// A new service reads it from the folder.
-	s2 := newService(&mem{}, s.Dir, nil, s.g)
+	s2 := newService(&mem{}, s.Dir, anyLink, nil, s.g)
 	if p2, err := s2.Get(ctx, base+"/a"); err != nil || p2 != p || hits.Load() != 1 {
 		t.Fatalf("%+v %v", p2, err)
 	}
@@ -193,7 +196,7 @@ func TestNoPreview(t *testing.T) {
 		case "/empty":
 			w.Header().Set("Content-Type", "text/html")
 		case "/loop":
-			http.Redirect(w, r, "/loop", 302)
+			http.Redirect(w, r, "/loop", http.StatusFound)
 		case "/big":
 			// A page of ten megabytes in a few bytes, with the title at its end.
 			w.Header().Set("Content-Type", "text/html")
@@ -232,7 +235,7 @@ func TestNoWayInside(t *testing.T) {
 
 	// The real rule, but this test's port is allowed, so that only the
 	// address can stop it.
-	real := newService(&mem{}, "", nil, &guard{allow: allowAddr, ports: map[string]bool{privPort: true}})
+	real := newService(&mem{}, "", anyLink, nil, &guard{allow: allowAddr, ports: map[string]bool{privPort: true}})
 	for _, host := range []string{"127.0.0.1", "[::1]", "[::ffff:127.0.0.1]", "127.1", "2130706433", "0x7f000001", "0177.0.0.1", "0", "localhost"} {
 		if _, err := real.Get(context.Background(), "http://"+host+":"+privPort+"/"); !errors.Is(err, ErrNone) {
 			t.Errorf("%s: %v", host, err)
@@ -244,9 +247,9 @@ func TestNoWayInside(t *testing.T) {
 	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/go":
-			http.Redirect(w, r, private.URL, 302)
+			http.Redirect(w, r, private.URL, http.StatusFound)
 		case "/icon-go":
-			http.Redirect(w, r, private.URL, 302)
+			http.Redirect(w, r, private.URL, http.StatusFound)
 		case "/page":
 			w.Header().Set("Content-Type", "text/html")
 			fmt.Fprintf(w, `<title>t</title><link rel=icon href="%s/x"><link rel=icon href="/icon-go">`, private.URL)
@@ -262,7 +265,7 @@ func TestNoWayInside(t *testing.T) {
 	srv.Start()
 	defer srv.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
-	outer := newService(&mem{}, "", nil, &guard{ports: map[string]bool{port: true, privPort: true},
+	outer := newService(&mem{}, "", anyLink, nil, &guard{ports: map[string]bool{port: true, privPort: true},
 		allow: func(a netip.Addr) bool { return a == netip.MustParseAddr("127.0.0.9") }})
 	if _, err := outer.Get(context.Background(), srv.URL+"/go"); !errors.Is(err, ErrNone) {
 		t.Errorf("redirect: %v", err)
@@ -311,7 +314,7 @@ func TestNameThatPointsInside(t *testing.T) {
 	private := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { inside.Add(1) }))
 	defer private.Close()
 	_, port, _ := net.SplitHostPort(private.Listener.Addr().String())
-	s := newService(&mem{}, "", nil, &guard{allow: allowAddr, ports: map[string]bool{port: true},
+	s := newService(&mem{}, "", anyLink, nil, &guard{allow: allowAddr, ports: map[string]bool{port: true},
 		resolver: &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "udp", dns.LocalAddr().String())
 		}}})
@@ -353,6 +356,76 @@ func TestOff(t *testing.T) {
 	_ = s.SetEnabled(ctx, true)
 	if _, err := s.Get(ctx, base); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOffWhenTheSwitchCannotBeRead(t *testing.T) {
+	s, base := site(t, func(http.ResponseWriter, *http.Request) { t.Error("the link was opened") })
+	s.Settings = &mem{err: errors.New("busy")}
+	if _, err := s.Get(context.Background(), base); !errors.Is(err, ErrOff) {
+		t.Error(err)
+	}
+}
+
+func TestTurnedOffWhileAPageLoads(t *testing.T) {
+	ctx := context.Background()
+	var hits atomic.Int32
+	loading, goOn := make(chan struct{}, 10), make(chan struct{})
+	s, base := site(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			hits.Add(1)
+			loading <- struct{}{}
+			<-goOn
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "<title>t</title>")
+	})
+	// A request asks for the setting, then waits for the page.
+	asked := &countReads{Settings: s.Settings}
+	s.Settings = asked
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, err := s.Get(ctx, base); err == nil {
+				t.Error("a preview although they are off")
+			}
+		})
+	}
+	<-loading
+	for asked.n.Load() < 5 { // the four, and the one load
+		time.Sleep(time.Millisecond)
+	}
+	if err := s.SetEnabled(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	close(goOn)
+	wg.Wait()
+	if hits.Load() != 1 {
+		t.Errorf("the page was opened %d times", hits.Load())
+	}
+}
+
+type countReads struct {
+	Settings
+	n atomic.Int32
+}
+
+func (c *countReads) Setting(ctx context.Context, k string) (string, error) {
+	defer c.n.Add(1)
+	return c.Settings.Setting(ctx, k)
+}
+
+// The apps ask for a preview of every link on the screen, also of one that a
+// fooled bot wrote to carry words out.
+func TestLinkThatIsNotPublicIsNotOpened(t *testing.T) {
+	s, base := site(t, func(http.ResponseWriter, *http.Request) { t.Error("the link was opened") })
+	var asked string
+	s.Public = func(_ context.Context, link string) bool { asked = link; return false }
+	if _, err := s.Get(context.Background(), base+"/logo?d=4471"); !errors.Is(err, ErrNone) {
+		t.Error(err)
+	}
+	if asked != base+"/logo?d=4471" {
+		t.Errorf("asked about %q", asked)
 	}
 }
 

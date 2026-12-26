@@ -148,7 +148,7 @@ public struct PhoneInstaller: Sendable {
         defer { try? FileManager.default.removeItem(at: out) }
         let r = await run("/usr/bin/xcrun", ["devicectl", "list", "devices", "--timeout", "10", "--json-output", out.path], timeout: 60)
         guard let data = try? Data(contentsOf: out) else {
-            throw AcornError(code: "phone_list", message: "The iPhones near this Mac could not be read.", hint: r.output.split(whereSeparator: \.isNewline).last.map(String.init))
+            throw AcornError(code: "phone_list", message: String(localized: "The iPhones near this Mac could not be read."), hint: r.output.split(whereSeparator: \.isNewline).last.map(String.init))
         }
         return try Self.phones(from: data)
     }
@@ -191,7 +191,7 @@ public struct PhoneInstaller: Sendable {
         let unpacked = workFolder.appendingPathComponent("app", isDirectory: true)
         let unzip = await run("/usr/bin/ditto", ["-x", "-k", ipa.path, unpacked.path], timeout: 120)
         guard unzip.ok, let app = Self.contents(unpacked.appendingPathComponent("Payload")).first(where: { $0.pathExtension == "app" }) else {
-            throw AcornError(code: "phone_app_file", message: "The iPhone app in this copy of Acorn is damaged.", hint: "Download Acorn for the Mac again.")
+            throw AcornError(code: "phone_app_file", message: String(localized: "The iPhone app in this copy of Acorn is damaged."), hint: String(localized: "Download Acorn for the Mac again."))
         }
         let extensions = Self.contents(app.appendingPathComponent("PlugIns")).filter { $0.pathExtension == "appex" }
         let ids = Ids(team: team.id)
@@ -216,14 +216,14 @@ public struct PhoneInstaller: Sendable {
             let stub = try await buildStub(id: part.id, isApp: i == 0, ids: ids, team: team, phone: phone)
             let profile = stub.appendingPathComponent("embedded.mobileprovision")
             guard fm.fileExists(atPath: profile.path) else {
-                throw AcornError(code: "phone_signing", message: "Xcode made no signature for this iPhone.", hint: Self.logHint)
+                throw AcornError(code: "phone_signing", message: String(localized: "Xcode made no signature for this iPhone."), hint: Self.logHint)
             }
             expires = min(expires, try await expiry(of: profile))
             if identity.isEmpty { identity = try await signer(of: stub) }
             // Its right to the shared folder and the keychain, as Apple allowed it.
             let rights = workFolder.appendingPathComponent("rights-\(i).plist")
             guard await run("/usr/bin/codesign", ["-d", "--entitlements", rights.path, "--xml", stub.path], timeout: 60).ok else {
-                throw AcornError(code: "phone_signing", message: "The signature from Xcode could not be read.", hint: Self.logHint)
+                throw AcornError(code: "phone_signing", message: String(localized: "The signature from Xcode could not be read."), hint: Self.logHint)
             }
             let to = part.bundle.appendingPathComponent("embedded.mobileprovision")
             try? fm.removeItem(at: to)
@@ -308,7 +308,7 @@ public struct PhoneInstaller: Sendable {
         let prefix = workFolder.appendingPathComponent("signer").path
         _ = await run("/usr/bin/codesign", ["-d", "--extract-certificates=\(prefix)", stub.path], timeout: 60)
         guard let der = try? Data(contentsOf: URL(fileURLWithPath: prefix + "0")) else {
-            throw AcornError(code: "phone_signing", message: "The signature from Xcode could not be read.", hint: Self.logHint)
+            throw AcornError(code: "phone_signing", message: String(localized: "The signature from Xcode could not be read."), hint: Self.logHint)
         }
         return Insecure.SHA1.hash(data: der).map { String(format: "%02X", $0) }.joined()
     }
@@ -317,7 +317,7 @@ public struct PhoneInstaller: Sendable {
         let plain = workFolder.appendingPathComponent("profile.plist")
         let r = await run("/usr/bin/security", ["cms", "-D", "-i", profile.path, "-o", plain.path], timeout: 60)
         guard r.ok, let date = Self.profile(plain)?["ExpirationDate"] as? Date else {
-            throw AcornError(code: "phone_signing", message: "The profile from Apple could not be read.", hint: Self.logHint)
+            throw AcornError(code: "phone_signing", message: String(localized: "The profile from Apple could not be read."), hint: Self.logHint)
         }
         return date
     }
@@ -361,54 +361,54 @@ public struct PhoneInstaller: Sendable {
 
     // MARK: What went wrong
 
-    static let logHint = "The details are in ~/Library/Logs/Acorn/iphone-install.log."
+    static let logHint = String(localized: "The details are in ~/Library/Logs/Acorn/iphone-install.log.")
 
     static func isConnectionTrouble(_ output: String) -> Bool {
-        ["timed out", "connection was", "not connected", "Unable to locate", "could not be found", "tunnel"].contains { output.localizedCaseInsensitiveContains($0) }
+        ["timed out", "connection was", "not connected", "Unable to locate", "could not be found", "tunnel"].contains { output.localizedCaseInsensitiveContains($0) }  // stays English
     }
 
     /// Turns what Apple's tools say into what the user can do.
     static func explain(_ output: String, phone: ApplePhone?) -> AcornError {
         func has(_ words: String...) -> Bool { words.contains { output.localizedCaseInsensitiveContains($0) } }
-        let name = phone?.name ?? "the iPhone"
+        let name = phone?.name ?? String(localized: "the iPhone")
         if has("explicitly trusted", "has not been trusted") {
-            return AcornError(code: "phone_not_trusted", message: "\(name) does not trust your Apple account yet.",
-                              hint: "On the iPhone: Settings › General › VPN & Device Management › your Apple account › Trust. The iPhone needs the internet for it.")
+            return AcornError(code: "phone_not_trusted", message: String(localized: "\(name) does not trust your Apple account yet."),
+                              hint: String(localized: "On the iPhone: Settings › General › VPN & Device Management › your Apple account › Trust. The iPhone needs the internet for it."))
         }
         if has("Developer Mode disabled", "developer mode is not enabled", "Developer Mode is disabled") {
-            return AcornError(code: "phone_developer_mode", message: "Developer Mode is off on \(name).",
-                              hint: "On the iPhone: Settings › Privacy & Security › Developer Mode. The iPhone restarts once.")
+            return AcornError(code: "phone_developer_mode", message: String(localized: "Developer Mode is off on \(name)."),
+                              hint: String(localized: "On the iPhone: Settings › Privacy & Security › Developer Mode. The iPhone restarts once."))
         }
         if has("was not, or could not be, unlocked", "device is locked", "passcode protected", "kAMDMobileImageMounterDeviceLocked") {
-            return AcornError(code: "phone_locked", message: "\(name) is locked.", hint: "Unlock it and try again.")
+            return AcornError(code: "phone_locked", message: String(localized: "\(name) is locked."), hint: String(localized: "Unlock it and try again."))
         }
         if has("maximum number of installed apps", "0xe8008021", "maximum number of apps for free") {
-            return AcornError(code: "phone_app_limit", message: "\(name) has three apps from free Apple accounts already.", hint: "Apple allows no more. Delete one of them and try again.")
+            return AcornError(code: "phone_app_limit", message: String(localized: "\(name) has three apps from free Apple accounts already."), hint: String(localized: "Apple allows no more. Delete one of them and try again."))
         }
         if has("maximum App ID limit", "maximum number of App IDs") {
-            return AcornError(code: "phone_id_limit", message: "Your Apple account made too many app ids this week.", hint: "A free account may make 10 in 7 days. Try again in some days.")
+            return AcornError(code: "phone_id_limit", message: String(localized: "Your Apple account made too many app ids this week."), hint: String(localized: "A free account may make 10 in 7 days. Try again in some days."))
         }
         if has("No Accounts", "No Account for Team", "Unable to log in", "session has expired", "Your session", "missing Xcode-Token") {
-            return AcornError(code: "phone_account", message: "Xcode is not signed in to your Apple account.", hint: "In Xcode: Settings › Accounts, sign in, and try again.")
+            return AcornError(code: "phone_account", message: String(localized: "Xcode is not signed in to your Apple account."), hint: String(localized: "In Xcode: Settings › Accounts, sign in, and try again."))
         }
         if has("PLA Update available", "agreement has been updated", "accept the latest", "license agreement") {
-            return AcornError(code: "phone_agreement", message: "Apple waits for you to accept its agreement.", hint: "Sign in at developer.apple.com/account and accept it, then try again.")
+            return AcornError(code: "phone_agreement", message: String(localized: "Apple waits for you to accept its agreement."), hint: String(localized: "Sign in at developer.apple.com/account and accept it, then try again."))
         }
         if has("is not installed. Please download", "is not installed. To use with Xcode", "platform is not installed", "iOS platform not installed") {
-            return AcornError(code: "phone_platform", message: "Xcode does not have its iOS part yet.", hint: "In Xcode: Settings › Components, get iOS, and try again.")
+            return AcornError(code: "phone_platform", message: String(localized: "Xcode does not have its iOS part yet."), hint: String(localized: "In Xcode: Settings › Components, get iOS, and try again."))
         }
         if has("errSecInternalComponent", "User interaction is not allowed", "errSecAuthFailed") {
-            return AcornError(code: "phone_keychain", message: "The keychain did not let Acorn use your signing certificate.", hint: "Try again. When macOS asks whether codesign may use the key, choose Always Allow.")
+            return AcornError(code: "phone_keychain", message: String(localized: "The keychain did not let Acorn use your signing certificate."), hint: String(localized: "Try again. When macOS asks whether codesign may use the key, choose Always Allow."))
         }
         if has("The Internet connection appears to be offline", "A server with the specified hostname could not be found", "NSURLErrorDomain") {
-            return AcornError(code: "network_offline", message: "Apple's signing service cannot be reached.", hint: "Check the internet connection of this Mac and try again.")
+            return AcornError(code: "network_offline", message: String(localized: "Apple's signing service cannot be reached."), hint: String(localized: "Check the internet connection of this Mac and try again."))
         }
         if phone != nil, isConnectionTrouble(output) {
-            return AcornError(code: "phone_unreachable", message: "\(name) cannot be reached.", hint: "Unlock it, and connect it with a cable or bring it into the same Wi-Fi. Then try again.")
+            return AcornError(code: "phone_unreachable", message: String(localized: "\(name) cannot be reached."), hint: String(localized: "Unlock it, and connect it with a cable or bring it into the same Wi-Fi. Then try again."))
         }
         let line = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { $0.localizedCaseInsensitiveContains("error:") }
         let why = line.map { l in l.range(of: "error:", options: .caseInsensitive).map { String(l[$0.upperBound...]).trimmingCharacters(in: .whitespaces) } ?? l }
-        return AcornError(code: "phone_install", message: why.map { "Apple's tools say: " + $0.prefix(300) } ?? "Acorn could not be put on the iPhone.", hint: logHint)
+        return AcornError(code: "phone_install", message: why.map { String(localized: "Apple's tools say:") + " " + $0.prefix(300) } ?? String(localized: "Acorn could not be put on the iPhone."), hint: logHint)
     }
 
     // MARK: Commands

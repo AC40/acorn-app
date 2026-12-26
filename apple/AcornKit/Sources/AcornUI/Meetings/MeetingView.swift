@@ -23,7 +23,7 @@ public struct MeetingView: View {
 
     enum Part: String, CaseIterable {
         case notes, transcript
-        var title: String { self == .notes ? "Notes" : "Transcript" }
+        var title: String { self == .notes ? String(localized: "Notes") : String(localized: "Transcript") }
     }
 
     /// Notes and transcript side by side need this much.
@@ -46,7 +46,7 @@ public struct MeetingView: View {
             #endif
             content
         }
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: meetingId) { await load() }
         // New notes: the list has no Markdown, so read them.
@@ -62,7 +62,7 @@ public struct MeetingView: View {
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(Motion.fade) { typing = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(Motion.fade) { typing = false } }
-        .navigationTitle(meeting?.shownTitle ?? "Meeting")
+        .navigationTitle(meeting?.shownTitle ?? String(localized: "Meeting"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if standalone { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
@@ -79,20 +79,20 @@ public struct MeetingView: View {
 
     private var showsParts: Bool { meeting != nil && !gone && !isLive && !sideBySide }
 
-    private var parts: some View { SegmentedChoice("Part", selection: $part, options: Part.allCases) { $0.title } }
+    private var parts: some View { SegmentedChoice(String(localized: "Part"), selection: $part, options: Part.allCases) { $0.title } }
 
     private var backLabel: String {
         switch app.pageReturn {
-        case .bot(let id)?: "Back to \(store.bot(id)?.name ?? "the bot")"
-        case .group(let id)?: "Back to \(store.group(id)?.name ?? "the group")"
-        case .meetings?, nil: "Back to Meetings"
-        default: "Back"
+        case .bot(let id)?: String(localized: "Back to \(store.bot(id)?.name ?? String(localized: "the bot"))")
+        case .group(let id)?: String(localized: "Back to \(store.group(id)?.name ?? String(localized: "the group"))")
+        case .library(.meetings)?, nil: String(localized: "Back to Meetings")
+        default: String(localized: "Back")
         }
     }
 
     private func goBack() {
         guard !standalone, app.isWide else { dismiss(); return }
-        let to = app.pageReturn ?? .meetings
+        let to = app.pageReturn ?? .library(.meetings)
         app.pageReturn = nil
         app.selection = to
     }
@@ -154,10 +154,10 @@ public struct MeetingView: View {
                     } else if meeting.audio != nil {
                         PlayerBar(meeting: meeting, lines: lines)
                             .frame(maxWidth: 720)
-                            .padding(.horizontal, 12).padding(.bottom, 10)
+                            .groupRow(vertical: 0).padding(.bottom, 10)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { playerHeight = $0 }
                     } else if let job = app.recordings.job(meeting: meetingId) {
-                        SoundOnItsWay(job: job).padding(.horizontal, 12).padding(.bottom, 10)
+                        SoundOnItsWay(job: job).groupRow(vertical: 0).padding(.bottom, 10)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { playerHeight = $0 }
                     }
                 }
@@ -172,7 +172,7 @@ public struct MeetingView: View {
     /// What floats over the end of both columns: the player, or the recording on its way.
     private var bottom: CGFloat { meeting?.audio != nil || app.recordings.job(meeting: meetingId) != nil ? playerHeight : 0 }
 
-    private func notes(_ m: Meeting) -> some View { MeetingNotesView(meeting: m, bottom: bottom) { show($0) } }
+    private func notes(_ m: Meeting) -> some View { MeetingNotesView(meeting: m, bottom: bottom, problem: error, retry: { Task { await load() } }) { show($0) } }
 
     private func transcript(_ m: Meeting, _ lines: MeetingLines) -> some View {
         MeetingTranscriptView(meeting: m, lines: lines, target: $target, bottom: bottom)
@@ -201,7 +201,7 @@ public struct MeetingView: View {
             if let meeting {
                 if meeting.state == .done || meeting.state == .failed {
                     Section("Copy") {
-                        if let text = store.meetings.markdown(of: meetingId), !text.isEmpty { Button("Notes", systemImage: "doc.text") { copy(text, "Copied the notes") } }
+                        if let text = store.meetings.markdown(of: meetingId), !text.isEmpty { Button("Notes", systemImage: "doc.text") { copy(text, String(localized: "Copied the notes")) } }
                         Button("Transcript", systemImage: "text.quote") { copyTranscript(meeting) }.disabled(meeting.transcript.segments == 0)
                     }
                     Menu(PlatformTouch.isTouch ? "Share As" : "Export As", systemImage: "square.and.arrow.up") {
@@ -223,18 +223,12 @@ public struct MeetingView: View {
                         .pickerStyle(.inline).labelsHidden()
                     }
                 }
-                if let url = meeting.url, !url.isEmpty { Button("Copy the Call's Link", systemImage: "link") { copy(url, "Copied the link") } }
+                if let url = meeting.url, !url.isEmpty { Button("Copy the Call's Link", systemImage: "link") { copy(url, String(localized: "Copied the link")) } }
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(meeting) }
             }
         } label: {
-            if exporting { ProgressView().controlSize(.small) } else {
-                #if os(macOS)
-                Image(systemName: "ellipsis")
-                #else
-                Image(systemName: "ellipsis")
-                #endif
-            }
+            if exporting { ProgressView().controlSize(.small) } else { Image(systemName: "ellipsis") }
         }
         #if os(macOS)
         .menuStyle(.button).buttonStyle(.acornIcon(size: 26))
@@ -255,33 +249,45 @@ public struct MeetingView: View {
         store.attempt { _ in
             if !lines.hasLoaded { await lines.load() }
             if let e = lines.error, !lines.hasLoaded { throw e }
-            copy(Self.text(lines.segments, m), "Copied the transcript")
+            copy(Self.text(lines.segments, m), String(localized: "Copied the transcript"))
         }
     }
 
     /// "[1:04] Ada: Good morning", one line each.
     static func text(_ lines: [MeetingSegment], _ m: Meeting) -> String {
-        lines.map { "[\(MeetingTime.clock(ms: $0.startMs))] \(m.speaker($0.speakerId)?.shownName ?? "Speaker"): \($0.text)" }.joined(separator: "\n")
+        lines.map { "[\(MeetingTime.clock(ms: $0.startMs))] \(m.speaker($0.speakerId)?.shownName ?? String(localized: "Speaker")): \($0.text)" }.joined(separator: "\n")
     }
 
     private var fileName: String {
-        let clean = (meeting?.shownTitle ?? "Meeting").components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+        let clean = (meeting?.shownTitle ?? String(localized: "Meeting")).components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
         return String(clean.prefix(80))
     }
 
     private func export(_ m: Meeting, _ format: MeetingExport) {
         exporting = true
         Task {
-            do { FileExport.saveOrShare(try FileExport.temporaryFile(try await store.api.exportMeeting(m.id, format), name: "\(fileName).\(format.rawValue)")) } catch { store.report(error) }
-            exporting = false
+            do {
+                let file = try await FileExport.temporaryFile(store.api.exportMeeting(m.id, format), name: "\(fileName).\(format.rawValue)")
+                exporting = false // the panel may stay open for long
+                try await FileExport.saveOrShare(file)
+            } catch {
+                exporting = false
+                store.report(error)
+            }
         }
     }
 
     private func exportSound(_ m: Meeting) {
         exporting = true
         Task {
-            do { FileExport.saveOrShare(try await store.api.downloadMeetingAudio(m.id, name: fileName, contentType: m.audio?.contentType)) } catch { store.report(error) }
-            exporting = false
+            do {
+                let file = try await store.api.downloadMeetingAudio(m.id, name: fileName, contentType: m.audio?.contentType)
+                exporting = false
+                try await FileExport.saveOrShare(file)
+            } catch {
+                exporting = false
+                store.report(error)
+            }
         }
     }
 
@@ -339,10 +345,10 @@ private struct LivePage: View {
                 let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                 layout {
                     state.frame(maxWidth: .infinity, alignment: .leading)
-                    LiveControls(meeting: meeting, small: true)
+                    LiveControls(meeting: meeting)
                 }
                 if meeting.state == .waiting {
-                    Text("Someone in the call must let \(store.bot(meeting.botId)?.name ?? "the bot") in. It waits up to \(store.meetings.setup?.settings.waitMinutes ?? 10) minutes.")
+                    Text("Someone in the call must let \(store.bot(meeting.botId)?.name ?? String(localized: "the bot")) in. It waits up to \(store.meetings.setup?.settings.waitMinutes ?? 10) minutes.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                         .transition(.reveal)
                 }
@@ -350,7 +356,7 @@ private struct LivePage: View {
             .padding(.horizontal, PageMetrics.horizontal).padding(.top, PlatformTouch.isTouch ? 8 : 18).padding(.bottom, 14)
             .frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
             .onGeometryChange(for: Bool.self) { $0.size.width < 520 } action: { narrow = $0 }
-            .animation(Motion.gentle(Motion.standard), value: meeting.state)
+            .animation(Motion.standard, value: meeting.state)
             RowDivider(inset: 0)
     }
 
@@ -358,14 +364,14 @@ private struct LivePage: View {
         if meeting.state.isLive {
             HStack(spacing: 8) {
                 LiveDot(state: meeting.state)
-                Text(meeting.state == .live ? "Live" : meeting.stateWords).font(.acornHeadline).foregroundStyle(meeting.state.tint)
+                Text(meeting.state == .live ? String(localized: "Live") : meeting.stateWords).font(.acornHeadline).foregroundStyle(meeting.state.tint)
                 MeetingClock(meeting: meeting).font(.acornHeadline).foregroundStyle(AcornColor.ink)
             }
             .accessibilityElement(children: .combine)
         } else if meeting.state == .scheduled {
             Label(UpcomingTime.words(meeting.date), systemImage: "calendar").font(.acornHeadline).foregroundStyle(AcornColor.ink)
         } else {
-            StepLine(steps: ["Joining", narrow ? "Waiting" : "Waiting to be let in", "Live"], current: meeting.state == .joining ? 0 : 1, tint: meeting.state.tint, rests: meeting.state == .waiting)
+            StepLine(steps: [String(localized: "Joining"), narrow ? String(localized: "Waiting") : String(localized: "Waiting to be let in"), String(localized: "Live")], current: meeting.state == .joining ? 0 : 1, tint: meeting.state.tint, rests: meeting.state == .waiting)
         }
     }
 }
@@ -397,8 +403,8 @@ struct DeletedMeetingView: View {
     private var kept: Bool? { store.deletedThings.map { $0.contains { $0.kind == .meeting && $0.id == meetingId } } }
 
     var body: some View {
-        EmptyStateView(symbol: "trash", title: "This meeting was deleted",
-                       message: kept == false ? "It is not in Deleted any more, so it cannot come back." : "It stays in Deleted for 30 days. You can bring it back from there.") {
+        EmptyStateView(symbol: "trash", title: String(localized: "This meeting was deleted"),
+                       message: kept == false ? String(localized: "It is not in Deleted any more, so it cannot come back.") : String(localized: "It stays in Deleted for 30 days. You can bring it back from there.")) {
             if kept != false {
                 HStack(spacing: 8) {
                     Button("Restore") { store.attempt { _ = try await $0.restore(.meeting, id: meetingId) } }.buttonStyle(.acornPrimary(small: true))

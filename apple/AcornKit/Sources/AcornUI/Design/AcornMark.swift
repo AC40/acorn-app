@@ -4,16 +4,23 @@ import SwiftUI
 /// The Acorn mark: the tangram acorn in the colors of the app icon. The one
 /// drawing of it, used in onboarding, settings, the lock screen, the menu bar
 /// window and the app icon.
-public struct AcornMark: View {
-    static let look = TangramLook(shape: .acorn, colors: ["#E8A061", "#A9592B", "#F6D7AE"].compactMap(TangramColor.init(hex:)), seed: 2)
-    public var showsFace: Bool
+struct AcornMark: View {
+    static let look = AppIconChoice.acorn.mark
+    var showsFace: Bool
+    /// Other colors only for the other app icons.
+    var look = Self.look
 
-    public init(showsFace: Bool = true) { self.showsFace = showsFace }
+    init(showsFace: Bool = true) { self.showsFace = showsFace }
 
-    public var body: some View {
+    init(look: TangramLook) {
+        showsFace = true
+        self.look = look
+    }
+
+    var body: some View {
         Canvas { gc, size in
             let side = min(size.width, size.height), scale = gc.environment.displayScale
-            var figure = TangramFigure(look: Self.look)
+            var figure = TangramFigure(look: look)
             figure.showsEyes = showsFace
             gc.withCGContext { c in
                 c.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
@@ -22,6 +29,7 @@ public struct AcornMark: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityLabel("Acorn")
+        .accessibilityAddTraits(.isImage)
     }
 }
 
@@ -60,14 +68,13 @@ public struct AcornMark: View {
 #endif
 
 /// The app icon artwork (used by the icon renderer tool and About): the
-/// acorn bot on a cream tile.
-public struct AcornAppIcon: View {
-    public enum Style { case iOS, macOS }
-    public var style: Style
+/// acorn bot on a tile, cream unless another icon was chosen.
+struct AcornAppIcon: View {
+    enum Style { case iOS, macOS }
+    var style: Style = .iOS
+    var choice: AppIconChoice = .acorn
 
-    public init(style: Style = .iOS) { self.style = style }
-
-    public var body: some View {
+    var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
             let inset = style == .macOS ? side * 0.098 : 0
@@ -81,10 +88,10 @@ public struct AcornAppIcon: View {
                         .offset(y: side * 0.01)
                 }
                 ZStack {
-                    LinearGradient(colors: [Color(hex: "#FFF4E2"), Color(hex: "#F7D9B0")], startPoint: .top, endPoint: .bottom)
-                    RadialGradient(colors: [Color.white.opacity(0.75), .clear], center: UnitPoint(x: 0.3, y: 0.18), startRadius: 0, endRadius: tile * 0.7)
+                    LinearGradient(colors: choice.tile.colors, startPoint: choice.tile.start, endPoint: choice.tile.end)
+                    RadialGradient(colors: [choice.tile.shine, choice.tile.shine.opacity(0)], center: UnitPoint(x: 0.3, y: 0.18), startRadius: 0, endRadius: tile * 0.7)
                     // The tangram draws its own shadow on the ground.
-                    AcornMark()
+                    AcornMark(look: choice.mark)
                         .frame(width: tile * 0.9, height: tile * 0.9)
                         .offset(y: tile * 0.015)
                 }
@@ -92,7 +99,7 @@ public struct AcornAppIcon: View {
                 .clipShape(RoundedRectangle(cornerRadius: style == .macOS ? tile * 0.225 : 0, style: .continuous))
                 .overlay {
                     if style == .macOS {
-                        RoundedRectangle(cornerRadius: tile * 0.225, style: .continuous).strokeBorder(Color.black.opacity(0.08), lineWidth: max(1, side * 0.002))
+                        RoundedRectangle(cornerRadius: tile * 0.225, style: .continuous).strokeBorder(choice.isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: max(1, side * 0.002))
                     }
                 }
             }

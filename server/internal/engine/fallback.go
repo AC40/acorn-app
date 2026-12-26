@@ -24,7 +24,7 @@ import (
 const (
 	// outPrefix + harness + "|" + model: this brain cannot work for now.
 	outPrefix = "brain_out:"
-	// standInPrefix + actor key: this session runs on a fallback.
+	// standInPrefix + the session: this session runs on a fallback.
 	standInPrefix = "fallback_state:"
 	// retryDown and retryLimit are how long a brain is left alone when
 	// nobody said when it works again.
@@ -54,6 +54,7 @@ type standIn struct {
 // with true it has to be another agent or provider.
 var fallbackCauses = map[string]bool{
 	domain.CauseLimit: false, domain.CauseSignedOut: true, domain.CauseKey: true, domain.CauseNotInstalled: true, domain.CauseDown: true,
+	domain.CauseSpending: true,
 }
 
 func outKey(b domain.Brain, cause string) string {
@@ -72,48 +73,43 @@ func (e *Engine) markOut(ctx context.Context, b domain.Brain, f failure) brainOu
 			o.Until = e.cfg.Now().Add(retryLimit)
 		}
 	}
-	_ = e.Store.SetSetting(ctx, outKey(b, f.cause), string(domain.MustJSON(o)))
+	e.saveState(ctx, outKey(b, f.cause), o)
 	return o
 }
 
 // outNow says whether a brain is known not to work now.
 func (e *Engine) outNow(ctx context.Context, b domain.Brain) (brainOut, bool) {
 	for _, k := range []string{outKey(b, domain.CauseLimit), outKey(b, "")} {
-		v, err := e.Store.Setting(ctx, k)
-		if err != nil || v == "" {
+		o, ok := loadState[brainOut](ctx, e, k)
+		if !ok {
 			continue
 		}
-		var o brainOut
-		if json.Unmarshal([]byte(v), &o) == nil && o.Until.After(e.cfg.Now()) {
+		if o.Until.After(e.cfg.Now()) {
 			return o, true
 		}
-		_ = e.Store.DeleteSetting(ctx, k)
+		e.dropState(ctx, k)
 	}
 	return brainOut{}, false
 }
 
 // BrainBack forgets that an agent or provider did not work (the user signed
-// in, or changed the key). kind is "acp" or "api".
-func (e *Engine) BrainBack(ctx context.Context, kind, id string) {
-	b := domain.Brain{Kind: kind, AgentID: id}
-	if kind == "api" {
-		b = domain.Brain{Kind: kind, Provider: id}
-	}
+// in, or changed the key).
+func (e *Engine) BrainBack(ctx context.Context, b domain.Brain) {
 	all, err := e.Store.SettingsWithPrefix(ctx, outPrefix+domain.HarnessKey(b)+"|")
 	if err != nil {
 		return
 	}
 	for k, v := range all {
 		var o brainOut
-		if json.Unmarshal([]byte(v), &o) == nil && kind == "acp" && o.Cause == domain.CauseLimit {
+		if json.Unmarshal([]byte(v), &o) == nil && b.Kind == runtime.BrainACP && o.Cause == domain.CauseLimit {
 			continue // signing in does not end a limit
 		}
-		_ = e.Store.DeleteSetting(ctx, k)
+		e.dropState(ctx, k)
 	}
 }
 
-// fallbackOf is the brain the user chose to stand in for the bot's own one.
-func (e *Engine) fallbackOf(ctx context.Context, bot domain.Bot) *domain.Brain {
+// FallbackOf is the brain the user chose to stand in for the bot's own one.
+func (e *Engine) FallbackOf(ctx context.Context, bot domain.Bot) *domain.Brain {
 	mode := domain.FallbackDefault
 	if bot.Fallback != nil {
 		mode = bot.Fallback.Mode
@@ -131,9 +127,12 @@ func (e *Engine) fallbackOf(ctx context.Context, bot domain.Bot) *domain.Brain {
 // cause. note says why there is none, when the user set one.
 func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary domain.Brain, cause string) (fb domain.Brain, ok bool, note string) {
 	other, helps := fallbackCauses[cause]
-	p := e.fallbackOf(ctx, bot)
+	p := e.FallbackOf(ctx, bot)
 	if !helps || p == nil || brainEqual(*p, primary) || other && p.SameHarness(primary) {
 		return fb, false, ""
+	}
+	if cause == domain.CauseSpending && p.Kind != runtime.BrainACP {
+		return fb, false, "" // it costs money as well
 	}
 	name := e.brainName(ctx, *p)
 	if !e.CanRun(*p) || e.cfg.BrainReady != nil && !e.cfg.BrainReady(ctx, *p) {
@@ -142,7 +141,18 @@ func (e *Engine) usableFallback(ctx context.Context, bot domain.Bot, primary dom
 	if o, out := e.outNow(ctx, *p); out {
 		return fb, false, "The fallback brain " + name + " is no help: it " + causeWords(o.Cause) + "."
 	}
+	if e.overLimit(ctx, bot.ID, *p) != nil {
+		return fb, false, "The fallback brain " + name + " is no help: it is paid per use, and the spending limit is reached."
+	}
 	return *p, true, ""
+}
+
+// whyOut says in a sentence why the brain b does not work now.
+func (e *Engine) whyOut(ctx context.Context, b domain.Brain, cause string) string {
+	if cause == domain.CauseSpending {
+		return "The spending limit is reached"
+	}
+	return e.sourceOf(ctx, b).Name + " " + causeWords(cause)
 }
 
 func causeWords(cause string) string {
@@ -161,21 +171,18 @@ func causeWords(cause string) string {
 
 // --- which session runs on a fallback ---
 
-func (a *actor) keepsStandIn() bool { return a.beside == "" && a.taskID == "" && a.side == "" }
+func (a *actor) keepsStandIn() bool {
+	return a.Kind == domain.SessionChat || a.Kind == domain.SessionGroup
+}
 
 func (a *actor) loadStandIn(ctx context.Context) *standIn {
 	if !a.keepsStandIn() {
 		return a.standIn
 	}
-	v, err := a.e.Store.Setting(ctx, standInPrefix+a.key)
-	if err != nil || v == "" {
-		return nil
+	if s, ok := loadState[standIn](ctx, a.e, standInPrefix+a.String()); ok {
+		return &s
 	}
-	var s standIn
-	if json.Unmarshal([]byte(v), &s) != nil {
-		return nil
-	}
-	return &s
+	return nil
 }
 
 func (a *actor) saveStandIn(ctx context.Context, s *standIn) {
@@ -184,12 +191,12 @@ func (a *actor) saveStandIn(ctx context.Context, s *standIn) {
 		return
 	}
 	if s == nil {
-		_ = a.e.Store.DeleteSetting(ctx, standInPrefix+a.key)
+		a.e.dropState(ctx, standInPrefix+a.String())
 	} else {
-		_ = a.e.Store.SetSetting(ctx, standInPrefix+a.key, string(domain.MustJSON(s)))
+		a.e.saveState(ctx, standInPrefix+a.String(), s)
 	}
 	if a.isChat() {
-		if b, err := a.e.Store.Bot(ctx, a.botID); err == nil {
+		if b, err := a.e.Store.Bot(ctx, a.BotID); err == nil {
 			a.e.Decorate(&b)
 			a.e.Bus.Publish(events.TypeBotUpdated, b)
 		}
@@ -198,20 +205,11 @@ func (a *actor) saveStandIn(ctx context.Context, s *standIn) {
 
 // fallbackNow is what the bot list shows.
 func (e *Engine) fallbackNow(ctx context.Context, botID string) *domain.FallbackNow {
-	v, err := e.Store.Setting(ctx, standInPrefix+botID)
-	if err != nil || v == "" {
-		return nil
-	}
-	var s standIn
-	if json.Unmarshal([]byte(v), &s) != nil {
+	s, ok := loadState[standIn](ctx, e, standInPrefix+botID)
+	if !ok {
 		return nil
 	}
 	return &domain.FallbackNow{Brain: s.Brain, Cause: s.Cause, Until: s.Until}
-}
-
-// isChat: this is the session of the bot's own chat.
-func (a *actor) isChat() bool {
-	return a.groupID == "" && a.beside == "" && a.taskID == "" && a.side == ""
 }
 
 // chooseBrain decides at the start of a turn whether bot.Brain or its
@@ -225,7 +223,7 @@ func (a *actor) chooseBrain(ctx context.Context, bot *domain.Bot, turnID string,
 		a.saveStandIn(ctx, nil)
 		s = nil
 	}
-	if o, out := e.outNow(ctx, primary); out && !isSlashCommand(*bot, in) {
+	if o, out := e.brainOut(ctx, *bot, primary); out && !isSlashCommand(*bot, in) {
 		if fb, ok, _ := e.usableFallback(ctx, *bot, primary, o.Cause); ok {
 			bot.Brain = fb
 			if s == nil || !brainEqual(s.Brain, fb) {
@@ -259,7 +257,7 @@ func (a *actor) dropStandInSession(ctx context.Context, s *standIn, keep domain.
 	if a.rt != nil && a.rtBrain.SameHarness(s.Brain) {
 		a.closeRuntime()
 	}
-	_ = a.e.Store.DeleteRuntimeSessions(ctx, a.botID, domain.HarnessKey(s.Brain)+groupSuffix(a.groupID)+taskSuffix(a.taskID))
+	_ = a.e.Store.DeleteRuntimeSessions(ctx, a.BotID, a.storedAs(s.Brain))
 }
 
 // standInStarts records that a fallback works for primary and says so in
@@ -271,8 +269,8 @@ func (a *actor) standInStarts(ctx context.Context, bot domain.Bot, turnID string
 		s.Seq = old.Seq
 		a.dropStandInSession(ctx, old, fb)
 	}
-	d := domain.HandoffData{FromBrain: primary, ToBrain: fb, Mode: domain.HandoffFallback, Cause: o.Cause, Paid: fb.Kind == "api"}
-	text := fmt.Sprintf("%s %s. %s goes on with %s", e.sourceOf(ctx, primary).Name, causeWords(o.Cause), bot.Name, e.brainName(ctx, fb))
+	d := domain.HandoffData{FromBrain: primary, ToBrain: fb, Mode: domain.HandoffFallback, Cause: o.Cause, Paid: fb.Kind == runtime.BrainAPI}
+	text := fmt.Sprintf("%s. %s goes on with %s", e.whyOut(ctx, primary, o.Cause), bot.Name, e.brainName(ctx, fb))
 	if o.Known {
 		until := o.Until
 		s.Until, d.Until = &until, &until
@@ -293,7 +291,11 @@ func (a *actor) standInStarts(ctx context.Context, bot domain.Bot, turnID string
 // brain that ended it.
 func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input, t *turnState) (runtime.TurnResult, error) {
 	e := a.e
-	res, err := a.prompt(ctx, *bot, in, t)
+	var res runtime.TurnResult
+	err := e.overLimit(ctx, bot.ID, bot.Brain)
+	if err == nil {
+		res, err = a.prompt(ctx, *bot, in, t)
+	}
 	if err == nil || ctx.Err() != nil || errors.Is(err, context.Canceled) || a.stopped(t) || isSlashCommand(*bot, in) {
 		return res, err
 	}
@@ -301,7 +303,12 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	if _, helps := fallbackCauses[f.cause]; !helps {
 		return res, err
 	}
-	o := e.markOut(ctx, bot.Brain, f)
+	o, spent := spendingOut(err)
+	if !spent {
+		o = e.markOut(ctx, bot.Brain, f)
+	} else if !e.Spending.UsesFallback(ctx, bot.ID) {
+		return res, err // the error item offers the fallback
+	}
 	if s := a.loadStandIn(ctx); s != nil && brainEqual(s.Brain, bot.Brain) {
 		t.fallbackNote = "This was the fallback brain."
 		return res, err
@@ -334,12 +341,11 @@ func (a *actor) promptOrFallback(ctx context.Context, bot *domain.Bot, in *input
 	in.groupFresh = true
 	res, err = a.prompt(ctx, *bot, in, t)
 	if err != nil && ctx.Err() == nil {
-		if f := e.classify(ctx, err, fb); f.cause != domain.CauseUnknown {
-			if _, helps := fallbackCauses[f.cause]; helps {
-				e.markOut(ctx, fb, f)
-			}
+		f := e.classify(ctx, err, fb)
+		if _, helps := fallbackCauses[f.cause]; helps && f.cause != domain.CauseSpending {
+			e.markOut(ctx, fb, f)
 		}
-		t.fallbackNote = e.sourceOf(ctx, primary).Name + " " + causeWords(o.Cause) + ", and the fallback brain failed as well."
+		t.fallbackNote = e.whyOut(ctx, primary, o.Cause) + ", and the fallback brain failed as well."
 	}
 	return res, err
 }
@@ -358,8 +364,11 @@ func (a *actor) seqBefore(ctx context.Context, bot domain.Bot, in *input) int64 
 // works. It returns true when nothing else is to be done.
 func (a *actor) switchFromStandIn(ctx context.Context, bot domain.Bot, sw *switchReq) bool {
 	s := a.loadStandIn(ctx)
-	if s == nil || s.Brain.SameHarness(s.Primary) {
-		a.saveStandInIf(ctx, s)
+	if s == nil {
+		return false
+	}
+	if s.Brain.SameHarness(s.Primary) {
+		a.saveStandIn(ctx, nil) // a fallback inside one agent ends; the switch goes on as usual
 		return false
 	}
 	switch {
@@ -382,13 +391,6 @@ func (a *actor) switchFromStandIn(ctx context.Context, bot domain.Bot, sw *switc
 	return true
 }
 
-// saveStandInIf ends a fallback inside one agent; the switch goes on as usual.
-func (a *actor) saveStandInIf(ctx context.Context, s *standIn) {
-	if s != nil {
-		a.saveStandIn(ctx, nil)
-	}
-}
-
 func (a *actor) stopped(t *turnState) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -406,7 +408,7 @@ func (h *turnHost) handOver(record func(runtime.Usage), to domain.Brain) {
 		record(*h.rusage)
 		h.rusage = nil
 	}
-	tools := make(map[string]*domain.Item, len(h.tools))
+	tools := make(map[string]*toolCall, len(h.tools))
 	for i, id := range h.toolOrder {
 		tools["earlier:"+id] = h.tools[id]
 		h.toolOrder[i] = "earlier:" + id
@@ -418,33 +420,10 @@ func (h *turnHost) handOver(record func(runtime.Usage), to domain.Brain) {
 // gapText is what the session of the bot's own brain missed while a
 // fallback answered.
 func (e *Engine) gapText(ctx context.Context, bot domain.Bot, after, before int64) string {
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, before, e.cfg.RecentMessages+20)
-	if err != nil {
-		return ""
-	}
-	var lines []string
-	budget := handoffCharBudget / 2
-	cut := false
-	for i := len(items) - 1; i >= 0; i-- {
-		it := items[i]
-		if it.Seq <= after || it.Kind == domain.KindCompaction || it.Status == domain.ItemQueued || it.Status == domain.ItemCancelled {
-			continue
-		}
-		t, ok := handoffTurn(bot, it)
-		if !ok {
-			continue
-		}
-		l := t.Author + ": " + t.Text + "\n"
-		if budget -= len(l); budget < 0 || len(lines) >= e.cfg.RecentMessages {
-			cut = true
-			break
-		}
-		lines = append(lines, l)
-	}
+	lines, cut := e.recentTalk(ctx, bot, before, recentMessages, func(it domain.Item) bool { return it.Seq > after })
 	if len(lines) == 0 {
 		return ""
 	}
-	slices.Reverse(lines)
 	var b strings.Builder
 	b.WriteString("[While your brain was not available, another brain answered as you in this chat. You do not remember it, so here is what was said:\n")
 	if cut {

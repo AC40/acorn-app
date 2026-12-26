@@ -36,6 +36,12 @@ const SettingWait = "approval_wait_seconds"
 // WaitChoices are the waiting times a user can set; 0 = until answered.
 var WaitChoices = []int64{1800, 7200, 28800, 86400, 0}
 
+// How often finishWaiter tries, and the pause in between.
+const (
+	finishTries = 5
+	finishPause = time.Second
+)
+
 // grantTime is how long a late yes can be used.
 const grantTime = 30 * time.Minute
 
@@ -50,14 +56,14 @@ type waiter struct {
 }
 
 type grant struct {
-	d     Decision
-	botID string
-	until time.Time
+	d               Decision
+	botID, threadID string
+	until           time.Time
 }
 
 // Settings returns the user's approval settings.
 func (s *Service) Settings(ctx context.Context) domain.ApprovalSettings {
-	return domain.ApprovalSettings{WaitSeconds: int64(s.waitTime(ctx) / time.Second)}
+	return domain.ApprovalSettings{WaitSeconds: int64(s.waitTime(ctx) / time.Second), EndChoices: EndChoices()}
 }
 
 // SetSettings stores the user's approval settings. Cards that wait already
@@ -92,7 +98,7 @@ func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req 
 	if !offers(*ar, domain.DecisionAllowAlways) {
 		return
 	}
-	rules, err := s.store.Rules(ctx)
+	rules, err := s.rulesFor(ctx, requestOf(*ar))
 	if err != nil {
 		return
 	}
@@ -107,19 +113,24 @@ func (s *Service) describe(ctx context.Context, ar *domain.ApprovalRequest, req 
 			ar.RuleChoices = append(ar.RuleChoices, c.RuleChoice)
 		}
 	}
+	if len(ar.RuleChoices) > 0 {
+		ar.EndChoices = s.endChoicesOf(ctx, *ar)
+	}
 }
 
 // requestKey names a call by what it does: two calls with the same key are
 // the same action of the same bot. Words that only explain the call are left
 // out, because a bot writes them anew each time. What stands in the files that a
 // command starts belongs to it: another script is another action.
+// The preview counts as it stands on the card, because a late yes is made from
+// the stored request.
 func requestKey(req Request) string {
 	input := []byte(req.Input)
 	var v any
 	dec := json.NewDecoder(bytes.NewReader(input))
 	dec.UseNumber()
 	if dec.Decode(&v) == nil {
-		if m, ok := v.(map[string]any); ok && req.Kind == "execute" && req.Server == "" {
+		if m, ok := v.(map[string]any); ok && req.Kind == KindExecute && req.Server == "" {
 			for _, k := range []string{"description", "justification", "reason", "timeout"} {
 				delete(m, k)
 			}
@@ -127,7 +138,7 @@ func requestKey(req Request) string {
 		input, _ = json.Marshal(v) // sorted keys
 	}
 	h := sha256.New()
-	for _, part := range []string{req.BotID, req.ThreadID, req.Kind, req.Server, req.Tool, req.Preview, string(input), req.ScriptsKey} {
+	for _, part := range []string{req.BotID, req.ThreadID, req.Kind, req.Server, req.Tool, Visible(req.Preview), string(input), req.ScriptsKey} {
 		fmt.Fprintf(h, "%d:%s|", len(part), part)
 	}
 	if req.Kind == KindQuestion || (req.Preview == "" && len(req.Input) == 0) {
@@ -196,7 +207,7 @@ func (s *Service) wait(ctx context.Context, w *waiter) Decision {
 	case <-expired:
 		return s.finishWaiter(w, domain.ApprovalExpired)
 	case <-ctx.Done():
-		if w.turnID == "" || s.TurnAlive == nil || s.OnLate == nil || !s.TurnAlive(w.turnID) {
+		if w.turnID == "" || !s.Engine.TurnAlive(w.turnID) {
 			return s.finishWaiter(w, domain.ApprovalCancelled)
 		}
 		back := make(chan struct{})
@@ -250,26 +261,31 @@ func (s *Service) late(w *waiter, d Decision) {
 				delete(s.grants, k)
 			}
 		}
-		s.grants[w.key] = grant{d: d, botID: w.req.BotID, until: time.Now().Add(grantTime)}
+		s.grants[w.key] = grant{d: d, botID: w.req.BotID, threadID: w.req.ThreadID, until: time.Now().Add(grantTime)}
 		s.mu.Unlock()
 	}
-	s.OnLate(w.req, d)
+	s.Engine.LateDecision(w.req, d)
 }
 
 // finishWaiter ends a request on timeout or cancel. If a person decided at
-// the same moment, their decision wins.
-func (s *Service) finishWaiter(w *waiter, state string) Decision {
+// the same moment, their decision wins: it is on its way to w.ch.
+func (s *Service) finishWaiter(w *waiter, state domain.ApprovalState) Decision {
 	defer s.forget(w.id)
-	r, err := s.resolve(context.Background(), w.id, state, "", Decision{})
-	if err != nil {
+	for try := 1; ; try++ {
+		_, err := s.resolve(context.Background(), w.id, state, "", Decision{}, nil)
+		if err != nil && !errors.Is(err, ErrNotPending) {
+			// The card is still open in the apps, so somebody has to wait for it.
+			s.log.Error("approvals: end a card", "try", try, "err", err)
+		}
+		if err == nil || try == finishTries {
+			return Decision{Outcome: string(state), RequestID: w.id}
+		}
 		select {
 		case d := <-w.ch:
 			return d
-		case <-time.After(5 * time.Second):
+		case <-time.After(finishPause):
 		}
-		return Decision{Allowed: false, Outcome: state, RequestID: w.id}
 	}
-	return Decision{Allowed: false, Outcome: r.State, RequestID: w.id}
 }
 
 // --- answers to questions ---

@@ -81,11 +81,13 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "The composer should show")
         attach(app, "06-thread")
         composer.tap()
-        composer.typeText("Thanks Pip!")
+        // The stub keeps its threads, so the answer must name this message. Digits, because the keyboard corrects words.
+        let mark = String(Int.random(in: 100_000...999_999))
+        composer.typeText("Thanks Pip \(mark)")
         app.buttons["composer.send"].tap()
-        let reply = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'keep you posted'")).firstMatch
+        let reply = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'keep you posted' AND label CONTAINS %@", mark)).firstMatch
         let arrived = reply.waitForExistence(timeout: 15)
         attach(app, "07-reply")
-        XCTAssertTrue(arrived, "The streamed reply should arrive over the WebSocket")
+        XCTAssertTrue(arrived, "The reply to this message should arrive")
     }
 }

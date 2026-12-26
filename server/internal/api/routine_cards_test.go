@@ -7,20 +7,45 @@ import (
 	"acorn/internal/domain"
 )
 
-func TestRoutineSuggestionAnswers(t *testing.T) {
+func (h *harness) suggestRoutine(b domain.Bot, name string) string {
+	h.t.Helper()
+	in := domain.RoutineInput{BotID: b.ID, Name: name, Prompt: "Do it.", Enabled: true, Notify: domain.NotifyAlways,
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 3600}}}}
+	it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindRoutineSuggestion, Status: domain.ItemDone, Text: &name,
+		Author: domain.Author{Type: domain.AuthorBot, ID: &b.ID},
+		Data:   domain.MustJSON(domain.RoutineSuggestionData{Routine: in, WhenText: "Every hour", State: domain.SuggestionOpen})}
+	if err := h.app.Writer.Create(h.t.Context(), &it); err != nil {
+		h.t.Fatal(err)
+	}
+	return it.ID
+}
+
+// The card and the routine go together: when the card cannot be changed, a
+// second tap must not find a routine that is there already.
+func TestSuggestionThatFailsLeavesNoRoutine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Sug", nil)
-	card := func(name string) string {
-		in := domain.RoutineInput{BotID: b.ID, Name: name, Prompt: "Do it.", Enabled: true, Notify: domain.NotifyAlways,
-			Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 3600}}}}
-		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindRoutineSuggestion, Status: domain.ItemDone, Text: &name,
-			Author: domain.Author{Type: domain.AuthorBot, ID: &b.ID},
-			Data:   domain.MustJSON(domain.RoutineSuggestionData{Routine: in, WhenText: "Every hour", State: domain.SuggestionOpen})}
-		if err := h.app.Writer.Create(t.Context(), &it); err != nil {
-			t.Fatal(err)
-		}
-		return it.ID
+	id := h.suggestRoutine(b, "One")
+	if _, err := h.app.Store.DB().Exec(`CREATE TRIGGER stuck BEFORE UPDATE ON items BEGIN SELECT RAISE(ABORT, 'stuck'); END`); err != nil {
+		t.Fatal(err)
 	}
+	h.do("POST", "/api/items/"+id+"/routine-suggestion", map[string]any{"action": "add"}, 500, nil)
+	var rs []domain.Routine
+	h.do("GET", "/api/routines", nil, 200, &rs)
+	if len(rs) != 0 {
+		t.Fatalf("a routine stayed: %+v", rs)
+	}
+	if gone := h.deleted(); len(gone) != 0 {
+		t.Fatalf("the user is offered a routine they never had: %+v", gone)
+	}
+}
+
+func TestRoutineSuggestionAnswers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	b := h.createBot("Sug", nil)
+	card := func(name string) string { return h.suggestRoutine(b, name) }
 	var out struct {
 		Item    domain.Item     `json:"item"`
 		Routine *domain.Routine `json:"routine"`
@@ -44,8 +69,9 @@ func TestRoutineSuggestionAnswers(t *testing.T) {
 	h.do("POST", "/api/items/"+id+"/routine-suggestion", map[string]any{"action": "dismiss"}, 200, &out)
 
 	// The bot reads both answers in the transcript of its next session.
-	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": "hi"}, 201, nil)
-	waitFor(t, func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
+	var hi domain.Item
+	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": "hi"}, 201, &hi)
+	h.until("the prompt", func() bool { return h.fake.Last() != nil && len(h.fake.Last().Prompts()) == 1 })
 	req := h.fake.Last().Prompts()[0]
 	if req.Handoff == nil {
 		t.Fatal("no transcript for the new session")
@@ -58,13 +84,13 @@ func TestRoutineSuggestionAnswers(t *testing.T) {
 		t.Fatalf("transcript %s", all)
 	}
 
-	// Reports: listed and forgotten.
-	rid := out.Item.ID
-	h.do("GET", "/api/routines/"+rid+"/reports", nil, 404, nil)
-	h.do("POST", "/api/items/"+id+"/sign-in/dismiss", nil, 404, nil)
+	// Other things with an id are no suggestions, and a suggestion is no routine.
+	h.do("POST", "/api/items/"+hi.ID+"/routine-suggestion", map[string]any{"action": "add"}, 404, nil)
+	h.do("GET", "/api/routines/"+id+"/reports", nil, 404, nil)
 }
 
 func TestRoutineReportsAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Rep", nil)
 	var r domain.Routine
@@ -72,7 +98,7 @@ func TestRoutineReportsAPI(t *testing.T) {
 		"triggers": []map[string]any{{"type": "webhook"}}, "endsAt": "2099-01-01T00:00:00Z"}, 201, &r)
 	h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
 	var reps []domain.RoutineReport
-	waitFor(t, func() bool { h.do("GET", "/api/routines/"+r.ID+"/reports", nil, 200, &reps); return len(reps) == 1 })
+	h.until("the report", func() bool { h.do("GET", "/api/routines/"+r.ID+"/reports", nil, 200, &reps); return len(reps) == 1 })
 	h.do("DELETE", "/api/routines/"+r.ID+"/reports", nil, 204, nil)
 	h.do("GET", "/api/routines/"+r.ID+"/reports", nil, 200, &reps)
 	if len(reps) != 0 {

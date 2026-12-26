@@ -25,6 +25,8 @@ export LAB_OPENROUTER_KEY_FILE=… LAB_ELEVENLABS_KEY_FILE=…
 | `--bot Pac` | The name of every bot, to hear how well a name is recognized (with `--real`). |
 | `--real` | Use ElevenLabs itself. This costs credits. |
 | `--free` | The caller speaks with Piper, a voice program on this machine. No credits, no Mac. |
+| `--with openai`, `--with voice-server` | Hear and speak like this provider (`standin_openai.py`). Its delays are made up, not measured. |
+| `--speech-url URL` | With `--with voice-server`: a real server with OpenAI's audio API. |
 | `--out DIR` | Where the recordings, transcripts and logs go. |
 
 ## What you get
@@ -34,6 +36,9 @@ export LAB_OPENROUTER_KEY_FILE=… LAB_ELEVENLABS_KEY_FILE=…
 - A stereo recording of each call (caller left, bot right).
 - Marks from a judge model for "natural" and "correct", and each claim of the
   bot that something is done when it is not.
+- A verdict in the last line. The lab exits with 1 when a call broke, when a
+  problem was found (also when more or less background work started than the
+  scenario says) or when the bot claimed something false. The times do not count.
 
 The scenarios are in `scenarios.py`. The name `quiet` runs the nine calls in
 which the bot listens quietly and answers only when it is called, and `open`
@@ -84,19 +89,60 @@ correctly, so only this and `--real` find such faults.
 ```sh
 ~/.acorn/voice/venv/bin/python server/voicelab/approvals.py    # calls that need the user's OK
 ~/.acorn/voice/venv/bin/python server/voicelab/test_agent.py   # the worker's own logic
+~/.acorn/voice/venv/bin/python server/voicelab/test_speech.py  # the providers besides ElevenLabs
+~/.acorn/voice/venv/bin/python server/voicelab/test_who.py     # telling voices apart, without the model
 ```
 
 `approvals.py` needs no key: the talking model and the brain are scripts. The
 talking model claims in each answer that the user said yes. The lab fails when
 such a claim, an unclear answer or a yes to a request that needs the screen
-decides anything. The caller speaks with Piper (see above).
+decides anything, and when the bot falls silent. `go test ./internal/voice`
+runs the `test_*.py` files, too. The caller speaks with Piper (see above). It takes
+`--with` and `--speech-url` too; with `openai` no yes may count, because that voice may change
+the words of a request. With `--print MODEL.onnx` the caller first teaches their
+voice through the API, and four calls with another person come on top.
+
+## Whose voice
+
+`agent/who.py` tells the user from other people with a small model: CAM++ from
+[3D-Speaker](https://github.com/modelscope/3D-Speaker) (Apache 2.0), as an ONNX file of
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). The server downloads it when
+the user teaches their voice (`voice/voiceprint.go` has the address and the
+checksum).
+
+```sh
+python server/voicelab/who_bench.py MODEL.onnx LibriSpeech/test-clean            # and --room, --calls
+```
+
+Measured on 2026-12-25 with LibriSpeech (40 people read English books). The
+limits were set with the people of `dev-clean`, the rates come from the other
+people of `test-clean`. "Room" adds echo and noise (15 dB) to the call, not to
+the lesson.
+
+| Speech | 0.6 s | 1 s | 2 s | 3 s |
+|---|---|---|---|---|
+| A yes of another person is refused | 63% (room 74%) | 87% (93%) | 94% (98%) | 96% (98%) |
+| A yes of the user is refused | | 0.4% (2.7%) | | 0% (0.6%) |
+| The user is "not sure" | | 4.8% (24.6%) | | 0.8% (3.1%) |
+
+The user was taken for another person in at most 0.2% of the pieces (1.2% at
+0.6 s in a room), another person for the user in at most 1.1%.
+
+In 40 made-up calls of three people, with lines of 1 to 6 seconds, 86.9% of the
+lines got the right name, 0.2% a wrong one and 12.8% none (room: 85.5%, 1.9%,
+12.6%). Nobody got two numbers.
+
+Not measured: German, one person with two microphones, people who talk at the
+same time, children, and voices of one family. Expect more errors there. It took
+25 to 140 ms on one core of a busy machine, beside the turn.
 
 ## Limits
 
 - Without `--real`, `standin.py` plays ElevenLabs. It copies the measured
   delays, but the bot's voice is a hum and each word is heard correctly. So it
   does not test speech recognition or how the voice sounds.
-- `pause` and `q_pause` report a problem with `--free`: Piper ends a sentence where a person who thinks
-  would not, so the bot takes the pause for the end.
+- `pause` and `q_pause` report a problem with `--free`: Piper ends a sentence
+  where a person who thinks would not, so the bot takes the pause for the end.
+  The lab prints these as expected (`free_fails` in `scenarios.py`).
 - Run it on a quiet machine. The lab prints a warning when the machine is busy,
   because the times are then too long.

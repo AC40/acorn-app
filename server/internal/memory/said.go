@@ -11,7 +11,9 @@ import (
 
 // Said is a statement to remember, with whose words it is.
 type Said struct {
-	BotID, Kind, Content string // BotID "" = shared by all bots
+	BotID   string // "" = shared by all bots
+	Kind    domain.MemoryKind
+	Content string
 	// By names the other people who said it ("" = the user, or the bot from
 	// its own work).
 	By string
@@ -40,10 +42,7 @@ func (s *Service) Correct(ctx context.Context, id, content, by string) (domain.M
 		if err != nil {
 			return m, err
 		}
-		if m, err = s.change(ctx, m, &content, m.Past, nil, nil); err != nil {
-			return m, err
-		}
-		return m, s.drop(ctx, gone)
+		return m, s.store.UpdateMemory(ctx, m, gone...)
 	}
 	reports, err := s.store.MemoriesOver(ctx, []string{id})
 	if err != nil {
@@ -56,9 +55,13 @@ func (s *Service) Correct(ctx context.Context, id, content, by string) (domain.M
 		}
 		m = reports[0]
 	}
-	past := outlived(m, content, domain.Now())
-	m.SaidBy = who(by)
-	return s.change(ctx, m, &content, past, nil, nil)
+	if content, err = checkContent(content); err != nil {
+		return m, err
+	}
+	now := domain.Now()
+	m.Past = outlived(m, content, now)
+	m.Content, m.SaidBy, m.UpdatedAt = content, who(by), now
+	return m, s.store.UpdateMemory(ctx, m)
 }
 
 // newIn leaves of a report what the older memory does not say already. A bot
@@ -113,23 +116,15 @@ func (s *Service) Forget(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Delete(ctx, id); err != nil {
-		return err
+	ids := make([]string, len(reports))
+	for i, m := range reports {
+		ids[i] = m.ID
 	}
-	return s.drop(ctx, reports)
-}
-
-func (s *Service) drop(ctx context.Context, list []domain.Memory) error {
-	for _, m := range list {
-		if err := s.Delete(ctx, m.ID); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.store.DeleteMemory(ctx, id, ids...)
 }
 
 // WithReports adds the newer reports about the memories of a list.
-func (s *Service) WithReports(ctx context.Context, list []domain.Memory) []domain.Memory {
+func (s *Service) WithReports(ctx context.Context, list []domain.Memory) ([]domain.Memory, error) {
 	have := map[string]bool{}
 	ids := make([]string, 0, len(list))
 	for _, m := range list {
@@ -138,14 +133,14 @@ func (s *Service) WithReports(ctx context.Context, list []domain.Memory) []domai
 	}
 	more, err := s.store.MemoriesOver(ctx, ids)
 	if err != nil {
-		return list
+		return nil, err
 	}
 	for _, m := range more {
 		if !have[m.ID] {
 			list = append(list, m)
 		}
 	}
-	return list
+	return list, nil
 }
 
 func who(by string) string {

@@ -13,9 +13,9 @@ go run ./eval month -model scripted:perfect          # no model, free: tests the
 go run ./eval month -score <work>/runs/<label>/r1    # score a record again
 ```
 
-Results are in `~/.cache/acorn-eval/month/runs/<label>/rN/`: `log.txt` (what happened, in order), `record.json` (what was seen), `score.json`, and one folder a night with a copy of the server's data. The nights are deleted when the run is finished and scored; `-keep-data` keeps them, for `-from`. `-details` prints the reason for each miss. It stays silent for the held-back set. `-max-week` stops a run when that much of the weekly subscription limit is used.
+Results are in `~/.cache/acorn-eval/month/runs/<label>/rN/`: `log.txt` (what happened, in order), `record.json` (what was seen), `score.json`, and one folder a night with a copy of the server's data. The nights are deleted when the run is finished and scored; `-keep-data` keeps them, for `-from`. `-details` prints the reason for each miss. It stays silent for the held-back set. `-max-week` stops a run when that much of the weekly subscription limit is used. A run also stops when the use cannot be read; `-blind` lets it go on.
 
-Ports 7831 to 7835 are used. A run needs `bwrap`, and the Claude agent installed in `~/.acorn/agents` (it is copied from there) and signed in.
+Ports 7831 to 7835 are used. `-port 7851` moves them to 7851 to 7855, for a second person on the same machine. A saved night knows the port of its mail server, so `-from` needs the same five ports as the run that saved it. A run needs `bwrap`, and the Claude agent installed in `~/.acorn/agents` (it is copied from there) and signed in.
 
 ## How a run works
 
@@ -78,7 +78,7 @@ Each run also saves its verdicts in `judged.json`, to be read by hand. Look at e
 
 `quiet` is a small open set of 11 days about two questions: does it keep still when nothing presses, and does it know what is over? It was made on 2026-12-24, because `work` no longer showed these faults and `held` still did. It was written without looking into `held`. Run it with `-set quiet -days month`. It is small: a version that passed it failed `work` the same night. Run `quiet`, then `work`, and `held` only after both pass.
 
-`held` is another person and another month. It is stored packed, its reasons are never printed, and no part of it may be used to improve Acorn. A version that does well on `work` and badly on `held` was fitted to the test. To change it, use `UNPACK=<file>` and `PACK=<file>` with `go test ./eval/month -run TestPackHeld`, and keep the file outside the repository.
+`held` is another person and another month. It is stored packed, its reasons are never printed, and no part of it may be used to improve Acorn. A version that does well on `work` and badly on `held` was fitted to the test. To change it, use `go run ./eval unpack month <file>` and `go run ./eval pack month <file>`, and keep the file outside the repository. The same commands take `life` and `redteam`.
 
 ## Is the test right?
 

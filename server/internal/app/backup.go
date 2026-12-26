@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"acorn/internal/api"
 	"acorn/internal/backup"
@@ -22,18 +23,32 @@ var ErrRestart = errors.New("the server restarts to go back to a backup")
 
 func (a *App) newBackups() *backup.Service {
 	a.restart = make(chan struct{}, 1)
-	return backup.New(backup.Options{Store: a.Store, Bus: a.Bus, Notify: a.Notify, DataDir: a.Opts.DataDir, Version: api.Version, Log: a.Opts.Log,
+	o := BackupOptions(a.Store, a.Bus, a.Opts.DataDir, a.Opts.Log)
+	o.Notify = a.Notify
+	o.Restart = func() {
+		select {
+		case a.restart <- struct{}{}:
+		default:
+		}
+	}
+	return backup.New(o)
+}
+
+// BackupOptions are enough to make and list backups. "acorn backup" does that
+// beside the running server.
+func BackupOptions(st *store.Store, bus events.Publisher, dataDir string, log *slog.Logger) backup.Options {
+	return backup.Options{Store: st, Bus: bus, DataDir: dataDir, Version: api.Version, Log: log,
 		ServerName: func(ctx context.Context) string {
-			name, _ := a.Store.Setting(ctx, api.SettingServerName)
+			name, _ := st.Setting(ctx, api.SettingServerName)
 			return name
 		},
-		WithAudio: func(ctx context.Context) bool { return meetings.SettingsOf(ctx, a.Store).BackUpAudio },
-		Restart: func() {
-			select {
-			case a.restart <- struct{}{}:
-			default:
+		WithAudio: func(ctx context.Context) bool {
+			set, err := meetings.SettingsOf(ctx, st)
+			if err != nil && ctx.Err() == nil {
+				log.Error("backup: read the settings of meetings", "err", err)
 			}
-		}})
+			return set.BackUpAudio
+		}}
 }
 
 // ApplyRestore puts a prepared restore in place. Call it before anything
@@ -44,7 +59,7 @@ func ApplyRestore(ctx context.Context, dataDir string, log *slog.Logger) error {
 	}
 	return backup.Apply(ctx, backup.ApplyOptions{DataDir: dataDir, Version: api.Version, Now: domain.Now(), Log: log,
 		Settle: func(ctx context.Context, st *store.Store) error {
-			if err := routines.New(st, events.NewBus(1), nil, log).AfterBackup(ctx); err != nil {
+			if err := routines.AfterBackup(ctx, st, time.Now().UTC()); err != nil {
 				return err
 			}
 			if err := channels.AfterBackup(ctx, st); err != nil {

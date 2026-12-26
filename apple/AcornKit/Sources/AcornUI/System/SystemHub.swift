@@ -43,7 +43,7 @@ public final class SystemHub {
         lock = AppLock(space: space, authenticator: authenticator)
         #if os(iOS)
         activity = WorkActivityController()
-        activity.isConnected = { [weak app] in app?.store?.streamState == .connected }
+        activity.isConnected = { [weak self] in self?.app?.realStore?.streamState == .connected }
         #endif
     }
 
@@ -60,6 +60,7 @@ public final class SystemHub {
             cover = c
         }
         lock.onChange.append { [weak self] in self?.lockChanged() }
+        FilePreviewLoader.removeOld()
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.shareSettings() }
@@ -86,12 +87,15 @@ public final class SystemHub {
     private func trackAccounts() {
         withObservationTracking {
             _ = app?.accounts
-            _ = app?.store?.account
+            _ = app?.signInProblem
+            _ = app?.realStore?.account
         } onChange: { [weak self] in Task { @MainActor in self?.trackAccounts() } }
         guard let app else { return }
-        if app.accounts != lastAccounts {
-            let gone = Set((lastAccounts ?? []).map(\.id)).subtracting(app.accounts.map(\.id))
-            for id in gone { outbox.removeAll(account: id) }
+        if app.signInProblem == nil, app.accounts != lastAccounts {
+            for old in lastAccounts ?? [] where !app.accounts.contains(where: { $0.id == old.id }) {
+                if let new = app.accounts.first(where: { $0.serverURL == old.serverURL }) { outbox.hand(from: old.id, to: new.id) }
+                else { outbox.removeAll(account: old.id) }
+            }
             lastAccounts = app.accounts
             // Without the copy only the widgets and the share sheet stop
             // working; they say so themselves. The app goes on.
@@ -104,7 +108,7 @@ public final class SystemHub {
     private func shareSettings() {
         guard let app else { return }
         var s = space.settings
-        s.activeAccount = app.store?.account.id
+        s.activeAccount = app.realStore?.account.id
         s.theme = AcornTheme.stored.rawValue
         s.appearance = UserDefaults.standard.string(forKey: "appearance")
         #if os(macOS)
@@ -117,9 +121,10 @@ public final class SystemHub {
         space.write(s, to: .settings)
         if accountChanged {
             lastGlance = nil
-            if app.store == nil {
+            if app.realStore == nil {
                 space.remove(.glance)
                 space.remove(.chats)
+                space.remove(.widgetAnswer)
                 indexForSpotlight?(nil)
                 #if os(iOS)
                 activity.end()
@@ -145,14 +150,15 @@ public final class SystemHub {
     private func reloadWidgets() {
         guard space.isShared, Bundle.main.bundlePath.hasSuffix(".app") else { return }
         WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
     }
 
     // MARK: Widgets
 
     private func trackGlance() {
         withObservationTracking {
-            _ = app?.store?.glance
-            _ = app?.store?.hasLoaded
+            _ = app?.realStore?.glance
+            _ = app?.realStore?.hasLoaded
         } onChange: { [weak self] in Task { @MainActor in self?.trackGlance() } }
         guard publishing == nil else { return }
         // Several events arrive together: one write for all of them.
@@ -165,7 +171,7 @@ public final class SystemHub {
 
     /// Writes what the widgets, the share sheet and Siri show without a server.
     func publish(force: Bool = false) {
-        guard let store = app?.store, store.hasLoaded, store.streamState == .connected else { return }
+        guard let store = app?.realStore, store.hasLoaded, store.streamState == .connected else { return }
         let g = store.glance
         #if os(iOS)
         activity.update(g, hides: lock.hidesOutside)
@@ -195,14 +201,14 @@ public final class SystemHub {
     private func resigned() {
         publish(force: true)
         #if os(iOS)
-        if let g = app?.store?.glance, app?.store?.streamState == .connected { activity.begin(g, hides: lock.hidesOutside) }
+        if let g = app?.realStore?.glance, app?.realStore?.streamState == .connected { activity.begin(g, hides: lock.hidesOutside) }
         #endif
     }
 
     // MARK: Shared items
 
     private func trackConnection() {
-        let state = withObservationTracking { app?.store?.streamState } onChange: { [weak self] in Task { @MainActor in self?.trackConnection() } }
+        let state = withObservationTracking { app?.realStore?.streamState } onChange: { [weak self] in Task { @MainActor in self?.trackConnection() } }
         if state == .connected { sendWaiting() }
     }
 
@@ -216,7 +222,7 @@ public final class SystemHub {
     /// wait in their chat, in order with what was written there. The others
     /// (another server, a bot that is not in the list) stay here.
     private func handOver() {
-        guard let store = app?.store else { return }
+        guard let store = app?.realStore else { return }
         for item in outbox.items() where item.isWaiting && item.accountId == store.account.id && !sending.contains(item.id) {
             guard let chat = store.chat(item.chatId) else { continue }
             if store.outbox.adopt(item, from: outbox, owner: chat.id, thread: store.thread(for: chat).threadId) { outbox.noteUse(of: chat.id) }
@@ -256,20 +262,20 @@ public final class SystemHub {
         refreshWaiting()
     }
 
-    // MARK: Now and then (iPhone)
+    #if os(iOS)
+    // MARK: Now and then
 
     /// iOS woke the app for a moment: send what waits, and bring the widgets
     /// and the Live Activity up to date.
     public func refreshInBackground() async {
         await sendAll()
-        await app?.store?.outbox.flush()
-        let result = await GlanceLoader(space: space, credentials: app?.credentials ?? shared).load()
-        #if os(iOS)
-        if case .ready(let g, true) = result { activity.update(g, hides: lock.hidesOutside, isLast: true) }
-        #endif
-        _ = result
+        await app?.realStore?.outbox.flush()
+        if case .ready(let g, true) = await GlanceLoader(space: space, credentials: app?.credentials ?? shared).load() {
+            activity.update(g, hides: lock.hidesOutside, isLast: true)
+        }
         reloadWidgets()
     }
+    #endif
 }
 
 extension GlanceChat {

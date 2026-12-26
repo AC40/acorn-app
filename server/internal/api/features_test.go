@@ -7,6 +7,7 @@ import (
 )
 
 func TestFeatures(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var s struct{ Off []string }
 	h.do("GET", "/api/features", nil, 200, &s)

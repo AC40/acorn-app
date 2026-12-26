@@ -10,36 +10,33 @@ import (
 
 // --- rules ---
 
-func scanRule(sc interface{ Scan(...any) error }) (domain.ApprovalRule, error) {
-	var r domain.ApprovalRule
-	var bot sql.NullString
-	var match string
-	var created int64
-	if err := sc.Scan(&r.ID, &bot, &match, &r.Action, &r.Description, &created, &r.Hits); err != nil {
-		return r, notFound(err)
-	}
-	r.BotID = strFromNull(bot)
-	_ = fromJSON(match, &r.Match)
-	r.CreatedAt = fromMs(created)
-	return r, nil
+func scanRule(row scanner) (r domain.ApprovalRule, err error) {
+	// An end that cannot be read is an error: without it the rule would
+	// count for good.
+	err = row.Scan(&r.ID, &r.BotID, asJSON(&r.Match), &r.Action, &r.Description, asTime(&r.CreatedAt), &r.Hits, asJSON(&r.Ends), asOptionalTime(&r.EndedAt))
+	return r, rowErr("approval rule", r.ID, err)
 }
 
-const ruleCols = `id, bot_id, match, action, description, created_at, hits`
+const ruleCols = `id, bot_id, match, action, description, created_at, hits, ends, ended_at`
 
 // liveRule leaves out deleted rules and those of deleted bots (trash.go).
 const liveRule = `deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.id = approval_rules.bot_id AND b.deleted_at IS NOT NULL)`
 
 // CreateRule stores a rule.
 func (s *Store) CreateRule(ctx context.Context, r domain.ApprovalRule) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO approval_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, nullStr(r.BotID), toJSON(r.Match), r.Action, r.Description, ms(r.CreatedAt), r.Hits)
+	return createRule(ctx, s.db, r)
+}
+
+func createRule(ctx context.Context, q queryer, r domain.ApprovalRule) error {
+	_, err := q.ExecContext(ctx, `INSERT INTO approval_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.BotID, toJSON(r.Match), r.Action, r.Description, ms(r.CreatedAt), r.Hits, jsonOrNull(r.Ends), msPtr(r.EndedAt))
 	return err
 }
 
-// UpdateRule writes bot, match, action and description.
+// UpdateRule writes bot, match, action, description and end.
 func (s *Store) UpdateRule(ctx context.Context, r domain.ApprovalRule) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE approval_rules SET bot_id = ?, match = ?, action = ?, description = ? WHERE id = ?`,
-		nullStr(r.BotID), toJSON(r.Match), r.Action, r.Description, r.ID))
+	return checkAffected(s.db.ExecContext(ctx, `UPDATE approval_rules SET bot_id = ?, match = ?, action = ?, description = ?, ends = ?, ended_at = ? WHERE id = ?`,
+		r.BotID, toJSON(r.Match), r.Action, r.Description, jsonOrNull(r.Ends), msPtr(r.EndedAt), r.ID))
 }
 
 // Rule returns one rule.
@@ -47,22 +44,9 @@ func (s *Store) Rule(ctx context.Context, id string) (domain.ApprovalRule, error
 	return scanRule(s.db.QueryRowContext(ctx, `SELECT `+ruleCols+` FROM approval_rules WHERE id = ? AND `+liveRule, id))
 }
 
-// Rules lists all rules, oldest first.
+// Rules lists all rules, oldest first, also those that have ended.
 func (s *Store) Rules(ctx context.Context) ([]domain.ApprovalRule, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+ruleCols+` FROM approval_rules WHERE `+liveRule+` ORDER BY created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.ApprovalRule{}
-	for rows.Next() {
-		r, err := scanRule(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanRule, `SELECT `+ruleCols+` FROM approval_rules WHERE `+liveRule+` ORDER BY created_at, id`)
 }
 
 // HitRule increments the hit counter of a rule.
@@ -74,90 +58,108 @@ func (s *Store) HitRule(ctx context.Context, id string) error {
 // --- requests ---
 
 const requestCols = `id, bot_id, thread_id, item_id, turn_id, title, kind, server, tool, input, preview, risk,
-	options, state, decided_by, rule_id, answer, created_at, decided_at, expires_at, details`
+	options, state, decided_by, rule_id, answer, created_at, decided_at, expires_at, class, details`
 
-func scanRequest(sc interface{ Scan(...any) error }) (domain.ApprovalRequest, time.Time, error) {
-	var r domain.ApprovalRequest
-	var input, preview, decidedBy, rule, answer, details sql.NullString
-	var options string
-	var created, expires int64
-	var decided sql.NullInt64
-	if err := sc.Scan(&r.ID, &r.BotID, &r.ThreadID, &r.ItemID, &r.TurnID, &r.Title, &r.Kind, &r.Server, &r.Tool,
-		&input, &preview, &r.Risk, &options, &r.State, &decidedBy, &rule, &answer, &created, &decided, &expires, &details); err != nil {
-		return r, time.Time{}, notFound(err)
-	}
-	if input.Valid && input.String != "" {
-		r.Input = []byte(input.String)
-	}
-	r.Preview, r.DecidedBy, r.RuleID, r.Answer = strFromNull(preview), strFromNull(decidedBy), strFromNull(rule), strFromNull(answer)
+func scanRequest(row scanner) (r domain.ApprovalRequest, err error) {
+	var expires time.Time
 	r.Options = []domain.ApprovalOption{}
-	_ = fromJSON(options, &r.Options)
-	r.CreatedAt = fromMs(created)
-	r.DecidedAt = fromNullMs(decided)
-	if details.Valid {
-		_ = fromJSON(details.String, &r.ApprovalDetails)
+	err = row.Scan(&r.ID, &r.BotID, &r.ThreadID, &r.ItemID, &r.TurnID, &r.Title, &r.Kind, &r.Server, &r.Tool,
+		(*[]byte)(&r.Input), &r.Preview, &r.Risk, asJSON(&r.Options), &r.State, &r.DecidedBy, &r.RuleID, &r.Answer,
+		asTime(&r.CreatedAt), asOptionalTime(&r.DecidedAt), asTime(&expires), asJSON(&r.Class), asJSON(&r.ApprovalDetails))
+	if !expires.IsZero() {
+		r.ExpiresAt = &expires
 	}
-	if expires == 0 {
-		return r, time.Time{}, nil // waits until it is answered
-	}
-	at := fromMs(expires)
-	r.ExpiresAt = &at
-	return r, at, nil
+	return r, rowErr("approval request", r.ID, err)
 }
 
-// CreateApprovalRequest stores a request. A zero expiresAt means that it
-// waits until it is answered.
-func (s *Store) CreateApprovalRequest(ctx context.Context, r domain.ApprovalRequest, expiresAt time.Time) error {
-	expires := int64(0)
-	if !expiresAt.IsZero() {
-		expires = ms(expiresAt)
-	}
+// CreateApprovalRequest stores a request. Without ExpiresAt it waits until it
+// is answered.
+func (s *Store) CreateApprovalRequest(ctx context.Context, r domain.ApprovalRequest) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO approval_requests (`+requestCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.BotID, r.ThreadID, r.ItemID, r.TurnID, r.Title, r.Kind, r.Server, r.Tool, rawOrNull(r.Input),
-		nullStr(r.Preview), r.Risk, toJSON(domain.NonNil(r.Options)), r.State, nullStr(r.DecidedBy), nullStr(r.RuleID),
-		nullStr(r.Answer), ms(r.CreatedAt), msPtr(r.DecidedAt), expires, toJSON(r.ApprovalDetails))
+		r.Preview, r.Risk, toJSON(domain.NonNil(r.Options)), r.State, r.DecidedBy, r.RuleID,
+		r.Answer, ms(r.CreatedAt), msPtr(r.DecidedAt), ms(domain.Deref(r.ExpiresAt)), toJSON(r.Class), toJSON(r.ApprovalDetails))
 	return err
 }
 
-// SetApprovalItem links a request to its thread item.
-func (s *Store) SetApprovalItem(ctx context.Context, id, itemID string) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE approval_requests SET item_id = ? WHERE id = ?`, itemID, id))
+// ResolveApprovalRequest moves a pending request to a final state and stores
+// the rule that the answer makes (nil = none). It returns ErrNotFound, and
+// keeps no rule, when the request is not pending anymore.
+func (s *Store) ResolveApprovalRequest(ctx context.Context, r domain.ApprovalRequest, rule *domain.ApprovalRule) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if err := checkAffected(tx.ExecContext(ctx, `UPDATE approval_requests SET state = ?, decided_by = ?, rule_id = ?,
+			answer = ?, decided_at = ?, details = ? WHERE id = ? AND state = 'pending'`,
+			r.State, r.DecidedBy, r.RuleID, r.Answer, msPtr(r.DecidedAt), toJSON(r.ApprovalDetails), r.ID)); err != nil || rule == nil {
+			return err
+		}
+		return createRule(ctx, tx, *rule)
+	})
 }
 
-// ResolveApprovalRequest moves a pending request to a final state. It
-// returns ErrNotFound when the request is not pending anymore.
-func (s *Store) ResolveApprovalRequest(ctx context.Context, r domain.ApprovalRequest) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE approval_requests SET state = ?, decided_by = ?, rule_id = ?,
-		answer = ?, decided_at = ?, details = ? WHERE id = ? AND state = 'pending'`,
-		r.State, nullStr(r.DecidedBy), nullStr(r.RuleID), nullStr(r.Answer), msPtr(r.DecidedAt), toJSON(r.ApprovalDetails), r.ID))
+// changeRequest lets fn change the state, the time and the details of a
+// request, and stores nothing when fn returns an error. All of it is one write
+// transaction: of two changes at the same time the second sees the first.
+func (s *Store) changeRequest(ctx context.Context, id string, fn func(tx *sql.Tx, r *domain.ApprovalRequest) error) (r domain.ApprovalRequest, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if r, err = scanRequest(tx.QueryRowContext(ctx, `SELECT `+requestCols+` FROM approval_requests WHERE id = ?`, id)); err != nil {
+			return err
+		}
+		if err := fn(tx, &r); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE approval_requests SET state = ?, decided_at = ?, details = ? WHERE id = ?`,
+			r.State, msPtr(r.DecidedAt), toJSON(r.ApprovalDetails), id)
+		return err
+	})
+	return r, err
 }
 
 // MarkAskedAgain notes that the user gave an ended request back to the bot.
 // It returns ErrNotFound when the request is still open, was decided, or
 // was given back before.
 func (s *Store) MarkAskedAgain(ctx context.Context, id string, at time.Time) (domain.ApprovalRequest, error) {
-	r, err := s.ApprovalRequest(ctx, id)
-	if err != nil {
-		return r, err
-	}
-	was := toJSON(r.ApprovalDetails)
-	if r.AskedAgainAt != nil {
-		return r, ErrNotFound
-	}
-	r.AskedAgainAt = &at
-	return r, checkAffected(s.db.ExecContext(ctx, `UPDATE approval_requests SET details = ?
-		WHERE id = ? AND state IN ('expired', 'cancelled') AND COALESCE(details, ?) = ?`, toJSON(r.ApprovalDetails), id, was, was))
+	return s.changeRequest(ctx, id, func(_ *sql.Tx, r *domain.ApprovalRequest) error {
+		if r.State != domain.ApprovalExpired && r.State != domain.ApprovalCancelled || r.AskedAgainAt != nil {
+			return ErrNotFound
+		}
+		r.AskedAgainAt = &at
+		return nil
+	})
+}
+
+// Overrule notes that the user allowed a request the reviewer had blocked.
+// It returns ErrNotFound when the request is not such a one, or was allowed
+// already.
+func (s *Store) Overrule(ctx context.Context, requestID, by string, at time.Time) (domain.ApprovalRequest, error) {
+	return s.changeRequest(ctx, requestID, func(tx *sql.Tx, r *domain.ApprovalRequest) error {
+		if r.State != domain.ApprovalDenied || domain.Deref(r.DecidedBy) != domain.DecidedByReviewer || r.OverruledBy != "" {
+			return ErrNotFound
+		}
+		r.OverruledBy, r.State, r.DecidedAt = by, domain.ApprovalAllowed, &at
+		_, err := tx.ExecContext(ctx, `UPDATE auto_decisions SET overruled = 1 WHERE request_id = ?`, r.ID)
+		return err
+	})
+}
+
+// SetReview puts the reviewer's opinion on a card that still waits.
+func (s *Store) SetReview(ctx context.Context, requestID string, rev domain.ApprovalReview) (domain.ApprovalRequest, error) {
+	return s.changeRequest(ctx, requestID, func(_ *sql.Tx, r *domain.ApprovalRequest) error {
+		if r.State != domain.ApprovalPending {
+			return ErrNotFound
+		}
+		r.Review = &rev
+		return nil
+	})
 }
 
 // ApprovalRequest returns one request.
 func (s *Store) ApprovalRequest(ctx context.Context, id string) (domain.ApprovalRequest, error) {
-	r, _, err := scanRequest(s.db.QueryRowContext(ctx, `SELECT `+requestCols+` FROM approval_requests WHERE id = ?`, id))
-	return r, err
+	return scanRequest(s.db.QueryRowContext(ctx, `SELECT `+requestCols+` FROM approval_requests WHERE id = ?`, id))
 }
 
 // ApprovalRequests lists requests in a state ("" = all), newest first.
-func (s *Store) ApprovalRequests(ctx context.Context, state string, limit int) ([]domain.ApprovalRequest, error) {
+func (s *Store) ApprovalRequests(ctx context.Context, state domain.ApprovalState, limit int) ([]domain.ApprovalRequest, error) {
 	if limit <= 0 {
 		limit = 200
 	}
@@ -168,37 +170,12 @@ func (s *Store) ApprovalRequests(ctx context.Context, state string, limit int) (
 		args = append(args, state)
 	}
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q+` ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.ApprovalRequest{}
-	for rows.Next() {
-		r, _, err := scanRequest(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanRequest, q+` ORDER BY created_at DESC, id DESC LIMIT ?`, args...)
 }
 
 // ExpireStaleApprovals ends pending requests left by a restart (nobody waits
 // for them anymore) and returns them.
 func (s *Store) ExpireStaleApprovals(ctx context.Context, at time.Time) ([]domain.ApprovalRequest, error) {
-	pending, err := s.ApprovalRequests(ctx, domain.ApprovalPending, 1000)
-	if err != nil {
-		return nil, err
-	}
-	var out []domain.ApprovalRequest
-	for _, r := range pending {
-		r.State = domain.ApprovalCancelled
-		t := at
-		r.DecidedAt = &t
-		if err := s.ResolveApprovalRequest(ctx, r); err == nil {
-			out = append(out, r)
-		}
-	}
-	return out, nil
+	return list(ctx, s.db, scanRequest, `UPDATE approval_requests SET state = ?, decided_at = ? WHERE state = ? RETURNING `+requestCols,
+		domain.ApprovalCancelled, ms(at), domain.ApprovalPending)
 }

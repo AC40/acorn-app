@@ -21,14 +21,14 @@ extension APIClient {
 }
 
 extension AcornStore {
-    /// Whether the user has this part of Acorn turned on.
-    public func has(_ f: Feature) -> Bool { !(featureStates?.off.contains(f.rawValue) ?? false) }
+    /// Whether the user has this part of Acorn turned on, and this device may use it.
+    public func has(_ f: Feature) -> Bool { mayUse(f) && !(featureStates?.off.contains(f.rawValue) ?? false) }
 
-    /// False on a server older than the switches.
-    public var featuresSupported: Bool { featureStates != nil }
-
-    func loadFeatures() async {
-        if let s = try? await api.features() { take(s) }
+    /// What went wrong; nil when the answer came. Asked at every start, and
+    /// server 0.2.0 does not have it: nothing can be turned off there.
+    func loadFeatures() async -> (any Error)? {
+        do { take(try await api.features()) } catch { return error as? AcornError == .olderServer ? nil : error }
+        return nil
     }
 
     /// Kept on the device: a page that is off must not flash up at the start.
@@ -52,7 +52,7 @@ extension AcornStore {
         featureStates = FeatureStates(off: off)
         do { take(try await api.setFeature(f, on: on)) } catch {
             featureStates = before
-            throw AcornError.from(error)
+            throw error
         }
         guard on else { return }
         // What happened to it meanwhile.

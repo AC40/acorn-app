@@ -70,20 +70,20 @@ public struct WorkTrailing: View {
 
 public enum WorkText {
     public static func title(_ s: WorkState, isStale: Bool) -> String {
-        let name = s.name ?? "A bot"
+        let name = s.name ?? String(localized: "A bot")
         switch s.phase {
-        case .done: return "\(name) is done"
-        case .waiting: return "\(name) needs you"
-        case .working: return isStale ? "\(name) was working" : "\(name) is working"
+        case .done: return String(localized: "\(name) is done")
+        case .waiting: return String(localized: "\(name) needs you")
+        case .working: return isStale ? String(localized: "\(name) was working") : String(localized: "\(name) is working")
         }
     }
 
     public static func detail(_ s: WorkState, isStale: Bool) -> String {
         let seen = s.seenAt.formatted(date: .omitted, time: .shortened)
-        if s.phase == .done { return "Open Acorn to see the result." }
-        if isStale { return "As of \(seen). Open Acorn for the latest." }
-        var text = s.detail.flatMap { $0.isEmpty ? nil : $0 } ?? (s.phase == .waiting ? "Open Acorn to answer." : "As of \(seen)")
-        if s.others > 0 { text += s.others == 1 ? " · 1 more bot works" : " · \(s.others) more bots work" }
+        if s.phase == .done { return String(localized: "Open Acorn to see the result.") }
+        if isStale { return String(localized: "As of \(seen). Open Acorn for the latest.") }
+        var text = s.detail.flatMap { $0.isEmpty ? nil : $0 } ?? (s.phase == .waiting ? String(localized: "Open Acorn to answer.") : String(localized: "As of \(seen)"))
+        if s.others > 0 { text += " · " + (s.others == 1 ? String(localized: "1 more bot works") : String(localized: "\(s.others) more bots work")) }
         return text
     }
 }
@@ -95,8 +95,8 @@ struct LiveActivitySetting: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        SettingsGroup("Live Activity", footer: "Acorn sends no push notifications, so iOS updates the Live Activity only while Acorn still runs: for a short time after you leave it. After that it shows when Acorn last heard from the bot.") {
-            SettingsRow(title: "Show working bots", subtitle: "On the Lock Screen and in the Dynamic Island, after you leave Acorn.") {
+        SettingsGroup(String(localized: "Live Activity"), footer: String(localized: "Acorn sends no push notifications, so iOS updates the Live Activity only while Acorn still runs: for a short time after you leave it. After that it shows when Acorn last heard from the bot.")) {
+            SettingsRow(title: String(localized: "Show working bots"), subtitle: String(localized: "On the Lock Screen and in the Dynamic Island, after you leave Acorn.")) {
                 Toggle("Show working bots", isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("settings.notifications.liveActivity")
             }

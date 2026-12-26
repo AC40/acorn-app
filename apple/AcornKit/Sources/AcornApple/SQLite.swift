@@ -20,7 +20,7 @@ final class Database {
 
     deinit { sqlite3_close_v2(db) }
 
-    enum Value { case int(Int64), text(String), null }
+    enum Value { case int(Int64), text(String) }
 
     struct Row {
         fileprivate let statement: OpaquePointer
@@ -45,7 +45,6 @@ final class Database {
             switch v {
             case .int(let x): sqlite3_bind_int64(s, n, x)
             case .text(let x): sqlite3_bind_text(s, n, x, -1, transient)
-            case .null: sqlite3_bind_null(s, n)
             }
         }
         while true {
@@ -64,9 +63,6 @@ final class Database {
         try rows(sql, values) { out.append(try map($0)); return true }
         return out
     }
-
-    /// The names of a table's columns: they change with macOS versions.
-    func columns(_ table: String) throws -> Set<String> { Set(try all("SELECT name FROM pragma_table_info(?)", [.text(table)]) { $0.text(0) }) }
 
     private func error() -> AppleDataError {
         switch sqlite3_errcode(db) {

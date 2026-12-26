@@ -7,6 +7,7 @@ import (
 )
 
 func TestFavoriteModels(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var out struct {
 		Favorites []domain.FavoriteModel `json:"favorites"`
@@ -46,6 +47,7 @@ func TestFavoriteModels(t *testing.T) {
 }
 
 func TestAgentSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var s domain.AgentSettings
 	h.do("GET", "/api/agent-settings", nil, 200, &s)

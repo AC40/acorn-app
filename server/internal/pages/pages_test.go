@@ -15,9 +15,17 @@ import (
 	"acorn/internal/pages"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
+// refused reports whether an error blames the input.
+func refused(err error) bool {
+	_, ok := errors.AsType[*pages.InvalidError](err)
+	return ok
+}
+
 func TestNames(t *testing.T) {
+	t.Parallel()
 	for _, n := range []string{"a", "open-deals", "q3-plan-2026"} {
 		if !pages.ValidName(n) {
 			t.Errorf("%q refused", n)
@@ -34,6 +42,7 @@ func TestNames(t *testing.T) {
 }
 
 func TestExcerpt(t *testing.T) {
+	t.Parallel()
 	md := "# Open deals\n\nUpdated **daily** by [the bot](http://x).\n\n| Name | Value |\n|---|---|\n| ACME | 10 |\n\n```\ncode\n```\nmore"
 	if got := pages.Excerpt("", "markdown", md); got != "Open deals\nUpdated daily by the bot.\nName · Value" {
 		t.Errorf("markdown excerpt %q", got)
@@ -41,6 +50,9 @@ func TestExcerpt(t *testing.T) {
 	// The title is not repeated.
 	if got := pages.Excerpt("Open Deals", "markdown", md); got != "Updated daily by the bot.\nName · Value\nACME · 10" {
 		t.Errorf("excerpt under title %q", got)
+	}
+	if got := pages.Excerpt("", "markdown", "````\n```\ncode\n```\ncode\n````\n```one line```\nmore"); got != "one line\nmore" {
+		t.Errorf("excerpt around code %q", got)
 	}
 	h := `<html><head><title>T</title><style>p{color:red}</style></head><body><h1>Deals &amp; more</h1><script>var x=1</script><p>First <b>line</b></p><!-- c --><div>Second</div></body></html>`
 	if got := pages.Excerpt("Report", "html", h); got != "Deals & more\nFirst line\nSecond" {
@@ -53,6 +65,7 @@ func TestExcerpt(t *testing.T) {
 }
 
 func TestMarkdownSection(t *testing.T) {
+	t.Parallel()
 	md := "# Plan\n\nIntro\n\n## Status\n\nold status\n\n### Detail\n\nold detail\n\n## Next\n\nnext steps\n"
 	got, err := pages.ReplaceMarkdownSection(md, "status", "All green.")
 	if err != nil {
@@ -73,12 +86,31 @@ func TestMarkdownSection(t *testing.T) {
 	if !strings.Contains(got, "```\n# B\n```") || !strings.HasSuffix(got, "# B\n\nnew") {
 		t.Errorf("code fence %q", got)
 	}
-	if _, err := pages.ReplaceMarkdownSection(md, "Missing", "x"); !errors.Is(err, pages.ErrInvalid) {
+	// A block with four marks shows one with three; ~~~ does not end ```; code in one line opens nothing.
+	for _, block := range []string{"````\n```\n# B\n```\n# B\n````", "```\n~~~\n# B\n```", "```code```"} {
+		got, err := pages.ReplaceMarkdownSection("# A\n\n"+block+"\n\n# B\n\nreal\n", "B", "new")
+		if want := "# A\n\n" + block + "\n\n# B\n\nnew"; err != nil || got != want {
+			t.Errorf("%q: %q %v", block, got, err)
+		}
+	}
+	if _, err := pages.ReplaceMarkdownSection(md, "Missing", "x"); !refused(err) {
 		t.Errorf("missing heading: %v", err)
 	}
 }
 
+// The approval card shows Apply's result before Update runs.
+func TestApplyRefusesAnIncompleteChange(t *testing.T) {
+	t.Parallel()
+	p := domain.Page{Format: domain.PageMarkdown, Title: "Plan", Content: domain.Ptr("# Status\n\nold")}
+	for _, in := range []pages.UpdateInput{{Section: "Status"}, {}, {Edits: make([]pages.Edit, pages.MaxEdits+1)}} {
+		if _, err := pages.Apply(p, in); !refused(err) {
+			t.Errorf("%+v: %v", in, err)
+		}
+	}
+}
+
 func TestHTMLSection(t *testing.T) {
+	t.Parallel()
 	h := `<body><div id="kpis"><div class="k">1</div><div class="k">2</div></div><p id='note'>old</p><div id="kpis2">x</div></body>`
 	got, err := pages.ReplaceHTMLSection(h, "kpis", `<div class="k">9</div>`)
 	if err != nil {
@@ -91,10 +123,10 @@ func TestHTMLSection(t *testing.T) {
 	if !strings.Contains(got, `<p id='note'>new</p>`) {
 		t.Errorf("got %s", got)
 	}
-	if _, err := pages.ReplaceHTMLSection(h, "nope", "x"); !errors.Is(err, pages.ErrInvalid) {
+	if _, err := pages.ReplaceHTMLSection(h, "nope", "x"); !refused(err) {
 		t.Errorf("missing id: %v", err)
 	}
-	if _, err := pages.ReplaceHTMLSection(`<div id="a">open`, "a", "x"); !errors.Is(err, pages.ErrInvalid) {
+	if _, err := pages.ReplaceHTMLSection(`<div id="a">open`, "a", "x"); !refused(err) {
 		t.Errorf("unclosed: %v", err)
 	}
 }
@@ -102,7 +134,7 @@ func TestHTMLSection(t *testing.T) {
 func setup(t *testing.T) (*app.App, context.Context, domain.Bot) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	a, err := app.New(ctx, app.Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(),
+	a, err := app.New(ctx, app.Options{DataDir: storetest.Dir(t), Sealer: store.NewDevSealer(),
 		Factories: []runtime.Factory{&fakeruntime.Factory{}}})
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +153,7 @@ func setup(t *testing.T) (*app.App, context.Context, domain.Bot) {
 
 func cards(t *testing.T, a *app.App, ctx context.Context, b domain.Bot) []domain.PageCardData {
 	t.Helper()
-	items, err := a.Store.ItemsByKind(ctx, b.ThreadID, []string{domain.KindPage}, 0, 100)
+	items, err := a.Store.ItemsByKind(ctx, b.ThreadID, []domain.ItemKind{domain.KindPage}, 0, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +167,7 @@ func cards(t *testing.T, a *app.App, ctx context.Context, b domain.Bot) []domain
 }
 
 func TestWriteUpdateHistoryRestore(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	sub, _, _, _ := a.Bus.Subscribe(0, 100)
 	defer sub.Close()
@@ -164,7 +197,7 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 	}
 	// Edits are all or nothing.
 	_, err = svc.Update(ctx, pages.UpdateInput{BotID: b.ID, Name: "deals", Edits: []pages.Edit{{Find: "4 open", Replace: "5 open"}, {Find: "missing", Replace: "x"}}})
-	if !errors.Is(err, pages.ErrInvalid) {
+	if !refused(err) {
 		t.Fatalf("bad edit: %v", err)
 	}
 	_, err = svc.Update(ctx, pages.UpdateInput{BotID: b.ID, Name: "deals", Edits: []pages.Edit{{Find: "#", Replace: "x"}}})
@@ -182,7 +215,7 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 		{BotID: b.ID, Name: "x", Title: "x", Format: "pdf", Content: "x"},
 		{BotID: b.ID, Name: "x", Title: "x", Content: strings.Repeat("x", pages.MaxContent+1)},
 	} {
-		if _, _, err := svc.Write(ctx, in); !errors.Is(err, pages.ErrInvalid) {
+		if _, _, err := svc.Write(ctx, in); !refused(err) {
 			t.Errorf("%+v: %v", in.Name, err)
 		}
 	}
@@ -242,13 +275,14 @@ func TestWriteUpdateHistoryRestore(t *testing.T) {
 }
 
 func TestPagesBelongToTheirBot(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	name := "Other"
 	o, _ := a.Bots.Create(ctx, domain.BotInput{Name: &name, Brain: &domain.Brain{Kind: "acp", AgentID: "fake"}})
 	if _, _, err := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "plan", Title: "Plan", Content: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Pages.Update(ctx, pages.UpdateInput{BotID: o.ID, Name: "plan", Title: "Hijack"}); !errors.Is(err, pages.ErrInvalid) {
+	if _, err := a.Pages.Update(ctx, pages.UpdateInput{BotID: o.ID, Name: "plan", Title: "Hijack"}); !refused(err) {
 		t.Fatalf("another bot changed the page: %v", err)
 	}
 	p, created, err := a.Pages.Write(ctx, pages.WriteInput{BotID: o.ID, Name: "plan", Title: "Its own plan", Content: "y"})

@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -28,10 +27,9 @@ type front struct {
 	domain            string
 }
 
-// frontPorts are other ports in tests.
-var frontPorts = [2]string{":443", ":80"}
-
-func newFront(domain, dataDir string, h http.Handler) (*front, error) {
+// newFront listens on the addresses for https and for plain http, ":443" and
+// ":80" outside of tests.
+func newFront(domain, dataDir, secure, plain string, h http.Handler) (*front, error) {
 	f := &front{domain: domain, certificate: &autocert.Manager{
 		Prompt: autocert.AcceptTOS, HostPolicy: autocert.HostWhitelist(domain), Cache: autocert.DirCache(filepath.Join(dataDir, "certs"))}}
 	// Another authority that speaks ACME, for a private network or a test.
@@ -39,10 +37,10 @@ func newFront(domain, dataDir string, h http.Handler) (*front, error) {
 		f.certificate.Client = &acme.Client{DirectoryURL: u}
 	}
 	var err error
-	if f.secureLn, err = net.Listen("tcp", frontPorts[0]); err != nil {
+	if f.secureLn, err = net.Listen("tcp", secure); err != nil {
 		return nil, frontError(err)
 	}
-	if f.plainLn, err = net.Listen("tcp", frontPorts[1]); err != nil {
+	if f.plainLn, err = net.Listen("tcp", plain); err != nil {
 		f.secureLn.Close()
 		return nil, frontError(err)
 	}
@@ -78,10 +76,6 @@ func (f *front) serve(ctx context.Context, log *slog.Logger, errc chan<- error) 
 			}
 		}
 	}()
-}
-
-func (f *front) shutdown(ctx context.Context) error {
-	return errors.Join(f.secure.Shutdown(ctx), f.plain.Shutdown(ctx))
 }
 
 // callProxy lets calls come in over the same https address: LiveKit's own

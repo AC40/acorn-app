@@ -63,7 +63,7 @@ type Swap struct {
 var Loops = []Swap{
 	{File: "internal/routines/routines.go", Old: "const maxSleep = time.Minute", New: "const maxSleep = 200 * time.Millisecond"},
 	// The disk keeps the real time.
-	{File: "internal/approvals/review.go", Old: "func wallNow() time.Time { return time.Now() }", New: "func wallNow() time.Time { return time.Now().Add(-time.Duration(time.SimOffset()) * time.Second) }", Optional: true},
+	{File: "internal/approvals/marks.go", Old: "func wallNow() time.Time { return time.Now() }", New: "func wallNow() time.Time { return time.Now().Add(-time.Duration(time.SimOffset()) * time.Second) }", Optional: true},
 }
 
 // fence is what keeps a bot under test away from the real account behind the

@@ -1,12 +1,17 @@
 // Package release finds, checks and installs a new version of the server.
 //
-// A release is a folder on a web server with VERSION, SHA256SUMS and one
-// program for each system (acorn-linux-amd64 and so on). tools/release.sh
-// makes it. ACORN_RELEASE_URL names another folder than DefaultURL.
+// A release is a folder on a web server with VERSION, SHA256SUMS, its signature
+// SHA256SUMS.sig and one program for each system (acorn-linux-amd64 and so on),
+// also compressed as acorn-linux-amd64.gz. tools/release.sh makes it. The
+// signature covers all files through their checksums, VERSION too: an old
+// release cannot come back under a new number. ACORN_RELEASE_URL names another
+// folder than DefaultURL, and ACORN_RELEASE_KEY the key of whoever makes the
+// releases there.
 package release
 
 import (
 	"bufio"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -24,24 +30,43 @@ import (
 )
 
 // DefaultURL is where releases are.
-var DefaultURL = "https://github.com/AC40/acorn-app/releases/latest/download"
+const DefaultURL = "https://github.com/AC40/acorn-app/releases/latest/download"
 
-// Source is a folder with a release.
+// Source is a folder with releases, of which it shows the latest.
 type Source struct {
 	URL    string
 	Client *http.Client
+	keys   []string
+	any    bool // takes releases without a signature
+	max    int64
 }
 
-// From returns the source the environment names, or the default one.
-func From(env string) Source {
-	if env = strings.TrimSpace(env); env == "" {
-		env = DefaultURL
+// maxProgram is many times the size of the program. Who can change the files on
+// the web server but has no key must not fill the disk with them.
+const maxProgram = 512 << 20
+
+// Release is a release whose signature was checked.
+type Release struct {
+	Version string
+	from    Source
+	sums    string
+}
+
+// From returns the source the environment names (ACORN_RELEASE_URL and
+// ACORN_RELEASE_KEY), or the default one.
+func From(url, key string) Source {
+	if url = strings.TrimRight(strings.TrimSpace(url), "/"); url == "" {
+		url = DefaultURL
 	}
-	return Source{URL: strings.TrimRight(env, "/"), Client: &http.Client{Timeout: 10 * time.Minute}}
+	s := Source{URL: url, Client: &http.Client{Timeout: 10 * time.Minute}, max: maxProgram}
+	s.keys, s.any = keysFor(url, key)
+	return s
 }
 
 // Program is the file name of the server program for this machine.
 func Program() string { return "acorn-" + runtime.GOOS + "-" + runtime.GOARCH }
+
+var errMissing = errors.New("it is not there")
 
 func (s Source) get(ctx context.Context, name string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", s.URL+"/"+name, nil)
@@ -54,7 +79,11 @@ func (s Source) get(ctx context.Context, name string) (io.ReadCloser, error) {
 	}
 	if resp.StatusCode != 200 {
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s/%s answered %s", s.URL, name, resp.Status)
+		err := fmt.Errorf("%s/%s answered %s", s.URL, name, resp.Status)
+		if resp.StatusCode == 404 {
+			err = fmt.Errorf("%w (%w)", err, errMissing)
+		}
+		return nil, err
 	}
 	return resp.Body, nil
 }
@@ -71,31 +100,72 @@ func (s Source) small(ctx context.Context, name string) (string, error) {
 	return string(b), err
 }
 
-// Latest is the version of the release.
-func (s Source) Latest(ctx context.Context) (string, error) {
+// Latest finds the latest release and checks its signature.
+func (s Source) Latest(ctx context.Context) (Release, error) {
+	r := Release{from: s}
 	v, err := s.small(ctx, "VERSION")
 	if err != nil {
-		return "", err
+		return r, err
 	}
-	v = strings.TrimSpace(v)
-	if _, ok := parse(v); !ok {
-		return "", fmt.Errorf("%s/VERSION holds no version", s.URL)
+	if r.Version = strings.TrimSpace(v); !isVersion(r.Version) {
+		return r, fmt.Errorf("%s/VERSION holds no version", s.URL)
 	}
-	return v, nil
+	if r.sums, err = s.small(ctx, "SHA256SUMS"); err != nil {
+		return r, err
+	}
+	if !s.any {
+		sig, err := s.small(ctx, "SHA256SUMS.sig")
+		if errors.Is(err, errMissing) {
+			return r, ErrUnsigned
+		}
+		if err != nil {
+			return r, err
+		}
+		if ok, err := verify(s.keys, []byte(r.sums), []byte(sig)); err != nil {
+			return r, err
+		} else if !ok {
+			return r, ErrSignature
+		}
+	}
+	if sum := sha256.Sum256([]byte(v)); hex.EncodeToString(sum[:]) != sumOf(r.sums, "VERSION") {
+		return r, fmt.Errorf("the version of this release (%s) does not belong to its files. Try again later", r.Version)
+	}
+	return r, nil
 }
 
-// Download puts the program next to exe and returns its path. It fails when
-// the file is not the one SHA256SUMS names, or does not say it is version.
-func (s Source) Download(ctx context.Context, exe, version string) (string, error) {
-	sums, err := s.small(ctx, "SHA256SUMS")
-	if err != nil {
-		return "", err
+// program opens the program of this machine: the compressed file when the
+// release has one (a third of the size), else the plain one.
+func (s Source) program(ctx context.Context, sums string) (io.ReadCloser, error) {
+	if sumOf(sums, Program()+".gz") == "" {
+		return s.get(ctx, Program())
 	}
-	want := sumOf(sums, Program())
+	body, err := s.get(ctx, Program()+".gz")
+	if err != nil {
+		return nil, err
+	}
+	z, err := gzip.NewReader(body)
+	if err != nil {
+		body.Close()
+		return nil, fmt.Errorf("the downloaded program is damaged: %w", err)
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{z, body}, nil
+}
+
+func isVersion(v string) bool { _, ok := parse(v); return ok }
+
+// Download puts the program next to exe and returns its path. It fails when
+// the file is not the one SHA256SUMS names, or does not say it is the version
+// of the release.
+func (r Release) Download(ctx context.Context, exe string) (string, error) {
+	s, version := r.from, r.Version
+	want := sumOf(r.sums, Program())
 	if want == "" {
 		return "", fmt.Errorf("the release has no program for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
-	body, err := s.get(ctx, Program())
+	body, err := s.program(ctx, r.sums)
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +176,10 @@ func (s Source) Download(ctx context.Context, exe, version string) (string, erro
 	}
 	path := f.Name()
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h), body)
+	size, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(body, s.max+1))
+	if err == nil && size > s.max {
+		err = errors.New("the downloaded program is damaged (much too large)")
+	}
 	if err == nil {
 		err = f.Chmod(0o755)
 	}
@@ -142,19 +215,17 @@ func sumOf(sums, name string) string {
 	return ""
 }
 
-func parse(v string) ([3]int, bool) {
-	var out [3]int
-	v, _, _ = strings.Cut(strings.TrimPrefix(v, "v"), "-")
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
+// versionForm leaves no room for other text: the user reads a version before
+// anybody has checked its signature.
+var versionForm = regexp.MustCompile(`^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(-[0-9A-Za-z.-]{0,32})?$`)
+
+func parse(v string) (out [3]int, ok bool) {
+	parts := versionForm.FindStringSubmatch(v)
+	if parts == nil {
 		return out, false
 	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
-			return out, false
-		}
-		out[i] = n
+	for i := range out {
+		out[i], _ = strconv.Atoi(parts[i+1]) // at most nine digits
 	}
 	return out, true
 }

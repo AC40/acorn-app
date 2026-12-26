@@ -34,9 +34,10 @@ public struct CallApprovals: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Waiting for your decision")
                 .accessibilityIdentifier("voice.approvals")
+                .approvalKeys(for: waiting)
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: waiting.map(\.id))
+        .animation(Motion.standard, value: waiting.map(\.id))
         .environment(store)
         .acornThemed()
     }

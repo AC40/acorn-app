@@ -11,10 +11,24 @@
 // the device's voice as a file and plays it silently.
 import AcornSpeech
 import Foundation
+import Speech
 
 setvbuf(stdout, nil, _IOLBF, 0)
 let args = Array(CommandLine.arguments.dropFirst())
 func out(_ s: String) { print(s) }
+
+/// Is the language of each model on this device?
+func assets(_ language: String) async -> String {
+    let locale = Locale(identifier: language)
+    var out = ["speech model \(SpeechTranscriber.isAvailable ? "works here" : "does not work here")"]
+    if let l = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
+        out.append("speech \(await AssetInventory.status(forModules: [SpeechTranscriber(locale: l, preset: .progressiveTranscription)]))")
+    }
+    if let l = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
+        out.append("dictation \(await AssetInventory.status(forModules: [DictationTranscriber(locale: l, preset: .progressiveLongDictation)]))")
+    }
+    return out.joined(separator: ", ")
+}
 
 switch args.first {
 case "hear" where args.count > 1:
@@ -38,7 +52,7 @@ case "hear" where args.count > 1:
 case "voices":
     for v in SystemVoice.all() { out("\(v.id)\t\(v.name)\t\(v.languageName)\t\(v.quality)") }
 case "assets":
-    for l in ["en-US", "de-DE"] { out("\(l): \(await Dictation.assetState(l))") }
+    for l in ["en-US", "de-DE"] { out("\(l): \(await assets(l))") }
 case "devices":
     let a = AudioDevices()
     for d in AudioDirection.allCases { out("\(d): \(a.devices(d).map(\.name)) automatic: \(a.system(d)?.name ?? "-")") }

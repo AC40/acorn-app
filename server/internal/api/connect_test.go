@@ -4,7 +4,9 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 // What a stranger sees of a server on the internet, and what a link can do.
 func TestPublicInfoAndPairingLink(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	var mine, open map[string]any
 	h.do("GET", "/api/info", nil, 200, &mine)
@@ -28,7 +31,7 @@ func TestPublicInfoAndPairingLink(t *testing.T) {
 		}
 	}
 
-	code, err := api.NewPairingLink(context.Background(), h.app.Store, time.Hour)
+	code, err := api.NewPairingLink(context.Background(), h.app.Store, "chat", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,5 +53,62 @@ func TestPublicInfoAndPairingLink(t *testing.T) {
 	defer resp.Body.Close()
 	if page, _ := io.ReadAll(resp.Body); !strings.Contains(string(page), "acorn://pair?url=") {
 		t.Errorf("the connect page does not open the app (%d)", resp.StatusCode)
+	}
+}
+
+// signalBody tells when the server starts to read a body.
+type signalBody struct {
+	io.ReadCloser
+	once  sync.Once
+	asked chan<- struct{}
+}
+
+func (b *signalBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { b.asked <- struct{}{} })
+	return b.ReadCloser.Read(p)
+}
+
+// Guesses sent together count like guesses sent one by one. The bodies are
+// held back until the server waits for every one of them.
+func TestPairingLimitHoldsForParallelGuesses(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	const n = 300
+	asked := make(chan struct{}, n)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &signalBody{ReadCloser: r.Body, asked: asked}
+		h.app.API.Handler().ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	statuses := make(chan int, n)
+	var bodies []*io.PipeWriter
+	for range n {
+		pr, pw := io.Pipe()
+		bodies = append(bodies, pw)
+		go func() {
+			resp, err := http.Post(srv.URL+"/api/pair", "application/json", pr)
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			resp.Body.Close()
+			statuses <- resp.StatusCode
+		}()
+	}
+	for range n {
+		<-asked
+	}
+	for _, pw := range bodies {
+		go func() {
+			_, _ = pw.Write([]byte(`{"code":"no-code","deviceName":"x","platform":"cli"}`))
+			_ = pw.Close()
+		}()
+	}
+	got := map[int]int{}
+	for range n {
+		got[<-statuses]++
+	}
+	if got[400] != 10 || got[429] != n-10 {
+		t.Errorf("answers by status: %v; want 10 codes looked up, the others refused", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,11 +16,27 @@ import (
 	"time"
 )
 
-func run(bin string, env []string, args ...string) (string, int) {
-	c := exec.Command(bin, args...)
-	c.Env = append(os.Environ(), env...)
-	b, _ := c.CombinedOutput()
-	return string(b), c.ProcessState.ExitCode()
+// command prepares the test server as the harness starts it: with the clock
+// pipe and its answers. home stands for the home folder of the user.
+func command(t *testing.T, bin, home string, env []string, args ...string) (c *exec.Cmd, clock, acks *os.File) {
+	t.Helper()
+	cr, cw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar, aw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = exec.Command(bin, args...)
+	c.Env = append(append(os.Environ(), "HOME="+home), env...)
+	c.ExtraFiles = []*os.File{cr, aw}
+	t.Cleanup(func() {
+		for _, f := range []*os.File{cr, cw, ar, aw} {
+			f.Close()
+		}
+	})
+	return c, cw, ar
 }
 
 // TestClock builds the test server and proves two things: its clock moves
@@ -35,46 +52,73 @@ func TestClock(t *testing.T) {
 	}
 	now := time.Date(2027, 3, 1, 6, 0, 0, 0, time.UTC)
 	sim := []string{fmt.Sprintf("ACORN_SIM_NOW=%d", now.Unix()), "TZ=Europe/Berlin"}
-	home, _ := os.UserHomeDir()
-	link := filepath.Join(dir, "link")
-	_ = os.Symlink(filepath.Join(home, ".acorn"), link)
-	data := filepath.Join(dir, "data")
+	home := filepath.Join(dir, "home")
+	live, link, data := filepath.Join(home, ".acorn"), filepath.Join(dir, "link"), filepath.Join(dir, "data")
+	if err := os.MkdirAll(live, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(live, link); err != nil {
+		t.Fatal(err)
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := free.Addr().String()
+	free.Close()
+
 	for _, x := range []struct {
+		name string
 		env  []string
+		pipe bool
 		args []string
+		want string
 	}{
-		{nil, []string{"serve", "--data", data, "--addr", "127.0.0.1:7835"}},
-		{sim, []string{"serve", "--data", data, "--addr", "127.0.0.1:7835"}}, // no pipe
-		{sim, []string{"serve", "--data", data, "--addr", "127.0.0.1:7777"}},
-		{sim, []string{"serve", "--data", data}},
-		{sim, []string{"serve", "--addr", "127.0.0.1:7835"}},
-		{sim, []string{"serve", "--data", filepath.Join(home, ".acorn"), "--addr", "127.0.0.1:7835"}},
-		{sim, []string{"serve", "--data=" + filepath.Join(home, ".acorn", "x"), "--addr", "127.0.0.1:7835"}},
-		{sim, []string{"serve", "--data", link, "--addr", "127.0.0.1:7835"}},
-		{sim, []string{"restore", "--data", data}},
+		{"no start time", nil, true, []string{"serve", "--data", data, "--addr", addr}, "ACORN_SIM_NOW is missing"},
+		{"no pipe", sim, false, []string{"serve", "--data", data, "--addr", addr}, "the clock pipe is missing"},
+		{"the live port", sim, true, []string{"serve", "--data", data, "--addr", "127.0.0.1:7777"}, "not port 7777"},
+		{"no address", sim, true, []string{"serve", "--data", data}, "give --addr"},
+		{"no folder", sim, true, []string{"serve", "--addr", addr}, "give --data"},
+		{"the live folder", sim, true, []string{"serve", "--data", live, "--addr", addr}, "never opens the live data folder"},
+		{"in the live folder", sim, true, []string{"serve", "--data=" + filepath.Join(live, "x"), "--addr", addr}, "never opens the live data folder"},
+		{"a link to the live folder", sim, true, []string{"serve", "--data", link, "--addr", addr}, "never opens the live data folder"},
+		{"restore", sim, true, []string{"restore", "--data", data}, "has no restore"},
+		{"backup", sim, true, []string{"backup", "--data", data}, "has no backup"},
 	} {
-		if out, code := run(bin, x.env, x.args...); code != 3 || !strings.Contains(out, "test build") {
-			t.Errorf("%v %v: not refused (exit %d): %s", x.env, x.args, code, out)
+		c, _, _ := command(t, bin, home, x.env, x.args...)
+		if !x.pipe {
+			c.ExtraFiles = nil
+		}
+		// One that is not refused serves until it is killed.
+		var out bytes.Buffer
+		c.Stdout, c.Stderr = &out, &out
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		kill := time.AfterFunc(20*time.Second, func() { _ = c.Process.Kill() })
+		_ = c.Wait()
+		kill.Stop()
+		if code := c.ProcessState.ExitCode(); code != 3 || !strings.Contains(out.String(), "test build") || !strings.Contains(out.String(), x.want) {
+			t.Errorf("%s: exit %d, want 3 and %q: %s", x.name, code, x.want, out.String())
 		}
 	}
-	if out, code := run(bin, sim, "setup", "--data", data, "--addr", "127.0.0.1:7835", "--name", "clock test", "--no-pair-code"); code != 0 {
-		t.Fatalf("setup: %s", out)
+	setup, _, _ := command(t, bin, home, sim, "setup", "--data", data, "--addr", addr, "--name", "clock test", "--no-pair-code")
+	if out, err := setup.CombinedOutput(); err != nil {
+		t.Fatalf("setup: %v %s", err, out)
 	}
-	cr, cw, _ := os.Pipe()
-	ar, aw, _ := os.Pipe()
-	c := exec.Command(bin, "serve", "--data", data, "--addr", "127.0.0.1:7835")
-	c.Env = append(os.Environ(), sim...)
-	c.ExtraFiles = []*os.File{cr, aw}
+	c, cw, ar := command(t, bin, home, sim, "serve", "--data", data, "--addr", addr)
 	var log bytes.Buffer
 	c.Stdout, c.Stderr = &log, &log
 	if err := c.Start(); err != nil {
 		t.Fatal(err)
 	}
-	cr.Close()
-	aw.Close()
+	t.Cleanup(func() { _ = c.Process.Kill() })
+	for _, f := range c.ExtraFiles { // the server has its own
+		f.Close()
+	}
 	date := func() time.Time {
 		for i := 0; i < 50; i++ {
-			resp, err := http.Get("http://127.0.0.1:7835/api/info")
+			resp, err := http.Get("http://" + addr + "/api/info")
 			if err == nil {
 				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()

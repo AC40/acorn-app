@@ -1,0 +1,10 @@
+# Faults only (Pyflakes, bugbear), no style. tools/check.sh runs this.
+line-length = 200
+[lint]
+select = ["E9", "F", "B"]
+# B007, B905 and B904 are style; what they find here is meant.
+ignore = ["B007", "B904", "B905"]
+[lint.per-file-ignores]
+# Benches: the functions are used up in the same turn of the loop.
+"server/voicelab/*" = ["B023"]
+"server/eval/toolbench/*" = ["B023"]

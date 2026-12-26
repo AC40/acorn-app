@@ -2,17 +2,17 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"acorn/internal/domain"
 )
 
-func addItem(t *testing.T, s *Store, b domain.Bot, kind, status, text string, data any, at time.Time) domain.Item {
+func addItem(t *testing.T, s *Store, b domain.Bot, kind domain.ItemKind, status domain.ItemStatus, text string, data any, at time.Time) domain.Item {
 	t.Helper()
 	it := domain.Item{ThreadID: b.ThreadID, Kind: kind, Status: status, Text: &text,
 		Author: domain.Author{Type: domain.AuthorUser}, CreatedAt: at}
@@ -50,13 +50,8 @@ func search(t *testing.T, s *Store, q string, f SearchFilter) []domain.SearchHit
 func TestSearchBackfill(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "acorn.db")
 	ctx := context.Background()
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openAt(t, path, "CREATE VIRTUAL TABLE items_fts")
 	for _, q := range []string{
-		`CREATE TABLE schema_version (version INTEGER NOT NULL)`, migrations[0], migrations[1],
-		`INSERT INTO schema_version VALUES (2)`,
 		`INSERT INTO bots (id, handle, name, avatar, brain, permissions, approval_preset, thread_id, created_at, updated_at, last_activity_at)
 			VALUES ('b1', 'old', 'Old', '{}', '{}', '{}', 'balanced', 't1', 0, 0, 0)`,
 		`INSERT INTO threads (id, bot_id, last_seq, created_at) VALUES ('t1', 'b1', 4, 0)`,
@@ -66,11 +61,11 @@ func TestSearchBackfill(t *testing.T) {
 			('i3', 't1', 3, 'tool_call', '{"type":"bot"}', 'done', NULL, '{"title":"Search passport office hours","output":"secret passport output"}', 3, 3),
 			('i4', 't1', 4, 'assistant_message', '{"type":"bot"}', 'streaming', 'passport half', '{}', 4, 4)`,
 	} {
-		if _, err := db.ExecContext(ctx, q); err != nil {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	db.Close()
+	s.Close()
 
 	s, err := Open(ctx, path, NewDevSealer())
 	if err != nil {
@@ -88,6 +83,21 @@ func TestSearchBackfill(t *testing.T) {
 	}
 }
 
+// The triggers index what the queries ask for.
+func TestTriggersIndexTheSearchKinds(t *testing.T) {
+	s := openTest(t)
+	in := `kind IN ('` + strings.Join(searchKinds, "', '") + `')`
+	triggers, err := list(context.Background(), s.db, scanText, `SELECT sql FROM sqlite_master WHERE name IN ('items_fts_ai', 'items_fts_au')`)
+	if err != nil || len(triggers) != 2 {
+		t.Fatalf("%d triggers: %v", len(triggers), err)
+	}
+	for _, sql := range triggers {
+		if !strings.Contains(sql, in) {
+			t.Errorf("%s\nhas no %s", sql, in)
+		}
+	}
+}
+
 func TestSearchLiveUpdates(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()
@@ -100,14 +110,14 @@ func TestSearchLiveUpdates(t *testing.T) {
 	// Streaming text is indexed when it is complete.
 	a := addItem(t, s, b, domain.KindAssistantMessage, domain.ItemStreaming, "I booked", nil, now)
 	a.Text = domain.Ptr("I booked the orthodontist for Friday")
-	if err := s.UpdateItem(ctx, a); err != nil {
+	if err := s.SaveItem(ctx, &a); err != nil {
 		t.Fatal(err)
 	}
 	if hs := search(t, s, "orthodontist", SearchFilter{}); len(hs) != 0 {
 		t.Fatal("streaming text was indexed")
 	}
 	a.Status = domain.ItemDone
-	if err := s.UpdateItem(ctx, a); err != nil {
+	if err := s.SaveItem(ctx, &a); err != nil {
 		t.Fatal(err)
 	}
 	if hs := search(t, s, "orthodontist", SearchFilter{}); len(hs) != 1 {
@@ -115,7 +125,7 @@ func TestSearchLiveUpdates(t *testing.T) {
 	}
 	// An edit replaces the old words.
 	a.Text = domain.Ptr("I booked the hygienist")
-	_ = s.UpdateItem(ctx, a)
+	_ = s.SaveItem(ctx, &a)
 	if hs := search(t, s, "orthodontist", SearchFilter{}); len(hs) != 0 {
 		t.Fatal("old text still found")
 	}
@@ -128,7 +138,7 @@ func TestSearchLiveUpdates(t *testing.T) {
 		t.Fatal("tool title not found")
 	}
 	tc.Data = domain.MustJSON(map[string]any{"title": "Read agenda", "output": "calendar"})
-	_ = s.UpdateItem(ctx, tc)
+	_ = s.SaveItem(ctx, &tc)
 	if hs := search(t, s, "calendar", SearchFilter{}); len(hs) != 0 {
 		t.Fatal("tool output or old title found")
 	}
@@ -203,15 +213,7 @@ func TestSearchSyntaxAndSnippets(t *testing.T) {
 		t.Fatalf("snippet: %+v", hs)
 	}
 	h := hs[0]
-	u := []uint16{}
-	for _, r := range h.Snippet {
-		if r >= 0x10000 {
-			u = append(u, 0, 0)
-		} else {
-			u = append(u, 0)
-		}
-	}
-	if h.Snippet != "Café crème 😀 bill for the new server" || h.Ranges[0] != (domain.TextRange{Start: 14, Length: 4}) || len(u) < 18 {
+	if h.Snippet != "Café crème 😀 bill for the new server" || h.Ranges[0] != (domain.TextRange{Start: 14, Length: 4}) {
 		t.Fatalf("snippet %q ranges %+v", h.Snippet, h.Ranges)
 	}
 }
@@ -251,7 +253,7 @@ func TestSearchRankingAndFilters(t *testing.T) {
 	if hs := search(t, s, "invoice", SearchFilter{BotID: c.ID}); len(hs) != 1 || hs[0].ItemID != dense.ID {
 		t.Fatalf("botId filter %+v", hs)
 	}
-	if hs := search(t, s, "invoice", SearchFilter{Kinds: []string{domain.KindToolCall}}); len(hs) != 1 || hs[0].ItemID != tc.ID {
+	if hs := search(t, s, "invoice", SearchFilter{Kinds: []domain.ItemKind{domain.KindToolCall}}); len(hs) != 1 || hs[0].ItemID != tc.ID {
 		t.Fatalf("kind filter %+v", hs)
 	}
 	if hs := search(t, s, "invoice", SearchFilter{BotID: b.ID, BeforeSeq: n.Seq}); len(hs) != 1 || hs[0].ItemID != o.ID {

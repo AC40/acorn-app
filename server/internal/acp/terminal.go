@@ -2,13 +2,11 @@ package acp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -16,8 +14,11 @@ import (
 	"acorn/internal/runtime"
 )
 
-// DefaultOutputLimit is the terminal output kept when the agent gives none.
-const DefaultOutputLimit = 1 << 20
+const (
+	// defaultOutputLimit is the terminal output kept when the agent gives none.
+	defaultOutputLimit = 1 << 20
+	maxTerminals       = 16
+)
 
 // Terminals runs commands for the agent (terminal/* methods).
 type Terminals struct {
@@ -25,12 +26,10 @@ type Terminals struct {
 	Env []string // base environment
 	// Wrap runs terminals in the bot's sandbox (nil = no sandbox).
 	Wrap runtime.WrapFunc
-	// MaxTerminals caps concurrent terminals (default 16).
-	MaxTerminals int
 
 	mu    sync.Mutex
 	terms map[string]*terminal
-	seq   atomic.Int64
+	seq   int
 }
 
 type terminal struct {
@@ -72,18 +71,10 @@ func (t *terminal) status() *TerminalExitStatus {
 // Create starts a command.
 func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 	ts.mu.Lock()
-	if ts.terms == nil {
-		ts.terms = map[string]*terminal{}
-	}
-	max := ts.MaxTerminals
-	if max == 0 {
-		max = 16
-	}
-	if len(ts.terms) >= max {
-		ts.mu.Unlock()
+	defer ts.mu.Unlock()
+	if len(ts.terms) >= maxTerminals {
 		return "", &RPCError{Code: CodeInternalError, Message: "too many open terminals; release some first"}
 	}
-	ts.mu.Unlock()
 
 	name, args := req.Command, req.Args
 	if len(args) == 0 && strings.ContainsAny(name, " \t|&;<>$`\"'()") {
@@ -102,7 +93,7 @@ func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	limit := DefaultOutputLimit
+	limit := defaultOutputLimit
 	if req.OutputByteLimit != nil && *req.OutputByteLimit > 0 {
 		limit = int(*req.OutputByteLimit)
 	}
@@ -110,6 +101,7 @@ func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 	cmd.Stdout = t
 	cmd.Stderr = t
 	cmd.Stdin = nil
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		return "", &RPCError{Code: CodeInternalError, Message: fmt.Sprintf("could not start %q: %v", req.Command, err)}
 	}
@@ -134,10 +126,12 @@ func (ts *Terminals) Create(req CreateTerminalRequest) (string, error) {
 		t.mu.Unlock()
 		close(t.done)
 	}()
-	id := fmt.Sprintf("term-%d", ts.seq.Add(1))
-	ts.mu.Lock()
+	ts.seq++
+	id := fmt.Sprintf("term-%d", ts.seq)
+	if ts.terms == nil {
+		ts.terms = map[string]*terminal{}
+	}
 	ts.terms[id] = t
-	ts.mu.Unlock()
 	return id, nil
 }
 
@@ -243,5 +237,3 @@ func (ts *Terminals) CloseAll() {
 	}
 	wg.Wait()
 }
-
-var errNoSession = errors.New("acp: no session")

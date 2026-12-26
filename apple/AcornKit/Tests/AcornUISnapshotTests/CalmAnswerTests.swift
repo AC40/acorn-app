@@ -22,11 +22,11 @@ struct CalmAnswerTests {
         #expect(LinkLine("ftp://example.com/x") == nil)
     }
 
-    @Test func quotedCode() {
-        #expect(MarkdownBlock.quotedCode([.paragraph("`git log --oneline`")]) == "git log --oneline")
-        #expect(MarkdownBlock.quotedCode([.paragraph("A real quote with `code` in it")]) == nil)
-        #expect(MarkdownBlock.quotedCode([.paragraph("`a` and `b`")]) == nil)
-        #expect(MarkdownBlock.quotedCode([.paragraph("`x`"), .paragraph("`y`")]) == nil)
+    @Test func aQuotedCommandIsSetApart() {
+        #expect(MarkdownParser.parse("> `git log --oneline`") == [.command("git log --oneline")])
+        #expect(MarkdownParser.parse("> A real quote with `code` in it") == [.quote([.paragraph("A real quote with `code` in it")])])
+        #expect(MarkdownParser.parse("> `a` and `b`") == [.quote([.paragraph("`a` and `b`")])])
+        #expect(MarkdownParser.parse("> `x`\n>\n> `y`") == [.quote([.paragraph("`x`"), .paragraph("`y`")])])
     }
 
     static let answer = """
@@ -49,18 +49,18 @@ struct CalmAnswerTests {
     func f() { return 42 }
     ```
     """
+}
 
+@Suite("Calm answer pictures", .pictures)
+struct CalmAnswerPictures {
     @Test func answerInThemes() async {
-        let saved = AcornTheme.current
-        defer { AcornTheme.current = saved }
         for theme in AcornTheme.allCases {
-            AcornTheme.current = theme
-            await Snapshot.record("calm-answer-\(theme.rawValue)", size: CGSize(width: 700, height: 720)) {
+            await Snapshot.record("calm-answer-\(theme.rawValue)", size: CGSize(width: 700, height: 720), look: Look(theme: theme)) {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Try again").padding(.horizontal, 14).padding(.vertical, 9)
                         .background(AcornColor.userBubble, in: BubbleShape())
                         .frame(maxWidth: .infinity, alignment: .trailing)
-                    MarkdownView(Self.answer)
+                    MarkdownView(CalmAnswerTests.answer)
                 }
                 .padding(22)
                 .frame(maxHeight: .infinity, alignment: .top)

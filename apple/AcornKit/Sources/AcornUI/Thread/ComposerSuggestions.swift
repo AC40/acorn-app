@@ -12,31 +12,31 @@ enum AcornCommand: String, CaseIterable, Identifiable {
 
     func summary(bot: Bot) -> String {
         switch self {
-        case .model: return "Switch the model or agent"
-        case .effort: return "Set how hard \(bot.name) thinks"
-        case .voice: return "Talk with \(bot.name)"
-        case .dictate: return "Speak instead of typing"
-        case .side: return "Ask without disturbing the chat"
-        case .compact: return "Make room in \(bot.name)'s session"
-        case .fresh: return "Start with an empty session"
-        case .routine: return "New routine for \(bot.name)"
-        case .stop: return "Stop the current turn"
-        case .memory: return "What \(bot.name) remembers"
-        case .files: return "\(bot.name)'s files and the shared folder"
-        case .settings: return "\(bot.name)'s settings"
-        case .attach: return "Attach files to the message"
-        case .new: return "Make a new bot"
-        case .help: return "Commands, skills and @ tags"
+        case .model: return String(localized: "Switch the model or agent")
+        case .effort: return String(localized: "Set how hard \(bot.name) thinks")
+        case .voice: return String(localized: "Talk with \(bot.name)")
+        case .dictate: return String(localized: "Speak instead of typing")
+        case .side: return String(localized: "Ask without disturbing the chat")
+        case .compact: return String(localized: "Make room in \(bot.name)'s session")
+        case .fresh: return String(localized: "Start with an empty session")
+        case .routine: return String(localized: "New routine for \(bot.name)")
+        case .stop: return String(localized: "Stop the current turn")
+        case .memory: return String(localized: "What \(bot.name) remembers")
+        case .files: return String(localized: "\(bot.name)'s files and the shared folder")
+        case .settings: return String(localized: "\(bot.name)'s settings")
+        case .attach: return String(localized: "Attach files to the message")
+        case .new: return String(localized: "Make a new bot")
+        case .help: return String(localized: "Commands, skills and @ tags")
         }
     }
 
     /// What may follow the name.
     var argumentHint: String? {
         switch self {
-        case .model: return "model"
-        case .effort: return "level"
-        case .routine: return "what and when"
-        case .side: return "question"
+        case .model: return String(localized: "model")
+        case .effort: return String(localized: "level")
+        case .routine: return String(localized: "what and when")
+        case .side: return String(localized: "question")
         default: return nil
         }
     }
@@ -100,8 +100,10 @@ struct Suggestion: Identifiable {
     var id: String
     var title: String
     var subtitle: String
-    /// Small text at the end of the row (a hint, "current").
+    /// Small text at the end of the row: a hint, a handle.
     var trailing: String?
+    /// The model or level the bot has now.
+    var isCurrent = false
     var icon: Icon
     var action: Action
     var score: Int = 0
@@ -125,17 +127,13 @@ struct SuggestionBuilder {
     var bot: Bot
     var voiceAvailable: Bool
     var files: [IndexedFile]
-    /// Set in a group's thread: `@` lists its members, and the commands that
-    /// change one bot are left out.
-    var group: BotGroup? = nil
-    /// In the thread of a background task or a side question: only what acts on it.
-    var inTask = false
+    /// In a group `@` lists its members.
+    var kind: ThreadKind
 
     func isAvailable(_ c: AcornCommand) -> Bool {
-        if group != nil, ![.stop, .files, .attach, .dictate, .new, .help].contains(c) { return false }
-        if inTask, ![.stop, .files, .attach, .dictate].contains(c) { return false }
+        if let commands = kind.commands, !commands.contains(c) { return false }
+        if c.needsEverything, !store.maySetUp { return false }
         switch c {
-        case .side, .compact, .fresh: return store.turnsSupported
         case .stop: return bot.status.state.isBusy
         case .voice: return voiceAvailable && store.has(.voice)
         case .dictate: return store.has(.voice)
@@ -155,22 +153,22 @@ struct SuggestionBuilder {
                                   icon: .symbol(c.symbol, c.tint), action: .acorn(c), score: s)
             }
             // An agent command with the name of one of Acorn's would never be reached.
-            let agent = (group != nil ? [] : store.agentCommands[bot.id] ?? []).filter { AcornCommand.named($0.name) == nil }.compactMap { c -> Suggestion? in
+            let agent = (kind.group != nil ? [] : store.agentCommands[bot.id] ?? []).filter { AcornCommand.named($0.name) == nil }.compactMap { c -> Suggestion? in
                 guard let s = FuzzyMatch.score(q, c.name) else { return nil }
                 return Suggestion(id: "agent:" + c.name, title: "/" + c.name, subtitle: c.description, trailing: c.hint,
                                   icon: .brain(bot.brain), action: .agent(c), score: s)
             }
             return [SuggestionGroup(title: "Acorn", items: sorted(acorn, keepOrder: q.isEmpty)),
                     SuggestionGroup(title: store.sourceName(for: bot.brain), items: sorted(agent, keepOrder: q.isEmpty)),
-                    SuggestionGroup(title: "Skills", items: skills(q))].filter { !$0.items.isEmpty }
+                    SuggestionGroup(title: String(localized: "Skills"), items: skills(q))].filter { !$0.items.isEmpty }
         case .skill:
             let list = skills(q)
-            return list.isEmpty ? [] : [SuggestionGroup(title: "Skills", items: list)]
+            return list.isEmpty ? [] : [SuggestionGroup(title: String(localized: "Skills"), items: list)]
         case .mention:
             return mentionGroups(q)
         case .emoji:
             let list = EmojiNames.search(q)
-            return list.isEmpty ? [] : [SuggestionGroup(title: "Emoji", items: list.map { e in
+            return list.isEmpty ? [] : [SuggestionGroup(title: String(localized: "Emoji"), items: list.map { e in
                 Suggestion(id: "emoji:" + e.emoji, title: ":\(e.name):", subtitle: "", icon: .emoji(e.emoji), action: .emoji(e.emoji))
             })]
         case .argument(let name):
@@ -179,9 +177,9 @@ struct SuggestionBuilder {
             case .effort?: return effortGroups(q)
             case .routine?:
                 let draft = ScheduleDraft.guess(from: q)
-                return [SuggestionGroup(title: "Routine", items: [
-                    Suggestion(id: "routine", title: q.isEmpty ? "New routine" : "New routine: \(q)",
-                               subtitle: draft.map { "\($0.humanText) · check it in the next step" } ?? "Say what and when, like “check my inbox every morning”",
+                return [SuggestionGroup(title: String(localized: "Routine"), items: [
+                    Suggestion(id: "routine", title: q.isEmpty ? String(localized: "New routine") : String(localized: "New routine: \(q)"),
+                               subtitle: draft.map { String(localized: "\($0.humanText) · check it in the next step") } ?? String(localized: "Say what and when, like “check my inbox every morning”"),
                                icon: .symbol(AcornCommand.routine.symbol, AcornCommand.routine.tint), action: .routine(q)),
                 ])]
             default: return []
@@ -205,7 +203,7 @@ struct SuggestionBuilder {
 
     private func mentionGroups(_ q: String) -> [SuggestionGroup] {
         let limit = q.isEmpty ? 5 : 8
-        if let group { return memberGroups(q, group) }
+        if let group = kind.group { return memberGroups(q, group) }
         let bots = store.bots.filter { $0.id != bot.id }.compactMap { b -> Suggestion? in
             guard let s = FuzzyMatch.score(q, any: [b.name, b.handle]) else { return nil }
             return Suggestion(id: "bot:" + b.id, title: b.name, subtitle: b.role.isEmpty ? "@" + b.handle : b.role, trailing: "@" + b.handle,
@@ -216,8 +214,8 @@ struct SuggestionBuilder {
             guard let s = FuzzyMatch.score(q, any: [f.entry.name, rel]) else { return nil }
             let place: String
             switch f.root {
-            case .shared: place = "Shared"
-            case .bot(let id): place = id == bot.id ? "\(bot.name)'s files" : "\(store.bot(id)?.name ?? "Bot")'s files"
+            case .shared: place = String(localized: "Shared")
+            case .bot(let id): place = id == bot.id ? String(localized: "\(bot.name)'s files") : String(localized: "\(store.bot(id)?.name ?? String(localized: "Bot"))'s files")
             }
             let folder = (rel as NSString).deletingLastPathComponent
             return Suggestion(id: "file:" + Mention.fileId(root: f.root, path: f.entry.path), title: f.entry.name + (f.entry.isDir ? "/" : ""),
@@ -236,7 +234,7 @@ struct SuggestionBuilder {
         }
         let connections = store.connections.compactMap { c -> Suggestion? in
             guard let s = FuzzyMatch.score(q, c.name) else { return nil }
-            return Suggestion(id: "connection:" + c.id, title: c.name, subtitle: c.tools.isEmpty ? c.status.label : "\(c.tools.count) tools",
+            return Suggestion(id: "connection:" + c.id, title: c.name, subtitle: c.tools.isEmpty ? c.status.label : String(localized: "\(c.tools.count) tools"),
                               icon: .connection(c), action: .mention(Mention(kind: .connection, id: c.id, label: c.name)), score: s)
         }
         let skills = (store.has(.skills) ? store.skills : []).compactMap { s -> Suggestion? in
@@ -245,11 +243,11 @@ struct SuggestionBuilder {
                               action: .mention(Mention(kind: .skill, id: s.name, label: s.name)), score: score)
         }
         func top(_ list: [Suggestion]) -> [Suggestion] {
-            Array(list.enumerated().sorted { ($0.element.score, -$0.offset) > ($1.element.score, -$1.offset) }.map(\.element).prefix(limit))
+            Array(sorted(list, keepOrder: false).prefix(limit))
         }
-        return [SuggestionGroup(title: "Bots", items: top(bots)), SuggestionGroup(title: "Files", items: top(fileRows)),
-                SuggestionGroup(title: "Routines", items: top(routines)), SuggestionGroup(title: "Connections", items: top(connections)),
-                SuggestionGroup(title: "Skills", items: top(skills))].filter { !$0.items.isEmpty }
+        return [SuggestionGroup(title: String(localized: "Bots"), items: top(bots)), SuggestionGroup(title: String(localized: "Files"), items: top(fileRows)),
+                SuggestionGroup(title: String(localized: "Routines"), items: top(routines)), SuggestionGroup(title: String(localized: "Connections"), items: top(connections)),
+                SuggestionGroup(title: String(localized: "Skills"), items: top(skills))].filter { !$0.items.isEmpty }
     }
 
     /// `@` in a group: everyone, then the members in order (the lead first).
@@ -257,18 +255,18 @@ struct SuggestionBuilder {
     private func memberGroups(_ q: String, _ group: BotGroup) -> [SuggestionGroup] {
         var rows: [Suggestion] = []
         if let s = FuzzyMatch.score(q, any: ["everyone", "all"]) {
-            rows.append(Suggestion(id: "bot:everyone", title: "Everyone", subtitle: "All \(group.memberIds.count) members answer", trailing: "@everyone",
+            rows.append(Suggestion(id: "bot:everyone", title: String(localized: "Everyone"), subtitle: String(localized: "All \(group.memberIds.count) members answer"), trailing: "@everyone",
                                    icon: .symbol("person.3.fill", AcornColor.accent),
                                    action: .mention(Mention(kind: .bot, id: "everyone", label: "everyone")), score: s))
         }
         for (i, b) in store.members(of: group).enumerated() {
             guard let s = FuzzyMatch.score(q, any: [b.name, b.handle]) else { continue }
             let role = b.role.isEmpty ? "@" + b.handle : b.role
-            rows.append(Suggestion(id: "bot:" + b.id, title: b.name, subtitle: i == 0 ? "Leads · " + role : role, trailing: "@" + b.handle,
+            rows.append(Suggestion(id: "bot:" + b.id, title: b.name, subtitle: i == 0 ? String(localized: "Leads") + " · " + role : role, trailing: "@" + b.handle,
                                    icon: .bot(b), action: .mention(Mention(kind: .bot, id: b.id, label: b.name)), score: s))
         }
         let list = sorted(rows, keepOrder: q.isEmpty)
-        return list.isEmpty ? [] : [SuggestionGroup(title: "Members", items: list)]
+        return list.isEmpty ? [] : [SuggestionGroup(title: String(localized: "Members"), items: list)]
     }
 
     /// The favorites, then the models of every ready brain, the bot's own source first.
@@ -286,35 +284,38 @@ struct SuggestionBuilder {
                 var brain = source.base
                 brain.model = m.id
                 // Keep the options the new model also has.
-                if let old = current.options {
-                    let kept = old.filter { kv in m.options.contains { $0.id == kv.key && $0.values.contains(kv.value) } }
-                    brain.options = kept.isEmpty ? nil : kept
-                }
-                let isCurrent = current.kind == brain.kind && current.sourceId == brain.sourceId && current.model == m.id
+                brain.options = m.kept(current.options)
                 let row = Suggestion(id: "model:\(brain.kind.rawValue):\(brain.sourceId ?? ""):\(m.id)", title: m.name,
-                                     subtitle: m.description ?? source.name, trailing: isCurrent ? "current" : nil,
+                                     subtitle: m.description ?? source.name, isCurrent: current.sameSource(as: brain) && current.model == m.id,
                                      icon: .brain(brain), action: .brain(brain), score: s)
                 guard !store.isFavorite(brain) else { favorites.append(row); return nil }
                 return row
             }
             return rows.isEmpty ? nil : SuggestionGroup(title: source.name, items: sorted(rows, keepOrder: q.isEmpty))
         }
-        return favorites.isEmpty ? groups : [SuggestionGroup(title: "Favorites", items: sorted(favorites, keepOrder: q.isEmpty))] + groups
+        return favorites.isEmpty ? groups : [SuggestionGroup(title: String(localized: "Favorites"), items: sorted(favorites, keepOrder: q.isEmpty))] + groups
     }
 
     private func effortGroups(_ q: String) -> [SuggestionGroup] {
         guard let level = BrainLevel(brain: bot.brain, models: store.models(for: bot.brain)) else { return [] }
         var rows: [Suggestion] = level.values.enumerated().compactMap { i, v in
-            guard let s = FuzzyMatch.score(q, any: [v, BrainPicker.optionLabel(v)]) else { return nil }
-            return Suggestion(id: "effort:" + v, title: BrainPicker.optionLabel(v), subtitle: "",
-                              trailing: level.index == i ? "current" : nil, icon: .level(i, level.values.count), action: .effort(v), score: s)
+            guard let s = FuzzyMatch.score(q, any: [v, ModelOption.label(v)]) else { return nil }
+            return Suggestion(id: "effort:" + v, title: ModelOption.label(v), subtitle: "",
+                              isCurrent: level.index == i, icon: .level(i, level.values.count), action: .effort(v), score: s)
         }
         if let auto = level.automatic, let s = FuzzyMatch.score(q, any: [auto, "auto"]) {
-            rows.append(Suggestion(id: "effort:" + auto, title: BrainPicker.optionLabel(auto), subtitle: "Let the agent choose",
-                                   trailing: level.index == nil ? "current" : nil, icon: .symbol("wand.and.sparkles", AcornColor.inkSecondary),
+            rows.append(Suggestion(id: "effort:" + auto, title: ModelOption.label(auto), subtitle: String(localized: "Let the agent choose"),
+                                   isCurrent: level.index == nil, icon: .symbol("wand.and.sparkles", AcornColor.inkSecondary),
                                    action: .effort(auto), score: s))
         }
         return rows.isEmpty ? [] : [SuggestionGroup(title: level.option.name, items: sorted(rows, keepOrder: q.isEmpty))]
+    }
+
+    /// The one model that `/model words` names best, or nil when two are as good.
+    func bestModel(_ words: String) -> Brain? {
+        let rows = modelGroups(words).flatMap(\.items).sorted { $0.score > $1.score }
+        guard let first = rows.first, rows.dropFirst().first?.score != first.score, case .brain(let brain) = first.action else { return nil }
+        return brain
     }
 
     /// What the menu says when nothing matches.
@@ -322,19 +323,19 @@ struct SuggestionBuilder {
         let q = trigger.query
         switch trigger.kind {
         case .command:
-            return ("No command named “/\(q)”", bot.brain.kind == .acp ? "Return sends it to the agent as typed." : "Return sends it as a message.")
+            return (String(localized: "No command named “/\(q)”"), bot.brain.kind == .acp ? String(localized: "Return sends it to the agent as typed.") : String(localized: "Return sends it as a message."))
         case .skill:
-            if !store.has(.skills) { return ("Skills are off", "Turn them on in Settings › Overview.") }
-            if store.skills.isEmpty { return ("No skills yet", "Add one in Skills, in the Library.") }
-            return ("No skill named “$\(q)”", nil)
+            if !store.has(.skills) { return (String(localized: "Skills are off"), String(localized: "Turn them on in Settings › Overview.")) }
+            if store.skills.isEmpty { return (String(localized: "No skills yet"), String(localized: "Add one in Skills, in the Library.")) }
+            return (String(localized: "No skill named “$\(q)”"), nil)
         case .mention:
-            return (q.isEmpty ? "Nothing to tag yet" : "Nothing named “@\(q)”", "Bots, files, routines, connections and skills")
+            return (q.isEmpty ? String(localized: "Nothing to tag yet") : String(localized: "Nothing named “@\(q)”"), String(localized: "Bots, files, routines, connections and skills"))
         case .emoji:
-            return ("No emoji named “:\(q)”", nil)
+            return (String(localized: "No emoji named “:\(q)”"), nil)
         case .argument(let name):
             switch AcornCommand.named(name) {
-            case .model?: return ("No model named “\(q)”", "Return opens the model picker.")
-            case .effort?: return ("No level named “\(q)”", nil)
+            case .model?: return (String(localized: "No model named “\(q)”"), String(localized: "Return opens the model picker."))
+            case .effort?: return (String(localized: "No level named “\(q)”"), nil)
             default: return ("", nil)
             }
         }
@@ -433,11 +434,11 @@ struct SuggestionRow: View {
                 }
             }
             Spacer(minLength: 6)
-            if let t = item.trailing {
+            if let t = item.isCurrent ? String(localized: "current") : item.trailing {
                 // A long hint of an agent's command gives way first; it must not
                 // make the menu wider than the message field.
                 let short = t.count <= 16
-                Text(t).font(.acornMicro).foregroundStyle(t == "current" ? AcornColor.accent : AcornColor.inkTertiary).lineLimit(1)
+                Text(t).font(.acornMicro).foregroundStyle(item.isCurrent ? AcornColor.accent : AcornColor.inkTertiary).lineLimit(1)
                     .fixedSize(horizontal: short, vertical: false).layoutPriority(short ? 0 : -1)
             }
             #if os(macOS)
@@ -481,14 +482,14 @@ struct ComposerHelpSheet: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        SheetScaffold("Commands", size: CGSize(width: 480, height: 560), cancelTitle: "Done") {
+        SheetScaffold(String(localized: "Commands"), size: CGSize(width: 480, height: 560), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 8) {
-                        keyLine("/", "Commands: Acorn's own, then \(store.sourceName(for: bot.brain))'s and your skills. Only at the start of a message.")
-                        keyLine("$", "Use a skill: “$trip-planner Rome in May”.")
-                        keyLine("@", "Tag a bot, a file, a routine, a connection or a skill. \(bot.name) gets what it needs to find it.")
-                        keyLine(":", "An emoji by its name: “:smi” lists smileys, “:tada:” is 🎉.")
+                        keyLine("/", String(localized: "Commands: Acorn's own, then \(store.sourceName(for: bot.brain))'s and your skills. Only at the start of a message."))
+                        keyLine("$", String(localized: "Use a skill: “$trip-planner Rome in May”."))
+                        keyLine("@", String(localized: "Tag a bot, a file, a routine, a connection or a skill. \(bot.name) gets what it needs to find it."))
+                        keyLine(":", String(localized: "An emoji by its name: “:smi” lists smileys, “:tada:” is 🎉."))
                     }
                     ForEach(builder.groups(for: ComposerTrigger(kind: .command, query: "", range: "".startIndex..<"".endIndex))) { group in
                         VStack(alignment: .leading, spacing: 0) {

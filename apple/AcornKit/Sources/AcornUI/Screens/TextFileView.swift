@@ -34,11 +34,13 @@ struct TextFileView: View {
     @State private var error: AcornError?
     @State private var selection = LineSelection()
     @State private var preview: URL?
+    #if os(macOS)
     /// Where the drawn lines are, for a drag over them. Not state: a change
     /// must not draw anything.
     @State private var frames = LineFrames()
 
     private static let space = "file-lines"
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -107,8 +109,8 @@ struct TextFileView: View {
     private var place: String {
         let owner: String
         switch file.root {
-        case .shared: owner = "Shared"
-        case .bot(let id): owner = "\(store.bot(id)?.name ?? "Bot")'s files"
+        case .shared: owner = String(localized: "Shared")
+        case .bot(let id): owner = String(localized: "\(store.bot(id)?.name ?? String(localized: "Bot"))'s files")
         }
         let folder = (String(file.path.drop { $0 == "/" }) as NSString).deletingLastPathComponent
         return folder.isEmpty ? owner : "\(owner) · \(folder)"
@@ -118,22 +120,23 @@ struct TextFileView: View {
         guard let lines else { return " " }
         guard let r = selection.range else {
             #if os(macOS)
-            return "Click a line or drag over several to quote them."
+            return String(localized: "Click a line or drag over several to quote them.")
             #else
-            return "Tap the first line, then the last."
+            return String(localized: "Tap the first line, then the last.")
             #endif
         }
         let long = selection.text(in: lines).count > ReplyRef.maxQuote
-        let picked = r.count == 1 ? "Line \(r.lowerBound)" : "Lines \(r.lowerBound)–\(r.upperBound)"
-        return long ? "\(picked). Only the first \(ReplyRef.maxQuote.formatted()) characters are quoted." : picked
+        let picked = r.count == 1 ? String(localized: "Line \(r.lowerBound)") : String(localized: "Lines \(r.lowerBound)–\(r.upperBound)")
+        return long ? String(localized: "\(picked). Only the first \(ReplyRef.maxQuote.formatted()) characters are quoted.") : picked
     }
 
     // MARK: Lines
 
     @ViewBuilder private var content: some View {
         if let lines {
+            if let error { ErrorMessageView(error).padding(12) }
             if lines.allSatisfy(\.isEmpty) {
-                EmptyStateView(symbol: "doc", title: "Empty file", message: "There is no text in \(file.name).")
+                EmptyStateView(symbol: "doc", title: String(localized: "Empty file"), message: String(localized: "There is no text in \(file.name)."))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -141,8 +144,8 @@ struct TextFileView: View {
                             ForEach(lines.indices, id: \.self) { i in row(i + 1, lines[i], digits: "\(lines.count)".count) }
                         }
                         .padding(.vertical, 8)
-                        .coordinateSpace(.named(Self.space))
                         #if os(macOS)
+                        .coordinateSpace(.named(Self.space))
                         .contentShape(Rectangle())
                         .gesture(picking)
                         #endif
@@ -181,9 +184,10 @@ struct TextFileView: View {
         .padding(.horizontal, 12)
         .background(on ? AcornColor.accentSoft : .clear)
         .contentShape(Rectangle())
+        #if os(macOS)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { [frames] in frames.rows[n] = $0 }
         .onDisappear { [frames] in frames.rows[n] = nil }
-        #if os(iOS)
+        #else
         .onTapGesture {
             Haptics.selection()
             selection.tap(n)
@@ -240,7 +244,7 @@ struct TextFileView: View {
         return nil
     }
 
-    private func name(_ id: String) -> String { store.bot(id)?.name ?? store.group(id)?.name ?? "the bot" }
+    private func name(_ id: String) -> String { store.bot(id)?.name ?? store.group(id)?.name ?? String(localized: "the bot") }
 
     private func quote(to id: String) {
         guard let app, let lines, let r = selection.range else { return }
@@ -253,7 +257,7 @@ struct TextFileView: View {
         do {
             let data = try await store.api.fileContent(root: file.root, path: file.path)
             guard let found = TextFiles.lines(data) else {
-                throw AcornError(code: "not_text", message: "\(file.name) is not a text file.", hint: "Open it with Quick Look instead.")
+                throw AcornError(code: "not_text", message: String(localized: "\(file.name) is not a text file."), hint: String(localized: "Open it with Quick Look instead."))
             }
             if let r = file.lines, r.lowerBound <= found.count { selection = LineSelection(r.lowerBound...min(r.upperBound, found.count)) }
             lines = found
@@ -262,12 +266,16 @@ struct TextFileView: View {
 
     private func quickLook() {
         Task {
-            do { preview = try FileExport.temporaryFile(try await store.api.fileContent(root: file.root, path: file.path), name: file.name) }
+            do {
+                preview = try FileExport.temporaryFile(try await store.api.fileContent(root: file.root, path: file.path), name: file.name)
+                error = nil
+            }
             catch { self.error = AcornError.from(error) }
         }
     }
 }
 
+#if os(macOS)
 /// The places of the lines on screen.
 final class LineFrames {
     var rows: [Int: CGRect] = [:]
@@ -278,6 +286,7 @@ final class LineFrames {
         return rows.min { abs($0.value.midY - y) < abs($1.value.midY - y) }?.key
     }
 }
+#endif
 
 extension AppModel {
     /// Puts a quote into the message to a bot or group, and shows its thread.
@@ -288,7 +297,7 @@ extension AppModel {
         if shown != chat { open(chat: chat) }
         #else
         filesTarget = nil
-        if shown != chat || phoneTab != .bots || phonePath != [chat] { open(chat: chat) }
+        if shown != chat || phoneTab != .bots || phonePath != [.chat(chat)] { open(chat: chat) }
         #endif
     }
 

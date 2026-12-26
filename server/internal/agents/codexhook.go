@@ -69,14 +69,14 @@ func withCodexHook(config, command string, state map[string]any) string {
 
 // codexHookState asks the installed Codex for the hash of the hook, in an
 // empty Codex home. The answer is kept until another version is installed.
-func (s *Service) codexHookState(in *Install, config, command string) map[string]any {
+func (s *Service) codexHookState(ctx context.Context, in *install, config, command string) map[string]any {
 	key := in.Version + "\n" + in.Command + "\n" + config + "\n" + command
 	s.hookMu.Lock()
 	defer s.hookMu.Unlock()
 	if s.hookKey == key {
 		return s.hookState
 	}
-	state, err := s.readCodexHook(in, config, command)
+	state, err := s.readCodexHook(ctx, in, config, command)
 	if err != nil {
 		slog.Warn("agents: connect the approvals to Codex", "err", err)
 		return nil // tried again for the next session
@@ -85,16 +85,16 @@ func (s *Service) codexHookState(in *Install, config, command string) map[string
 	return state
 }
 
-func (s *Service) readCodexHook(in *Install, config, command string) (map[string]any, error) {
+func (s *Service) readCodexHook(ctx context.Context, in *install, config, command string) (map[string]any, error) {
 	dir, err := os.MkdirTemp("", "acorn-codex-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	env := map[string]string{"CODEX_HOME": dir, "CODEX_CONFIG": withCodexHook(config, command, nil)}
-	a, err := acp.Start(ctx, acp.Command{Path: in.Command, Args: in.Args, Dir: dir, Env: s.agentEnv(in, dir, env)}, acp.StartOptions{ClientVer: s.cfg.ClientVersion})
+	a, err := s.startAgent(ctx, in, dir, dir, env)
 	if err != nil {
 		return nil, err
 	}

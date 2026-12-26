@@ -9,17 +9,18 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
 func TestReach(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), nil)
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "a.db")), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := New(st)
-	save := func(bot, kind, text string) domain.Memory {
+	s := New(st, nil)
+	save := func(bot string, kind domain.MemoryKind, text string) domain.Memory {
 		t.Helper()
 		m, err := s.Save(ctx, bot, kind, text, "user")
 		if err != nil {
@@ -67,13 +68,35 @@ func TestReach(t *testing.T) {
 		t.Errorf("used %d, prompt %d", r.Used, len(p))
 	}
 
-	rev := s.Revision(ctx, "b")
-	s.UserChanged(ctx, domain.Memory{}, save("b", domain.MemoryFact, "only searched"))
-	if s.Revision(ctx, "b") != rev {
+	revision := func(bot string) string {
+		t.Helper()
+		rev, err := s.Revision(ctx, bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	rev := revision("b")
+	save("b", domain.MemoryFact, "only searched")
+	if revision("b") != rev {
 		t.Error("a fact opens the session again")
 	}
-	s.UserChanged(ctx, long[0], domain.Memory{})
-	if s.Revision(ctx, "b") == rev || s.Revision(ctx, "other") == "/" {
+	if err := s.UserForgets(ctx, long[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if revision("b") == rev || revision("other") == "/" {
 		t.Error("a shared core memory does not reach the bots")
+	}
+
+	// Without the database, nobody may think that the bot has the change.
+	st.Close()
+	if err := s.userChanged(ctx, long[0], domain.Memory{}); err == nil {
+		t.Error("a change that was not kept looks kept")
+	}
+	if _, err := s.Revision(ctx, "b"); err == nil {
+		t.Error("a revision that cannot be read looks read")
+	}
+	if _, err := s.WithReports(ctx, long); err == nil {
+		t.Error("the newer reports are missing without a word")
 	}
 }

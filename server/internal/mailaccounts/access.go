@@ -43,11 +43,9 @@ func (s *Service) circle(ctx context.Context, call tools.Call) (open []domain.Ma
 	if err != nil {
 		return nil, nil, err
 	}
-	readers := []string{call.BotID}
-	if s.Readers != nil {
-		if readers, err = s.Readers.Readers(ctx, call); err != nil {
-			return nil, nil, errorf("It could not be checked who reads along in this conversation, so your mail accounts stay closed here.")
-		}
+	readers, err := s.Engine.Readers(ctx, call)
+	if err != nil {
+		return nil, nil, errorf("It could not be checked who reads along in this conversation, so your mail accounts stay closed here.")
 	}
 	for _, a := range mine {
 		var without []string
@@ -68,6 +66,24 @@ func (s *Service) circle(ctx context.Context, call tools.Call) (open []domain.Ma
 		}
 	}
 	return open, shut, nil
+}
+
+// stillOpen returns accounts as they are now. The answer of the user can take
+// hours, and the user can have taken an account away in that time.
+func (s *Service) stillOpen(ctx context.Context, call tools.Call, done string, accounts ...domain.MailAccount) ([]domain.MailAccount, error) {
+	open, _, err := s.circle(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.MailAccount, len(accounts))
+	for n, a := range accounts {
+		i := slices.IndexFunc(open, func(x domain.MailAccount) bool { return x.ID == a.ID })
+		if i < 0 {
+			return nil, errorf("You may not use %s any more, so nothing was %s.", a.Address, done)
+		}
+		out[n] = open[i]
+	}
+	return out, nil
 }
 
 const noAccounts = "You have no mail account. The user can give you one in Settings › Connections."
@@ -138,7 +154,7 @@ func (s *Service) mail(ctx context.Context, call tools.Call, id string) (storedM
 		if len(notes) > 0 {
 			hint = " " + strings.Join(notes, " ")
 		}
-		return m, domain.MailAccount{}, errorf("There is no mail %q. It may have been moved or deleted; look for it with mailbox_search.%s", clip(id, 40), hint)
+		return m, domain.MailAccount{}, errorf("There is no mail %q. It may have been moved or deleted; look for it with mailbox_search.%s", domain.Truncate(id, 40), hint)
 	}
 	return m, open[slices.IndexFunc(open, func(a domain.MailAccount) bool { return a.ID == m.Account })], nil
 }

@@ -11,16 +11,16 @@ struct WorkClock: View {
     var body: some View {
         if let start = call.startedAt {
             if call.isRunning {
-                TimelineView(.periodic(from: start, by: 1)) { t in text(max(0, t.date.timeIntervalSince(start)), always: false) }
+                TimelineView(.periodic(from: start, by: 1)) { t in text(max(0, t.date.timeIntervalSince(start))) }
             } else if let end = call.endedAt {
-                text(end.timeIntervalSince(start), always: false)
+                text(end.timeIntervalSince(start))
             }
         }
     }
 
     /// Short work needs no clock: only what takes a few seconds shows one.
-    @ViewBuilder private func text(_ seconds: TimeInterval, always: Bool) -> some View {
-        if always || seconds >= 3 {
+    @ViewBuilder private func text(_ seconds: TimeInterval) -> some View {
+        if seconds >= 3 {
             Text(TaskClock.format(seconds)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).monospacedDigit().fixedSize()
         }
     }
@@ -75,7 +75,7 @@ struct SubagentDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let prompt = agent.prompt, !prompt.isEmpty {
-                section("Asked") {
+                LabeledSection(String(localized: "Asked")) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(prompt).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                             .lineLimit(wholePrompt ? nil : 4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -87,11 +87,11 @@ struct SubagentDetail: View {
                 }
             }
             if !agent.steps.isEmpty {
-                section("Steps") {
+                LabeledSection(String(localized: "Steps")) {
                     VStack(alignment: .leading, spacing: 5) {
                         let earlier = agent.stepCount - agent.steps.count
                         if earlier > 0 {
-                            Text("\(earlier) earlier step\(earlier == 1 ? "" : "s")").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(.leading, 22)
+                            Text(earlier == 1 ? "1 earlier step" : "\(earlier) earlier steps").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(.leading, 22)
                         }
                         ForEach(agent.steps) { step in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -107,18 +107,29 @@ struct SubagentDetail: View {
                 }
             }
             if let result = agent.result, !result.isEmpty {
-                section("Answer") { MarkdownView(result, font: .acornCallout) }
+                LabeledSection(String(localized: "Answer")) { MarkdownView(result, size: .callout) }
             } else if agent.steps.isEmpty && (agent.prompt ?? "").isEmpty {
                 Text(agent.state == .running ? "No steps yet." : "It took no steps.").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+/// A part of an opened step: a small title and what it is.
+struct LabeledSection<Content: View>: View {
+    private let title: String
+    private let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).acornSectionLabel()
-            content()
+            content
         }
     }
 }
@@ -126,15 +137,15 @@ struct SubagentDetail: View {
 extension Subagent {
     /// The second line of its row.
     var line: String {
-        let count = stepCount == 0 ? nil : stepCount.counted("step")
+        let count = stepCount == 0 ? nil : stepCount == 1 ? String(localized: "1 step") : String(localized: "\(stepCount) steps")
         let state: String? = switch self.state {
-        case .running: steps.last(where: { $0.status == .inProgress || $0.status == .pending })?.title ?? (steps.isEmpty ? "Starting" : "Working")
-        case .stopped: "Stopped"
-        case .failed: "Did not finish"
-        case .detached: "Went on after the turn"
+        case .running: steps.last(where: { $0.status == .inProgress || $0.status == .pending })?.title ?? (steps.isEmpty ? String(localized: "Starting") : String(localized: "Working"))
+        case .stopped: String(localized: "Stopped")
+        case .failed: String(localized: "Did not finish")
+        case .detached: String(localized: "Went on after the turn")
         case .done: nil
         }
-        return (["Subagent", state] + [count]).compactMap { $0 }.joined(separator: " · ")
+        return ([String(localized: "Subagent"), state] + [count]).compactMap { $0 }.joined(separator: " · ")
     }
 }
 

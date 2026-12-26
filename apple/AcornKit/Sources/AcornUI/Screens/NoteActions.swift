@@ -8,18 +8,15 @@ import SwiftUI
 struct NoteMenuItems: View {
     var notes: [AcornNotification]
     @Environment(AppModel.self) private var app
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
-        if store.supportsChatList {
-            if let newest = notes.first, notes.allSatisfy(\.read) {
-                // The newest only: one entry, one thing to come back to.
-                Button("Mark as Unread", systemImage: "envelope.badge") { app.run { try await $0.markNotificationsUnread([newest.id]) } }
-            }
-            Divider()
-            SnoozeMenu(target: SnoozeTarget(notes: notes.map(\.id)), until: notes.compactMap(\.snoozedUntil).filter { $0 > Date() }.max())
-            Button("Delete", systemImage: "trash", role: .destructive) { app.requestDelete(.notes(notes)) }
+        if let newest = notes.first, notes.allSatisfy(\.read) {
+            // The newest only: one entry, one thing to come back to.
+            Button("Mark as Unread", systemImage: "envelope.badge") { app.store?.attempt { try await $0.markNotificationsUnread([newest.id]) } }
         }
+        Divider()
+        SnoozeMenu(target: SnoozeTarget(notes: notes.map(\.id)), until: notes.compactMap(\.snoozedUntil).filter { $0 > Date() }.max())
+        Button("Delete", systemImage: "trash", role: .destructive) { app.deleteAtOnce(.notes(notes)) }
     }
 }
 
@@ -43,7 +40,7 @@ struct SnoozedNotes: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, Space.xs)
-                .accessibilityLabel("Snoozed, \(stacks.count), \(open ? "open" : "folded")")
+                .accessibilityLabel(open ? "Snoozed, \(stacks.count), open" : "Snoozed, \(stacks.count), folded")
                 .accessibilityIdentifier("inbox.snoozed")
                 if open {
                     VStack(spacing: 0) {
@@ -52,7 +49,7 @@ struct SnoozedNotes: View {
                             NoteCard(stack: stack, isNew: false, replies: $replies)
                         }
                     }
-                    .acornSurface()
+                    .acornGroup()
                     .transition(.reveal)
                 }
             }

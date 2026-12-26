@@ -18,18 +18,18 @@ import (
 
 // ToolCheck is a tool call an agent asks about.
 type ToolCheck struct {
-	Tool  string // Bash, apply_patch, mcp__server__tool, …
-	Input json.RawMessage
-	ID    string
-	Cwd   string
+	Tool  string          `json:"tool"` // Bash, apply_patch, mcp__server__tool, …
+	Input json.RawMessage `json:"input"`
+	ID    string          `json:"id"`
+	Cwd   string          `json:"cwd"`
 }
 
 var hookOptions = []runtime.PermissionOption{{ID: "allow", Name: "Allow", Kind: "allow_once"}, {ID: "deny", Name: "Deny", Kind: "reject_once"}}
 
 // CheckTool decides about a tool call of the turn that runs in a session. It
 // waits when a person has to decide.
-func (e *Engine) CheckTool(ctx context.Context, key string, c ToolCheck) (allowed bool, reason string) {
-	a := e.existingActor(key)
+func (e *Engine) CheckTool(ctx context.Context, s domain.Session, c ToolCheck) (allowed bool, reason string) {
+	a := e.existingActor(s)
 	if a == nil {
 		return false, "No turn runs in this session."
 	}
@@ -62,9 +62,6 @@ func (e *Engine) CheckTool(ctx context.Context, key string, c ToolCheck) (allowe
 		if dec.OptionID != "allow" {
 			if dec.Note != "" {
 				return false, dec.Note
-			}
-			if d.Kind == "execute" && !h.bot.Permissions.Shell {
-				return false, "This bot may not run commands. The user can change that in its settings."
 			}
 			return false, "This action was not allowed, by the user or by a rule of theirs. Do not try to get the same result in another way. Go on with the rest of the work, and say at the end what you could not do."
 		}
@@ -104,12 +101,28 @@ func hookCall(d domain.ToolCallData, status string) runtime.ToolCall {
 		Server: domain.Deref(d.Server), Tool: domain.Deref(d.Tool)}
 }
 
+// harmlessTools are the tools of Codex that do nothing by themselves: plans,
+// waiting, looking at a picture, talking to the user. The tools of its
+// subagents ask on their own. Any other name is checked, because an update of
+// Codex can bring a tool that runs commands or changes files.
+var harmlessTools = map[string]bool{
+	"update_plan": true, "view_image": true, "tool_search": true,
+	"get_goal": true, "create_goal": true, "update_goal": true,
+	"current_time": true, "sleep": true, "environment_info": true, "wait_for_environment": true,
+	"get_context_remaining": true, "new_context": true,
+	"request_user_input": true, "request_permissions": true, "send_message_to_user_async": true,
+	"list_mcp_resources": true, "list_mcp_resource_templates": true, "list_available_plugins_to_install": true,
+	"spawn_agent": true, "send_input": true, "send_message": true, "followup_task": true, "resume_agent": true, "interrupt_agent": true,
+	"wait": true, "wait_agent": true, "close_agent": true, "list_agents": true, "list_agent_models": true,
+}
+
 // hookCalls turns a call into what Acorn decides about: a patch into one
 // entry for each file. No entry means there is nothing to decide.
 func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 	base := domain.ToolCallData{ToolCallID: c.ID, Status: "pending", Input: c.Input, Locations: []runtime.Location{}}
 	var in struct {
 		Command string `json:"command"`
+		Chars   string `json:"chars"`
 	}
 	_ = json.Unmarshal(c.Input, &in)
 	switch c.Tool {
@@ -135,7 +148,14 @@ func (h *turnHost) hookCalls(c ToolCheck) []domain.ToolCallData {
 	}
 	rest, isMCP := strings.CutPrefix(c.Tool, "mcp__")
 	if !isMCP {
-		return nil // plans, pictures, helpers of the agent: they do nothing by themselves
+		if harmlessTools[c.Tool] || c.Tool == "write_stdin" && in.Chars == "" { // it only looks at the output
+			return nil
+		}
+		if _, known := h.a.e.newTools.LoadOrStore(c.Tool, true); !known {
+			h.a.e.Log.Warn("engine: an agent uses a tool that Acorn does not know; it is checked like any action", "tool", c.Tool)
+		}
+		base.Kind, base.Title, base.Tool = "other", "Use the tool "+c.Tool, &c.Tool
+		return []domain.ToolCallData{base}
 	}
 	server, tool, _ := strings.Cut(rest, "__")
 	if server == "acorn" || h.a.e.isGatewayServer(h.bg(), h.bot, server) || h.a.e.isGatewayServer(h.bg(), h.bot, strings.ReplaceAll(server, "_", "-")) {
@@ -166,7 +186,7 @@ func patchFiles(patch string) []patchFile {
 // opensShell stops a command that would open a shell to type into: Codex does
 // not ask again for what is typed.
 func opensShell(d domain.ToolCallData) string {
-	if d.Kind == "execute" && approvals.OpensShell(previewOf(d)) {
+	if d.Kind == "execute" && approvals.OpensShell(d.Subject()) {
 		return "Do not open an interactive shell or interpreter. Run each command on its own."
 	}
 	return ""

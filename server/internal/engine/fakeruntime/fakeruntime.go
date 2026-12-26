@@ -5,12 +5,14 @@ package fakeruntime
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"acorn/internal/domain"
 	"acorn/internal/runtime"
 )
 
@@ -19,8 +21,8 @@ type Script func(ctx context.Context, r *Runtime, req runtime.PromptRequest) (ru
 
 // Factory makes fake runtimes for brains with Kind/AgentID (or Provider).
 type Factory struct {
-	Kind    string // "acp" or "api"; empty = any
-	AgentID string // empty = any
+	Kind    runtime.BrainKind // empty = any
+	AgentID string            // empty = any
 	// Script is used for every turn. Default: Echo.
 	Script Script
 	// SetModelOK makes SetModel succeed (else ErrUnsupported).
@@ -123,7 +125,6 @@ type Runtime struct {
 	closed    bool
 	cancelCh  chan struct{}
 	cancelled bool
-	summaries int
 	running   bool
 	steered   [][]runtime.ContentBlock
 	steerCh   chan []runtime.ContentBlock
@@ -251,16 +252,13 @@ func (r *Runtime) SetModel(ctx context.Context, model string, options map[string
 
 // Summarize implements runtime.Runtime.
 func (r *Runtime) Summarize(ctx context.Context, instructions string) (string, error) {
-	r.mu.Lock()
-	r.summaries++
-	r.mu.Unlock()
 	if r.f.SummaryText == "" {
 		return "", runtime.ErrUnsupported
 	}
 	if u := r.f.SummaryUsage; u != nil {
 		if h := r.Host(); h != nil {
 			ev := *u
-			ev.Source = "summary"
+			ev.Source = runtime.UseSummary
 			h.Emit(ev)
 		}
 	}
@@ -310,13 +308,6 @@ func (r *Runtime) Closed() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.closed
-}
-
-// Summaries counts Summarize calls.
-func (r *Runtime) Summaries() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.summaries
 }
 
 // CancelCh is closed when Cancel is called during the current turn.
@@ -430,4 +421,15 @@ func (r *Runtime) StopWork(_ context.Context, id string) error {
 		return runtime.ErrUnsupported
 	}
 	return r.f.OnStop(id)
+}
+
+// SessionOf is the session that a runtime was opened for. The bot's token
+// names it.
+func SessionOf(cfg runtime.SessionConfig) domain.Session {
+	parts := strings.Split(cfg.Env["ACORN_BOT_TOKEN"], "_") // acb_<bot>_<gen>_<session>_<mac>
+	if len(parts) < 5 {
+		return domain.Session{}
+	}
+	text, _ := hex.DecodeString(parts[3])
+	return domain.ParseSession(string(text))
 }

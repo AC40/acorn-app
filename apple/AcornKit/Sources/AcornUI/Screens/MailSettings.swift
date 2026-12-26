@@ -10,9 +10,9 @@ struct MailOptionsGroup: View {
     var body: some View {
         if let mail = store.mail {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup("Mail options", footer: "A search in the kept mail is fast. Older mail is still found, but slower.") {
-                    SettingsRow(icon: "tray.full", iconTint: AcornColor.sky, title: "Mail kept on the server", subtitle: "Not in backups: Acorn loads it again.") {
-                        PopUpPicker("Mail kept on the server", selection: Binding(get: { mail.keepDays }, set: { days in
+                SettingsGroup(String(localized: "Mail options"), footer: String(localized: "A search in the kept mail is fast. Older mail is still found, but slower.")) {
+                    SettingsRow(icon: "tray.full", iconTint: AcornColor.sky, title: String(localized: "Mail kept on the server"), subtitle: String(localized: "Not in backups: Acorn loads it again.")) {
+                        PopUpPicker(String(localized: "Mail kept on the server"), selection: Binding(get: { mail.keepDays }, set: { days in
                             save { try await store.setMailSettings(keepDays: days) }
                         })) {
                             ForEach(choices(mail), id: \.self) { Text($0 == 365 ? "1 year" : "\($0) days").tag($0) }
@@ -21,11 +21,11 @@ struct MailOptionsGroup: View {
                     }
                     if let m = mail.microsoft {
                         RowDivider(inset: 52)
-                        SettingsRow(icon: "building.2", iconTint: m.ready ? AcornColor.moss : AcornColor.inkSecondary, title: "Sign-in at Microsoft",
-                                    subtitle: m.ready ? "Ready for Outlook and Microsoft 365 addresses."
-                                        : "Only for Outlook and Microsoft 365: they need an app ID that you make once.") {
+                        SettingsRow(icon: "building.2", iconTint: m.ready ? AcornColor.moss : AcornColor.inkSecondary, title: String(localized: "Sign-in at Microsoft"),
+                                    subtitle: m.ready ? String(localized: "Ready for Outlook and Microsoft 365 addresses.")
+                                        : String(localized: "Only for Outlook and Microsoft 365: they need an app ID that you make once.")) {
                             if !m.fixed {
-                                Button(m.ready ? "Change…" : "Set Up…", action: setUp).buttonStyle(.acornSecondary(small: true))
+                                Button(m.ready ? "Change…" : "Set Up…", action: setUp).buttonStyle(.acornSecondary(small: true)).keepsOneLine()
                                     .accessibilityLabel(m.ready ? "Change the app ID for Microsoft" : "Set up the sign-in at Microsoft")
                             }
                         }
@@ -90,18 +90,18 @@ struct MailMicrosoftSheet: View {
     private var changed: Bool { trimmed != (store.mail?.microsoft?.clientId ?? "") || trimmedTenant != (store.mail?.microsoft?.tenant ?? "") }
 
     var body: some View {
-        SheetScaffold("Sign-in at Microsoft", size: CGSize(width: 520, height: 560),
-                      confirm: SheetConfirm(saving ? "Saving…" : "Save", disabled: saving || !changed, action: save)) {
+        SheetScaffold(String(localized: "Sign-in at Microsoft"), size: CGSize(width: 520, height: 560),
+                      confirm: SheetConfirm(saving ? String(localized: "Saving…") : String(localized: "Save"), disabled: saving || !changed, action: save)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("Microsoft wants to know which program reads the mail. So Acorn needs an app ID of your own. It is free, and one ID is enough for all your addresses.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     if let error { ErrorMessageView(error) }
-                    MailSteps([
-                        "Open the app registrations at Microsoft and choose **New registration**.",
-                        "Name it **Acorn**. For the account types, choose **this organizational directory only** when you need it only at work. Choose **any organizational directory and personal Microsoft accounts** for Outlook.com too.",
-                        "Under **Redirect URI** choose **Public client (mobile & desktop)** and enter the address below. Then choose **Register**.",
-                        "Copy the **Application (client) ID** and paste it here. For one organization, copy the **Directory (tenant) ID** too.",
+                    NumberedSteps([
+                        String(localized: "Open the app registrations at Microsoft and choose **New registration**."),
+                        String(localized: "Name it **Acorn**. For the account types, choose **this organizational directory only** when you need it only at work. Choose **any organizational directory and personal Microsoft accounts** for Outlook.com too."),
+                        String(localized: "Under **Redirect URI** choose **Public client (mobile & desktop)** and enter the address below. Then choose **Register**."),
+                        String(localized: "Copy the **Application (client) ID** and paste it here. For one organization, copy the **Directory (tenant) ID** too."),
                     ])
                     SettingsGroup {
                         HStack(spacing: Space.m) {
@@ -114,21 +114,9 @@ struct MailMicrosoftSheet: View {
                         }
                         .padding(Space.m)
                         RowDivider()
-                        LabeledField("App ID") {
-                            TextField("App ID", text: $clientId, prompt: Text("1a2b3c4d-1111-2222-3333-444455556666"))
-                                .labelsHidden().textFieldStyle(.plain).font(.acornMono).autocorrectionDisabled()
-                                #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                                #endif
-                        }
+                        idField(String(localized: "App ID"), $clientId, prompt: "1a2b3c4d-1111-2222-3333-444455556666")
                         RowDivider()
-                        LabeledField("Tenant ID") {
-                            TextField("Tenant ID", text: $tenant, prompt: Text("Empty for every account"))
-                                .labelsHidden().textFieldStyle(.plain).font(.acornMono).autocorrectionDisabled()
-                                #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                                #endif
-                        }
+                        idField(String(localized: "Tenant ID"), $tenant, prompt: String(localized: "Empty for every account"))
                     }
                     Link("Open the app registrations", destination: Self.page).font(.acornCallout).foregroundStyle(AcornColor.accent)
                     Text("At work, an administrator usually has to approve Acorn once. You get a link for them when you add the address. The two IDs are not secret.")
@@ -136,10 +124,19 @@ struct MailMicrosoftSheet: View {
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
             .disabled(saving)
         }
         .onAppear { (clientId, tenant) = (store.mail?.microsoft?.clientId ?? "", store.mail?.microsoft?.tenant ?? "") }
+    }
+
+    private func idField(_ title: String, _ text: Binding<String>, prompt: String) -> some View {
+        LabeledField(title) {
+            TextField(title, text: text, prompt: Text(prompt))
+                .labelsHidden().textFieldStyle(.plain).font(.acornMono).autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                #endif
+        }
     }
 
     private func save() {
@@ -150,29 +147,10 @@ struct MailMicrosoftSheet: View {
                 Haptics.success()
                 dismiss()
             } catch {
-                withAnimation(Motion.gentle(Motion.quick)) { self.error = AcornError.from(error) }
+                withAnimation(Motion.quick) { self.error = AcornError.from(error) }
                 Haptics.error()
             }
             saving = false
-        }
-    }
-}
-
-/// Numbered steps, one line each.
-struct MailSteps: View {
-    var steps: [String]
-    init(_ steps: [String]) { self.steps = steps }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("\(i + 1)").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.accent).frame(width: textScaled(16), alignment: .leading)
-                    Text(LocalizedStringKey(step)).font(.acornCallout).foregroundStyle(AcornColor.ink).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-            }
         }
     }
 }

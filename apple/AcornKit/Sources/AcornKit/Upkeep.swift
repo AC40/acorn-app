@@ -26,14 +26,14 @@ extension APIClient {
     /// Saves a backup in a file next to `folder`'s other files. With a
     /// password it is encrypted on the way. `size` is about what comes.
     public func downloadBackup(_ backup: Backup, password: String, to folder: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
+        try needsServer()
         struct Body: Encodable { var password: String }
         var req = try makeRequest(.post, "/api/backups/\(Self.esc(backup.id))/download", body: AcornJSON.encoder.encode(Body(password: password)))
         req.timeoutInterval = 3600
-        let watcher = TransferWatcher()
-        let poll = watcher.poll { task in Double(task.countOfBytesReceived) / Double(max(backup.size, 1)) } to: { progress($0) }
-        defer { poll.cancel() }
+        let size = Double(max(backup.size, 1))
+        let watcher = DownloadWatcher { bytes in Task { @MainActor in progress(min(1, Double(bytes) / size)) } }
         do {
-            let (temp, response) = try await URLSession.shared.download(for: req, delegate: watcher)
+            let (temp, response) = try await URLSession.shared.download(for: addressed(req), delegate: watcher)
             defer { try? FileManager.default.removeItem(at: temp) }
             try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
             let name = "Acorn \(backup.id).acornbackup"
@@ -48,27 +48,24 @@ extension APIClient {
     }
 
     /// Sends a backup file to the server; it is not put back yet.
-    public func uploadBackup(_ file: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> Backup {
+    public func uploadBackup(_ file: URL, by files: any FileTransport = URLSessionFileTransport(configuration: patient),
+                             progress: @escaping @MainActor (Double) -> Void) async throws -> Backup {
+        try needsServer()
         var req = try makeRequest(.post, "/api/backups/upload")
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 3600
-        let watcher = TransferWatcher()
-        let poll = watcher.poll { task in Double(task.countOfBytesSent) / Double(max(task.countOfBytesExpectedToSend, 1)) } to: { progress($0) }
-        defer { poll.cancel() }
         do {
-            let (data, response) = try await URLSession.shared.upload(for: req, fromFile: file, delegate: watcher)
-            try Self.check(response, data: { data })
+            let (data, response) = try await files.upload(addressed(req), file: file) { part in Task { @MainActor in progress(part) } }
+            guard (200..<300).contains(response.statusCode) else { throw AcornError.answer(status: response.statusCode, body: data) }
             return try AcornJSON.decoder.decode(Backup.self, from: data)
         } catch { throw AcornError.from(error) }
     }
 
-    static func check(_ response: URLResponse, data: () -> Data) throws {
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard !(200..<300).contains(http.statusCode) else { return }
-        if let env = try? AcornJSON.decoder.decode(ErrorEnvelope.self, from: data()) {
-            throw AcornError(code: env.error.code, message: env.error.message, hint: env.error.hint, status: http.statusCode)
-        }
-        throw AcornError.httpStatus(http.statusCode)
+    /// The server reads the whole file before it answers.
+    @Sendable public static func patient() -> URLSessionConfiguration {
+        let c = URLSessionConfiguration.ephemeral
+        c.timeoutIntervalForRequest = 3600
+        return c
     }
 
     // Instructions
@@ -92,31 +89,22 @@ extension APIClient {
     }
 }
 
-/// Reads the progress of one transfer a few times a second.
-private final class TransferWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var task: URLSessionTask?
+/// Tells how many bytes of a download came. The async `download` does not
+/// call the delegate methods of a download, so this looks at its task.
+private final class DownloadWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let tell: @Sendable (Int64) -> Void
+    private var observation: NSKeyValueObservation?
+    init(_ tell: @escaping @Sendable (Int64) -> Void) { self.tell = tell }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        lock.withLock { self.task = task }
-    }
-
-    func poll(_ read: @escaping @Sendable (URLSessionTask) -> Double, to tell: @escaping @MainActor (Double) -> Void) -> Task<Void, Never> {
-        Task { @MainActor in
-            while !Task.isCancelled {
-                if let t = lock.withLock({ task }) { tell(min(1, max(0, read(t)))) }
-                try? await Task.sleep(for: .milliseconds(200))
-            }
-        }
+        observation = task.observe(\.countOfBytesReceived) { [tell] task, _ in tell(task.countOfBytesReceived) }
     }
 }
 
 extension AcornStore {
-    /// Reads the backups. An older server has none: the error says so.
+    /// Reads the backups.
     public func refreshBackups() async throws {
-        let o = try await api.backups()
-        backups = o
-        if let d = o.disk { disk = d }
+        setBackups(try await api.backups())
     }
 
     public func setBackups(_ o: BackupOverview) {

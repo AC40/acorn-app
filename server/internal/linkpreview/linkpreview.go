@@ -86,7 +86,7 @@ type Service struct {
 	Dir string
 	Log *slog.Logger
 	// Public reports whether a link may be opened without the user: one that a
-	// fooled bot made can carry words out. nil = every link.
+	// fooled bot made can carry words out.
 	Public func(ctx context.Context, link string) bool
 
 	g      *guard
@@ -101,22 +101,23 @@ type Service struct {
 }
 
 // New makes the service.
-func New(settings Settings, dir string, log *slog.Logger) *Service {
-	return newService(settings, dir, log, &guard{allow: allowAddr, ports: map[string]bool{"80": true, "443": true}})
+func New(settings Settings, dir string, public func(ctx context.Context, link string) bool, log *slog.Logger) *Service {
+	return newService(settings, dir, public, log, &guard{allow: allowAddr, ports: map[string]bool{"80": true, "443": true}})
 }
 
-func newService(settings Settings, dir string, log *slog.Logger, g *guard) *Service {
+func newService(settings Settings, dir string, public func(ctx context.Context, link string) bool, log *slog.Logger, g *guard) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{Settings: settings, Dir: dir, Log: log, g: g, client: g.client(), now: time.Now,
+	return &Service{Settings: settings, Dir: dir, Public: public, Log: log, g: g, client: g.client(), now: time.Now,
 		slots: make(chan struct{}, 4), mem: map[string]*entry{}, flights: map[string]chan struct{}{}}
 }
 
-// Enabled reports whether previews are on (they are unless turned off).
+// Enabled reports whether previews are on. They are unless turned off, or
+// when that cannot be read: a link must not be opened against the user's word.
 func (s *Service) Enabled(ctx context.Context) bool {
-	v, _ := s.Settings.Setting(ctx, SettingKey)
-	return v != "off"
+	v, err := s.Settings.Setting(ctx, SettingKey)
+	return err == nil && v != "off"
 }
 
 // SetEnabled turns previews on or off. Off also forgets what was fetched.
@@ -172,55 +173,54 @@ func (s *Service) Get(ctx context.Context, raw string) (Preview, error) {
 		return Preview{}, err
 	}
 	k := key(u.String())
-	for {
-		if e := s.cached(k); e != nil {
-			return e.answer()
-		}
-		if s.Public != nil && !s.Public(ctx, u.String()) {
-			return Preview{}, ErrNone
-		}
-		// Several apps ask for the same link at once: one fetch.
+	if e := s.cached(k); e != nil {
+		return e.answer()
+	}
+	if !s.Public(ctx, u.String()) {
+		return Preview{}, ErrNone
+	}
+	// Several apps ask for the same link at once: one fetch. It goes on when
+	// this request ends, as others may wait for it.
+	s.mu.Lock()
+	done := s.flights[k]
+	if done == nil {
+		done = make(chan struct{})
+		s.flights[k] = done
+		go s.load(u, k, done)
+	}
+	s.mu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return Preview{}, ctx.Err()
+	}
+	if e := s.cached(k); e != nil {
+		return e.answer()
+	}
+	return Preview{}, ErrNone
+}
+
+// load fetches a link, keeps the answer and closes done.
+func (s *Service) load(u *url.URL, k string, done chan struct{}) {
+	defer func() {
 		s.mu.Lock()
-		wait, running := s.flights[k]
-		if !running {
-			wait = make(chan struct{})
-			s.flights[k] = wait
-		}
+		delete(s.flights, k)
 		s.mu.Unlock()
-		if running {
-			select {
-			case <-wait:
-				continue
-			case <-ctx.Done():
-				return Preview{}, ctx.Err()
-			}
-		}
-		// The fetch goes on when this request ends: others may wait for it.
-		go func() {
-			defer func() {
-				s.mu.Lock()
-				delete(s.flights, k)
-				s.mu.Unlock()
-				close(wait)
-			}()
-			s.slots <- struct{}{}
-			defer func() { <-s.slots }()
-			fctx, cancel := context.WithTimeout(context.Background(), 2*fetchTimeout)
-			defer cancel()
-			e := s.fetch(fctx, u, k)
-			if s.Enabled(fctx) { // turned off while it ran
-				s.save(k, e)
-			}
-		}()
-		select {
-		case <-wait:
-			if e := s.cached(k); e != nil {
-				return e.answer()
-			}
-			return Preview{}, ErrNone
-		case <-ctx.Done():
-			return Preview{}, ctx.Err()
-		}
+		close(done)
+	}()
+	s.slots <- struct{}{}
+	defer func() { <-s.slots }()
+	ctx := context.Background()
+	if !s.Enabled(ctx) { // turned off while it waited for its turn
+		return
+	}
+	// The limit is for the fetch alone: what a slow site gave in that time is
+	// kept, else each request would open it again.
+	fctx, cancel := context.WithTimeout(ctx, 2*fetchTimeout)
+	defer cancel()
+	e := s.fetch(fctx, u, k)
+	if s.Enabled(ctx) { // turned off while it ran
+		s.save(k, e)
 	}
 }
 
@@ -338,7 +338,7 @@ func (s *Service) clean() {
 // fetch never fails: a page that cannot be read gives an entry without a title.
 func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 	e := &entry{At: s.now(), Preview: Preview{URL: u.String()}}
-	body, ctype, final, err := s.read(ctx, u, "text/html,application/xhtml+xml", maxPage)
+	body, ctype, final, _, err := s.read(ctx, u, "text/html,application/xhtml+xml", maxPage)
 	if err != nil || !strings.Contains(ctype, "html") {
 		return e
 	}
@@ -356,8 +356,8 @@ func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 		if err != nil || s.g.checkURL(ref) != nil {
 			continue
 		}
-		data, _, _, err := s.read(ctx, ref, "image/png,image/*;q=0.8", maxIcon)
-		if err != nil {
+		data, _, _, cut, err := s.read(ctx, ref, "image/png,image/*;q=0.8", maxIcon)
+		if err != nil || cut { // a cut picture is no picture
 			continue
 		}
 		if t := iconType(data); t != "" {
@@ -368,10 +368,11 @@ func (s *Service) fetch(ctx context.Context, u *url.URL, k string) *entry {
 	return e
 }
 
-func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int64) ([]byte, string, *url.URL, error) {
+// read gets at most limit bytes; cut says that there was more.
+func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int64) (body []byte, ctype string, final *url.URL, cut bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", nil, false, err
 	}
 	// Says that it is a program, and nothing about whose.
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; LinkPreview/1.0)")
@@ -379,25 +380,21 @@ func (s *Service) read(ctx context.Context, u *url.URL, accept string, limit int
 	req.Header.Set("Accept-Language", "en,*;q=0.5")
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", nil, false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, "", nil, ErrNone
+		return nil, "", nil, false, ErrNone
 	}
-	// The limit counts what comes out of the decompression. A page is cut
-	// there (its head comes first); a cut picture is no picture.
-	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	// The limit counts what comes out of the decompression.
+	body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", nil, false, err
 	}
-	if int64(len(b)) > limit {
-		if limit == maxIcon {
-			return nil, "", nil, ErrNone
-		}
-		b = b[:limit]
+	if cut = int64(len(body)) > limit; cut {
+		body = body[:limit]
 	}
-	return b, strings.ToLower(resp.Header.Get("Content-Type")), resp.Request.URL, nil
+	return body, strings.ToLower(resp.Header.Get("Content-Type")), resp.Request.URL, cut, nil
 }
 
 // iconType looks at the bytes, not at what the site says. SVG is left out:

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine"
@@ -14,25 +13,26 @@ import (
 )
 
 func TestGroupTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	ada := mkBot(t, a, ctx, "Ada", domain.BotPermissions{})
 	bob := mkBot(t, a, ctx, "Bob", domain.BotPermissions{})
 	boss := mkBot(t, a, ctx, "Boss", domain.BotPermissions{ManageBots: true})
 
 	// Only a bot that may manage bots can make groups.
-	ts, _ := a.Tools.ToolsFor(ctx, ada.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, ada.ID)
 	if find(ts, "groups_list") == nil || find(ts, "group_create") != nil || find(ts, "group_update") != nil {
 		t.Fatal("ada's group tools are wrong")
 	}
 	if out := text(call(t, ctx, find(ts, "groups_list"), ada.ID, map[string]any{})); !strings.Contains(out, "no group") {
 		t.Fatalf("empty list: %s", out)
 	}
-	bts, _ := a.Tools.ToolsFor(ctx, boss.ID)
+	bts, _ := a.BotTools.ToolsFor(ctx, boss.ID)
 	if find(bts, "group_create") == nil || find(bts, "group_update") == nil {
 		t.Fatal("boss cannot make groups")
 	}
 
-	g, err := a.Engine.CreateGroup(ctx, domain.GroupInput{Name: domain.Ptr("Pair"), MemberIDs: []string{ada.ID, bob.ID}})
+	g, err := a.Groups.Create(ctx, domain.GroupInput{Name: domain.Ptr("Pair"), MemberIDs: []string{ada.ID, bob.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,20 +48,14 @@ func TestGroupTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	until(t, "answer in the group", func() bool {
 		items, _, _ := a.Store.ListItems(ctx, g.ThreadID, 0, 0, 100)
-		if n := len(items); n > 0 && items[n-1].Kind == domain.KindTurnSummary {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no answer")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		n := len(items)
+		return n > 0 && items[n-1].Kind == domain.KindTurnSummary
+	})
 	inGroup := func(name string, args any) tools.Result {
 		raw, _ := json.Marshal(args)
-		res, err := find(ts, name).Handler(ctx, tools.Call{BotID: ada.ID, GroupID: g.ID, Args: raw})
+		res, err := find(ts, name).Handler(ctx, tools.Call{Session: domain.GroupSession(ada.ID, g.ID), Args: raw})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,19 +83,19 @@ func TestGroupTools(t *testing.T) {
 		t.Fatalf("attach: %s", text(res))
 	}
 	raw, _ := json.Marshal(map[string]any{"name": "zebra", "title": "Zebra plan", "content": "# Plan"})
-	if res, err := find(ts, "page_write").Handler(ctx, tools.Call{BotID: ada.ID, GroupID: g.ID, TurnID: "turn-1", Args: raw}); err != nil || res.IsError {
+	if res, err := find(ts, "page_write").Handler(ctx, tools.Call{Session: domain.GroupSession(ada.ID, g.ID), TurnID: "turn-1", Args: raw}); err != nil || res.IsError {
 		t.Fatalf("page_write: %v %s", err, text(res))
 	}
-	for _, kind := range []string{domain.KindFiles, domain.KindPage} {
-		inG, _ := a.Store.ItemsByKind(ctx, g.ThreadID, []string{kind}, 0, 10)
-		own, _ := a.Store.ItemsByKind(ctx, ada.ThreadID, []string{kind}, 0, 10)
+	for _, kind := range []domain.ItemKind{domain.KindFiles, domain.KindPage} {
+		inG, _ := a.Store.ItemsByKind(ctx, g.ThreadID, []domain.ItemKind{kind}, 0, 10)
+		own, _ := a.Store.ItemsByKind(ctx, ada.ThreadID, []domain.ItemKind{kind}, 0, 10)
 		if len(inG) != 1 || len(own) != 0 {
 			t.Fatalf("%s: %d in the group, %d in ada's thread", kind, len(inG), len(own))
 		}
 	}
 	// A bot that is not a member gets no access through the header.
 	raw, _ = json.Marshal(map[string]any{"query": "zebra"})
-	res, _ := find(bts, "search_history").Handler(ctx, tools.Call{BotID: boss.ID, GroupID: g.ID, Args: raw})
+	res, _ := find(bts, "search_history").Handler(ctx, tools.Call{Session: domain.GroupSession(boss.ID, g.ID), Args: raw})
 	if !strings.Contains(text(res), "Nothing") {
 		t.Fatalf("outsider searched the group: %s", text(res))
 	}

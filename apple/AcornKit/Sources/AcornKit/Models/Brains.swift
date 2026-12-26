@@ -84,6 +84,8 @@ public enum ProviderKind: String, OpenEnum {
     case openaiCompatible = "openai_compatible"
     /// Voice provider (speech in and out for voice mode), not a brain.
     case elevenlabs
+    /// The user's own speech server, for voice only.
+    case voiceServer = "voice_server"
     public static var unknownValue: Self { .openaiCompatible }
 }
 
@@ -101,8 +103,8 @@ public struct ProviderInfo: Codable, Hashable, Identifiable, Sendable {
 }
 
 public extension ProviderInfo {
-    /// A voice provider (ElevenLabs) is not a brain: never offer it in the picker.
-    var isVoice: Bool { purpose == "voice" || kind == .elevenlabs }
+    /// A voice provider (ElevenLabs, the user's speech server) is not a brain: never offer it in the picker.
+    var isVoice: Bool { purpose == "voice" || kind == .elevenlabs || kind == .voiceServer }
 }
 
 /// `PUT /api/providers/{id}` body.

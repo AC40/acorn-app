@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"acorn/internal/domain"
 )
 
 // fakeT3 is T3 Code's sign-in and MCP server as seen from Acorn.
@@ -185,22 +187,20 @@ func TestLocalT3SignIn(t *testing.T) {
 	h.svc.opts.T3Home = f.home
 	h.svc.opts.T3Command = fakeT3Command(t, f)
 	h.svc.opts.T3Access = "full-access"
-	oldMin := t3MinResign
-	t3MinResign = 0
-	defer func() { t3MinResign = oldMin }()
+	h.svc.t3Wait = 0
 
 	// The catalog offers T3 Code first, with the address from its runtime file.
 	tpls := h.svc.Templates()
-	if len(tpls) == 0 || tpls[0].ID != "t3code" || tpls[0].URL != f.srv.URL+"/mcp" || tpls[0].Auth != "none" {
+	if len(tpls) == 0 || tpls[0].ID != "t3code" || *tpls[0].Input.URL != f.srv.URL+"/mcp" || tpls[0].Auth != "none" {
 		t.Fatalf("catalog: %+v", tpls[0])
 	}
-	conn := Connection{ID: "t3", Name: "T3 Code", Transport: "http", URL: tpls[0].URL}
+	conn := domain.Connection{ID: "t3", ConnectionInput: tpls[0].Input}
 	h.conns["t3"] = conn
 	if !h.svc.IsLocalT3(conn) {
 		t.Fatal("not recognised as local T3 Code")
 	}
 	other := conn
-	other.Headers = []NameValue{{Name: "Authorization", Value: "Bearer mine"}}
+	other.Headers = []domain.NameValue{{Name: "Authorization", Value: domain.Ptr("Bearer mine")}}
 	if h.svc.IsLocalT3(other) {
 		t.Fatal("a connection with its own key must be left alone")
 	}
@@ -259,9 +259,8 @@ func TestLocalT3SignIn(t *testing.T) {
 		t.Fatalf("renewal: key %s revoked %s", saved.Token.AccessToken, revoked)
 	}
 
-	// A key made with another access level is replaced, also one from before
-	// the level was stored (it had the default level).
-	saved.Access = ""
+	// A key made with another access level is replaced.
+	saved.Access = "read-only"
 	h.tokens.SaveOAuth(ctx, "t3", saved)
 	if st := h.svc.Test(ctx, conn); st.State != "ok" {
 		t.Fatalf("changed access: %+v", st)
@@ -275,7 +274,7 @@ func TestLocalT3SignIn(t *testing.T) {
 	}
 
 	// The app's Sign in button does not open a browser for T3 Code.
-	if _, err := h.svc.StartOAuthVia(ctx, conn, "http://127.0.0.1:5555/cb"); err == nil || !strings.Contains(err.Error(), "by itself") {
+	if _, err := h.svc.StartOAuth(ctx, conn, "http://127.0.0.1:5555/cb"); err == nil || !strings.Contains(err.Error(), "by itself") {
 		t.Fatalf("start oauth: %v", err)
 	}
 
@@ -298,19 +297,7 @@ func TestLocalT3NotInstalled(t *testing.T) {
 			t.Fatal("T3 Code offered without T3 Code")
 		}
 	}
-	if h.svc.IsLocalT3(Connection{ID: "x", Transport: "http", URL: "http://127.0.0.1:3773/mcp"}) {
+	if h.svc.IsLocalT3(httpConn("x", "http://127.0.0.1:3773/mcp")) {
 		t.Fatal("recognised without T3 Code")
-	}
-}
-
-func TestT3Scopes(t *testing.T) {
-	for _, a := range T3Accesses {
-		want := 2
-		if a == "full-access" {
-			want = 4
-		}
-		if got := t3Scopes(a); len(got) != want {
-			t.Errorf("%s: %v", a, got)
-		}
 	}
 }

@@ -3,10 +3,9 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/pages"
 	"acorn/internal/store"
 )
@@ -18,7 +17,6 @@ func (s *Server) pageDataRoutes() {
 	s.device("POST /api/pages/{id}/data/{name}/rows", s.addPageRows)
 	s.device("PATCH /api/pages/{id}/data/{name}/rows", s.updatePageRows)
 	s.device("POST /api/pages/{id}/data/{name}/rows/delete", s.deletePageRows)
-	s.device("PATCH /api/pages/{id}/data/{name}/columns", s.changePageColumns)
 	s.device("GET /api/pages/{id}/data/{name}/changes", s.pageDataChanges)
 	s.device("POST /api/pages/{id}/data/{name}/undo", s.undoPageData)
 	s.device("POST /api/pages/{id}/actions/{key}/run", s.runPageAction)
@@ -27,7 +25,7 @@ func (s *Server) pageDataRoutes() {
 // dataError maps the errors of page data to API errors.
 func dataError(err error) error {
 	var c *pages.Conflict
-	trim := func(e error) string { return strings.TrimPrefix(err.Error(), e.Error()+": ") }
+	var bad *pages.InvalidError
 	switch {
 	case err == nil:
 		return nil
@@ -42,24 +40,19 @@ func dataError(err error) error {
 		if c.Current == "" {
 			now = "empty"
 		}
-		return errf(409, "edit_conflict", who+" changed "+c.Column+" at the same time. It is now "+now+".", "Your value was not saved. Enter it again if it is the right one.")
+		return httpx.Err(409, "edit_conflict", who+" changed "+c.Column+" at the same time. It is now "+now+".", "Your value was not saved. Enter it again if it is the right one.")
 	case errors.Is(err, pages.ErrRowGone):
-		return errf(409, "row_gone", "This row was deleted in the meantime.", "Undo the deletion to bring it back.")
+		return httpx.Err(409, "row_gone", "This row was deleted in the meantime.", "Undo the deletion to bring it back.")
 	case errors.Is(err, pages.ErrNoData):
-		return errf(404, "no_data", "This table does not exist any more.", "Its bot may have deleted it. The page's history of changes can bring it back.")
+		return httpx.Err(404, "no_data", "This table does not exist any more.", "Its bot may have deleted it. The page's history of changes can bring it back.")
 	case errors.Is(err, pages.ErrConfirm):
-		return errf(409, "confirm_required", "Confirm what this button does first.", "")
+		return httpx.Err(409, "confirm_required", "Confirm what this button does first.", "")
 	case errors.Is(err, pages.ErrBusy):
-		return errf(409, "already_running", "This is still running.", "Wait until it is done.")
+		return httpx.Err(409, "already_running", "This is still running.", "Wait until it is done.")
 	case errors.Is(err, pages.ErrNoAction):
-		return errf(404, "no_action", "This button is not on the page any more.", "The page changed. Open it again.")
-	case errors.Is(err, pages.ErrInvalid):
-		// Said to the bot, too; without the names of its tools here.
-		msg := trim(pages.ErrInvalid)
-		if i := strings.Index(msg, " (data_"); i > 0 {
-			msg = msg[:i]
-		}
-		return invalidErr(msg)
+		return httpx.Err(404, "no_action", "This button is not on the page any more.", "The page changed. Open it again.")
+	case errors.As(err, &bad):
+		return invalidErr(bad.Message)
 	}
 	return err
 }
@@ -81,13 +74,13 @@ func (s *Server) pageData(w http.ResponseWriter, r *http.Request) error {
 		Problem     string              `json:"problem,omitempty"`
 	}{Collections: cs}
 	out.Actions, err = s.Pages.Actions(r.Context(), p)
-	if errors.Is(err, pages.ErrInvalid) {
+	if _, bad := errors.AsType[*pages.InvalidError](err); bad {
 		out.Problem = "The buttons of this page cannot be read."
 	} else if err != nil {
 		return err
 	}
 	out.Actions = domain.NonNil(out.Actions)
-	writeJSON(w, 200, out)
+	httpx.Write(w, 200, out)
 	return nil
 }
 
@@ -98,11 +91,9 @@ func (s *Server) pageCollection(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	limit := 0
-	if v := r.URL.Query().Get("limit"); v != "" {
-		if limit, err = strconv.Atoi(v); err != nil || limit < 1 {
-			return invalidErr("limit must be a number from 1 on")
-		}
+	limit, err := queryInt(r, "limit", 0, 1)
+	if err != nil {
+		return err
 	}
 	c, rows, err := s.Store.FirstCollectionRows(r.Context(), p.ID, r.PathValue("name"), limit)
 	if errors.Is(err, store.ErrNotFound) {
@@ -111,7 +102,7 @@ func (s *Server) pageCollection(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"collection": c, "rows": rows})
+	httpx.Write(w, 200, map[string]any{"collection": c, "rows": rows})
 	return nil
 }
 
@@ -120,7 +111,7 @@ func (s *Server) changed(w http.ResponseWriter, ev domain.PageDataEvent, err err
 	if err != nil {
 		return dataError(err)
 	}
-	writeJSON(w, 200, ev)
+	httpx.Write(w, 200, ev)
 	return nil
 }
 
@@ -181,43 +172,30 @@ func (s *Server) deletePageRows(w http.ResponseWriter, r *http.Request) error {
 	return s.changed(w, ev, err)
 }
 
-func (s *Server) changePageColumns(w http.ResponseWriter, r *http.Request) error {
-	p, err := s.page(r)
-	if err != nil {
-		return err
-	}
-	var in pages.ColumnsInput
-	if err := decode(r, &in); err != nil {
-		return err
-	}
-	ev, err := s.Pages.ChangeColumns(r.Context(), p.ID, r.PathValue("name"), in, pages.UserActor(""))
-	return s.changed(w, ev, err)
-}
-
 // GET /api/pages/{id}/data/{name}/changes?before=&limit=
 func (s *Server) pageDataChanges(w http.ResponseWriter, r *http.Request) error {
 	p, err := s.page(r)
 	if err != nil {
 		return err
 	}
-	var f store.ChangeFilter
-	for k, dst := range map[string]*int64{"before": &f.BeforeRev, "after": &f.AfterRev} {
-		if v := r.URL.Query().Get(k); v != "" {
-			if *dst, err = strconv.ParseInt(v, 10, 64); err != nil || *dst < 0 {
-				return invalidErr(k + " must be a rev number")
-			}
-		}
+	before, err := queryInt(r, "before", 0, 0)
+	if err != nil {
+		return err
 	}
-	if v := r.URL.Query().Get("limit"); v != "" {
-		if f.Limit, err = strconv.Atoi(v); err != nil || f.Limit < 1 {
-			return invalidErr("limit must be a positive number")
-		}
+	after, err := queryInt(r, "after", 0, 0)
+	if err != nil {
+		return err
 	}
-	_, chs, err := s.Pages.Changes(r.Context(), p.ID, r.PathValue("name"), f)
+	limit, err := queryInt(r, "limit", 0, 1)
+	if err != nil {
+		return err
+	}
+	_, chs, err := s.Pages.Changes(r.Context(), p.ID, r.PathValue("name"),
+		store.ChangeFilter{BeforeRev: int64(before), AfterRev: int64(after), Limit: limit})
 	if err != nil {
 		return dataError(err)
 	}
-	writeJSON(w, 200, chs)
+	httpx.Write(w, 200, chs)
 	return nil
 }
 
@@ -237,7 +215,7 @@ func (s *Server) undoPageData(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return dataError(err)
 	}
-	writeJSON(w, 200, struct {
+	httpx.Write(w, 200, struct {
 		domain.PageDataEvent
 		Kept int `json:"kept"`
 	}{ev, kept})
@@ -260,6 +238,6 @@ func (s *Server) runPageAction(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return dataError(err)
 	}
-	writeJSON(w, 200, run)
+	httpx.Write(w, 200, run)
 	return nil
 }

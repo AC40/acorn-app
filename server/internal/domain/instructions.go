@@ -2,12 +2,10 @@ package domain
 
 import "time"
 
-// AuthorUnknown wrote the instructions from before their history was kept.
-const AuthorUnknown = "unknown"
-
-// InstructionAuthor is who wrote a version: AuthorUser, AuthorBot or
-// AuthorUnknown. For the user, ID and Name are
-// the device; for a bot, the bot as it was called then.
+// InstructionAuthor is who wrote a version: AuthorUser or AuthorBot, or
+// "unknown" for a text from before the history was kept (a migration wrote
+// that). For the user, ID and Name are the device; for a bot, the bot as it was
+// called then.
 type InstructionAuthor struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id,omitempty"`

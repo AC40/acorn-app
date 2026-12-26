@@ -136,37 +136,48 @@ func CountFile(ctx context.Context, path string) (Totals, int, error) {
 	return t, v, err
 }
 
-// sealedColumns are all places with encrypted values.
+// sealedColumns are all columns with encrypted values. Encrypted settings are
+// in sealedSettings.
 var sealedColumns = [][2]string{{"secrets", "sealed"}, {"connections", "oauth_sealed"}, {"providers", "key_sealed"},
 	{"routine_triggers", "key_sealed"}, {"routine_triggers", "signing_sealed"}, {"event_accounts", "sealed"},
-	{"mail_accounts", "sealed"}}
+	{"mail_accounts", "sealed"}, {"forgotten", "words"}}
 
 // CheckSealed opens every encrypted value with the store's key and returns
 // how many there are and how many could not be opened. No value leaves it.
 func (s *Store) CheckSealed(ctx context.Context) (total, broken int, err error) {
 	for _, c := range sealedColumns {
-		rows, err := s.db.QueryContext(ctx, `SELECT `+c[1]+` FROM `+c[0]+` WHERE `+c[1]+` IS NOT NULL AND length(`+c[1]+`) > 0`)
-		if err != nil {
-			return total, broken, err
-		}
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				rows.Close()
-				return total, broken, err
-			}
-			total++
-			if s.sealer == nil {
-				broken++
-			} else if _, err := s.sealer.Open(b); err != nil {
-				broken++
-			}
-		}
-		if err := rows.Close(); err != nil {
+		if err := s.checkColumn(ctx, c[0], c[1], &total, &broken); err != nil {
 			return total, broken, err
 		}
 	}
+	settings, err := s.SettingsWithPrefix(ctx, "")
+	if err != nil {
+		return total, broken, err
+	}
+	for key, raw := range settings {
+		if raw == "" || !isSealedSetting(key) {
+			continue
+		}
+		total++
+		if _, err := s.OpenSetting(ctx, key); err != nil {
+			broken++
+		}
+	}
 	return total, broken, nil
+}
+
+func (s *Store) checkColumn(ctx context.Context, table, column string, total, broken *int) error {
+	return each(ctx, s.db, func(row scanner) error {
+		var b []byte
+		if err := row.Scan(&b); err != nil {
+			return err
+		}
+		*total++
+		if _, err := s.open(b); err != nil {
+			*broken++
+		}
+		return nil
+	}, `SELECT `+column+` FROM `+table+` WHERE length(`+column+`) > 0`)
 }
 
 // keepSettings are settings of the running server that a restore does not

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
@@ -31,34 +32,54 @@ const (
 	excerptRune = 280
 )
 
-// Event types.
-const (
-	EventUpdated = events.TypePageUpdated
-	EventDeleted = events.TypePageDeleted
-)
+// InvalidError says what is wrong with an input.
+type InvalidError struct {
+	Message string // for people and bots
+	ForBot  string // which of its tools helps a bot; people do not have them
+}
 
-// ErrInvalid wraps input errors (the message is for people and bots).
-var ErrInvalid = errors.New("invalid page")
+// Error is the text for a bot.
+func (e *InvalidError) Error() string {
+	if e.ForBot == "" {
+		return e.Message
+	}
+	return e.Message + " (" + e.ForBot + ")"
+}
 
-func invalid(format string, a ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))
+func invalid(format string, a ...any) *InvalidError {
+	return &InvalidError{Message: fmt.Sprintf(format, a...)}
+}
+
+func (e *InvalidError) forBot(text string) *InvalidError {
+	e.ForBot = text
+	return e
+}
+
+// inRow says which of many rows an error is about.
+func inRow(n int, err error) error {
+	if bad, ok := errors.AsType[*InvalidError](err); ok {
+		return invalid("row %d: %s", n, bad.Message).forBot(bad.ForBot)
+	}
+	return err
 }
 
 // Service changes pages and tells clients.
 type Service struct {
 	Store  *store.Store
 	Bus    events.Publisher
-	Writer *threads.Writer // nil: no page cards
+	Writer *threads.Writer
+	log    *slog.Logger
 
 	// dataMu puts changes of page data and their events in one order.
-	dataMu    sync.Mutex
-	dataHooks []func(context.Context, domain.PageDataEvent)
-	actions   actionState
+	dataMu  sync.Mutex
+	runners map[string]ActionRunner
+	poke    chan struct{} // wakes FollowActions
 }
 
-// New returns a service.
-func New(s *store.Store, bus events.Publisher, w *threads.Writer) *Service {
-	return &Service{Store: s, Bus: bus, Writer: w}
+// New returns a service. runners are what its buttons can do, by the kind of
+// button.
+func New(s *store.Store, bus events.Publisher, w *threads.Writer, runners map[string]ActionRunner, log *slog.Logger) *Service {
+	return &Service{Store: s, Bus: bus, Writer: w, log: log, runners: runners, poke: make(chan struct{}, 1)}
 }
 
 var nameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -208,6 +229,15 @@ type UpdateInput struct {
 // Apply returns p with the changes of in, without storing it (the approval
 // card shows the result before it is written).
 func Apply(p domain.Page, in UpdateInput) (domain.Page, error) {
+	if len(in.Edits) == 0 && in.Section == "" && strings.TrimSpace(in.Title) == "" {
+		return p, invalid("nothing to change: give edits, a section with content, or a title")
+	}
+	if in.Section != "" && in.SectionContent == nil {
+		return p, invalid("give the new content of the section")
+	}
+	if len(in.Edits) > MaxEdits {
+		return p, invalid("at most %d edits at a time", MaxEdits)
+	}
 	var err error
 	content := domain.Deref(p.Content)
 	for i, e := range in.Edits {
@@ -248,15 +278,6 @@ func Apply(p domain.Page, in UpdateInput) (domain.Page, error) {
 // Update applies edits, a section replacement and a new title to a page,
 // all or nothing.
 func (s *Service) Update(ctx context.Context, in UpdateInput) (domain.Page, error) {
-	if len(in.Edits) == 0 && in.Section == "" && strings.TrimSpace(in.Title) == "" {
-		return domain.Page{}, invalid("nothing to change: give edits, a section with content, or a title")
-	}
-	if in.Section != "" && in.SectionContent == nil {
-		return domain.Page{}, invalid("give the new content of the section")
-	}
-	if len(in.Edits) > MaxEdits {
-		return domain.Page{}, invalid("at most %d edits at a time", MaxEdits)
-	}
 	for range 3 {
 		p, err := s.Store.PageByName(ctx, in.BotID, in.Name)
 		if errors.Is(err, store.ErrNotFound) {
@@ -309,9 +330,7 @@ func (s *Service) Delete(ctx context.Context, p domain.Page) error {
 	if err := s.Store.DeletePage(ctx, p.ID); err != nil {
 		return err
 	}
-	if s.Bus != nil {
-		s.Bus.Publish(EventDeleted, map[string]string{"id": p.ID, "botId": p.BotID, "name": p.Name})
-	}
+	s.Bus.Publish(events.TypePageDeleted, map[string]string{"id": p.ID, "botId": p.BotID, "name": p.Name})
 	return nil
 }
 
@@ -322,43 +341,50 @@ func (s *Service) changed(ctx context.Context, p domain.Page, action, turnID, th
 	p.Excerpt = Excerpt(p.Title, p.Format, domain.Deref(p.Content))
 	p.Size = len(domain.Deref(p.Content))
 	summary := Summary(p)
-	if s.Bus != nil {
-		s.Bus.Publish(EventUpdated, summary)
-	}
-	if action != "" && turnID != "" && s.Writer != nil {
+	s.Bus.Publish(events.TypePageUpdated, summary)
+	if action != "" && turnID != "" {
 		s.card(ctx, summary, action, turnID, threadID)
 	}
 	return p
 }
 
 // card puts a page card into the thread (the bot's own when threadID is
-// ""), or brings the card of the same turn up to date.
+// ""), or brings the card of the same turn up to date. The page is stored
+// already, so a card that cannot be written is only logged.
 func (s *Service) card(ctx context.Context, p domain.Page, action, turnID, threadID string) {
+	if err := s.putCard(ctx, p, action, turnID, threadID); err != nil {
+		s.log.Error("pages: card", "page", p.ID, "err", err)
+	}
+}
+
+func (s *Service) putCard(ctx context.Context, p domain.Page, action, turnID, threadID string) error {
 	bot, err := s.Store.Bot(ctx, p.BotID)
 	if err != nil {
-		return
+		return err
 	}
 	if threadID != "" {
 		bot.ThreadID = threadID
 	}
 	data := domain.PageCardData{PageID: p.ID, Name: p.Name, Title: p.Title, Format: p.Format, Version: p.Version,
 		Action: action, Excerpt: p.Excerpt}
-	{
-		if it, err := s.Store.LatestPageCard(ctx, bot.ThreadID, turnID, p.ID); err == nil {
-			var old domain.PageCardData
-			_ = json.Unmarshal(it.Data, &old)
-			if old.Action == "created" {
-				data.Action = "created"
-			}
-			it.Data = domain.MustJSON(data)
-			it.Text = domain.StrPtr(p.Title)
-			_ = s.Writer.Update(ctx, &it)
-			return
-		}
+	it, err := s.Store.LatestPageCard(ctx, bot.ThreadID, turnID, p.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return s.Writer.Create(ctx, &domain.Item{ThreadID: bot.ThreadID, TurnID: domain.StrPtr(turnID), Kind: domain.KindPage,
+			Author: threads.BotAuthor(bot), Status: domain.ItemDone, Text: domain.StrPtr(p.Title), Data: domain.MustJSON(data)})
 	}
-	it := &domain.Item{ThreadID: bot.ThreadID, TurnID: domain.StrPtr(turnID), Kind: domain.KindPage,
-		Author: threads.BotAuthor(bot), Status: domain.ItemDone, Text: domain.StrPtr(p.Title), Data: domain.MustJSON(data)}
-	_ = s.Writer.Create(ctx, it)
+	if err != nil {
+		return err
+	}
+	var old domain.PageCardData
+	if err := json.Unmarshal(it.Data, &old); err != nil {
+		return err
+	}
+	if old.Action == "created" {
+		data.Action = "created"
+	}
+	it.Data = domain.MustJSON(data)
+	it.Text = domain.StrPtr(p.Title)
+	return s.Writer.Update(ctx, &it)
 }
 
 // Summary is a page without its content.
@@ -378,6 +404,7 @@ func Summary(p domain.Page) domain.Page {
 var (
 	reScript   = regexp.MustCompile(`(?is)<(script|style|head|template|svg)\b.*?</(script|style|head|template|svg)\s*>`)
 	reComment  = regexp.MustCompile(`(?s)<!--.*?-->`)
+	reBreak    = regexp.MustCompile(`(?i)<(br|/p|/div|/h[1-6]|/li|/tr|/td|/th|/section|/header|/table)\b[^>]*>`)
 	reTag      = regexp.MustCompile(`(?s)<[^>]*>`)
 	reMdImage  = regexp.MustCompile(`!\[([^\]]*)\]\([^)]*\)`)
 	reMdLink   = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
@@ -393,7 +420,7 @@ func Excerpt(title, format, content string) string {
 	if format == domain.PageHTML {
 		t := reComment.ReplaceAllString(content, " ")
 		t = reScript.ReplaceAllString(t, " ")
-		t = regexp.MustCompile(`(?i)<(br|/p|/div|/h[1-6]|/li|/tr|/td|/th|/section|/header|/table)\b[^>]*>`).ReplaceAllString(t, "\n")
+		t = reBreak.ReplaceAllString(t, "\n")
 		t = html.UnescapeString(reTag.ReplaceAllString(t, " "))
 		for _, l := range strings.Split(t, "\n") {
 			if l = strings.Join(strings.Fields(l), " "); l != "" {
@@ -401,14 +428,10 @@ func Excerpt(title, format, content string) string {
 			}
 		}
 	} else {
-		fence := false
+		var code fence
 		for _, l := range strings.Split(content, "\n") {
 			tl := strings.TrimSpace(l)
-			if strings.HasPrefix(tl, "```") || strings.HasPrefix(tl, "~~~") {
-				fence = !fence
-				continue
-			}
-			if fence || tl == "" || reTableSep.MatchString(tl) && strings.Trim(tl, "|-: ") == "" {
+			if code.next(l) != textLine || tl == "" || reTableSep.MatchString(tl) && strings.Trim(tl, "|-: ") == "" {
 				continue
 			}
 			if strings.HasPrefix(tl, "|") {
@@ -457,14 +480,9 @@ func ReplaceMarkdownSection(content, heading, body string) (string, error) {
 	want := headingKey(heading)
 	lines := strings.Split(content, "\n")
 	start, level := -1, 0
-	fence := false
+	var code fence
 	for i, l := range lines {
-		tl := strings.TrimSpace(l)
-		if strings.HasPrefix(tl, "```") || strings.HasPrefix(tl, "~~~") {
-			fence = !fence
-			continue
-		}
-		if fence {
+		if code.next(l) != textLine {
 			continue
 		}
 		m := reHeading.FindStringSubmatch(l)

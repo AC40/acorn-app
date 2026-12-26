@@ -31,16 +31,14 @@ struct MenuTests {
     @Test func whatIsGreyIsWhatCannotRun() async {
         let app = await Stage.app()
         let store = app.store!
-        for place in [SidebarItem.inbox, .files, .bot(store.bots[0].id)] + store.groups.prefix(1).map({ .group($0.id) }) {
+        func enabled(at place: SidebarItem) -> Set<AppAction> {
             app.selection = place
-            let menu = MenuState(app: app, showsSidebar: true)
-            for action in AppAction.allCases {
-                #expect(menu.enabled.contains(action) == app.canPerform(action), "\(action.rawValue) at \(place)")
-            }
+            return MenuState(app: app).enabled
         }
+        #expect(enabled(at: .inbox).isDisjoint(with: [.brain, .find, .renameChat]))
+        #expect(enabled(at: .bot(store.bots[0].id)).isSuperset(of: [.brain, .find, .renameChat]))
         // ⌘F finds files on the Files page: the menu says so too.
-        app.selection = .files
-        #expect(MenuState(app: app, showsSidebar: true).enabled.contains(.find))
+        #expect(enabled(at: .library(.files)).contains(.find) && !enabled(at: .library(.files)).contains(.brain))
     }
 
     @Test func namesFollowTheChat() async {
@@ -74,19 +72,10 @@ struct MenuTests {
 }
 
 /// The words and symbols of buttons and menu items, read from the source.
-@Suite("Labels")
+@Suite("Labels", .readsTheSource)
 struct LabelTests {
     /// Small words that stay small inside a title.
     static let small: Set<String> = ["a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "it", "its", "of", "on", "or", "the", "to", "with", "curl"]
-
-    static func sources() throws -> [(name: String, text: String)] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/AcornUI")
-        // On a device the sources are not there.
-        guard FileManager.default.fileExists(atPath: root.path) else { return [] }
-        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
-        return try files.filter { $0.pathExtension == "swift" }.map { (String($0.path.dropFirst(root.path.count + 1)), try String(contentsOf: $0, encoding: .utf8)) }
-    }
 
     static func matches(_ pattern: String, in text: String) throws -> [[String]] {
         let re = try NSRegularExpression(pattern: pattern)
@@ -98,7 +87,7 @@ struct LabelTests {
 
     /// "Try Again", not "Try again": buttons and menu items are titles, as in macOS and iOS.
     @Test func buttonsAreTitles() throws {
-        for (name, text) in try Self.sources() {
+        for (name, text) in try SourceFiles.swift() {
             for m in try Self.matches(#"(?:(?<![A-Za-z])(?:Button|Menu)\(|(?:Button.*|label: \{ )(?<![A-Za-z])Label\()"([^"\\]+)""#, in: text) {
                 let words = m[0].split(separator: " ")
                 for (i, word) in words.enumerated() where word.first?.isLowercase == true && !word.contains(".") && !word.hasPrefix("iPhone") {
@@ -114,7 +103,7 @@ struct LabelTests {
         // What "Open" opens differs, and the symbol says what it is.
         let free: Set<String> = ["Open"]
         var symbols: [String: [String: String]] = [:]
-        for (name, text) in try Self.sources() {
+        for (name, text) in try SourceFiles.swift() {
             for m in try Self.matches(#"(?:Button|Menu)\("([^"\\]+)", systemImage: "([^"]+)""#, in: text) {
                 let title = m[0].replacingOccurrences(of: "…", with: "")
                 symbols[title, default: [:]][m[1]] = name

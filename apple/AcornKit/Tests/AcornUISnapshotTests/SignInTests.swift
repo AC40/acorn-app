@@ -1,0 +1,242 @@
+import Foundation
+import Testing
+import UserNotifications
+@testable import AcornKit
+@testable import AcornUI
+import AcornFixtures
+
+@Suite("Sign-in")
+struct SignInTests {
+    /// A keychain that says no until it is opened.
+    nonisolated final class Closed: CredentialStore, @unchecked Sendable {
+        let inner: InMemoryCredentialStore
+        var isOpen = false
+        init(_ accounts: [ServerAccount]) { inner = InMemoryCredentialStore(accounts) }
+        func readAccounts() throws -> [ServerAccount] {
+            guard isOpen else { throw AcornError(code: "keychain_-25308", message: "Couldn't read the sign-in from the keychain.") }
+            return inner.loadAccounts()
+        }
+        func saveAccounts(_ accounts: [ServerAccount]) throws {
+            guard isOpen else { throw AcornError(code: "keychain_-25308", message: "Couldn't save the server sign-in to the keychain.") }
+            try inner.saveAccounts(accounts)
+        }
+    }
+
+    nonisolated struct Pairs: HTTPTransport {
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard r.url!.path == "/api/pair" else { return try await FixtureTransport().send(r) }
+            let info = String(decoding: try Fixtures.data("info"), as: UTF8.self)
+            let json = #"{"token":"new","device":{"id":"dev_new","name":"Mac","platform":"macos","createdAt":"2026-12-22T10:00:00Z"},"server":\#(info)}"#
+            return (Data(json.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @Test func aPairLinkFillsTheWayIn() {
+        let app = AppModel(credentials: InMemoryCredentialStore([]), transport: FixtureTransport())
+        #expect(app.isOnboarding)
+        app.handle(url: URL(string: "acorn://pair?url=http%3A%2F%2Fhome-server%3A7777&code=123456")!)
+        #expect(app.onboarding.code == "123456")
+        #expect(app.onboarding.serverText.contains("home-server"))
+        #expect(app.onboarding.step == .connect)
+    }
+
+    @Test func aSavedServerOpensAtOnce() {
+        let app = AppModel(credentials: InMemoryCredentialStore([Fixtures.account]), transport: FixtureTransport())
+        #expect(!app.isOnboarding)
+        #expect(app.store?.account == Fixtures.account)
+        app.store?.stop()
+    }
+
+    @Test func aClosedKeychainIsNoEmptyOne() {
+        let keychain = Closed([Fixtures.account])
+        let app = AppModel(credentials: keychain, transport: FixtureTransport())
+        #expect(app.signInProblem != nil && !app.isOnboarding && app.store == nil)
+        // The copy for the widgets stays, too.
+        let shared = InMemoryCredentialStore([Fixtures.account])
+        let hub = SystemHub(space: SharedSpace(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), shared: shared,
+                            authenticator: FakeAuthenticator(), transport: FixtureTransport())
+        hub.start(app: app, covers: false)
+        #expect(shared.loadAccounts() == [Fixtures.account])
+        keychain.isOpen = true
+        app.readSignIn()
+        #expect(app.signInProblem == nil && app.accounts == [Fixtures.account] && app.store != nil)
+        app.store?.stop()
+        #expect(keychain.inner.loadAccounts() == [Fixtures.account])
+    }
+
+    /// A sign-in that is still in the keychain is not shown as forgotten.
+    @Test func signingOutNeedsTheKeychain() throws {
+        let keychain = Closed([Fixtures.account])
+        keychain.isOpen = true
+        let app = AppModel(credentials: keychain, transport: FixtureTransport())
+        defer { app.store?.stop() }
+        keychain.isOpen = false
+        #expect(throws: AcornError.self) { try app.signOut(Fixtures.account) }
+        #expect(app.accounts == [Fixtures.account] && app.store != nil && !app.isOnboarding)
+        keychain.isOpen = true
+        try app.signOut(Fixtures.account)
+        #expect(app.accounts.isEmpty && app.store == nil && app.isOnboarding && keychain.inner.loadAccounts().isEmpty)
+    }
+
+    /// Pairing again must not lose what is written and not sent.
+    @Test func unsentMessagesFollowTheNewSignIn() async throws {
+        let server = URL(string: "http://\(UUID().uuidString.lowercased()).example:7777")!
+        let old = ServerAccount(serverURL: server, token: "old", deviceId: "dev_old", serverName: "box")
+        let app = AppModel(credentials: InMemoryCredentialStore([old]), transport: Pairs())
+        let folder = try #require(SnapshotCache.outboxDirectory(for: old))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("bytes".utf8).write(to: folder.appendingPathComponent("kept.txt"))
+        _ = try await app.pair(server: server, code: "1234")
+        let new = try #require(app.store?.account)
+        defer { try? app.signOut(new) }
+        #expect(new.deviceId == "dev_new" && app.accounts == [new])
+        let moved = try #require(SnapshotCache.outboxDirectory(for: new)).appendingPathComponent("kept.txt")
+        #expect(FileManager.default.fileExists(atPath: moved.path))
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+    }
+
+    @Test func anUploadAsksOnlyForWhatIsThere() {
+        let urls = ["a.txt", "b.txt"].map { URL(fileURLWithPath: "/tmp/\($0)") }
+        var u = FileUpload(urls: urls, root: .shared, path: "/notes")
+        #expect(u.target(of: urls[0]) == "/notes/a.txt")
+        u.taken = ["b.txt"]
+        #expect(u.question == "Replace “b.txt”?" && u.withoutTaken.urls == [urls[0]])
+        #expect(FileUpload(urls: urls, root: .shared, path: "/").target(of: urls[0]) == "/a.txt")
+    }
+
+    @Test func aFolderIsNamedAndNotSkippedInSilence() async {
+        await #expect(throws: AcornError.self) { try await FileUpload.read(FileManager.default.temporaryDirectory) }
+    }
+
+    /// A sheet stays open with the reason until its work is saved.
+    @Test func aSheetClosesOnlyWhenSaved() async throws {
+        let saver = SheetSaver()
+        var closed = 0, fails = true
+        func save() async throws {
+            saver.save(then: { closed += 1 }) { if fails { throw AcornError(code: "x", message: "No.") } }
+            while saver.isSaving { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try await save()
+        #expect(closed == 0 && saver.error?.message == "No.")
+        fails = false
+        try await save()
+        #expect(closed == 1 && saver.error == nil)
+    }
+}
+
+/// What a press on a notification does when the device knows two servers.
+@Suite("Answers to notifications", .timeLimit(.minutes(1)))
+struct NotificationAnswerTests {
+    nonisolated final class Box: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        let status: Int
+        init(status: Int = 200) { self.status = status }
+        /// What was decided, and where.
+        var decided: [String] { lock.withLock { asked } }
+
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard r.httpMethod == "POST", r.url!.path.hasPrefix("/api/approvals/") else { return try await FixtureTransport().send(r) }
+            lock.withLock { asked.append(r.url!.host()! + " " + (r.value(forHTTPHeaderField: "Authorization") ?? "")) }
+            let body = status == 200 ? "{}" : #"{"error":{"code":"x","message":"No."}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func account(_ name: String) -> ServerAccount {
+        ServerAccount(serverURL: URL(string: "http://\(name)-\(UUID().uuidString.lowercased()).example:7777")!, token: name, deviceId: "d", serverName: name)
+    }
+
+    /// The app shows `one`.
+    private func start(_ server: Box) -> (AppModel, LocalNotifier, one: ServerAccount, two: ServerAccount) {
+        let one = account("one"), two = account("two")
+        let app = AppModel(credentials: InMemoryCredentialStore([one, two]), transport: server)
+        app.activate(one)
+        return (app, LocalNotifier(app: app), one, two)
+    }
+
+    private func finish(_ app: AppModel) {
+        app.store?.stop()
+        for a in app.accounts { SnapshotCache.remove(for: a) }
+    }
+
+    @Test func allowOnceReachesTheServerThatAsked() async {
+        let server = Box(), (app, notifier, one, two) = start(server)
+        defer { finish(app) }
+        await notifier.respond(to: .init(link: nil, approvalId: "a1", account: two.id), action: LocalNotifier.allowAction)
+        #expect(server.decided == [two.serverURL.host()! + " Bearer two"])
+        #expect(app.store?.account == one)
+    }
+
+    @Test func anAnswerThatFailedShowsWhereAndWhy() async {
+        let server = Box(status: 500), (app, notifier, _, two) = start(server)
+        defer { finish(app) }
+        await notifier.respond(to: .init(link: nil, approvalId: "a1", account: two.id), action: LocalNotifier.denyAction)
+        #expect(app.store?.account == two && app.store?.lastError?.message == "No.")
+    }
+
+    @Test func aClickOpensItsOwnServer() async {
+        let (app, notifier, _, two) = start(Box())
+        defer { finish(app) }
+        // From before the device was paired with it again.
+        let old = two.serverURL.absoluteString + "#older"
+        await notifier.respond(to: .init(link: DeepLink.meetings.url, account: old), action: UNNotificationDefaultActionIdentifier)
+        #expect(app.store?.account == two && app.selection == .library(.meetings))
+    }
+
+    @Test func aServerThatWasForgottenIsNamedAsTheReason() async {
+        let server = Box(), (app, notifier, one, _) = start(server)
+        defer { finish(app) }
+        app.selection = .library(.files)
+        await notifier.respond(to: .init(link: DeepLink.bot("b").url, approvalId: "a1", account: "http://gone#d"), action: LocalNotifier.allowAction)
+        #expect(server.decided.isEmpty && app.store?.account == one && app.selection == .inbox && app.notice != nil)
+    }
+
+    @Test func aNoteSurvivesTheSystem() {
+        let note = NotificationNote(link: DeepLink.inbox.url, approvalId: nil, account: "a")
+        #expect(NotificationNote(note.userInfo) == note)
+    }
+}
+
+@Suite("Signing an agent in")
+struct AgentSignInTests {
+    /// Starts a sign-in when it is told to.
+    nonisolated final class Server: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        private let gate: AsyncStream<Void>
+        private let open: AsyncStream<Void>.Continuation
+        init() { (gate, open) = AsyncStream.makeStream() }
+        var calls: [String] { lock.withLock { asked } }
+        func answer() { open.finish() }
+
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            lock.withLock { asked.append("\(r.httpMethod ?? "GET") \(r.url!.path)") }
+            if r.httpMethod == "POST" { for await _ in gate {} }
+            return (Data(#"{"id":"f1","agentId":"a","state":"waiting_user"}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private let agent = Fixtures.decode([AgentInfo].self, "agents")[0]
+
+    @Test func aClosedSheetEndsTheSignIn() async {
+        let server = Server(), store = AcornStore(account: Fixtures.account, transport: server), signIn = AgentSignIn()
+        server.answer()
+        await signIn.start(agent, method: "m", store)
+        #expect(signIn.flowId == "f1" && signIn.methodId == "m" && !signIn.isStarting)
+        await signIn.close(store)
+        #expect(server.calls.last == "DELETE /api/login-flows/f1")
+    }
+
+    @Test func alsoOneTheServerWasStillStarting() async {
+        let server = Server(), store = AcornStore(account: Fixtures.account, transport: server), signIn = AgentSignIn()
+        async let started: Void = signIn.start(agent, method: nil, store)
+        while server.calls.isEmpty { await Task.yield() }
+        #expect(signIn.isStarting)
+        await signIn.close(store)
+        #expect(server.calls.count == 1)
+        server.answer()
+        await started
+        #expect(server.calls.last == "DELETE /api/login-flows/f1")
+    }
+}

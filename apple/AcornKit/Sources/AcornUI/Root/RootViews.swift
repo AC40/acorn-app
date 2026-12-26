@@ -11,7 +11,17 @@ public struct AcornRootView: View {
 
     public var body: some View {
         Group {
-            if app.isOnboarding || app.store == nil {
+            if let problem = app.signInProblem {
+                EmptyStateView(symbol: "lock", title: String(localized: "Can't Read Your Sign-In"),
+                               message: problem.message + " " + String(localized: "Your servers are still saved.") + (problem.hint.map { "\n" + $0 } ?? "")) {
+                    Button("Try Again") { app.readSignIn() }.buttonStyle(.acornPrimary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(AcornColor.canvas.ignoresSafeArea())
+                #if os(macOS)
+                .frame(minWidth: 640, minHeight: 600)
+                #endif
+            } else if app.isOnboarding || app.store == nil {
                 OnboardingView()
                     #if os(macOS)
                     .frame(minWidth: 640, minHeight: 600)
@@ -22,6 +32,8 @@ public struct AcornRootView: View {
             }
         }
         .sheet(isPresented: Bindable(app).showsFeedback) { FeedbackSheet().environment(app) }
+        .sheet(isPresented: Bindable(app).showsWhatsNew) { WhatsNewSheet() }
+        .task { await app.offerWhatsNew() }
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
         #if os(iOS)
@@ -29,7 +41,10 @@ public struct AcornRootView: View {
         #endif
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: app.store?.reconnectNow()
+            case .active:
+                // Before the first unlock of an iPhone the keychain is closed.
+                if app.signInProblem != nil { app.readSignIn() }
+                app.store?.reconnectNow()
             case .background: app.saveCache()
             default: break
             }
@@ -46,49 +61,71 @@ public struct AcornRootView: View {
             #if os(macOS)
             MacMainView()
             #else
-            PhoneMainView()
+            VStack(spacing: 0) {
+                DemoBar()
+                PhoneMainView()
+            }
             #endif
         }
         .onChange(of: store.bots.map(\.id)) { old, new in app.botsChanged(from: old, to: new) }
         .onChange(of: store.groups.map(\.id)) { _, new in app.groupsChanged(to: new) }
+        .onChange(of: store.streamState) { old, new in ConnectionBanner.announcement(from: old, to: new).map(Speak.now) }
     }
 }
 
 // MARK: - Shared chrome
 
+/// Errors over a page that has no `MainChrome`: a sheet, a full screen, Settings on the iPhone.
+struct ErrorsOnTop: ViewModifier {
+    @Environment(AcornStore.self) private var store
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) { ErrorToast(store.lastError, clear: store.clearError).animation(Motion.enter, value: store.lastError) }
+    }
+}
+
 /// Error toast + offline banner around the main content.
 struct MainChrome<Content: View>: View {
     @Environment(AcornStore.self) private var store
-    /// A page with a large title: its scroll view stays the topmost one, or
-    /// the title lies over the banner.
-    var underTitle = false
     @ViewBuilder var content: Content
 
-    private var banner: some View { ConnectionBanner(state: store.streamState) { store.reconnectNow() } }
+    @ViewBuilder private var banner: some View {
+        #if os(macOS)
+        DemoBar()
+        #endif
+        ConnectionBanner(state: store.streamState) { store.reconnectNow() }
+    }
 
     var body: some View {
-        @Bindable var store = store
         Group {
-            if underTitle {
-                content.safeAreaInset(edge: .top, spacing: 0) { banner }
-            } else {
-                VStack(spacing: 0) {
-                    banner
-                    #if os(macOS)
-                    MeetingStrips()
-                    #endif
-                    content
-                }
-                // With a bar on top the page no longer reaches under the title bar.
-                .background(AcornColor.canvas.ignoresSafeArea())
+            #if os(iOS)
+            // The page's scroll view stays the topmost one: the title in the
+            // bar follows it, and what scrolls fades out under the bar.
+            content.safeAreaInset(edge: .top, spacing: 0) { banner }
+            #else
+            VStack(spacing: 0) {
+                banner
+                MeetingStrips()
+                content
             }
+            // With a bar on top the page no longer reaches under the title bar.
+            .background(AcornColor.canvas.ignoresSafeArea())
+            #endif
         }
         .overlay(alignment: .top) {
             // The transition sets its own curves; this only makes it run.
-            ErrorToast(error: $store.lastError).animation(Motion.enter, value: store.lastError)
+            ErrorToast(store.lastError, clear: store.clearError).animation(Motion.enter, value: store.lastError)
         }
         // The offline banner opens in place and pushes the content down.
-        .animation(Motion.gentle(Motion.standard), value: store.streamState)
+        .animation(Motion.standard, value: store.streamState)
+    }
+}
+
+/// Shows ⌘K while it is open. A view of its own, so that the window is not built again for it.
+struct PaletteHost: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if app.showsCommandPalette { CommandPalette().transition(.identity) }
     }
 }
 
@@ -108,7 +145,7 @@ public struct MacMainView: View {
     /// For the title of a chat: the window without the sidebar and the buttons beside it.
     private var titleRoom: CGFloat { max(120, windowWidth - 400) }
     /// The faces of a group stand beside its title: not where they would reach the panel or the buttons.
-    private func facesFit(_ count: Int) -> Bool { windowWidth - 270 - (showsPanel ? 370 : 120) >= 400 + CGFloat(count) * 18 }
+    private var facesRoom: CGFloat { windowWidth - 270 - (showsPanel ? 370 : 120) - 400 }
     /// A task's thread is wider than the details.
     private var taskFits: Bool { windowWidth >= 1140 }
     /// Below this the sidebar hides itself, so that a page keeps a readable
@@ -127,34 +164,29 @@ public struct MacMainView: View {
     private var showsPanel: Bool { app.panel != nil ? taskFits : app.showsInspector && hasDetails && inspectorFits }
     @State private var panelEcho = PanelEcho()
     @State private var sidebarAutoHidden = false
+    @State private var keeper = PageKeeper()
 
     public init() {}
 
-    @Environment(\.acornFlatChrome) private var flatChrome
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
     public var body: some View {
         @Bindable var app = app
-        Group {
-            if flatChrome {
-                flatLayout
-            } else {
-                NavigationSplitView(columnVisibility: $columns) {
-                    Sidebar()
-                        .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: min(260, Self.sidebarMaxWidth(window: windowWidth)),
-                                                        max: Self.sidebarMaxWidth(window: windowWidth))
-                } detail: {
-                    MainChrome {
-                        detail
-                    }
-                    // The column's own minimum, whatever a page asks for: a
-                    // page that wants more would push the sidebar out of the
-                    // window. The same for the height: the whole window, with
-                    // its sidebar, slid up under the title bar.
-                    .frame(minWidth: Self.pageMinWidth, maxWidth: .infinity, maxHeight: .infinity)
-                }
+        NavigationSplitView(columnVisibility: $columns) {
+            Sidebar()
+                .navigationSplitViewColumnWidth(min: Self.sidebarMinWidth, ideal: min(260, Self.sidebarMaxWidth(window: windowWidth)),
+                                                max: Self.sidebarMaxWidth(window: windowWidth))
+        } detail: {
+            MainChrome {
+                detail
             }
+            .environment(\.pageKeeper, keeper)
+            // The column's own minimum, whatever a page asks for: a
+            // page that wants more would push the sidebar out of the
+            // window. The same for the height: the whole window, with
+            // its sidebar, slid up under the title bar.
+            .frame(minWidth: Self.pageMinWidth, maxWidth: .infinity, maxHeight: .infinity)
         }
         // The window is the canvas colour all the way up: without this the
         // toolbar band is the system window colour, which takes a tint from
@@ -178,18 +210,21 @@ public struct MacMainView: View {
                 }
             }
         }
+        .onChange(of: inspectorFits, initial: true) { app.panelFits = inspectorFits }
         // Slides as with the button in the title bar.
         .onChange(of: app.sidebarToggleToken) {
             sidebarAutoHidden = false
-            withAnimation(Motion.gentle(Motion.standard)) { columns = columns == .detailOnly ? .all : .detailOnly }
+            withAnimation(Motion.standard) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
         .onAppear {
             app.openSettingsWindow = { [openSettings] in openSettings() }
             // Set already in tests, which have no window scenes.
             if app.openChatWindow == nil { app.openChatWindow = { [openWindow] id in openWindow(id: ChatWindow.id, value: id) } }
+            if app.openPageWindow == nil { app.openPageWindow = { [openWindow] id in openWindow(id: PageWindow.id, value: id) } }
             if app.showMainWindow == nil { app.showMainWindow = { [openWindow] in openWindow(id: "main") } }
         }
-        .publishesMenuState(app, showsSidebar: columns != .detailOnly)
+        .onChange(of: columns, initial: true) { app.showsSidebar = columns != .detailOnly }
+        .publishesMenuState(app)
         .sheet(item: $app.botSettings) { req in
             BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app).environment(\.macWindowSize, windowSize)
         }
@@ -199,196 +234,50 @@ public struct MacMainView: View {
         .routineSheets(app, store: store)
         .meetingSheets(app, store: store)
         .sheet(isPresented: $app.showsShortcuts) { ShortcutsSheet().environment(\.macWindowSize, windowSize) }
-        .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: app.notice) }
+        .overlay(alignment: .bottom) { NoticeToast() }
         .chatSheets()
         // Over the message field in a thread, near the edge on a page.
         .undoToasts(isRoot: true, bottom: hasDetails ? 92 : 20)
         // Opened with ⌘K many times a day: it appears and goes at once, as
         // Raycast and Spotlight do. A fade would make every use feel slow.
-        .overlay {
-            if app.showsCommandPalette {
-                CommandPalette().environment(store).transition(.identity)
-            }
-        }
+        .overlay { PaletteHost() }
         // For the sheets of the pages too, such as a routine from the list.
         .environment(\.macWindowSize, windowSize)
-    }
-
-    /// Shows or hides the details, drawn as the system draws the sidebar's switch.
-    private var detailsSwitch: some View {
-        @Bindable var app = app
-        return Button { app.showsSidePanel.toggle() } label: {
-            Image(systemName: "sidebar.trailing").font(.system(size: 15)).foregroundStyle(AcornColor.inkSecondary)
-                .frame(width: 32, height: 28).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(AppAction.details.hint(app.showsSidePanel ? "Hide details" : "Show details"))
-        .accessibilityLabel(app.showsSidePanel ? "Hide details" : "Show details")
-        .accessibilityAddTraits(app.showsSidePanel ? .isSelected : [])
-        .accessibilityIdentifier("thread.details")
-    }
-
-    private var flatDetailsSwitch: some View {
-        Image(systemName: "sidebar.trailing")
-            .foregroundStyle(app.showsSidePanel ? AcornColor.accent : AcornColor.inkSecondary)
-            .frame(width: 32, height: 28)
-            .background(app.showsSidePanel ? AcornColor.accentSoft : .clear, in: Capsule())
     }
 
     /// Larger text needs a wider side panel; not as much wider as the text.
     private static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
 
     /// A bot or a group is open: it has a side panel.
-    private var hasDetails: Bool { app.selectedBot != nil || app.selectedGroup != nil }
+    private var hasDetails: Bool { app.currentChat != nil }
 
-    private func groupTitleClicked(_ group: BotGroup) {
-        if inspectorFits { app.showsSidePanel.toggle() } else { app.editGroup = .init(groupId: group.id) }
-    }
-
-    private func titleClicked(_ bot: Bot) {
-        if inspectorFits { app.showsSidePanel.toggle() } else { app.botSettings = .init(botId: bot.id) }
-    }
-
-    /// The same panes without window materials, for offscreen snapshot tests
-    /// (AppKit's sidebar and inspector glass does not render outside a window on screen).
-    private var flatLayout: some View {
-        HStack(spacing: 0) {
-            Sidebar().frame(width: 260).background(AcornColor.pane)
-            Divider()
-            VStack(spacing: 0) {
-                if case .bot(let id) = app.selection, let bot = store.bot(id) {
-                    // As in the window: the title centred over the thread, the
-                    // panel switch at the top of the panel.
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            MacThreadTitle(bot: bot)
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .acornPill(AcornColor.raised)
-                                .frame(maxWidth: .infinity).frame(height: 52)
-                                .overlay(alignment: .trailing) { if !app.showsSidePanel { flatDetailsSwitch.padding(.trailing, 16) } }
-                            Divider()
-                            MainChrome { ThreadView(bot: bot).id(bot.id) }
-                        }
-                        if let panel = app.panel {
-                            Divider()
-                            PanelView(content: panel).frame(width: 400)
-                        } else if app.showsInspector {
-                            Divider()
-                            VStack(spacing: 0) {
-                                flatDetailsSwitch.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16).frame(height: 52)
-                                BotInspector(bot: bot)
-                            }
-                            .frame(width: 300).background(AcornColor.pane)
-                        }
-                    }
-                } else if case .group(let id) = app.selection, let group = store.group(id) {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            HStack(spacing: 10) {
-                                MacGroupTitle(group: group)
-                                    .padding(.horizontal, 10).padding(.vertical, 5)
-                                    .acornPill(AcornColor.raised)
-                                MemberFaces(group: group)
-                            }
-                            .frame(maxWidth: .infinity).frame(height: 52)
-                            .overlay(alignment: .trailing) { if !app.showsSidePanel { flatDetailsSwitch.padding(.trailing, 16) } }
-                            Divider()
-                            MainChrome { ThreadView(group: group, standIn: store.standIn(for: group)).id(group.id) }
-                        }
-                        if let panel = app.panel {
-                            Divider()
-                            PanelView(content: panel).frame(width: 400)
-                        } else if app.showsInspector {
-                            Divider()
-                            VStack(spacing: 0) {
-                                flatDetailsSwitch.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 16).frame(height: 52)
-                                GroupInspector(group: group)
-                            }
-                            .frame(width: 300).background(AcornColor.pane)
-                        }
-                    }
-                } else {
-                    Color.clear.frame(height: 52)
-                    MainChrome { detail }
-                }
-            }
-        }
-        .background { if AcornTheme.current.isTranslucent { GlassStandIn() } }
+    private func kept(_ page: LibraryPage) -> some View {
+        KeptPage(id: page.rawValue) { LibraryPageView(page: page) }.navigationTitle(page.title)
     }
 
     @ViewBuilder private var detail: some View {
-        @Bindable var app = app
-        Group {
-            if let panel = app.panel, !taskFits, !flatChrome {
+        // A container, not a `Group`: what follows below would belong to each
+        // page by itself, and SwiftUI would build the whole column with its
+        // side panel anew each time the page changes.
+        ZStack {
+            if let panel = app.panel, !taskFits {
                 PanelView(content: panel, takesPage: true)
                     .toolbar { ToolbarItem(placement: .principal) { Text(PanelView(content: panel).title).font(.acornHeadline).foregroundStyle(AcornColor.inkSecondary).padding(.horizontal, 12) } }
             } else { switch app.selection {
-            case .bot(let id):
-                if let bot = store.bot(id) {
-                    ThreadView(bot: bot)
-                        .id(bot.id)
-                        .navigationTitle(bot.name)
-                        .toolbar {
-                            // The conversation's name in the middle, as in Messages: a
-                            // click shows or hides its details. In a window too narrow
-                            // for the side panel the same details open as a sheet.
-                            ToolbarItem(placement: .principal) {
-                                Button { titleClicked(bot) } label: { MacThreadTitle(bot: bot, room: titleRoom) }
-                                    .help(inspectorFits ? AppAction.details.hint(app.showsSidePanel ? "Hide details" : "Show details") : AppAction.botSettings.hint("Bot settings"))
-                                    .contextMenu { ChatMenuItems(chat: .bot(bot)) }
-                                    .accessibilityIdentifier("thread.title")
-                            }
-                            // One switch for the side panel, lit while it shows. Where the
-                            // panel does not fit there is nothing to switch.
-                            if inspectorFits {
-                                ToolbarItem(placement: .primaryAction) { detailsSwitch }
-                                    // As the sidebar's own switch: a plain symbol, no glass.
-                                    .sharedBackgroundVisibility(.hidden)
-                            }
-                        }
-                        // No toolbar band over the thread: the items float.
-                        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-                } else {
-                    EmptyStateView(symbol: "questionmark", title: "Bot not found", message: "It may have been deleted.")
-                }
-            case .group(let id):
-                if let group = store.group(id) {
-                    ThreadView(group: group, standIn: store.standIn(for: group))
-                        .id(group.id)
-                        .navigationTitle(group.name)
-                        .toolbar {
-                            ToolbarItem(placement: .principal) {
-                                HStack(spacing: 10) {
-                                    Button { groupTitleClicked(group) } label: { MacGroupTitle(group: group, room: titleRoom) }
-                                        .help(inspectorFits ? AppAction.details.hint(app.showsSidePanel ? "Hide details" : "Show details") : "Edit group")
-                                        .contextMenu { ChatMenuItems(chat: .group(group)) }
-                                        .accessibilityIdentifier("thread.title")
-                                    // Each face opens that bot's own chat.
-                                    if facesFit(store.members(of: group).count) { MemberFaces(group: group) }
-                                }
-                            }
-                            if inspectorFits {
-                                ToolbarItem(placement: .primaryAction) { detailsSwitch }
-                                    // As the sidebar's own switch: a plain symbol, no glass.
-                                    .sharedBackgroundVisibility(.hidden)
-                            }
-                        }
-                        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-                } else {
-                    EmptyStateView(symbol: "questionmark", title: "Group not found", message: "It may have been deleted.")
-                }
-            case .inbox, nil: InboxView()
-            case .routines: FeatureGate(item: .routines) { RoutinesView() }
-            case .tasks: FeatureGate(item: .tasks) { TasksView() }
-            case .files: FilesView()
-            case .skills: FeatureGate(item: .skills) { SkillsView() }
-            case .usage: UsageView()
-            case .pages: FeatureGate(item: .pages) { PagesLibraryView() }
+            case .bot(let id), .group(let id):
+                if let chat = store.chat(id) { MacChatPage(chat: chat, titleRoom: titleRoom, facesRoom: facesRoom, besideDetails: showsPanel) } else { ChatNotFound() }
+            // The pages people go back to all day are kept like chats. Their
+            // title for the window is set here: a kept page is a view of its own.
+            case .inbox, nil: KeptPage(id: "inbox") { InboxView() }.navigationTitle("Inbox")
+            case .library(let page) where page == .routines || page == .tasks: kept(page)
+            case .library(.files): kept(.files).toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            case .library(let page): LibraryPageView(page: page)
             case .page(let id): PageView(pageId: id).id(id)
-            case .meetings: FeatureGate(item: .meetings) { MeetingsView() }
             case .meeting(let id): MeetingView(meetingId: id).id(id)
             } }
         }
+        .background { PageStage(keeper: keeper).ignoresSafeArea() }
+        .background { PagesAhead(details: app.showsInspector && inspectorFits) }
         // Each page has its own large title; the same name again in the
         // toolbar was noise. The window keeps it for the Window menu.
         .toolbar(removing: .title)
@@ -403,10 +292,8 @@ public struct MacMainView: View {
                                          set: { if panelEcho.isByHand, app.panel != nil ? taskFits : inspectorFits && hasDetails { app.showsSidePanel = $0 } })) {
             if let panel = app.panel {
                 PanelView(content: panel).inspectorColumnWidth(min: 340, ideal: 420, max: 680)
-            } else if let bot = app.selectedBot {
-                BotInspector(bot: bot).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
-            } else if let group = app.selectedGroup {
-                GroupInspector(group: group).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
+            } else if let chat = app.currentChat {
+                ChatInspector(chat: chat).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
             }
         }
         // Going from a page to a bot shows the inspector at once; sliding it
@@ -423,8 +310,8 @@ public struct MacMainView: View {
 /// The split view reports each opening and closing of the panel back through
 /// the binding, one step late. Written into the model, every report caused the
 /// next one: the panel opened and closed without end, each time with a new
-/// layout of the whole thread, and a core was busy for good (2026-12-22, seen
-/// on a busy Mac). So only the hand of the user counts; the app's own switch
+/// layout of the whole thread, and a core was busy for good, as seen
+/// on a busy Mac. So only the hand of the user counts; the app's own switch
 /// sets the model itself.
 @MainActor final class PanelEcho {
     var changed = Date.now
@@ -439,62 +326,6 @@ public struct MacMainView: View {
     /// a change: a click on the app's switch ends with the mouse as well.
     nonisolated static func isByHand(pressed: Bool, afterMouse: Bool, sinceChange: TimeInterval) -> Bool {
         sinceChange > 1 && (pressed || afterMouse)
-    }
-}
-
-/// What a chat does, behind its name in the toolbar: words or nothing. A long
-/// name must not leave one letter of it.
-struct TitleStatus: View {
-    var text: String
-    var tint: Color
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(text)
-            Text(text).frame(minWidth: textScaled(72), idealWidth: textScaled(72), alignment: .leading)
-            Color.clear.frame(width: 0, height: 0)
-        }
-        .font(.acornCaption).foregroundStyle(tint).lineLimit(1)
-    }
-}
-
-/// The thread's title in the toolbar: the bot's face and name, and what it
-/// is doing when that is more than waiting for you.
-struct MacThreadTitle: View {
-    var bot: Bot
-    /// Room in the toolbar. An item that does not fit there goes into the ">>" menu.
-    var room: CGFloat = 360
-
-    var body: some View {
-        HStack(spacing: 7) {
-            BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
-                .frame(width: textScaled(22), height: textScaled(22))
-            Text(bot.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).layoutPriority(1)
-            if let status {
-                TitleStatus(text: status, tint: statusTint)
-            }
-        }
-        .frame(maxWidth: min(360, room))
-        .fixedSize()
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    /// Nothing while the bot is idle: that is the normal state and needs no words.
-    private var status: String? {
-        let s = bot.status
-        guard s.state != .idle || s.queueLength > 0 else { return nil }
-        var text = s.detail ?? s.state.label
-        if s.queueLength > 0 { text += " · \(s.queueLength) queued" }
-        return text
-    }
-
-    private var statusTint: Color {
-        switch bot.status.state {
-        case .waitingApproval: AcornColor.amber
-        case .error: AcornColor.rust
-        default: AcornColor.inkSecondary
-        }
     }
 }
 
@@ -663,15 +494,16 @@ struct Sidebar: View {
         // A row that folds away leaves its page open.
         List(selection: Binding(get: { app.selection }, set: { if let item = $0 { app.selection = item } })) {
             Section {
-                sidebarRow(.inbox, "Inbox", "tray.fill", badge: store.inboxCount, waiting: !store.pendingApprovals.isEmpty, tint: store.pendingApprovals.isEmpty ? AcornColor.accent : AcornColor.amber)
+                sidebarRow(.inbox, String(localized: "Inbox"), "tray.fill", badge: store.inboxCount, waiting: !store.pendingApprovals.isEmpty, tint: store.pendingApprovals.isEmpty ? AcornColor.accent : AcornColor.amber)
             }
             SidebarChats()
         }
+        .modifier(BotFileDrop())
         .listStyle(.sidebar)
         .focused($focus, equals: .top)
         .onKeyPress(.downArrow) {
             guard app.selection == topItems.last, let first = app.library.visible.first else { return .ignored }
-            app.selection = first
+            app.selection = .library(first)
             focus = .library
             return .handled
         }
@@ -689,7 +521,7 @@ struct Sidebar: View {
                     ForEach(prefs.pinned, id: \.self) { libraryRow($0) }
                 }
             } header: {
-                SidebarFoldHeader(title: "Library", folded: target.folded, news: tasksNews(prefs.shown), identifier: "section.Library",
+                SidebarFoldHeader(title: String(localized: "Library"), folded: target.folded, news: tasksNews(prefs.shown), identifier: "section.Library",
                                   toggle: { change { $0.folded.toggle() } }) { tasksBadge(prefs.shown) }
             }
             if !prefs.folded, !prefs.more.isEmpty {
@@ -698,7 +530,7 @@ struct Sidebar: View {
                         ForEach(prefs.more, id: \.self) { libraryRow($0) }
                     }
                 } header: {
-                    SidebarFoldHeader(title: "More", folded: !target.showsMore, news: tasksNews(prefs.more), identifier: "section.More",
+                    SidebarFoldHeader(title: String(localized: "More"), folded: !target.showsMore, news: tasksNews(prefs.more), identifier: "section.More",
                                       toggle: { change { $0.showsMore.toggle() } }) { tasksBadge(prefs.more) }
                 }
             }
@@ -708,7 +540,7 @@ struct Sidebar: View {
         .frame(height: min(Self.libraryHeight(target), libraryRoom), alignment: .top)
         .focused($focus, equals: .library)
         .onKeyPress(.upArrow) {
-            guard app.selection == prefs.visible.first, let last = topItems.last else { return .ignored }
+            guard app.selection == prefs.visible.first.map(SidebarItem.library), let last = topItems.last else { return .ignored }
             app.selection = last
             focus = .top
             return .handled
@@ -741,9 +573,9 @@ struct Sidebar: View {
         let now = Self.libraryHeight(closing ?? app.library)
         if Self.libraryHeight(next) >= now {
             closing = nil
-            withAnimation(Motion.gentle(Motion.expand)) { app.libraryPrefs = next }
+            withAnimation(Motion.expand) { app.libraryPrefs = next }
         } else {
-            withAnimation(Motion.gentle(Motion.collapse), completionCriteria: .logicallyComplete) {
+            withAnimation(Motion.collapse, completionCriteria: .logicallyComplete) {
                 closing = next
             } completion: {
                 // A later click has taken over.
@@ -755,32 +587,21 @@ struct Sidebar: View {
     }
 
     /// The open tasks, on a folded title that hides the Tasks row.
-    private func tasksBadge(_ hidden: [SidebarItem]) -> some View {
+    private func tasksBadge(_ hidden: [LibraryPage]) -> some View {
         CountBadge(hidden.contains(.tasks) ? store.openTasks.count : 0)
     }
 
-    private func tasksNews(_ hidden: [SidebarItem]) -> String {
+    private func tasksNews(_ hidden: [LibraryPage]) -> String {
         let n = store.openTasks.count
-        return hidden.contains(.tasks) && n > 0 ? ", \(n) open tasks" : ""
+        return hidden.contains(.tasks) && n > 0 ? String(localized: ", \(n) open tasks") : ""
     }
 
-    @ViewBuilder private func libraryRow(_ item: SidebarItem) -> some View {
-        let pinned = app.libraryPrefs.pins.contains(item)
-        Group {
-            switch item {
-            case .routines: sidebarRow(item, "Routines", "clock.arrow.circlepath", tint: AcornColor.sky)
-            case .tasks: sidebarRow(item, "Tasks", "square.stack.3d.up.fill", badge: store.openTasks.count, tint: AcornColor.accent)
-            case .files: sidebarRow(item, "Files", "folder.fill", tint: AcornColor.accent)
-            case .pages: sidebarRow(item, "Pages", "doc.richtext.fill", tint: AcornColor.sky)
-            case .skills: sidebarRow(item, "Skills", "sparkles", tint: AcornColor.moss)
-            case .usage: sidebarRow(item, "Usage", "chart.bar.fill", tint: AcornColor.accent)
-            case .meetings: sidebarRow(item, "Meetings", "person.wave.2.fill", badge: store.meetings.now.count, tint: AcornColor.plum)
-            case .inbox, .bot, .group, .page, .meeting: EmptyView()
-            }
-        }
+    private func libraryRow(_ page: LibraryPage) -> some View {
+        let pinned = app.libraryPrefs.pins.contains(page)
+        return sidebarRow(.library(page), page.title, page.symbol, badge: page.count(store), tint: page.tint)
         .contextMenu {
             Button(pinned ? "Move to More" : "Pin to Library", systemImage: pinned ? "pin.slash" : "pin") {
-                change { $0.setPinned(item, !pinned) }
+                change { $0.setPinned(page, !pinned) }
             }
         }
     }
@@ -806,7 +627,7 @@ struct Sidebar: View {
                     Spacer(minLength: 0)
                     Button { _ = app.perform(.settings) } label: { Image(systemName: "gearshape") }
                         .buttonStyle(.acornIcon(size: 26))
-                        .help("Settings" + (AppAction.settings.combo.map { " (\($0.display))" } ?? ""))
+                        .help(String(localized: "Settings") + (AppAction.settings.combo.map { " (\($0.display))" } ?? ""))
                         .accessibilityLabel("Settings")
                         .accessibilityIdentifier("sidebar.settings")
                 }

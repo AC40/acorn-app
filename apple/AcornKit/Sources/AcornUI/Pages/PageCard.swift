@@ -12,9 +12,6 @@ struct PageCardView: View {
     var bot: Bot
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-    #endif
 
     private var live: Page? { store.page(data.pageId) }
     private var deleted: Bool { live == nil && store.deletedPages.contains(data.pageId) }
@@ -49,7 +46,7 @@ struct PageCardView: View {
                 }
                 .padding(12)
                 .frame(maxWidth: 460, alignment: .leading)
-                .acornSurface()
+                .acornSurface(radius: Radius.l)
                 .contentShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             }
             .buttonStyle(.acornTile(Radius.l))
@@ -58,7 +55,7 @@ struct PageCardView: View {
                 if !deleted {
                     Button("Open", systemImage: "doc.richtext", action: open)
                     #if os(macOS)
-                    Button("Open in New Window", systemImage: "macwindow.badge.plus") { openWindow(id: PageWindow.id, value: data.pageId) }
+                    Button("Open in New Window", systemImage: "macwindow.badge.plus") { app.root.openPageWindow?(data.pageId) }
                     #endif
                 }
             }
@@ -69,17 +66,17 @@ struct PageCardView: View {
 
     /// "Created" or "Updated", and how long ago the page last changed.
     private var status: String {
-        if deleted { return "Deleted" }
+        if deleted { return String(localized: "Deleted") }
         let when = (live?.updatedAt ?? item.updatedAt)
         let ago = PageTime.short(when)
-        if newerVersion { return "Updated \(ago) · changed again later" }
-        return (data.action == "created" ? "Created " : "Updated ") + ago
+        if newerVersion { return String(localized: "Updated \(ago) · changed again later") }
+        return data.action == "created" ? String(localized: "Created \(ago)") : String(localized: "Updated \(ago)")
     }
 
     private func open() {
         #if os(macOS)
         if NSEvent.modifierFlags.contains(.command) {
-            openWindow(id: PageWindow.id, value: data.pageId)
+            app.root.openPageWindow?(data.pageId)
             return
         }
         #endif
@@ -91,10 +88,10 @@ struct PageCardView: View {
 enum PageTime {
     static func short(_ date: Date, now: Date = Date()) -> String {
         let s = now.timeIntervalSince(date)
-        if s < 60 { return "just now" }
-        if s < 3600 { return "\(Int(s / 60)) min ago" }
-        if s < 86400 { return "\(Int(s / 3600)) h ago" }
-        if Calendar.current.isDateInYesterday(date) { return "yesterday" }
+        if s < 60 { return String(localized: "just now") }
+        if s < 3600 { return String(localized: "\(Int(s / 60)) min ago") }
+        if s < 86400 { return String(localized: "\(Int(s / 3600)) h ago") }
+        if Calendar.current.isDateInYesterday(date) { return String(localized: "yesterday") }
         let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
         return date.formatted(Calendar.current.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year())
     }

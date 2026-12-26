@@ -9,15 +9,10 @@ import (
 )
 
 func TestRoutineSuggestAndOptions(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
-	preset := domain.PresetAutonomous
-	name := "Suggester"
-	perms := domain.BotPermissions{Shell: true}
-	b, err := a.Bots.Create(ctx, domain.BotInput{Name: &name, Brain: &domain.Brain{Kind: "acp", AgentID: "fake", Model: "big"}, Permissions: &perms, ApprovalPreset: &preset})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	b := mkBotWith(t, a, ctx, "Suggester", domain.BotPermissions{Shell: true}, domain.PresetAutonomous)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	suggest, create, update := find(ts, "routine_suggest"), find(ts, "routine_create"), find(ts, "routine_update")
 	args := map[string]any{"name": "Morning news", "prompt": "Read the news.", "reason": "You ask for it every day.",
 		"schedule": map[string]any{"type": "cron", "cron": "0 8 * * *"}, "beside": true, "maxRuns": 5}
@@ -28,7 +23,7 @@ func TestRoutineSuggestAndOptions(t *testing.T) {
 	if rs, _ := a.Routines.List(ctx, b.ID); len(rs) != 0 {
 		t.Fatal("a suggestion made a routine")
 	}
-	items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []string{domain.KindRoutineSuggestion}, 0, 10)
+	items, _ := a.Store.ItemsByKind(ctx, b.ThreadID, []domain.ItemKind{domain.KindRoutineSuggestion}, 0, 10)
 	var d domain.RoutineSuggestionData
 	if len(items) != 1 || json.Unmarshal(items[0].Data, &d) != nil {
 		t.Fatalf("items %+v", items)

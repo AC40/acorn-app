@@ -17,11 +17,11 @@ func (s *Store) CopyBotAccess(ctx context.Context, from, to string, now time.Tim
 	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		for _, r := range rules {
-			if r.BotID == nil || *r.BotID != from {
+			if r.BotID == nil || *r.BotID != from || !copies(r) {
 				continue
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO approval_rules (`+ruleCols+`) VALUES (?, ?, ?, ?, ?, ?, 0)`,
-				domain.NewID(), to, toJSON(r.Match), r.Action, r.Description, ms(now)); err != nil {
+			r.ID, r.BotID, r.CreatedAt, r.Hits = domain.NewID(), &to, now, 0
+			if err := createRule(ctx, tx, r); err != nil {
 				return err
 			}
 		}
@@ -33,6 +33,20 @@ func (s *Store) CopyBotAccess(ctx context.Context, from, to string, now time.Tim
 		}
 		return nil
 	})
+}
+
+// copies reports whether a rule of a bot holds for its copy too. What was
+// allowed for a while was allowed to the other bot, and the work that a rule
+// was made for is not the work of the copy. What is forbidden for a while
+// stays forbidden: the copy must not do it at once.
+func copies(r domain.ApprovalRule) bool {
+	switch {
+	case r.EndedAt != nil:
+		return false
+	case r.Ends == nil:
+		return true
+	}
+	return r.Action != domain.ActionAllow && r.Ends.TaskID == "" && r.Ends.TurnID == ""
 }
 
 // CopyMemories copies the memories of one bot to another.
@@ -47,9 +61,8 @@ func (s *Store) CopyMemories(ctx context.Context, from, to string) error {
 			ids[m.ID] = domain.NewID()
 		}
 		for _, m := range list {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO memories (id, bot_id, kind, content, pinned, source, said_by, over_id, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ids[m.ID], to, m.Kind, m.Content, boolInt(m.Pinned), m.Source, m.SaidBy, ids[m.Over],
-				ms(m.CreatedAt), ms(m.UpdatedAt)); err != nil {
+			m.ID, m.BotID, m.Over = ids[m.ID], &to, ids[m.Over]
+			if err := insertMemory(ctx, tx, m); err != nil {
 				return err
 			}
 		}

@@ -55,7 +55,7 @@ func cleanMentions(in []domain.Mention) ([]domain.Mention, error) {
 // refer to. "" when there is nothing.
 func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) string {
 	var b strings.Builder
-	hasSkills := e.Skills != nil && features.On(ctx, e.Store, features.Skills)
+	hasSkills := features.On(ctx, e.Store, features.Skills)
 	var names []string
 	seen := map[string]bool{}
 	addSkill := func(n string) {
@@ -64,7 +64,7 @@ func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) str
 			names = append(names, n)
 		}
 	}
-	if hasSkills && (in.kind == triggerUser || in.kind == triggerRoutine || in.kind == triggerGroup) {
+	if hasSkills && (in.kind == domain.TurnByUser || in.kind == domain.TurnByRoutine || in.kind == domain.TurnByGroup) {
 		for _, n := range skills.Tokens(in.text) {
 			if _, err := e.Skills.Get(ctx, n); err == nil {
 				addSkill(n)
@@ -95,7 +95,7 @@ func (e *Engine) turnContext(ctx context.Context, bot domain.Bot, in *input) str
 			continue
 		}
 		who := "The user invoked"
-		if in.kind == triggerRoutine {
+		if in.kind == domain.TurnByRoutine {
 			who = "This routine invokes"
 		}
 		fmt.Fprintf(&b, "[%s the skill %q. Its SKILL.md follows: follow it for this message. Other files of the skill are in its folder.]\n", who, n)
@@ -163,7 +163,7 @@ func (e *Engine) mentionLine(ctx context.Context, bot domain.Bot, m domain.Menti
 		if err != nil {
 			return notFound(m)
 		}
-		if !ConnectionAttached(c, bot) {
+		if !domain.ConnectionAttached(c, bot) {
 			return fmt.Sprintf("connection %q: it is not given to you, so its tools are not available. The user can add it in your settings.", c.Name)
 		}
 		return fmt.Sprintf("connection %q: its tools are available to you on the MCP server %q.", c.Name, mcpName(c.Name))
@@ -215,8 +215,19 @@ func (e *Engine) fileLine(ctx context.Context, bot domain.Bot, m domain.Mention)
 	if fi.IsDir() || fi.Size() > maxMentionCopy {
 		return fmt.Sprintf("%s %q is in another bot's folder, which you cannot open. Ask the user to put it into the shared folder.", kind, label)
 	}
-	dst := filepath.Join(e.Files.HomeDir(bot.Handle), "mentions", domain.NewID()+"-"+filepath.Base(full))
-	if err := copyFile(full, dst); err != nil {
+	// The other bot can put another file there at any moment: what is copied is
+	// the file that the root opens, not what the name stands for by then.
+	dst := ""
+	f, fi, err := root.Open(p)
+	if err == nil {
+		if fi.Size() > maxMentionCopy {
+			err = errors.New("it is too large")
+		} else {
+			dst, err = e.putInHome(bot, "mentions", domain.NewID()+"-"+filepath.Base(full), f)
+		}
+		f.Close()
+	}
+	if err != nil {
 		return fmt.Sprintf("file %q could not be copied for you: %v", label, err)
 	}
 	return fmt.Sprintf("file %q (from another bot's folder) copied for you to %s", label, dst)
@@ -238,7 +249,7 @@ func (e *Engine) canRead(bot domain.Bot, real string) bool {
 
 // skillsSection lists installed skills for the system prompt.
 func (e *Engine) skillsSection(ctx context.Context) string {
-	if e.Skills == nil || !features.On(ctx, e.Store, features.Skills) {
+	if !features.On(ctx, e.Store, features.Skills) {
 		return ""
 	}
 	list, err := e.Skills.List(ctx)

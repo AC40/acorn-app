@@ -62,6 +62,9 @@ public final class AppLock {
             leftWhileAsking = true
             return
         }
+        // The screen that goes off while another app is in front starts no
+        // new delay: it counts from when Acorn was left.
+        guard isInFront else { return }
         isInFront = false
         beat?.cancel()
         guard settings.isOn else { return }
@@ -87,7 +90,7 @@ public final class AppLock {
         if AppLockPolicy.needsUnlock(settings, mark: space.read(.lastSeen)) { lock() } else { cameToFront() }
     }
 
-    private func ask(_ reason: String) async -> AuthResult {
+    func ask(_ reason: String) async -> AuthResult {
         isAsking = true
         leftWhileAsking = false
         let result = await authenticator.ask(reason: reason)
@@ -165,7 +168,7 @@ public final class AppLock {
     public func unlock() async {
         guard isLocked, !isAsking else { return }
         problem = nil
-        let result = await ask("Unlock Acorn")
+        let result = await ask(String(localized: "Unlock Acorn"))
         switch result {
         case .passed: opened()
         case .cancelled: saidNo = true
@@ -216,7 +219,7 @@ public final class AppLock {
     public func setOn(_ on: Bool) async throws(ChangeError) {
         guard on != settings.isOn, !isAsking else { return }
         guard kind != .none || !on else { throw .noPasscode }
-        let result = await ask(on ? "Turn on the app lock" : "Turn off the app lock")
+        let result = await ask(on ? String(localized: "Turn on the app lock") : String(localized: "Turn off the app lock"))
         switch result {
         case .passed: break
         case .unavailable: if on { throw .noPasscode }
@@ -236,12 +239,12 @@ public final class AppLock {
     public func setHidesContent(_ hides: Bool) async throws(ChangeError) {
         guard hides != settings.hidesContent, !isAsking else { return }
         if settings.isOn, !hides {
-            guard await ask("Show Acorn's content outside the app") == .passed else { throw .notConfirmed }
+            guard await ask(String(localized: "Show Acorn's content outside the app")) == .passed else { throw .notConfirmed }
         }
         change { $0.hidesContent = hides }
     }
 
-    private func change(_ edit: (inout AppLockSettings) -> Void) {
+    func change(_ edit: (inout AppLockSettings) -> Void) {
         edit(&settings)
         var all = space.settings
         all.lock = settings
@@ -251,10 +254,16 @@ public final class AppLock {
 
     private func changed() { for f in onChange { f() } }
 
+    /// For the share sheet, which stands beside Acorn: Acorn itself may have
+    /// been locked or unlocked since this lock was made.
+    func followSharedLock() { isLocked = space.isLocked }
+
+    #if DEBUG
     /// For pictures.
-    public func show(locked: Bool, problem: String? = nil) {
+    func show(locked: Bool, problem: String? = nil) {
         isLocked = locked
         saidNo = true
         self.problem = problem
     }
+    #endif
 }

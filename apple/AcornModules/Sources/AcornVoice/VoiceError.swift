@@ -4,10 +4,7 @@ import Foundation
 /// what happened (`errorDescription`) and what to do (`recoverySuggestion`).
 public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
     case microphoneDenied
-    case microphoneRestricted
-    case noMicrophone
     case audioEngine(String)
-    case audioFileUnreadable(path: String, detail: String)
     /// A voice memo had no words in it.
     case nothingHeard
     /// The server refused or could not open voice mode (its message).
@@ -26,29 +23,23 @@ public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .microphoneDenied:
-            return "Acorn can't use the microphone."
-        case .microphoneRestricted:
-            return "The microphone is blocked on this device."
-        case .noMicrophone:
-            return "No microphone was found."
+            return String(localized: "Acorn can't use the microphone.")
         case .audioEngine:
-            return "The microphone could not start."
-        case .audioFileUnreadable(let path, _):
-            return "The voice memo \(path) could not be read."
+            return String(localized: "The microphone could not start.")
         case .nothingHeard:
-            return "No words were heard in the voice memo."
+            return String(localized: "No words were heard in the voice memo.")
         case .server(let message, _):
             return message
         case .connectionFailed:
-            return "Couldn't connect to the voice server."
+            return String(localized: "Couldn't connect to the voice server.")
         case .connectionLost:
-            return "The voice connection was lost."
+            return String(localized: "The voice connection was lost.")
         case .agentUnavailable:
-            return "The voice didn't join."
+            return String(localized: "The voice didn't join.")
         case .agentLeft:
-            return "The voice left the conversation."
+            return String(localized: "The voice left the conversation.")
         case .notConnected:
-            return "Voice mode isn't connected."
+            return String(localized: "Voice mode isn't connected.")
         }
     }
 
@@ -56,32 +47,26 @@ public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .microphoneDenied:
             #if os(macOS)
-            return "Allow Acorn in System Settings › Privacy & Security › Microphone, then try again."
+            return String(localized: "Allow Acorn in System Settings › Privacy & Security › Microphone, then try again.")
             #else
-            return "Allow Acorn in Settings › Privacy & Security › Microphone, then try again."
+            return String(localized: "Allow Acorn in Settings › Privacy & Security › Microphone, then try again.")
             #endif
-        case .microphoneRestricted:
-            return "A device policy blocks the microphone. Ask the person who manages this device."
-        case .noMicrophone:
-            return "Connect a microphone or headset and try again."
         case .audioEngine(let detail):
             return detail
-        case .audioFileUnreadable(_, let detail):
-            return detail
         case .nothingHeard:
-            return "Record it again closer to the microphone."
+            return String(localized: "Record it again closer to the microphone.")
         case .server(_, let hint):
             return hint
         case .connectionFailed(let detail):
-            return "The server's voice mode runs on port 7880 (and 7881, 7882 for audio). Check that this device is on the same network or tailnet. (\(detail))"
+            return String(localized: "The server's voice mode runs on port 7880 (and 7881, 7882 for audio). Check that this device is on the same network or tailnet. (\(detail))")
         case .connectionLost(let detail):
-            return ["Start voice mode again.", detail].compactMap { $0 }.joined(separator: " ")
+            return [String(localized: "Start voice mode again."), detail].compactMap { $0 }.joined(separator: " ")
         case .agentUnavailable:
-            return "The voice worker on the server may still be starting or may have stopped. Try again in a minute; if it keeps failing, check Settings › Voice."
+            return String(localized: "The voice worker on the server may still be starting or may have stopped. Try again in a minute; if it keeps failing, check Settings › Voice.")
         case .agentLeft:
-            return "Start voice mode again. If it keeps happening, check the server log (voice/worker.log)."
+            return String(localized: "Start voice mode again. If it keeps happening, check the server log (voice/worker.log).")
         case .notConnected:
-            return "Wait until voice mode is listening."
+            return String(localized: "Wait until voice mode is listening.")
         }
     }
 
@@ -99,9 +84,9 @@ public enum VoiceError: Error, Equatable, Sendable, LocalizedError {
     public var settingsButtonTitle: String? {
         guard settingsURL != nil else { return nil }
         #if os(macOS)
-        return "Open System Settings"
+        return String(localized: "Open System Settings")
         #else
-        return "Open Settings"
+        return String(localized: "Open Settings")
         #endif
     }
 }

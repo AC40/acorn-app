@@ -12,6 +12,12 @@ struct WordsTests {
         #expect(BotGroup.defaultName([String(repeating: "x", count: 90), "Ben"]) == String(repeating: "x", count: 68) + "… and 1 more")
     }
 
+    @Test func namesInASentence() {
+        #expect(["Ana"].allOf == "Ana")
+        #expect(["Ana", "Ben"].allOf == "Ana and Ben")
+        #expect(["Ana", "Ben", "Cy"].allOf == "Ana, Ben, and Cy")
+    }
+
     @Test func durations() {
         #expect(DurationWords.short(3.2) == "3.2s")
         #expect(DurationWords.short(42) == "42s")

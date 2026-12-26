@@ -4,11 +4,6 @@ import AcornKit
 // Small pieces that every view of a background task shares: the sign of its
 // state, its time, its row, its actions.
 
-extension EnvironmentValues {
-    /// The background task whose thread is shown, nil in a chat.
-    @Entry var threadTask: BotTask? = nil
-}
-
 extension TaskState {
     var symbol: String {
         switch self {
@@ -48,7 +43,7 @@ struct TaskStateIcon: View {
             }
         }
         .frame(width: textScaled(size), height: textScaled(size))
-        .animation(Motion.gentle(Motion.quick), value: state)
+        .animation(Motion.quick, value: state)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(state.label)
     }
@@ -76,9 +71,10 @@ struct TaskClock: View {
     /// "8s", "3m 05s", "1h 20m".
     static func format(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
-        if s < 60 { return "\(s)s" }
-        if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
-        return s < 86400 ? String(format: "%dh %02dm", s / 3600, s % 3600 / 60) : DurationWords.short(seconds)
+        func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+        if s < 60 { return DurationWords.seconds(s) }
+        if s < 3600 { return "\(s / 60)m \(two(s % 60))s" }
+        return s < 86400 ? "\(s / 3600)h \(two(s % 3600 / 60))m" : DurationWords.short(seconds)
     }
 }
 
@@ -90,9 +86,9 @@ enum TaskWords {
         let queued = tasks.filter { $0.state == .queued }.count
         var parts: [String] = []
         let working = tasks.count - waiting - queued
-        if working > 0 { parts.append(working == 1 ? "1 task running" : "\(working) tasks running") }
-        if waiting > 0 { parts.append(waiting == 1 ? "1 needs you" : "\(waiting) need you") }
-        if queued > 0 { parts.append("\(queued) waiting to start") }
+        if working > 0 { parts.append(working == 1 ? String(localized: "1 task running") : String(localized: "\(working) tasks running")) }
+        if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 needs you") : String(localized: "\(waiting) need you")) }
+        if queued > 0 { parts.append(String(localized: "\(queued) waiting to start")) }
         return parts.joined(separator: " · ")
     }
 
@@ -102,14 +98,14 @@ enum TaskWords {
         let open = tasks.filter(\.state.isOpen).count
         if open > 0 {
             let waiting = count(.waiting)
-            let base = tasks.count == 1 ? tasks[0].state.label : "\(tasks.count - open) of \(tasks.count) finished"
-            return waiting > 0 && tasks.count > 1 ? base + " · \(waiting) need\(waiting == 1 ? "s" : "") you" : base
+            let base = tasks.count == 1 ? tasks[0].state.label : String(localized: "\(tasks.count - open) of \(tasks.count) finished")
+            return waiting > 0 && tasks.count > 1 ? base + " · " + (waiting == 1 ? String(localized: "1 needs you") : String(localized: "\(waiting) need you")) : base
         }
         if tasks.count == 1 { return tasks[0].state.label }
         var parts: [String] = []
-        if count(.done) > 0 { parts.append(count(.done) == tasks.count ? "All done" : "\(count(.done)) done") }
-        if count(.failed) > 0 { parts.append("\(count(.failed)) failed") }
-        if count(.stopped) > 0 { parts.append("\(count(.stopped)) stopped") }
+        if count(.done) > 0 { parts.append(count(.done) == tasks.count ? String(localized: "All done") : String(localized: "\(count(.done)) done")) }
+        if count(.failed) > 0 { parts.append(String(localized: "\(count(.failed)) failed")) }
+        if count(.stopped) > 0 { parts.append(String(localized: "\(count(.stopped)) stopped")) }
         return parts.joined(separator: " · ")
     }
 }
@@ -124,8 +120,9 @@ struct TaskRow: View {
 
     /// "just now", "26m ago", "Dec 3".
     static func ended(_ date: Date) -> String {
-        let t = date.shortRelative
-        return t == "now" ? "just now" : t.last.map { "mhd".contains($0) } == true && t.first?.isNumber == true ? t + " ago" : t
+        let s = -date.timeIntervalSinceNow
+        if s < 45 { return String(localized: "just now") }
+        return s < 3600 || s < 86400 && Calendar.current.isDateInToday(date) ? String(localized: "\(date.shortRelative) ago") : date.shortRelative
     }
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -164,7 +161,7 @@ struct TaskRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)
-        .animation(Motion.gentle(Motion.quick), value: task.line)
+        .animation(Motion.quick, value: task.line)
         .contextMenu { TaskMenuItems(task: task) }
         // On the button itself: an element of its own around it was read twice.
         .accessibilityLabel("\(task.title), \(task.state.label), \(line)")
@@ -252,7 +249,7 @@ extension AppModel {
         #if os(iOS)
         guard !isWide else { return }
         phoneTab = .library
-        phoneLibraryPath = NavigationPath([PhoneLibrary.Page.tasks])
+        phoneLibraryPath = NavigationPath([LibraryPage.tasks])
         #endif
     }
 }

@@ -7,7 +7,6 @@ struct SentFilesView: View {
     var item: Item
     var data: FilesData
     var bot: Bot
-    @Environment(AcornStore.self) private var store
 
     private var images: [SentFile] { data.files.filter(\.isImage) }
     private var others: [SentFile] { data.files.filter { !$0.isImage } }
@@ -28,7 +27,7 @@ struct SentFilesView: View {
             .frame(maxWidth: 460, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(bot.name) sent \(data.files.count == 1 ? data.files[0].name : "\(data.files.count) files")")
+        .accessibilityLabel("\(bot.name) sent \(data.files.count == 1 ? data.files[0].name : String(localized: "\(data.files.count) files"))")
     }
 }
 
@@ -55,7 +54,6 @@ private struct SentImage: View {
     var square = false
     @Environment(AcornStore.self) private var store
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
-    @Environment(AppModel.self) private var app
     @State private var previewURL: URL?
 
     var body: some View {
@@ -141,7 +139,7 @@ private struct SentFileCard: View {
     private func open() {
         // Text opens with line numbers, so that lines can be quoted.
         if let focus, let source = file.source, let root = source.fileRoot, TextFiles.isText(name: file.name, mime: file.mimeType, size: file.size) {
-            focus.openFile = FileReading(root: root, path: source.path, name: file.name)
+            focus.previews.openFile = FileReading(root: root, path: source.path, name: file.name)
             return
         }
         busy = true
@@ -166,7 +164,7 @@ private struct SentFileMenu: View {
         #else
         Button("Share…", systemImage: "square.and.arrow.up") { export() }
         #endif
-        if let source = file.source, source.fileRoot != nil {
+        if let source = file.source, source.fileRoot != nil, app.store?.maySetUp != false {
             Button("Show in Files", systemImage: "folder") { app.showInFiles(source) }
         }
     }
@@ -175,7 +173,7 @@ private struct SentFileMenu: View {
         Task {
             do {
                 let url = try await FilePreviewLoader.load(attachment: file.attachment, api: store.api)
-                FileExport.saveOrShare(url)
+                try await FileExport.saveOrShare(url)
             } catch { store.report(error) }
         }
     }

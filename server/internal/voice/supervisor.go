@@ -1,9 +1,7 @@
 package voice
 
 import (
-	"archive/tar"
 	"bufio"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,15 +13,18 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"acorn/internal/deps"
+	"acorn/internal/domain"
+	"acorn/internal/features"
+	"acorn/internal/store"
 )
 
 // The voice worker (Python, LiveKit Agents). It is written to
@@ -31,10 +32,6 @@ import (
 //
 //go:embed agent/*.py agent/requirements.txt
 var agentFiles embed.FS
-
-// LiveKitVersion is the livekit-server release the server downloads when
-// none is installed.
-const LiveKitVersion = "1.14.1"
 
 // Supervisor runs livekit-server and the voice worker for the server.
 type Supervisor struct {
@@ -44,12 +41,12 @@ type Supervisor struct {
 	secret  string // worker secret
 	lk      LiveKit
 	nodeIP  string
-	ownLK   bool // false: LiveKit runs elsewhere (ACORN_LIVEKIT_URL)
+	lkBin   string // livekit-server, found by setup
+	ownLK   bool   // false: LiveKit runs elsewhere (ACORN_LIVEKIT_URL)
 	log     *slog.Logger
 	lkPorts lkPorts
-
-	// Wanted reports whether anybody can use calls (nil = yes).
-	Wanted func(context.Context) bool
+	store   *store.Store
+	retry   time.Duration // how long a setup that failed waits before the next try
 
 	mu     sync.Mutex
 	step   string // setup step in progress
@@ -63,6 +60,7 @@ type lkPorts struct{ http, tcp, udp int }
 
 // SupervisorOptions configure the supervisor.
 type SupervisorOptions struct {
+	Store    *store.Store
 	DataDir  string
 	AcornURL string
 	// Domain is the https name of the server ("" without one). Apps then join
@@ -74,6 +72,7 @@ type SupervisorOptions struct {
 // NewSupervisor prepares (but does not start) voice mode's processes and
 // returns the LiveKit settings and worker secret the Service needs.
 func NewSupervisor(o SupervisorOptions) (*Supervisor, LiveKit, string, error) {
+	deps.Check("voice supervisor", o, "Log")
 	dir := filepath.Join(o.DataDir, "voice")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, LiveKit{}, "", err
@@ -87,7 +86,7 @@ func NewSupervisor(o SupervisorOptions) (*Supervisor, LiveKit, string, error) {
 	if p, err := strconv.Atoi(os.Getenv("ACORN_VOICE_PORT")); err == nil && p > 0 && p < 65530 {
 		base = p
 	}
-	s := &Supervisor{dir: dir, acorn: o.AcornURL, domain: o.Domain, log: o.Log, lkPorts: lkPorts{base, base + 1, base + 2}}
+	s := &Supervisor{store: o.Store, dir: dir, acorn: o.AcornURL, domain: o.Domain, log: o.Log, retry: time.Minute, lkPorts: lkPorts{base, base + 1, base + 2}}
 	s.secret = randomHex(32)
 
 	if url := os.Getenv("ACORN_LIVEKIT_URL"); url != "" {
@@ -140,21 +139,21 @@ func (s *Supervisor) Status() Status {
 	lkp, wp := s.lkProc, s.wProc
 	s.mu.Unlock()
 	if errText != "" {
-		return Status{State: "error", Message: ptr("Voice mode could not be set up on the server."), Hint: ptr(errText)}
+		return Status{State: "error", Message: domain.Ptr("Voice mode could not be set up on the server."), Hint: domain.Ptr(errText)}
 	}
 	if !ready {
 		if step == "" {
 			step = "Starting…"
 		}
-		return Status{State: "setting_up", Message: ptr("Voice mode is being set up on the server."), Detail: ptr(step)}
+		return Status{State: "setting_up", Message: domain.Ptr("Voice mode is being set up on the server."), Detail: domain.Ptr(step)}
 	}
 	if lkp != nil {
 		if ok, e := lkp.state(); !ok {
-			return Status{State: "error", Message: ptr("The LiveKit server is not running."), Hint: ptr(lastLine(e, filepath.Join(s.dir, "livekit.log")))}
+			return Status{State: "error", Message: domain.Ptr("The LiveKit server is not running."), Hint: domain.Ptr(lastLine(e, filepath.Join(s.dir, "livekit.log")))}
 		}
 	}
 	if ok, e := wp.state(); !ok {
-		return Status{State: "error", Message: ptr("The voice worker is not running."), Hint: ptr(lastLine(e, filepath.Join(s.dir, "worker.log")))}
+		return Status{State: "error", Message: domain.Ptr("The voice worker is not running."), Hint: domain.Ptr(lastLine(e, filepath.Join(s.dir, "worker.log")))}
 	}
 	return Status{State: "ready"}
 }
@@ -197,28 +196,47 @@ func (s *Supervisor) fail(err error) {
 	s.log.Warn("voice: setup failed", "err", err)
 }
 
+// wanted reports whether anybody can use calls: the chosen providers of speech
+// are set up, and voice is on.
+func wanted(ctx context.Context, st *store.Store) bool {
+	set, err := readSettings(ctx, st)
+	return err == nil && missing(ctx, st, set) == nil && features.On(ctx, st, features.Voice)
+}
+
 // Run sets voice mode up (once) and keeps its processes running until ctx ends.
 // It waits until somebody wants calls: the programs need 500 MB of disk and
-// memory all the time, and calls do nothing without an ElevenLabs key.
+// memory all the time, and calls do nothing without a provider of speech.
 func (s *Supervisor) Run(ctx context.Context) {
-	for s.Wanted != nil && !s.Wanted(ctx) {
+	for !wanted(ctx, s.store) {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(3 * time.Second):
 		}
 	}
-	if err := s.setup(ctx); err != nil {
-		if ctx.Err() == nil {
-			s.fail(err)
+	// Often it is only the internet connection: try again, less and less often.
+	for wait := s.retry; ; wait = min(2*wait, time.Hour) {
+		err := s.setup(ctx)
+		if err == nil {
+			break
 		}
-		return
+		if ctx.Err() != nil {
+			return
+		}
+		s.fail(err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		s.mu.Lock()
+		s.err = ""
+		s.mu.Unlock()
 	}
 	var wg sync.WaitGroup
 	if s.ownLK {
-		bin, _ := s.livekitBinary(ctx, false)
-		lkp := &process{name: "livekit-server", log: s.log, out: logFile(filepath.Join(s.dir, "livekit.log")), cmd: func() *exec.Cmd {
-			return exec.CommandContext(ctx, bin, "--config", filepath.Join(s.dir, "livekit.yaml"))
+		lkp := &process{name: "livekit-server", log: s.log, out: s.logFile("livekit.log"), cmd: func() *exec.Cmd {
+			return exec.CommandContext(ctx, s.lkBin, "--config", filepath.Join(s.dir, "livekit.yaml"))
 		}}
 		s.mu.Lock()
 		s.lkProc = lkp
@@ -226,7 +244,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() { defer wg.Done(); lkp.run(ctx) }()
 	}
-	wp := &process{name: "voice worker", log: s.log, out: logFile(filepath.Join(s.dir, "worker.log")), cmd: func() *exec.Cmd {
+	wp := &process{name: "voice worker", log: s.log, out: s.logFile("worker.log"), cmd: func() *exec.Cmd {
 		c := exec.CommandContext(ctx, s.venvPython(), filepath.Join(s.dir, "agent", "acorn_voice.py"), "start")
 		c.Dir = filepath.Join(s.dir, "agent")
 		c.Env = append(os.Environ(),
@@ -251,9 +269,11 @@ func (s *Supervisor) Run(ctx context.Context) {
 func (s *Supervisor) setup(ctx context.Context) error {
 	if s.ownLK {
 		s.setStep("Checking the LiveKit server…")
-		if _, err := s.livekitBinary(ctx, true); err != nil {
+		bin, err := s.livekitBinary(ctx)
+		if err != nil {
 			return err
 		}
+		s.lkBin = bin
 		s.nodeIP = nodeIP(s.domain)
 		if err := os.WriteFile(filepath.Join(s.dir, "livekit.yaml"), []byte(s.livekitConfig()), 0o600); err != nil {
 			return err
@@ -294,34 +314,27 @@ func (s *Supervisor) setup(ctx context.Context) error {
 
 func (s *Supervisor) venvPython() string { return filepath.Join(s.dir, "venv", "bin", "python") }
 
+func (s *Supervisor) logFile(name string) *logFile {
+	return &logFile{path: filepath.Join(s.dir, name), log: s.log}
+}
+
+// runSetup runs one step of the setup. Its error ends with the last line the
+// program wrote about it.
 func (s *Supervisor) runSetup(ctx context.Context, name string, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+	defer cancel()
 	c := exec.CommandContext(ctx, name, args...)
 	c.Dir = filepath.Join(s.dir, "agent")
-	out := logFile(filepath.Join(s.dir, "setup.log"))
+	out := s.logFile("setup.log")
+	defer out.Close()
 	fmt.Fprintf(out, "\n$ %s %s  (%s)\n", name, strings.Join(args, " "), time.Now().Format(time.RFC3339))
-	var tail strings.Builder
+	tail := &tailWriter{max: 2000}
 	c.Stdout = out
-	c.Stderr = io.MultiWriter(out, &limitWriter{b: &tail, max: 2000})
+	c.Stderr = io.MultiWriter(out, tail)
 	if err := c.Run(); err != nil {
-		if t := strings.TrimSpace(tail.String()); t != "" {
-			lines := strings.Split(t, "\n")
-			return fmt.Errorf("%w: %s", err, lines[len(lines)-1])
-		}
-		return err
+		return tail.explain(err)
 	}
 	return nil
-}
-
-type limitWriter struct {
-	b   *strings.Builder
-	max int
-}
-
-func (l *limitWriter) Write(p []byte) (int, error) {
-	if l.b.Len() < l.max {
-		l.b.Write(p[:min(len(p), l.max-l.b.Len())])
-	}
-	return len(p), nil
 }
 
 // writeAgent writes the embedded worker files and returns a stamp of the
@@ -346,101 +359,6 @@ func (s *Supervisor) writeAgent() (string, error) {
 		return os.WriteFile(filepath.Join(dst, filepath.Base(path)), raw, 0o600)
 	})
 	return hex.EncodeToString(h.Sum(nil)), err
-}
-
-// livekitBinary finds livekit-server (PATH, then <data>/voice/bin) and,
-// when download is true and there is none, downloads the release.
-func (s *Supervisor) livekitBinary(ctx context.Context, download bool) (string, error) {
-	if p := os.Getenv("ACORN_LIVEKIT_BIN"); p != "" {
-		return p, nil
-	}
-	if p, err := exec.LookPath("livekit-server"); err == nil {
-		return p, nil
-	}
-	local := filepath.Join(s.dir, "bin", "livekit-server")
-	if _, err := os.Stat(local); err == nil || !download {
-		return local, nil
-	}
-	s.setStep("Downloading the LiveKit server…")
-	if err := downloadLiveKit(ctx, local); err != nil {
-		return "", fmt.Errorf("could not download livekit-server %s: %w", LiveKitVersion, err)
-	}
-	return local, nil
-}
-
-func downloadLiveKit(ctx context.Context, dst string) error {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return errors.New("no release for " + runtime.GOOS)
-	}
-	base := "https://github.com/livekit/livekit/releases/download/v" + LiveKitVersion + "/"
-	name := fmt.Sprintf("livekit_%s_%s_%s.tar.gz", LiveKitVersion, runtime.GOOS, runtime.GOARCH)
-	sums, err := fetch(ctx, base+"checksums.txt", 1<<20)
-	if err != nil {
-		return err
-	}
-	want := ""
-	for _, l := range strings.Split(string(sums), "\n") {
-		if f := strings.Fields(l); len(f) == 2 && f[1] == name {
-			want = f[0]
-		}
-	}
-	if want == "" {
-		return errors.New("no checksum for " + name)
-	}
-	tgz, err := fetch(ctx, base+name, 200<<20)
-	if err != nil {
-		return err
-	}
-	if got := sha256.Sum256(tgz); hex.EncodeToString(got[:]) != want {
-		return errors.New("the download does not match its checksum")
-	}
-	gz, err := gzip.NewReader(strings.NewReader(string(tgz)))
-	if err != nil {
-		return err
-	}
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return errors.New("livekit-server is not in the archive")
-		}
-		if err != nil {
-			return err
-		}
-		if filepath.Base(h.Name) != "livekit-server" {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-			return err
-		}
-		tmp := dst + ".part"
-		f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(f, tr); err != nil {
-			f.Close()
-			return err
-		}
-		f.Close()
-		return os.Rename(tmp, dst)
-	}
-}
-
-func fetch(ctx context.Context, url string, max int64) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, err
-	}
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return nil, fmt.Errorf("%s: %s", url, res.Status)
-	}
-	return io.ReadAll(io.LimitReader(res.Body, max))
 }
 
 func randomHex(n int) string {

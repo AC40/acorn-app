@@ -7,11 +7,14 @@ public struct AppLockSettings: Codable, Hashable, Sendable, HasDefaultValue {
     @Lenient public var delaySeconds: Int
     /// Hide Acorn's content in the app switcher, notifications, widgets, the Live Activity and Spotlight.
     public var hides: Bool?
+    /// Ask for the owner before a high-risk request is allowed. Also without the lock.
+    @Lenient public var confirmsRisky: Bool
 
     public init(isOn: Bool = false, delay: AppLockDelay = .standard, hidesContent: Bool = true) {
         self.isOn = isOn
         delaySeconds = delay.rawValue
         hides = hidesContent
+        confirmsRisky = false
     }
 
     public static var defaultValue: AppLockSettings { AppLockSettings() }
@@ -47,11 +50,11 @@ public enum AppLockDelay: Int, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .now: "Immediately"
-        case .minute: "After 1 Minute"
-        case .fiveMinutes: "After 5 Minutes"
-        case .quarterHour: "After 15 Minutes"
-        case .hour: "After 1 Hour"
+        case .now: String(localized: "Immediately")
+        case .minute: String(localized: "After 1 Minute")
+        case .fiveMinutes: String(localized: "After 5 Minutes")
+        case .quarterHour: String(localized: "After 15 Minutes")
+        case .hour: String(localized: "After 1 Hour")
         }
     }
 }

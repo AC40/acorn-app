@@ -14,8 +14,8 @@ struct RoutineDetail: View {
 
     var body: some View {
         let routine = store.routines.first { $0.id == routineId }
-        SheetScaffold("Routine", size: CGSize(width: 580, height: 720), cancelTitle: nil,
-                      confirm: SheetConfirm("Done") { dismiss() }) {
+        SheetScaffold(String(localized: "Routine"), size: CGSize(width: 580, height: 720), cancelTitle: nil,
+                      confirm: SheetConfirm(String(localized: "Done")) { dismiss() }) {
             if let r = routine {
                 Form {
                     header(r)
@@ -36,7 +36,7 @@ struct RoutineDetail: View {
                 }
                 .formStyle(.acornPage)
             } else {
-                EmptyStateView(symbol: "clock.arrow.circlepath", title: "Routine deleted", message: "This routine is no longer there.") {}
+                EmptyStateView(symbol: "clock.arrow.circlepath", title: String(localized: "Routine deleted"), message: String(localized: "This routine is no longer there.")) {}
             }
         }
         // Again when the routine changes: runs of a time without a connection
@@ -73,7 +73,7 @@ struct RoutineDetail: View {
                 Label(words.joined(separator: " · "), systemImage: "slider.horizontal.3").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
             if let ended = r.endedText {
-                Label(ended + (r.endedReason == .date ? ". Choose a later day under Edit to start it again." : ". Turn it on to start again."), systemImage: "flag.checkered")
+                Label(ended + (r.endedReason == .date ? String(localized: ". Choose a later day under Edit to start it again.") : String(localized: ". Turn it on to start again.")), systemImage: "flag.checkered")
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             } else if let missed = r.missedText, r.pausedText == nil {
                 Label { Text(missed) } icon: { Image(systemName: "clock.badge.exclamationmark").foregroundStyle(AcornColor.amber) }
@@ -94,7 +94,7 @@ struct RoutineDetail: View {
             Button {
                 starting = true
                 Task {
-                    do { try await store.runRoutine(r.id); Haptics.success() } catch { self.error = AcornError.from(error) }
+                    do { try await store.api.runRoutine(r.id); error = nil; Haptics.success() } catch { self.error = AcornError.from(error) }
                     starting = false
                 }
             } label: {
@@ -146,12 +146,12 @@ struct TriggerStatusView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: trigger.event?.app?.symbol ?? trigger.watch?.source.kind.symbol ?? trigger.type.symbol)
+                Image(systemName: trigger.symbol)
                     .foregroundStyle(AcornColor.sky)
                     .frame(width: textScaled(20))
                 Text(trigger.text).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2)
                 Spacer()
-                if trigger.paused { Chip("paused", tint: trigger.pausedReason == nil ? nil : AcornColor.rust).fixedSize() }
+                if trigger.paused { Chip(String(localized: "paused"), tint: trigger.pausedReason == nil ? nil : AcornColor.rust).fixedSize() }
             }
             switch trigger.type {
             case .schedule:
@@ -167,7 +167,7 @@ struct TriggerStatusView: View {
             case .webhook:
                 if let info = trigger.webhook { WebhookPanel(routine: routine, triggerId: trigger.id, info: info) }
             case .watch:
-                WatchStatus(routine: routine, trigger: trigger)
+                TriggerStatus(routine: routine, trigger: trigger, facts: Self.facts(watch: trigger))
             case .event:
                 if let e = trigger.event { EventStatus(routine: routine, trigger: trigger, event: e) }
             case .unknown:
@@ -175,6 +175,14 @@ struct TriggerStatusView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    private static func facts(watch trigger: RoutineTrigger) -> [String] {
+        var parts: [String] = []
+        if let w = trigger.watch { parts.append(String(localized: "Every \(TriggerFields.minutes(w.everySeconds / 60))")) }
+        parts.append(trigger.state?.lastCheckAt.map { String(localized: "checked \($0.formatted(.relative(presentation: .named)))") } ?? String(localized: "not checked yet"))
+        if let at = trigger.state?.lastChangeAt { parts.append(String(localized: "last change \(at.formatted(.relative(presentation: .named)))")) }
+        return parts
     }
 
     private func caption(_ text: String) -> some View {
@@ -192,7 +200,6 @@ struct WebhookPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var key: String?
     @State private var shown = false
-    @State private var copied: String?
     @State private var busy = false
     @State private var confirmNewKey = false
     @State private var error: AcornError?
@@ -200,24 +207,21 @@ struct WebhookPanel: View {
     var body: some View {
         let url = store.webhookURL(info)
         VStack(alignment: .leading, spacing: 10) {
-            field("URL", value: url, copyID: "url") { Clipboard.copy(url); mark("url") }
-            field("Key", value: shown ? (key ?? info.keyHint) : info.keyHint, copyID: "key",
-                  extra: AnyView(Button(shown ? "Hide" : "Show") {
-                      if shown { withAnimation(Motion.gentle(Motion.quick)) { shown = false } } else {
-                          Task { if await loadKey() != nil { withAnimation(Motion.gentle(Motion.quick)) { shown = true } } }
-                      }
-                  }
-                  .buttonStyle(.borderless)
-                  .font(.acornCaption.weight(.medium)))) {
-                Task { if let k = await loadKey() { Clipboard.copy(k); mark("key") } }
+            field(String(localized: "URL"), value: url, copy: CopyButton(text: url)) { EmptyView() }
+            field(String(localized: "Key (secret)", defaultValue: "Key"), value: shown ? (key ?? info.keyHint) : info.keyHint, copy: CopyButton { await loadKey() }) {
+                Button(shown ? "Hide" : "Show") {
+                    if shown { withAnimation(Motion.quick) { shown = false } } else {
+                        Task { if await loadKey() != nil { withAnimation(Motion.quick) { shown = true } } }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .font(.acornCaption.weight(.medium))
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text("Example").font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.inkTertiary)
                     Spacer()
-                    copyButton("curl") {
-                        Task { if let k = await loadKey() { Clipboard.copy(Self.curl(url: url, key: k)); mark("curl") } }
-                    }
+                    CopyButton { await loadKey().map { Self.curl(url: url, key: $0) } }
                 }
                 Text(Self.curl(url: url, key: shown ? (key ?? info.keyHint) : info.keyHint))
                     .font(.acornMono).foregroundStyle(AcornColor.inkSecondary)
@@ -231,6 +235,11 @@ struct WebhookPanel: View {
                 Button { confirmNewKey = true } label: { Label("New Key", systemImage: "key") }
                     .buttonStyle(.acornSecondary(small: true))
                     .disabled(busy)
+                    .confirmationDialog("Make a new key?", isPresented: $confirmNewKey, titleVisibility: .visible) {
+                        Button("New Key", role: .destructive) { newKey() }
+                    } message: {
+                        Text("The old key stops working at once. Apps that use it get an error until you give them the new one.")
+                    }
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
                 if info.signed {
@@ -239,59 +248,32 @@ struct WebhookPanel: View {
             }
             if let error { Text(error.message).font(.acornCaption).foregroundStyle(AcornColor.rust) }
         }
-        .confirmationDialog("Make a new key?", isPresented: $confirmNewKey, titleVisibility: .visible) {
-            Button("New Key", role: .destructive) { newKey() }
-        } message: {
-            Text("The old key stops working at once. Apps that use it get an error until you give them the new one.")
-        }
     }
 
     static func curl(url: String, key: String) -> String {
         "curl -X POST '\(url)' \\\n  -H 'Authorization: Bearer \(key)' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"text\": \"Hello\"}'"
     }
 
-    private func field(_ label: String, value: String, copyID: String, extra: AnyView? = nil, copy: @escaping () -> Void) -> some View {
+    private func field(_ label: String, value: String, copy: CopyButton, @ViewBuilder extra: () -> some View) -> some View {
         let name = Text(label).font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.inkTertiary)
         let words = Text(value).font(.acornMono).foregroundStyle(AcornColor.ink).truncationMode(.middle).contentTransition(.opacity)
+        let extra = extra()
         return Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 4) {
                     name
                     words.lineLimit(5)
-                    HStack(spacing: 8) {
-                        if let extra { extra }
-                        copyButton(copyID, action: copy)
-                    }
+                    HStack(spacing: 8) { extra; copy }
                 }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     name.frame(width: textScaled(34), alignment: .leading)
                     words.lineLimit(2)
                     Spacer(minLength: 4)
-                    if let extra { extra }
-                    copyButton(copyID, action: copy)
+                    extra
+                    copy
                 }
             }
-        }
-    }
-
-    private func copyButton(_ id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: copied == id ? "checkmark" : "doc.on.doc")
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: textScaled(18))
-        }
-        .buttonStyle(.borderless)
-        .help("Copy")
-        .accessibilityLabel(copied == id ? "Copied" : "Copy")
-    }
-
-    private func mark(_ id: String) {
-        Haptics.success()
-        withAnimation(Motion.gentle(Motion.quick)) { copied = id }
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            if copied == id { withAnimation(Motion.gentle(Motion.quick)) { copied = nil } }
         }
     }
 
@@ -299,7 +281,7 @@ struct WebhookPanel: View {
     private func loadKey() async -> String? {
         if let key { return key }
         do {
-            let k = try await store.webhookSecrets(routineId: routine.id, triggerId: triggerId).key
+            let k = try await store.api.webhookSecrets(routine: routine.id, trigger: triggerId).key
             key = k
             error = nil
             return k
@@ -313,84 +295,14 @@ struct WebhookPanel: View {
         busy = true
         Task {
             do {
-                key = try await store.newWebhookKey(routineId: routine.id, triggerId: triggerId)
+                key = try await store.api.newWebhookKey(routine: routine.id, trigger: triggerId).key
                 error = nil
-                withAnimation(Motion.gentle(Motion.quick)) { shown = true }
+                withAnimation(Motion.quick) { shown = true }
                 Haptics.success()
             } catch {
                 self.error = AcornError.from(error)
             }
             busy = false
-        }
-    }
-}
-
-/// Last check, last change, the last error, and why a watch paused itself.
-struct WatchStatus: View {
-    var routine: Routine
-    var trigger: RoutineTrigger
-    @Environment(AcornStore.self) private var store
-    @State private var checking = false
-    @State private var error: AcornError?
-
-    var body: some View {
-        let state = trigger.state
-        VStack(alignment: .leading, spacing: 6) {
-            Text(lines(state).joined(separator: " · ").capitalizedFirst).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-            if let reason = state?.pausedReason {
-                Text(reason).font(.acornCaption).foregroundStyle(AcornColor.rust).fixedSize(horizontal: false, vertical: true)
-            } else if let e = state?.lastError {
-                Text("Last check failed: \(e)").font(.acornCaption).foregroundStyle(AcornColor.rust).fixedSize(horizontal: false, vertical: true)
-            }
-            if let error { Text(error.message).font(.acornCaption).foregroundStyle(AcornColor.rust) }
-            HStack(spacing: 10) {
-                if trigger.paused {
-                    Button { resume() } label: { Label("Resume", systemImage: "play") }
-                        .buttonStyle(.acornSecondary(small: true))
-                }
-                Button { check() } label: { Label("Check Now", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.acornSecondary(small: true))
-                    .disabled(checking)
-                if checking { ProgressView().controlSize(.small).transition(.opacity) }
-            }
-        }
-    }
-
-    private func lines(_ state: TriggerState?) -> [String] {
-        var parts: [String] = []
-        if let w = trigger.watch { parts.append("Every " + TriggerFields.minutes(w.everySeconds / 60)) }
-        if let at = state?.lastCheckAt {
-            parts.append("checked " + at.formatted(.relative(presentation: .named)))
-        } else {
-            parts.append("not checked yet")
-        }
-        if let at = state?.lastChangeAt { parts.append("last change " + at.formatted(.relative(presentation: .named))) }
-        return parts
-    }
-
-    /// Asks for a check now; the result comes back with `routine.updated`.
-    private func check() {
-        let before = trigger.state?.lastCheckAt
-        withAnimation(Motion.gentle(Motion.quick)) { checking = true }
-        Task {
-            do {
-                try await store.checkWatch(routineId: routine.id, triggerId: trigger.id)
-                error = nil
-                for _ in 0..<60 {
-                    let now = store.routines.first { $0.id == routine.id }?.triggers.first { $0.id == trigger.id }?.state?.lastCheckAt
-                    if now != before { break }
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-            } catch {
-                self.error = AcornError.from(error)
-            }
-            withAnimation(Motion.gentle(Motion.quick)) { checking = false }
-        }
-    }
-
-    private func resume() {
-        Task {
-            do { try await store.resume(routine, trigger: trigger.id); error = nil } catch { self.error = AcornError.from(error) }
         }
     }
 }
@@ -421,7 +333,7 @@ struct RunHistorySection: View {
         } footer: {
             if let runs, runs.count >= 50 { Text("Only the last 50 runs are kept.") }
         }
-        .animation(Motion.gentle(Motion.standard), value: runs?.map(\.id))
+        .animation(Motion.standard, value: runs?.map(\.id))
     }
 }
 
@@ -474,7 +386,7 @@ struct RunRow: View {
         }
         .modifier(OpensRun(open: run.itemId == nil ? nil : { open(run) }))
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(run.itemId != nil ? .isButton : [])
+        .accessibilityAddTraits(run.itemId != nil ? .isButton : .isStaticText)
         .accessibilityHint(run.itemId != nil ? "Shows the run in the thread" : "")
     }
 
@@ -496,14 +408,14 @@ struct RunRow: View {
             if let at = run.scheduledFor {
                 let time = Calendar.current.isDate(at, inSameDayAs: run.startedAt) ? at.formatted(date: .omitted, time: .shortened)
                     : at.formatted(date: .abbreviated, time: .shortened)
-                parts = ["scheduled for \(time)"]
+                parts = [String(localized: "scheduled for \(time)")]
             } else {
                 parts = ["scheduled"]
             }
         case .webhook: parts = ["webhook"]
-        case .watch: parts = ["change found"]
+        case .watch: parts = [String(localized: "change found")]
         case .event: parts = []
-        case .manual: parts = ["run by hand"]
+        case .manual: parts = [String(localized: "run by hand")]
         }
         if let d = run.detail, !d.isEmpty { parts.append(d) }
         return parts.isEmpty ? "event" : parts.joined(separator: " · ")
@@ -517,15 +429,15 @@ struct RunRow: View {
 
     static func duration(_ d: TimeInterval) -> String {
         let s = Int(d.rounded())
-        if s < 60 { return "\(s) s" }
-        if s < 3600 { return s % 60 == 0 ? "\(s / 60) min" : "\(s / 60) min \(s % 60) s" }
-        return "\(s / 3600) h \(s % 3600 / 60) min"
+        if s < 60 { return String(localized: "\(s) s") }
+        if s < 3600 { return s % 60 == 0 ? String(localized: "\(s / 60) min") : String(localized: "\(s / 60) min \(s % 60) s") }
+        return String(localized: "\(s / 3600) h \(s % 3600 / 60) min")
     }
 
     private func stop() {
         stopping = true
         Task {
-            do { try await store.stopRun(run); Haptics.success() } catch { self.error = AcornError.from(error) }
+            do { try await store.stopRun(run); error = nil; Haptics.success() } catch { self.error = AcornError.from(error) }
             stopping = false
         }
     }
@@ -534,11 +446,10 @@ struct RunRow: View {
 extension RunStatus {
     var label: String {
         switch self {
-        case .running: return "Running"
-        case .ok: return "Succeeded"
-        case .error: return "Failed"
-        case .skipped: return "Skipped"
+        case .running: return String(localized: "Running")
+        case .ok: return String(localized: "Succeeded")
+        case .error: return String(localized: "Failed")
+        case .skipped: return String(localized: "Skipped")
         }
     }
 }
-

@@ -5,12 +5,13 @@ not depend on AcornKit. Deployment: iOS 26, macOS 26. Swift 6 language mode.
 
 | Library | Platforms | What it is |
 |---|---|---|
+| `AcornWire` | iOS, macOS | Any JSON value (`JSONValue`): the params and results of computer actions, and the free-form fields of AcornKit. And the rule of what is a block of code in Markdown (`CodeFence`). Both are as on the server. |
 | `AcornTangram` | iOS, macOS | The bots' avatars: seven tiles on springs (`TangramView`). Cost and pictures: `swift run -c release TangramBench`. |
-| `AcornBlob` | iOS, macOS | Text size and `Color(hex:)`. The name is from the time of the blob avatars. |
+| `AcornBlob` | iOS, macOS | The text size. The name is from the time of the blob avatars. |
 | `AcornVoice` | iOS, macOS | Voice mode on LiveKit (`VoiceSession`) and the full-screen `VoiceModeView`. |
 | `AcornSpeech` | iOS, macOS | Dictation, reading aloud, microphones and speakers. |
 | `AcornRecorder` | iOS, macOS | Records calls (Mac) and talks in a room, with a live transcript (`MeetingRecorder`, `CallWatcher`). |
-| `AcornComputer` | macOS (protocol types also on iOS) | "Let bots use this Mac": `ComputerExecutor`, `ComputerSafety`, `ComputerPermissions`, overlay. |
+| `AcornComputer` | macOS | "Let bots use this Mac": `ComputerExecutor`, `ComputerSafety`, `ComputerPermissions`, overlay. |
 
 ## Add it to the app
 
@@ -103,7 +104,7 @@ VoiceModeView(session: session, botName: bot.name,
 
 - `VoiceModeView` starts the session on appear and stops it on disappear.
   Present it full screen (iOS `fullScreenCover`, macOS a window or sheet).
-- On Mac: hold Space to talk (also interrupts the bot), M mutes, Esc ends.
+- On Mac: Space interrupts the bot (push to talk: hold it while you talk), M mutes, Esc ends.
 - Hands-free: the worker decides when the user is done (Scribe's turn
   prediction). Speaking while the bot talks interrupts it; a cough or a short
   noise does not (the reply goes on after a false interruption).
@@ -117,6 +118,10 @@ VoiceModeView(session: session, botName: bot.name,
 - Live captions come from the room's transcription streams
   (`lk.transcription`): the user's words while they speak, the bot's words in
   step with its voice.
+- On iPhone, `VoiceSession(connection:name:phone: .system)` makes the call one
+  of the phone (CallKit): `PhoneCall` is the logic, `SystemCalls` is CallKit
+  and LiveKit's sound. The app needs `voip` in `UIBackgroundModes`. If the
+  system refuses or gives no sound, the call goes on inside the app.
 - Errors are `VoiceError` with `errorDescription`, `recoverySuggestion`,
   `settingsURL` and `settingsButtonTitle`, written for people.
 
@@ -140,9 +145,9 @@ Task { for await e in recorder.events() {        // before start
     case .finished(let files): …                 // also when it stopped by itself (disk full)
     }
 } }
-try await recorder.start(RecordingRequest(id: meeting.id, kind: .call(.app("us.zoom.xos")), info: ["bot": bot.id]))
+try await recorder.start(RecordingRequest(id: meeting.id, kind: .call(.app("us.zoom.xos"))))
 await recorder.pause(); try await recorder.resume()
-let files = try await recorder.stop()            // parts [.mix, .me, .others], durationMs, segments
+let files = try await recorder.stop()            // parts [.mix, .me, .others], durationMs
 recorder.remove(files.id)                        // only when the server has every part
 ```
 
@@ -150,13 +155,11 @@ recorder.remove(files.id)                        // only when the server has eve
   every app but Acorn, `.room` only the microphone (one part, `mix`; its lines
   have the speaker `others`).
 - For the UI: `state`, `elapsed` (without pauses; read it with a timer),
-  `levels.me` / `levels.others` (0…1, ten times a second, not observed), `isMuted` (at the
-  device; a mute button inside a call app is not told to others), `notices`,
-  `segments`, `microphoneName`.
+  `levels.me` / `levels.others` (0…1, ten times a second, not observed), `notices`,
+  `segments`.
 - **At the start of the app** look at `recorder.unfinished()`. `isFinished == false`:
   Acorn was closed in the middle; `try await recorder.finish(id)` makes the
   files. `true`: they still wait to be sent (`finish(id)` gives them again).
-  `info` holds what you gave to `start` (meeting, bot, server).
 - A call on the Mac: `let watcher = CallWatcher(); watcher.start()`, then
   `for await e in watcher.events()`: `.started(DetectedCall(app, name, isBrowser))`,
   `.ended(…)`. Offer to take notes, and pass `app` on to `.call(.app(…))`. It needs no
@@ -166,9 +169,7 @@ recorder.remove(files.id)                        // only when the server has eve
   links to System Settings. `start` asks by itself. Without the permission for the
   sound it records the microphone and says so (`soundRefused`).
 - Language: `RecordingRequest.language`, else the device's, else English.
-  `MeetingRecorder.liveLanguage(_:)` tells whether Apple's model is there,
-  `MeetingRecorder.download(_:)` gets it. Without it there is no live
-  transcript; the recording is the same.
+  Without Apple's model for it there is no live transcript; the recording is the same.
 - iPhone: call `stop()` or `pause()` yourself when a bot is to speak; the
   recorder sets the audio session (`playAndRecord`, mixes with others) and
   gives it back at `stop`.
@@ -194,24 +195,21 @@ let safety = ComputerSafety(isEnabled: settings.letBotsUseThisMac)
 safety.appearance = { botId, name in
     store.bot(botId).map { ComputerBotAppearance(name: $0.name, colors: $0.avatar.colors.compactMap(Color.init(hex:)), seed: $0.avatar.seed) }
 }
-safety.onStop = { botIds in for id in botIds { Task { try? await api.cancelTurn(botId: id) } } }
-safety.onCapabilitiesChanged = { socket.send(type: "computer.status", data: executor.capabilities()) }
+safety.onStop = { botIds in Task { await store.stopComputerUse(by: botIds) } }
+safety.onCapabilitiesChanged = { store.setComputerCapabilities(…executor.capabilities()…) }
 let executor = ComputerExecutor(safety: safety)
 
-// WebSocket
-case "computer.request":
-    let request = try JSONDecoder().decode(ComputerRequest.self, from: data)
-    let response = await executor.handle(request)
-    socket.send(response.message)          // {"type":"computer.response","data":{...}}
-case "computer.cancel":
-    executor.cancel(requestId: requestId)
-
-// Device registration: PATCH /api/devices/me {computer: executor.capabilities()}
+// A `computer.request`: run it in a Task; `computer.cancel` cancels that Task.
+let result = try await executor.perform(action: request.action, params: request.params, botId: bot.id, botName: bot.name)
 ```
 
 - `perform(action:params:)` implements every action in PROTOCOL.md:
   `screenshot, click, move, drag, type, key, scroll, open, shell, applescript,
-  read_file, write_file, list_apps, frontmost`.
+  read_file, write_file, list_apps, frontmost, ui_tree, ui_press, ui_set_value,
+  window_screenshot`. `ComputerCommand` reads and checks the parameters.
+- The input actions and the `ui_…` actions refuse the windows of Acorn itself: a bot must not
+  answer its own questions or change its own limits. `allowsOwnProcess: true` is for the check
+  tools, which act on a window of their own.
 - Screenshot: main display via ScreenCaptureKit, long edge ≤ 1568 px, PNG.
   Result `{imageBase64, width, height, scale, displayWidth, displayHeight}`;
   `scale` = screenshot pixels per screen point. Coordinates in `click`,
@@ -219,20 +217,19 @@ case "computer.cancel":
   converts them). Acorn's own overlay windows are excluded.
 - `shell`: `/bin/zsh -lc`, in its own process group, timeout
   (`timeoutSeconds`, default 60, max 600) kills the whole group, 256 KB cap
-  per stream. Result `{exitCode, stdout, stderr, timedOut}`.
+  per stream. What a command leaves running (`server &`) lives on, as in a terminal. Result `{exitCode, stdout, stderr, timedOut}`.
 - `applescript`: runs in an `osascript` child process (off the main thread,
   with timeout, killable by Stop). `{script, language?: "javascript", timeoutSeconds?}` → `{output}`.
 - Files: `read_file` ≤ 10 MB, `write_file` ≤ 25 MB (creates folders, atomic).
   Relative paths are relative to the home folder.
-- Errors are `ComputerError {code, message, hint}`; `handle` turns them into
-  `{ok: false, error: "message hint"}` for the bot.
+- Errors are `ComputerError {code, message, hint}`; `responseText` is what the bot reads.
 
 Safety (`ComputerSafety`, observable, main actor):
 
 - `isEnabled` is the global kill switch ("Let bots use this Mac").
 - `stopAll()` (Stop button, or Esc held 1 s) cancels running actions, kills
-  their processes, calls `onStop`, and refuses requests for `stopCooldown`
-  (30 s) or until `resume()`.
+  their processes, calls `onStop`, and refuses requests for
+  30 s or until `resume()`.
 - `log` keeps the last 300 actions (`ComputerLogEntry`; typed text is never
   logged, only its length). Also in the unified log (`app.acorn.computer`).
 - While a bot acts, a floating non-activating panel ("Nova is using your
@@ -243,14 +240,13 @@ Safety (`ComputerSafety`, observable, main actor):
 
 Permissions (`ComputerPermissions`): `screenRecording`, `accessibility`,
 `requestScreenRecording()`, `requestAccessibility()`,
-`openSettings(.screenRecording | .accessibility | .automation | …)`,
-`automation(for: bundleId, ask:)`.
+`openSettings(.screenRecording | .accessibility)`.
 
 ## Tests
 
 ```sh
 swift test                       # macOS, needs Xcode 26
-ACORN_RENDER_DIR=/tmp/renders swift test --filter Snapshot   # PNGs of the views
+ACORN_RENDER_DIR=/tmp/renders swift test --filter Snapshot   # also writes PNGs of the views
 ```
 
 The tests never move the mouse, press keys, open apps, play sound or show

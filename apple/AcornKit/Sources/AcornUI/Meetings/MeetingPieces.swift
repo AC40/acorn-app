@@ -5,7 +5,7 @@ import SwiftUI
 // its clock, the people in it, its row.
 
 extension Meeting {
-    var shownTitle: String { title.isEmpty ? (platform.title.isEmpty ? "Meeting" : platform.title + " call") : title }
+    var shownTitle: String { title.isEmpty ? (platform.title.isEmpty ? String(localized: "Meeting") : String(localized: "\(platform.title) call")) : title }
 
     /// What it is doing, for a row: the server's words, or the state's.
     var stateWords: String {
@@ -18,9 +18,9 @@ extension Meeting {
     var place: String {
         if let app, !app.isEmpty { return app }
         switch source {
-        case .room: return "Talk"
-        case .file: return "Audio file"
-        case .mac: return "Call on the Mac"
+        case .room: return String(localized: "Talk")
+        case .file: return String(localized: "Audio file")
+        case .mac: return String(localized: "Call on the Mac")
         case .cal: return "Cal.com"
         case .bot: return platform.title
         }
@@ -29,7 +29,7 @@ extension Meeting {
     /// Why a finished meeting has no words, in one line.
     var unwritten: String? {
         guard transcript.state == .failed, transcript.segments == 0, let p = transcript.problem else { return nil }
-        return p.code == "voice_needs_key" ? "Not written down: Acorn needs an ElevenLabs key" : "Not written down: " + p.message
+        return p.code == "voice_needs_key" ? String(localized: "Not written down: Acorn needs an ElevenLabs key") : String(localized: "Not written down: \(p.message)")
     }
 
     var symbol: String {
@@ -42,24 +42,21 @@ extension Meeting {
     }
 
     /// The names of the people, without the ones nobody named yet.
-    var people: [String] { speakers.map { $0.isMe ? "You" : $0.name }.filter { !$0.isEmpty } }
-
-    /// This device records it, or did.
-    var isRecording: Bool { source == .mac || source == .room }
+    var people: [String] { speakers.map { $0.isMe ? String(localized: "You") : $0.name }.filter { !$0.isEmpty } }
 }
 
 extension MeetingState {
     var label: String {
         switch self {
-        case .scheduled: "Planned"
-        case .joining: "Joining"
-        case .waiting: "Waiting to be let in"
-        case .live: "Live"
-        case .paused: "Paused"
-        case .processing: "Writing it down"
-        case .done: "Done"
-        case .failed: "Did not work"
-        case .cancelled: "Canceled"
+        case .scheduled: String(localized: "Planned")
+        case .joining: String(localized: "Joining")
+        case .waiting: String(localized: "Waiting to be let in")
+        case .live: String(localized: "Live")
+        case .paused: String(localized: "Paused")
+        case .processing: String(localized: "Writing it down")
+        case .done: String(localized: "Done")
+        case .failed: String(localized: "Did not work")
+        case .cancelled: String(localized: "Canceled")
         }
     }
 
@@ -97,7 +94,7 @@ struct MeetingIcon: View {
             }
         }
         .frame(width: textScaled(size), height: textScaled(size))
-        .animation(Motion.gentle(Motion.quick), value: state)
+        .animation(Motion.quick, value: state)
         .accessibilityHidden(true)
     }
 }
@@ -144,7 +141,7 @@ enum SpeakerColor {
 }
 
 extension MeetingSpeaker {
-    var shownName: String { isMe ? "You" : (name.isEmpty ? "Speaker" : name) }
+    var shownName: String { isMe ? String(localized: "You") : (name.isEmpty ? String(localized: "Speaker") : name) }
 
     /// "AB" of "Ada Berg".
     var initials: String {
@@ -181,9 +178,6 @@ private struct RoomyLines: ViewModifier {
 /// One meeting in a list.
 struct MeetingRow: View {
     var meeting: Meeting
-    /// The day is the heading of the list; elsewhere the row says it.
-    var showsDay = false
-    @Environment(AcornStore.self) private var store
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -205,7 +199,7 @@ struct MeetingRow: View {
             if !big { openActions }
             RowChevron().padding(.top, 5)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .groupRow(vertical: 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -214,18 +208,16 @@ struct MeetingRow: View {
         if meeting.openActions > 0 {
             Label("\(meeting.openActions)", systemImage: "checklist").font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                 .labelStyle(.titleAndIcon).padding(.top, 1)
-                .accessibilityLabel("\(meeting.openActions) open action\(meeting.openActions == 1 ? "" : "s")")
+                .accessibilityLabel(meeting.openActions == 1 ? "1 open action" : "\(meeting.openActions) open actions")
         }
     }
 
     private var facts: String {
-        var parts: [String] = []
-        if showsDay { parts.append(meeting.date.dayName) }
-        parts.append(meeting.date.formatted(date: .omitted, time: .shortened))
+        var parts = [meeting.date.formatted(date: .omitted, time: .shortened)]
         if meeting.durationMs > 0, !meeting.state.isNow { parts.append(MeetingTime.length(ms: meeting.durationMs)) }
         if !meeting.place.isEmpty { parts.append(meeting.place) }
         let people = meeting.people
-        if !people.isEmpty { parts.append(people.count > 3 ? "\(people.count) people" : people.formatted(.list(type: .and, width: .narrow))) }
+        if !people.isEmpty { parts.append(people.count > 3 ? String(localized: "\(people.count) people") : people.formatted(.list(type: .and, width: .narrow))) }
         return parts.joined(separator: " · ")
     }
 
@@ -233,11 +225,11 @@ struct MeetingRow: View {
         switch meeting.state {
         case .done:
             if !meeting.notes.summary.isEmpty { return meeting.notes.summary.replacingOccurrences(of: "\n", with: " ") }
-            if meeting.notes.state == .writing { return "Writing the notes" }
+            if meeting.notes.state == .writing { return String(localized: "Writing the notes") }
             return meeting.unwritten
-        case .failed: return meeting.problem?.message ?? "It did not work"
+        case .failed: return meeting.problem?.message ?? String(localized: "It did not work")
         case .processing: return meeting.stateWords
-        case .cancelled: return "Canceled"
+        case .cancelled: return String(localized: "Canceled")
         default: return nil
         }
     }
@@ -246,20 +238,22 @@ struct MeetingRow: View {
 /// Which bot, as a small menu.
 struct MeetingBotMenu: View {
     var title: String
-    @Binding var botId: String
+    /// Nil until the user picks one: then the `fallback` does it, or the bot for meetings.
+    @Binding var botId: String?
+    var fallback: String?
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let bot = store.bot(botId) ?? store.bot(store.meetings.setup?.settings.botId) ?? store.bots.first
+        let bot = store.bot(botId) ?? store.bot(fallback) ?? store.bot(store.notesBotId)
         Menu {
-            Picker(title, selection: $botId) {
+            Picker(title, selection: Binding(get: { bot?.id ?? "" }, set: { botId = $0 })) {
                 ForEach(store.bots) { b in Text(b.name).tag(b.id) }
             }
             .pickerStyle(.inline).labelsHidden()
         } label: {
             HStack(spacing: 6) {
                 if let bot { BlobView(avatar: bot.avatar, animated: false).frame(width: 18, height: 18) }
-                Text(bot?.name ?? "Bot").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
+                Text(bot?.name ?? String(localized: "Bot")).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
                 PopUpChevron()
             }
             .contentShape(Rectangle())

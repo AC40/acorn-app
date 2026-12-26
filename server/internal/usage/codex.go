@@ -11,8 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"acorn/internal/domain"
 )
 
 // CodexUsageURL is the ChatGPT endpoint Codex reads its rate limits from.
@@ -23,12 +26,12 @@ const CodexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 // the sign-in itself; without it, it calls the usage endpoint with the
 // stored token (read only).
 type CodexReader struct {
-	Home    string // agent HOME with .codex/auth.json
-	Bin     string // codex CLI; "" = use HTTP
-	Env     []string
-	URL     string // default CodexUsageURL
+	Home    string   // agent HOME with .codex/auth.json
+	Bin     string   // codex CLI; "" = use HTTP
+	Env     []string // of the CLI, without HOME
+	URL     string   // default CodexUsageURL
 	Client  *http.Client
-	Version string
+	Version string // of Acorn, told to the CLI
 }
 
 type codexWindow struct {
@@ -64,7 +67,7 @@ func (c *CodexReader) Read(ctx context.Context) (Limits, error) {
 	_ = json.Unmarshal(auth, &a)
 	if a.Tokens == nil || a.Tokens.AccessToken == "" {
 		if a.APIKey != nil && *a.APIKey != "" {
-			return Limits{Status: "not_reported", Hint: ptr("Codex runs with an API key here, which has no plan limits.")}, nil
+			return Limits{Status: "not_reported", Hint: domain.Ptr("Codex runs with an API key here, which has no plan limits.")}, nil
 		}
 		return Limits{}, &ReadError{Msg: "Codex is not signed in on the server.", HintText: "Sign in to Codex in Settings › Brains."}
 	}
@@ -133,11 +136,7 @@ func windowLabel(id string, mins int) (label, kind string) {
 // line): initialize, then account/rateLimits/read.
 func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 	cmd := exec.CommandContext(ctx, c.Bin, "app-server")
-	env := c.Env
-	if env == nil {
-		env = os.Environ()
-	}
-	cmd.Env = append(env, "HOME="+c.Home)
+	cmd.Env = append(slices.Clip(c.Env), "HOME="+c.Home)
 	cmd.Dir = c.Home
 	cmd.WaitDelay = 2 * time.Second
 	in, err := cmd.StdinPipe()
@@ -162,12 +161,8 @@ func (c *CodexReader) appServer(ctx context.Context) (codexSnapshot, error) {
 		_, err := in.Write(append(b, '\n'))
 		return err
 	}
-	version := c.Version
-	if version == "" {
-		version = "dev"
-	}
 	if err := send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{
-		"clientInfo": map[string]any{"name": "acorn", "title": "Acorn", "version": version}}}); err != nil {
+		"clientInfo": map[string]any{"name": "acorn", "title": "Acorn", "version": c.Version}}}); err != nil {
 		return codexSnapshot{}, err
 	}
 	sc := bufio.NewScanner(out)

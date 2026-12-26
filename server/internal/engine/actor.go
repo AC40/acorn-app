@@ -3,39 +3,22 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/features"
 	"acorn/internal/runtime"
-	"acorn/internal/store"
-	"acorn/internal/tools"
-)
-
-// Turn triggers.
-const (
-	triggerUser    = "user"
-	triggerBot     = "bot"
-	triggerRoutine = "routine"
-	triggerSystem  = "system"
-	triggerGroup   = "group" // a member's turn in a group chat
 )
 
 // input is one entry of a bot's queue.
 type input struct {
-	kind   string
-	itemID string // the item that shows the input in the thread ("" for system)
-	seq    int64
-	text   string
+	kind domain.TurnTrigger
+	message
 
-	attachments []domain.AttachmentRef
-	voice       bool
-	mentions    []domain.Mention
-	replyTo     *domain.ReplyRef
-	quotes      []domain.Quote
 	// steering: the brain is being asked to take this message into the
 	// running turn; it stays first in the queue and is not started.
 	steering bool
@@ -45,12 +28,7 @@ type input struct {
 	// send now); no other session of the chat answers it (front.go).
 	hold bool
 	// front: the prompt content is for a front session.
-	front  bool
-	source *domain.MessageSource // a Telegram chat or an email
-	// prepared: Acorn wrote the text when the user pressed a button; others
-	// names whose words it can hold (domain.UserMessageData).
-	prepared bool
-	others   string
+	front bool
 
 	// voice calls (voicecall.go): callTask marks work the voice half handed
 	// over, turnID is the id its turn gets, callLines is what was said in
@@ -70,9 +48,10 @@ type input struct {
 	// routines
 	routine      *domain.Routine
 	runID        string
-	eventFrom    string // label of what started the run: "Email from anna@x.example"
-	runTrigger   string // schedule | webhook | watch | event | manual
+	runTrigger   domain.TriggerType
+	senders      []string // who wrote the mails that started it
 	scheduledFor time.Time
+	kept         string // what Acorn knows for a run that it keeps itself (kept.go)
 
 	// group turns: why it is this bot's turn, who passed the message on,
 	// how many members the lead may still name
@@ -91,6 +70,7 @@ type input struct {
 	batchID      string
 	origin       domain.TaskOrigin
 	results      []domain.Task
+	told         []domain.Task // tasks the prompt speaks of besides (taskNotes)
 
 	// again: the input takes up earlier work (work.go). gap: the session of
 	// the bot's own brain missed what came after this item (fallback.go).
@@ -99,16 +79,17 @@ type input struct {
 	// stopped; not part of this input (front.go).
 	apart []string
 	gap   int64
+	// stopped: the user stopped it before its turn began (actor.mu).
+	stopped bool
 	// done receives the outcome when the turn ends (or never runs).
 	done chan turnOutcome
 }
 
-// turnOutcome is how a turn ended, for whoever waits on it (group rounds).
+// turnOutcome is what came of an input, for whoever waits on it (group rounds).
 type turnOutcome struct {
-	final     string
-	err       error
-	cancelled bool
-	ran       bool
+	end   turnEnd
+	final string // the answer
+	err   error  // of a turn that failed
 }
 
 // finish hands the outcome to a waiter, once.
@@ -123,25 +104,18 @@ func (in *input) finish(out turnOutcome) {
 }
 
 // inputFromItem rebuilds a queued input after a restart.
-func inputFromItem(ctx context.Context, s *store.Store, it domain.Item) (*input, bool) {
-	in := &input{itemID: it.ID, seq: it.Seq, text: domain.Deref(it.Text)}
+func inputFromItem(it domain.Item) (*input, bool) {
 	switch it.Kind {
 	case domain.KindUserMessage:
-		var d domain.UserMessageData
-		_ = json.Unmarshal(it.Data, &d)
-		in.kind, in.attachments, in.voice, in.mentions, in.replyTo, in.source = triggerUser, d.Attachments, d.Voice, d.Mentions, d.ReplyTo, d.Source
-		in.quotes = d.Quotes
-		in.prepared, in.others = d.Prepared, d.Others
-		return in, true
+		return &input{kind: domain.TurnByUser, message: userMessage(it)}, true
 	case domain.KindBotMessage:
 		var d domain.BotMessageData
 		_ = json.Unmarshal(it.Data, &d)
 		if d.Direction != "in" {
 			return nil, false
 		}
-		in.kind, in.fromBotID, in.expectsReply = triggerBot, d.FromBotID, d.ExpectsReply
-		in.replyToItemID = domain.Deref(d.PeerItemID)
-		return in, true
+		return &input{kind: domain.TurnByBot, message: message{itemID: it.ID, seq: it.Seq, text: domain.Deref(it.Text)},
+			fromBotID: d.FromBotID, expectsReply: d.ExpectsReply, replyToItemID: domain.Deref(d.PeerItemID)}, true
 	}
 	return nil, false
 }
@@ -160,6 +134,7 @@ type turnState struct {
 	permStop  context.CancelFunc // ends permission waits right away
 	stop      context.CancelFunc // ends the Prompt context (after a grace)
 	cancelled bool
+	over      chan struct{} // closed at the end of the turn
 	// noHandoff: the turn was a slash command sent without the handoff the
 	// session still needs; the next turn carries it.
 	noHandoff bool
@@ -168,20 +143,17 @@ type turnState struct {
 }
 
 type actor struct {
-	e       *Engine
-	key     string // botID, botID@groupID (its session in a group), botID@routine:<id> (a run beside the chat) or botID#taskID (a background task)
-	botID   string
-	groupID string
-	beside  string // the routine this session runs beside the chat ("" = none)
-	taskID  string // set for the session of a background task
-	side    string // the side chat of this session ("" = none)
-	ctx     context.Context
-	quit    context.CancelFunc
-	wake    chan struct{}
-	done    chan struct{}
+	e *Engine
+	domain.Session
+	ctx  context.Context
+	quit context.CancelFunc
+	wake chan struct{}
+	done chan struct{}
 
 	mu    sync.Mutex
 	queue []*input
+	// drained: the actor has stopped, nothing takes from the queue any more.
+	drained bool
 	// heldEnd is the end of a task's turn that waits: a message was being
 	// given to the brain (input.steering) when the turn ended. If the brain
 	// took it, the task has ended; if not, the message is the next turn.
@@ -190,7 +162,7 @@ type actor struct {
 	sw        *switchReq
 	controls  []func() // run between turns (session.go)
 	live      bool     // a runtime is open
-	state     string
+	state     domain.BotState
 	detail    *string
 	doing     string          // what the avatar shows (domain.Doing…)
 	approvals map[string]bool // open requests; true: a question
@@ -209,13 +181,25 @@ type actor struct {
 	standIn  *standIn // the fallback of a session that is not kept (fallback.go)
 }
 
-func newActor(e *Engine, key string, parent context.Context) *actor {
+func newActor(e *Engine, s domain.Session, parent context.Context) *actor {
 	ctx, cancel := context.WithCancel(parent)
-	rest, taskID, _ := strings.Cut(key, "#")
-	botID, groupID, beside := splitKeys(rest)
-	_, side, _ := strings.Cut(rest, "@"+tools.SideSession)
-	return &actor{e: e, key: key, side: side, botID: botID, groupID: groupID, beside: beside, taskID: taskID, ctx: ctx, quit: cancel, wake: make(chan struct{}, 1),
+	return &actor{e: e, Session: s, ctx: ctx, quit: cancel, wake: make(chan struct{}, 1),
 		done: make(chan struct{}), state: domain.StateIdle, approvals: map[string]bool{}}
+}
+
+func (a *actor) isChat() bool  { return a.Kind == domain.SessionChat }
+func (a *actor) isFront() bool { return a.Kind == domain.SessionFront }
+
+// resumes: the agent's own session is kept, and opened again after a restart.
+// A routine run and a side session start fresh each time.
+func (a *actor) resumes() bool {
+	return a.Kind == domain.SessionChat || a.Kind == domain.SessionGroup || a.Kind == domain.SessionTask
+}
+
+// storedAs is the name under which the agent's session with this brain is
+// stored: those of groups and tasks apart from the chat's.
+func (a *actor) storedAs(b domain.Brain) string {
+	return domain.HarnessKey(b) + a.Suffix()
 }
 
 func (a *actor) poke() {
@@ -227,6 +211,11 @@ func (a *actor) poke() {
 
 func (a *actor) enqueue(in *input) {
 	a.mu.Lock()
+	if a.drained {
+		a.mu.Unlock()
+		in.finish(turnOutcome{})
+		return
+	}
 	a.queue = append(a.queue, in)
 	a.mu.Unlock()
 	a.publishStatus()
@@ -297,10 +286,18 @@ func (a *actor) currentInput() *input {
 	return a.turn.in
 }
 
+// cancelTurn stops the turn that runs. It is false when there is none, or when
+// it was stopped before.
 func (a *actor) cancelTurn() bool {
+	return a.cancelTurnIf(func(*turnState) bool { return true })
+}
+
+// cancelTurnIf stops the running turn when it is the one that is meant. The
+// next turn cannot take its place in between: match runs with a.mu held.
+func (a *actor) cancelTurnIf(match func(*turnState) bool) bool {
 	a.mu.Lock()
 	t := a.turn
-	if t == nil || t.cancelled {
+	if t == nil || !match(t) || t.cancelled {
 		a.mu.Unlock()
 		return false
 	}
@@ -311,9 +308,7 @@ func (a *actor) cancelTurn() bool {
 	rt := t.rt
 	a.mu.Unlock()
 	t.permStop()
-	if a.e.Approvals != nil {
-		go a.e.Approvals.CancelTurn(context.Background(), a.botID, t.id)
-	}
+	go a.e.Approvals.CancelTurn(context.Background(), a.BotID, t.id)
 	if rt != nil {
 		go a.cancelBrain(t, rt)
 	}
@@ -321,12 +316,28 @@ func (a *actor) cancelTurn() bool {
 	return true
 }
 
+// cancelInput stops an input and the turn that runs now. An input whose turn
+// has not begun comes next and ends without reaching the brain; it is not just
+// taken out, because the end of a turn also settles its item and its tasks.
+func (a *actor) cancelInput(in *input) {
+	a.mu.Lock()
+	in.stopped = true
+	if i := slices.Index(a.queue, in); i > 0 {
+		a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+	}
+	a.mu.Unlock()
+	a.cancelTurn()
+}
+
 // cancelBrain tells the brain to stop. A brain that has not taken the prompt
 // yet has nothing to cancel and forgets it, so it hears it again while the
 // turn goes on; without this such a turn runs until the grace time is over.
 func (a *actor) cancelBrain(t *turnState, rt runtime.Runtime) {
 	for _, wait := range []time.Duration{0, 200 * time.Millisecond, time.Second, 2 * time.Second} {
-		time.Sleep(wait)
+		select {
+		case <-t.over:
+		case <-time.After(wait):
+		}
 		a.mu.Lock()
 		same := a.turn == t
 		a.mu.Unlock()
@@ -351,7 +362,7 @@ func (a *actor) statusLocked() domain.BotStatus {
 	st := domain.BotStatus{State: a.state, Detail: a.detail, Doing: a.doing, QueueLength: len(a.queue), Queue: a.queueIDsLocked(), CanSteer: a.canSteerLocked()}
 	if a.turn != nil {
 		st.CurrentTurnID = domain.Ptr(a.turn.id)
-		st.Free = a.e != nil && a.isChat() && a.e.cfg.FreeAfter >= 0 && time.Since(a.turn.started) >= a.e.cfg.FreeAfter
+		st.Free = a.isChat() && a.e.cfg.FreeAfter >= 0 && time.Since(a.turn.started) >= a.e.cfg.FreeAfter
 		if len(a.approvals) > 0 {
 			st.State = domain.StateWaitingApproval
 			st.Detail = domain.Ptr("Waiting for your answer")
@@ -365,7 +376,7 @@ func (a *actor) statusLocked() domain.BotStatus {
 	return st
 }
 
-func (a *actor) setState(state string, detail *string) {
+func (a *actor) setState(state domain.BotState, detail *string) {
 	a.mu.Lock()
 	a.state, a.detail, a.doing = state, detail, ""
 	a.mu.Unlock()
@@ -386,44 +397,31 @@ func (a *actor) approvalChanged(id string, pending, question bool) {
 // publishStatus sends bot.status when it changed (group.status for a
 // bot's session in a group).
 func (a *actor) publishStatus() {
-	if a.groupID != "" {
-		a.e.publishGroupStatus(a.groupID)
+	switch a.Kind {
+	case domain.SessionGroup:
+		a.e.publishGroupStatus(a.GroupID())
 		return
-	}
-	if a.beside != "" {
+	case domain.SessionTask:
+		a.e.taskChanged(a.TaskID())
+		return
+	case domain.SessionRoutine, domain.SessionFront:
 		a.publishBeside()
 		return
-	}
-	if a.taskID != "" {
-		a.e.taskChanged(a.taskID)
-		return
-	}
-	if a.isFront() {
-		a.publishBeside()
-		return
-	}
-	if a.side != "" {
+	case domain.SessionSide:
 		a.sideChanged()
 		return
 	}
-	beside := a.e.besideRuns(a.botID)
-	st := a.e.withFronts(a.botID, a.status())
+	beside := a.e.besideRuns(a.BotID)
+	st := a.e.withFronts(a.BotID, a.status())
 	a.mu.Lock()
 	st.Beside = beside
-	same := st.State == a.lastPub.State && st.Doing == a.lastPub.Doing && st.QueueLength == a.lastPub.QueueLength &&
-		domain.Deref(st.Detail) == domain.Deref(a.lastPub.Detail) &&
-		domain.Deref(st.CurrentTurnID) == domain.Deref(a.lastPub.CurrentTurnID) &&
-		slices.Equal(st.Queue, a.lastPub.Queue) && st.CanSteer == a.lastPub.CanSteer && st.Free == a.lastPub.Free &&
-		slices.Equal(st.Beside, a.lastPub.Beside) &&
-		slices.EqualFunc(st.Answers, a.lastPub.Answers, func(x, y domain.AnswerNow) bool {
-			return x.TurnID == y.TurnID && x.State == y.State && x.Doing == y.Doing && domain.Deref(x.Detail) == domain.Deref(y.Detail)
-		})
+	same := reflect.DeepEqual(st, a.lastPub)
 	if !same {
 		a.lastPub = st
 	}
 	a.mu.Unlock()
 	if !same {
-		a.e.Bus.Publish(events.TypeBotStatus, map[string]any{"botId": a.botID, "status": st})
+		a.e.Bus.Publish(events.TypeBotStatus, map[string]any{"botId": a.BotID, "status": st})
 	}
 }
 
@@ -437,6 +435,10 @@ func (a *actor) run() {
 	idle.Stop()
 	for {
 		a.mu.Lock()
+		if a.ctx.Err() != nil {
+			a.mu.Unlock()
+			return // what still waits is drained
+		}
 		sw := a.sw
 		a.sw = nil
 		var in *input
@@ -455,9 +457,6 @@ func (a *actor) run() {
 		}
 		a.mu.Unlock()
 
-		if a.ctx.Err() != nil {
-			return
-		}
 		switch {
 		case sw != nil:
 			a.doSwitch(sw)
@@ -474,7 +473,7 @@ func (a *actor) run() {
 			a.e.taskTurnEnded(a, *ended)
 		}
 		if a.rt != nil {
-			after := a.e.cfg.IdleTimeout
+			after := idleTimeout
 			if a.isFront() {
 				after = min(after, frontIdle)
 			}
@@ -494,10 +493,10 @@ func (a *actor) run() {
 func (a *actor) drain() {
 	a.mu.Lock()
 	q := a.queue
-	a.queue = nil
+	a.queue, a.drained = nil, true
 	a.mu.Unlock()
 	for _, in := range q {
-		in.finish(turnOutcome{cancelled: true})
+		in.finish(turnOutcome{})
 	}
 }
 
@@ -522,7 +521,7 @@ func (h sessionHost) current() *turnHost {
 
 func (h sessionHost) Emit(ev runtime.Event) {
 	if c, ok := ev.(runtime.Commands); ok {
-		h.a.e.setCommands(h.a.botID, h.harness, c.List)
+		h.a.e.setCommands(h.a.BotID, h.harness, c.List)
 		return
 	}
 	if c, ok := ev.(runtime.Context); ok {
@@ -534,7 +533,7 @@ func (h sessionHost) Emit(ev runtime.Event) {
 		h.a.mu.Lock()
 		brain := h.a.rtBrain
 		h.a.mu.Unlock()
-		if bot, err := h.a.e.Store.Bot(h.a.ctx, h.a.botID); err == nil {
+		if bot, err := h.a.e.Store.Bot(h.a.ctx, h.a.BotID); err == nil {
 			bot.Brain = brain
 			h.a.recordUsage(h.a.ctx, bot, "", nil, u)
 		}
@@ -544,9 +543,10 @@ func (h sessionHost) Emit(ev runtime.Event) {
 		t.Emit(ev)
 		return
 	}
-	if c, ok := ev.(runtime.SubagentCall); ok && ended(c.Call.Status) {
-		// A subagent that went on after the turn.
-		h.a.markOutside(stepData(c.Call), "", nil)
+	if c, ok := ev.(runtime.SubagentCall); ok {
+		if d := stepData(c.Call); d.Ended() { // a subagent that went on after the turn
+			h.a.markOutside(d, "", nil)
+		}
 	}
 }
 
@@ -557,12 +557,15 @@ func (h sessionHost) RequestPermission(ctx context.Context, req runtime.Permissi
 	return runtime.PermissionDecision{Cancelled: true}
 }
 
+// idleTimeout closes a runtime that had no turn for this long.
+const idleTimeout = 15 * time.Minute
+
 func (a *actor) closeRuntime() {
 	if a.rt == nil {
 		return
 	}
 	if err := a.rt.Close(); err != nil {
-		a.e.Log.Warn("engine: close runtime", "bot", a.botID, "err", err)
+		a.e.Log.Warn("engine: close runtime", "bot", a.BotID, "err", err)
 	}
 	a.rt = nil
 	a.rtHolds = false
@@ -577,7 +580,7 @@ func (a *actor) setLive(on bool) {
 
 // ensureRuntime makes sure a live runtime runs bot.Brain.
 func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
-	key := a.e.sessionKey(ctx, bot, a.groupID)
+	key := a.e.sessionKey(ctx, bot, a.GroupID())
 	if a.rt != nil && a.rtKey != key {
 		// Abilities, instructions or connections changed: the brain only learns its
 		// tools and prompt when the session opens, so reopen it (it resumes below).
@@ -606,28 +609,37 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	if err != nil {
 		return err
 	}
-	harness := domain.HarnessKey(bot.Brain)
-	stored := harness + groupSuffix(a.groupID) + taskSuffix(a.taskID) // group and task sessions are stored apart
 	resumeID, cost := "", 0.0
-	if rs, err := a.e.Store.RuntimeSession(ctx, bot.ID, stored); err == nil && a.beside == "" && a.side == "" {
-		resumeID, cost = rs.SessionID, rs.CostUSD
+	if a.resumes() {
+		if rs, err := a.e.Store.RuntimeSession(ctx, bot.ID, a.storedAs(bot.Brain)); err == nil {
+			resumeID, cost = rs.SessionID, rs.CostUSD
+		}
 	}
-	cfg, err := a.e.sessionConfig(ctx, bot, resumeID, a.groupID)
+	cfg, err := a.e.sessionConfig(ctx, bot, a.Session, resumeID)
 	if err != nil {
 		return err
 	}
 	cfg.CostSoFar = cost
-	a.e.besideConfig(&cfg, a.beside)
-	a.e.keptConfig(ctx, &cfg, bot, a.beside)
-	a.e.sideConfig(&cfg, a.side)
-	a.e.chatConfig(&cfg, a)
-	if a.taskID != "" {
-		a.e.taskSession(ctx, &cfg, bot, a.taskID)
+	switch a.Kind {
+	case domain.SessionChat:
+		if features.On(a.ctx, a.e.Store, features.Tasks) {
+			cfg.SystemPrompt += chatPrompt
+		}
+	case domain.SessionTask:
+		if err := a.e.taskSession(ctx, &cfg, bot, a.TaskID()); err != nil {
+			return err
+		}
+	case domain.SessionRoutine:
+		cfg.SystemPrompt += besidePrompt
+		if err := a.e.keptConfig(ctx, &cfg, bot, a.RoutineID()); err != nil {
+			return err
+		}
+	case domain.SessionSide:
+		cfg.SystemPrompt += sidePrompt
+	case domain.SessionFront:
+		cfg.SystemPrompt += frontPrompt(features.On(a.ctx, a.e.Store, features.Tasks))
 	}
-	if err := a.e.ownToken(ctx, &cfg, bot.ID, a.key); err != nil {
-		return err
-	}
-	host := sessionHost{a: a, harness: harness}
+	host := sessionHost{a: a, harness: domain.HarnessKey(bot.Brain)}
 	sid, resumed, err := rt.Open(ctx, cfg, host)
 	if err != nil && resumeID != "" {
 		// The old session is gone: start fresh.
@@ -647,8 +659,8 @@ func (a *actor) ensureRuntime(ctx context.Context, bot domain.Bot) error {
 	if !resumed && a.isChat() {
 		a.e.setContext(ctx, bot.ID, nil) // a new session: its size is not known yet
 	}
-	if sid != "" && a.beside == "" && a.side == "" { // a run beside the chat starts fresh each time
-		_ = a.e.Store.PutRuntimeSession(ctx, domain.RuntimeSession{BotID: bot.ID, Harness: stored, Brain: bot.Brain,
+	if sid != "" && a.resumes() {
+		_ = a.e.Store.PutRuntimeSession(ctx, domain.RuntimeSession{BotID: bot.ID, Harness: a.storedAs(bot.Brain), Brain: bot.Brain,
 			SessionID: sid, CostUSD: cost, UpdatedAt: domain.Now()})
 	}
 	return nil

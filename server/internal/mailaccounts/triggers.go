@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"acorn/internal/appevents"
-	"acorn/internal/domain"
 	"acorn/internal/mailbox"
 	"acorn/internal/store"
 )
@@ -24,7 +23,7 @@ func forTrigger(err error) error {
 	return err
 }
 
-func (s *Service) trigger(ctx context.Context, id string, f func(c box) error) error {
+func (s *Service) trigger(ctx context.Context, id string, f func(c *mailbox.Conn) error) error {
 	if _, err := s.Store.MailAccount(ctx, id); err != nil {
 		return forTrigger(err)
 	}
@@ -42,8 +41,12 @@ func (s *Service) trigger(ctx context.Context, id string, f func(c box) error) e
 // there who wrote it, and to whom the user wrote.
 func (s *Service) NewMail(ctx context.Context, id, folder string, cur mailbox.Cursor) (out []appevents.Mail, next mailbox.Cursor, err error) {
 	next = cur
-	err = s.trigger(ctx, id, func(c box) error {
-		out, next, err = c.New(folder, cur, s.Now())
+	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
+		var failed []uint32
+		out, failed, next, err = c.New(folder, cur, s.Now())
+		if len(failed) > 0 {
+			s.Log.Warn("mail: the server could not hand over new mail, so no routine hears of it", "account", id, "mails", len(failed))
+		}
 		if w := s.worker(id); err == nil && len(out) > 0 && w != nil {
 			err = w.catchUp(c, folder)
 		}
@@ -54,7 +57,7 @@ func (s *Service) NewMail(ctx context.Context, id, folder string, cur mailbox.Cu
 
 // RecentMail returns the newest mails of a folder, the newest first.
 func (s *Service) RecentMail(ctx context.Context, id, folder string, n int) (out []appevents.Mail, err error) {
-	err = s.trigger(ctx, id, func(c box) error {
+	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
 		out, err = c.Recent(folder, n)
 		return err
 	})
@@ -63,7 +66,7 @@ func (s *Service) RecentMail(ctx context.Context, id, folder string, n int) (out
 
 // MailFolders lists the folders of an account.
 func (s *Service) MailFolders(ctx context.Context, id string) (out []string, err error) {
-	err = s.trigger(ctx, id, func(c box) error {
+	err = s.trigger(ctx, id, func(c *mailbox.Conn) error {
 		l, err := c.Folders()
 		for _, f := range l {
 			out = append(out, f.Name)
@@ -72,31 +75,3 @@ func (s *Service) MailFolders(ctx context.Context, id string) (out []string, err
 	})
 	return out, err
 }
-
-// ConnectMail adds a mailbox the way apps before the mail settings did it.
-// They know nothing about sending, so an account that cannot send is added
-// for reading.
-func (s *Service) ConnectMail(ctx context.Context, address, user, password, host string, port int) (domain.EventAccount, error) {
-	in := Input{Address: &address, User: &user, Password: &password}
-	if host != "" {
-		srv := domain.MailServer{Host: host, Port: port}
-		if srv.Port == 0 {
-			srv.Port = 993
-		}
-		in.IMAP = &srv
-	}
-	a, err := s.Add(ctx, in)
-	var ue *UserError
-	if errors.As(err, &ue) && ue.Code == "sending" {
-		off := domain.MailSendingOff
-		in.Sending = &off
-		a, err = s.Add(ctx, in)
-	}
-	if err != nil {
-		return domain.EventAccount{}, err
-	}
-	return s.Store.EventAccount(ctx, a.ID)
-}
-
-// DeleteMail removes an account.
-func (s *Service) DeleteMail(ctx context.Context, id string) error { return s.Delete(ctx, id) }

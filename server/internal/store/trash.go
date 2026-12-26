@@ -46,30 +46,21 @@ type DeletedBot struct {
 // DeletedBot returns a deleted bot by id.
 func (s *Store) DeletedBot(ctx context.Context, id string) (DeletedBot, error) {
 	var d DeletedBot
-	var at int64
-	var purge sql.NullInt64
-	var trash sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT deleted_at, purge_at, trash FROM bots WHERE id = ? AND deleted_at IS NOT NULL`, id).
-		Scan(&at, &purge, &trash); err != nil {
-		return d, notFound(err)
-	}
-	b, err := scanBot(s.db.QueryRowContext(ctx, `SELECT `+botCols+` FROM bots b WHERE b.id = ? AND b.deleted_at IS NOT NULL`, id))
+	err := s.db.QueryRowContext(ctx, `SELECT deleted_at, purge_at, trash FROM bots WHERE id = ? AND deleted_at IS NOT NULL`, id).
+		Scan(asTime(&d.DeletedAt), asOptionalTime(&d.PurgeAt), asJSON(&d.Trash))
 	if err != nil {
-		return d, err
+		return d, rowErr("deleted bot", id, err)
 	}
-	d.Bot, d.DeletedAt, d.PurgeAt = b, fromMs(at), fromNullMs(purge)
-	_ = fromJSON(trash.String, &d.Trash)
-	return d, nil
+	d.Bot, err = scanBot(s.db.QueryRowContext(ctx, `SELECT `+botCols+` FROM bots b WHERE b.id = ? AND b.deleted_at IS NOT NULL`, id))
+	return d, err
 }
 
-// RestoreBot makes a deleted bot live again under handle.
+// RestoreBot makes a deleted bot live again under handle. Tokens it had before
+// stay without use.
 func (s *Store) RestoreBot(ctx context.Context, id, handle string, at time.Time) error {
-	err := checkAffected(s.db.ExecContext(ctx, `UPDATE bots SET deleted_at = NULL, purge_at = NULL, trash = NULL, handle = ?, updated_at = ?
+	err := checkAffected(s.db.ExecContext(ctx, `UPDATE bots SET deleted_at = NULL, purge_at = NULL, trash = NULL, token_gen = token_gen + 1, handle = ?, updated_at = ?
 		WHERE id = ? AND deleted_at IS NOT NULL`, handle, ms(at), id))
-	if isUnique(err) {
-		return ErrConflict
-	}
-	return err
+	return conflict(err)
 }
 
 // purgeThread removes a thread with everything in it.
@@ -91,58 +82,33 @@ func purgeThread(ctx context.Context, tx *sql.Tx, threadID string) error {
 // purgeTasks removes background tasks with their threads and agent sessions.
 // column (owner_id or group_id) says whose id it is.
 func purgeTasks(ctx context.Context, tx *sql.Tx, column, id string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id, thread_id FROM tasks WHERE `+column+` = ?`, id)
+	tasks, err := list(ctx, tx, scanTask, `SELECT `+taskCols+` FROM tasks WHERE `+column+` = ?`, id)
 	if err != nil {
 		return err
 	}
-	var tasks [][2]string
-	for rows.Next() {
-		var t [2]string
-		if err := rows.Scan(&t[0], &t[1]); err != nil {
-			rows.Close()
-			return err
-		}
-		tasks = append(tasks, t)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	for _, t := range tasks {
-		if err := purgeThread(ctx, tx, t[1]); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM runtime_sessions WHERE harness LIKE ?`, "%#"+t[0]); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id = ?`, t[0]); err != nil {
+		if err := purgeTask(ctx, tx, t.ID, t.ThreadID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+func purgeTask(ctx context.Context, tx *sql.Tx, id, threadID string) error {
+	if err := purgeThread(ctx, tx, threadID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM runtime_sessions WHERE harness LIKE ?`, "%#"+id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM tasks WHERE id = ?`, id)
+	return err
+}
+
 // purgePageData removes the collections and button runs of a bot's pages.
 func purgePageData(ctx context.Context, tx *sql.Tx, botID string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM pages WHERE bot_id = ?`, botID)
+	pages, err := list(ctx, tx, scanText, `SELECT id FROM pages WHERE bot_id = ?`, botID)
 	if err != nil {
-		return err
-	}
-	var pages []string
-	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
-			rows.Close()
-			return err
-		}
-		pages = append(pages, p)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, p := range pages {
@@ -188,10 +154,13 @@ func (s *Store) PurgeBot(ctx context.Context, id string) error {
 			`DELETE FROM instruction_versions WHERE bot_id = ?`,
 			`DELETE FROM approval_rules WHERE bot_id = ?`,
 			`DELETE FROM approval_requests WHERE bot_id = ?`,
+			`DELETE FROM rule_suggestions WHERE bot_id = ?`,
 			`DELETE FROM auto_decisions WHERE bot_id = ?`,
 			`DELETE FROM outside_marks WHERE bot_id = ? AND kind <> 'ever'`,
 			`DELETE FROM notifications WHERE bot_id = ?`,
 			`DELETE FROM runtime_sessions WHERE bot_id = ?`,
+			// Those with the bot in their name: fresh_session:<bot>, reactions_seen:<bot>@<group>.
+			`DELETE FROM settings WHERE instr(key, ':' || ?) > 0`,
 			`DELETE FROM page_versions WHERE page_id IN (SELECT id FROM pages WHERE bot_id = ?)`,
 			`DELETE FROM pages WHERE bot_id = ?`,
 			// What it did for a task of another bot stays with that task.
@@ -261,11 +230,6 @@ func (s *Store) DeleteRoutine(ctx context.Context, id string) error {
 	return s.mark(ctx, domain.DeletedRoutine, id, domain.Now())
 }
 
-// DeleteMemory marks a memory deleted.
-func (s *Store) DeleteMemory(ctx context.Context, id string) error {
-	return s.mark(ctx, domain.DeletedMemory, id, domain.Now())
-}
-
 // DeleteRule marks a rule deleted.
 func (s *Store) DeleteRule(ctx context.Context, id string) error {
 	return s.mark(ctx, domain.DeletedRule, id, domain.Now())
@@ -312,86 +276,35 @@ func (s *Store) PurgeMarked(ctx context.Context, kind, id string) error {
 func (s *Store) DeletedThings(ctx context.Context) ([]domain.DeletedThing, error) {
 	const ofLiveBot = `NOT EXISTS (SELECT 1 FROM bots d WHERE d.id = x.bot_id AND d.deleted_at IS NOT NULL)`
 	const botName = `COALESCE((SELECT b.name FROM bots b WHERE b.id = x.bot_id), '')`
-	rows, err := s.db.QueryContext(ctx, `
+	return list(ctx, s.db, scanDeleted, `
 		SELECT 'bot', id, name, '@' || handle, avatar, deleted_at, purge_at FROM bots WHERE deleted_at IS NOT NULL
 		UNION ALL SELECT 'group', id, name, member_ids, NULL, deleted_at, purge_at FROM groups WHERE deleted_at IS NOT NULL
-		UNION ALL SELECT 'routine', x.id, x.name, `+botName+`, NULL, x.deleted_at, x.deleted_at + ? FROM routines x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
-		UNION ALL SELECT 'memory', x.id, x.content, `+botName+`, NULL, x.deleted_at, x.deleted_at + ? FROM memories x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
-		UNION ALL SELECT 'rule', x.id, CASE WHEN x.description != '' THEN x.description ELSE x.action || ' ' || x.match END, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?
+		UNION ALL SELECT 'routine', x.id, x.name, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM routines x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
+		UNION ALL SELECT 'memory', x.id, x.content, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM memories x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
+		UNION ALL SELECT 'rule', x.id, CASE WHEN x.description != '' THEN x.description ELSE x.action || ' ' || x.match END, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1
 			FROM approval_rules x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
-		UNION ALL SELECT 'notification', x.id, x.title, `+botName+`, NULL, x.deleted_at, x.deleted_at + ? FROM notifications x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
-		UNION ALL SELECT 'meeting', x.id, json_extract(x.data, '$.title'), `+botName+`, NULL, x.deleted_at, x.deleted_at + ? FROM meetings x WHERE x.deleted_at IS NOT NULL
-		ORDER BY 6 DESC, 2`, KeepDeleted.Milliseconds(), KeepDeleted.Milliseconds(), KeepDeleted.Milliseconds(), KeepDeleted.Milliseconds(), KeepDeleted.Milliseconds())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.DeletedThing{}
-	for rows.Next() {
-		var d domain.DeletedThing
-		var avatar sql.NullString
-		var at int64
-		var purge sql.NullInt64
-		if err := rows.Scan(&d.Kind, &d.ID, &d.Name, &d.Detail, &avatar, &at, &purge); err != nil {
-			return nil, err
-		}
-		if avatar.Valid {
-			d.Avatar = &domain.Avatar{}
-			_ = fromJSON(avatar.String, d.Avatar)
-			d.Avatar.Colors = domain.NonNil(d.Avatar.Colors)
-		}
-		if d.Kind == domain.DeletedGroup {
-			var ids []string
-			_ = json.Unmarshal([]byte(d.Detail), &ids)
-			d.Detail = fmt.Sprintf("%d bots", len(ids))
-			if len(ids) == 1 {
-				d.Detail = "1 bot"
-			}
-		}
-		d.Name = domain.Truncate(d.Name, 200)
-		d.DeletedAt, d.PurgeAt = fromMs(at), fromNullMs(purge)
-		out = append(out, d)
-	}
-	return out, rows.Err()
+		UNION ALL SELECT 'notification', x.id, x.title, `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM notifications x WHERE x.deleted_at IS NOT NULL AND `+ofLiveBot+`
+		UNION ALL SELECT 'meeting', x.id, json_extract(x.data, '$.title'), `+botName+`, NULL, x.deleted_at, x.deleted_at + ?1 FROM meetings x WHERE x.deleted_at IS NOT NULL
+		ORDER BY 6 DESC, 2`, KeepDeleted.Milliseconds())
 }
 
-// UploadsOfThread lists the uploads the messages of the thread of a bot or a
-// group carry, and those of its background tasks.
-func (s *Store) UploadsOfThread(ctx context.Context, threadID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT u.id FROM uploads u WHERE EXISTS
-		(SELECT 1 FROM items i WHERE (i.thread_id = ?1 OR i.thread_id IN (SELECT t.thread_id FROM tasks t
-				WHERE t.owner_id = (SELECT id FROM bots WHERE thread_id = ?1) OR t.group_id = (SELECT id FROM groups WHERE thread_id = ?1))) AND i.kind IN ('user_message', 'assistant_message', 'bot_message', 'files')
-			AND i.data IS NOT NULL AND instr(i.data, u.id) > 0)`, threadID)
-	if err != nil {
-		return nil, err
+func scanDeleted(row scanner) (d domain.DeletedThing, err error) {
+	if err = row.Scan(&d.Kind, &d.ID, &d.Name, &d.Detail, asJSON(&d.Avatar), asTime(&d.DeletedAt), asOptionalTime(&d.PurgeAt)); err != nil {
+		return d, rowErr("deleted "+d.Kind, d.ID, err)
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
+	if d.Avatar != nil {
+		d.Avatar.Colors = domain.NonNil(d.Avatar.Colors)
 	}
-	return out, rows.Err()
-}
-
-// DropUnusedUpload removes the row of an upload that no item and no page
-// names any more and returns its path ("" when it is still used).
-func (s *Store) DropUnusedUpload(ctx context.Context, id string) (string, error) {
-	var path string
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var used bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM items WHERE data IS NOT NULL AND instr(data, ?) > 0)
-			OR EXISTS (SELECT 1 FROM pages WHERE instr(content, ?) > 0)`, id, id).Scan(&used); err != nil || used {
-			return err
+	if d.Kind == domain.DeletedGroup {
+		var ids []string
+		if err := json.Unmarshal([]byte(d.Detail), &ids); err != nil {
+			return d, rowErr("deleted group", d.ID, err)
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT path FROM uploads WHERE id = ?`, id).Scan(&path); err != nil {
-			return notFound(err)
+		d.Detail = fmt.Sprintf("%d bots", len(ids))
+		if len(ids) == 1 {
+			d.Detail = "1 bot"
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM uploads WHERE id = ?`, id)
-		return err
-	})
-	return path, err
+	}
+	d.Name = domain.Truncate(d.Name, 200)
+	return d, nil
 }

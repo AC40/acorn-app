@@ -11,7 +11,6 @@ struct QuickKeySetting: Equatable, Sendable, RawRepresentable {
     var keyCode: UInt16 = 49
 
     static let standard = QuickKeySetting()
-    static var stored: QuickKeySetting { UserDefaults.standard.string(forKey: key).flatMap(QuickKeySetting.init(rawValue:)) ?? standard }
 
     init() {}
 
@@ -52,10 +51,10 @@ enum HotKeyProblem: Equatable, Sendable {
 
     func text(_ combo: KeyCombo) -> String {
         switch self {
-        case .taken: "Another app already uses \(combo.display). Choose another key, or free it there."
-        case .system: "macOS uses \(combo.display). Choose another key, or turn it off in System Settings › Keyboard › Keyboard Shortcuts."
-        case .acorn(let action): "In Acorn, \(combo.display) is “\(action.title.replacingOccurrences(of: "…", with: ""))”. Choose another key."
-        case .failed(let code): "macOS did not accept \(combo.display) (error \(code)). Choose another key."
+        case .taken: String(localized: "Another app already uses \(combo.display). Choose another key, or free it there.")
+        case .system: String(localized: "macOS uses \(combo.display). Choose another key, or turn it off in System Settings › Keyboard › Keyboard Shortcuts.")
+        case .acorn(let action): String(localized: "In Acorn, \(combo.display) is “\(action.title.replacingOccurrences(of: "…", with: ""))”. Choose another key.")
+        case .failed(let code): String(localized: "macOS did not accept \(combo.display) (error \(String(code))). Choose another key.")
         }
     }
 }
@@ -165,11 +164,18 @@ final class QuickKey {
         if let text = Self.rule(combo) { return text }
         if let action = CustomShortcuts.stored.matching(combo) { return HotKeyProblem.acorn(action).text(combo) }
         if system?.belongsToSystem(keyCode: keyCode, mods: combo.mods) == true { return HotKeyProblem.system.text(combo) }
-        setting.combo = combo
-        setting.keyCode = keyCode
-        setting.isOn = true
+        var new = QuickKeySetting()
+        new.combo = combo
+        new.keyCode = keyCode
+        let worked = isActive
+        if let problem = register(new) {
+            // The old key goes on, unless it rests while the new one is typed.
+            if worked { apply() }
+            return problem.text(combo)
+        }
+        setting = new
         save()
-        return problem?.text(combo)
+        return nil
     }
 
     func reset() {
@@ -183,10 +189,10 @@ final class QuickKey {
 
     /// Keys that would take something away from every other app.
     static func rule(_ combo: KeyCombo) -> String? {
-        guard combo.mods.contains(.command) || combo.mods.contains(.control) else { return "Hold ⌘ or ⌃ and press a key." }
-        if combo.mods == .command || combo.mods == [.command, .shift] { return "Add ⌥ or ⌃: other apps use \(combo.display) themselves." }
-        if combo.mods == .control, combo.key.count == 1 { return "Add ⌥, ⇧ or ⌘: text fields and the Terminal use \(combo.display)." }
-        if CustomShortcuts.reserved.contains(combo) { return "\(combo.display) belongs to macOS." }
+        guard combo.mods.contains(.command) || combo.mods.contains(.control) else { return String(localized: "Hold ⌘ or ⌃ and press a key.") }
+        if combo.mods == .command || combo.mods == [.command, .shift] { return String(localized: "Add ⌥ or ⌃: other apps use \(combo.display) themselves.") }
+        if combo.mods == .control, combo.key.count == 1 { return String(localized: "Add ⌥, ⇧ or ⌘: text fields and the Terminal use \(combo.display).") }
+        if CustomShortcuts.reserved.contains(combo) { return String(localized: "\(combo.display) belongs to macOS.") }
         return nil
     }
 
@@ -197,14 +203,13 @@ final class QuickKey {
 
     private func apply() {
         guard let system else { return }
-        guard setting.isOn else {
-            system.unregister()
-            problem = nil
-            isActive = false
-            return
-        }
-        problem = system.register(keyCode: setting.keyCode, mods: setting.combo.mods) { [weak self] in self?.pressed() }
-        isActive = problem == nil
+        if !setting.isOn { system.unregister() }
+        problem = setting.isOn ? register(setting) : nil
+        isActive = setting.isOn && problem == nil
+    }
+
+    private func register(_ s: QuickKeySetting) -> HotKeyProblem? {
+        system?.register(keyCode: s.keyCode, mods: s.combo.mods) { [weak self] in self?.pressed() }
     }
 }
 #endif

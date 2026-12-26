@@ -67,6 +67,9 @@ import AppleFixtures
         """)
         #expect(t == "Hi Anna,\n\n- one & two\n- 5 < 6 € 😀\nOpen (https://example.org/a?b=1&c=2) https://example.org\nend")
         #expect(HTMLText.plain("<p>open tag <b") == "open tag")
+        // Senders forget to escape: only a letter, "/", "!" or "?" makes "<" a tag.
+        #expect(HTMLText.plain("<p>Price < 100 Euro, order now</p>") == "Price < 100 Euro, order now")
+        #expect(HTMLText.plain("I <3 this<br>Next") == "I <3 this\nNext" && HTMLText.plain("a <") == "a <")
     }
 
     @Test func emlx() {
@@ -104,6 +107,17 @@ import AppleFixtures
         let r = try await OSAScript().run("on run argv\nreturn item 1 of argv\nend run", [odd], app: .notes)
         #expect(r == odd)
         await #expect(throws: AppleDataError(.failed, "Notes: Broken")) { try await OSAScript().run("error \"Broken\"", [], app: .notes) }
+    }
+
+    @Test func aScriptCancelledBeforeItStartsNeverRuns() async {
+        let mark = FileManager.default.temporaryDirectory.appending(path: "acorn-script-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: mark) }
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await OSAScript().run("on run {f}\ndo shell script \"touch \" & quoted form of f\nend run", [mark.path], app: .notes)
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(!FileManager.default.fileExists(atPath: mark.path))
     }
 
     /// The scripts are valid for the apps' dictionaries. osacompile reads

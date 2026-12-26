@@ -259,10 +259,10 @@ func TestLimitsServiceCacheAndChange(t *testing.T) {
 	}}
 	quiet := Source{ID: "gemini", Name: "Gemini CLI", Kind: "acp", NotReported: "Gemini CLI does not report plan limits."}
 	api := Source{ID: "openai", Name: "OpenAI API", Kind: "api", NotReported: "Balance not available."}
-	s := NewLimits(func(ctx context.Context) []Source { return []Source{api, quiet, failing, src} }, nil)
-	s.MonthSpend = func(ctx context.Context) map[string]float64 { return map[string]float64{"openai": 1.5} }
 	var changes int
-	s.OnChange = func([]Limits) { changes++ }
+	s := NewLimits(LimitsDeps{Sources: func(ctx context.Context) []Source { return []Source{api, quiet, failing, src} },
+		MonthSpend: func(ctx context.Context) map[string]float64 { return map[string]float64{"openai": 1.5} },
+		OnChange:   func([]Limits) { changes++ }})
 	ctx := context.Background()
 
 	out := s.All(ctx, false)

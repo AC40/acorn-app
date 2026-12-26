@@ -55,13 +55,13 @@ public struct InlineChart: Hashable, Sendable {
         guard let first = rows.first, first.count >= 2 else { return nil }
         // Without a header the first row holds numbers already.
         let hasHeader = first.dropFirst().contains { !$0.isEmpty && Self.number($0) == nil } || Self.yearsAsHeader(rows)
-        let names = hasHeader ? Array(first.dropFirst()) : (1..<first.count).map { first.count == 2 ? (title ?? "Value") : "Series \($0)" }
+        let names = hasHeader ? Array(first.dropFirst()) : (1..<first.count).map { first.count == 2 ? (title ?? String(localized: "Value")) : String(localized: "Series \($0)") }
         let body = hasHeader ? Array(rows.dropFirst()) : rows
         guard !body.isEmpty, names.count <= Self.mostSeries else { return nil }
         axis = hasHeader ? first[0] : ""
         labels = body.map { $0[0] }
         series = names.enumerated().map { i, name in
-            Series(name: name.isEmpty ? "Series \(i + 1)" : name, values: body.map { $0.count > i + 1 ? Self.number($0[i + 1]) : nil })
+            Series(name: name.isEmpty ? String(localized: "Series \(i + 1)") : name, values: body.map { $0.count > i + 1 ? Self.number($0[i + 1]) : nil })
         }
         guard series.contains(where: { $0.values.contains { $0 != nil } }) else { return nil }
         // Parts of a whole need one series and no negative part.

@@ -18,12 +18,14 @@ public final class SpeechCenter {
     public private(set) var termsLoaded = false
     public private(set) var termsError: AcornError?
 
-    /// What the server says about ElevenLabs.
+    /// What the server says about voice mode.
     public private(set) var info: VoiceInfo?
+    /// Who speaks for the server: a `VoiceProvider` id.
+    var speaker: String { info?.settings.speaks ?? VoiceProvider.elevenLabs }
 
     /// The language to write down ("" = the device's).
     public var language: String { didSet { defaults.set(language, forKey: Self.languageKey) } }
-    /// Read aloud with this device's voice, also when ElevenLabs is there.
+    /// Read aloud with this device's voice, also when the server can speak.
     public var readsWithDevice: Bool { didSet { defaults.set(readsWithDevice, forKey: Self.deviceKey) } }
     /// The device's voice ("" = the best for the text).
     public var systemVoice: String { didSet { defaults.set(systemVoice, forKey: Self.systemKey) } }
@@ -31,13 +33,18 @@ public final class SpeechCenter {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var server: String?
     @ObservationIgnored private var infoAt = Date.distantPast
-    /// ElevenLabs refused (no credits, a bad key): do not ask before each
+    /// The provider refused (no credits, a bad key): do not ask before each
     /// answer again for a while.
     @ObservationIgnored private var refused: (until: Date, error: AcornError)?
 
     private static let languageKey = "acorn.dictation.language"
     private static let deviceKey = "acorn.read.device"
     private static let systemKey = "acorn.read.systemVoice"
+
+    #if os(macOS)
+    /// At the start of the app: the first chat asks for the microphones.
+    public nonisolated static func warmUp() { SystemAudioHardware.warmUp() }
+    #endif
 
     init(devices: AudioDevices = .shared, defaults: UserDefaults = .standard) {
         self.devices = devices
@@ -50,7 +57,7 @@ public final class SpeechCenter {
         #if os(iOS)
         // Reading goes on behind a locked screen; listening never does.
         background = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { if let d = self?.dictation, d.isActive { Task { await d.stop() } } }
+            MainActor.assumeIsolated { if let self { Task { await self.stopDictation() } } }
         }
         #endif
     }
@@ -61,7 +68,7 @@ public final class SpeechCenter {
 
     /// Stops everything (a call begins, the user signs out).
     public func quiet() {
-        dictation.cancel()
+        cancelDictation()
         reader.stop()
     }
 
@@ -112,21 +119,44 @@ public final class SpeechCenter {
 
     // MARK: Dictation
 
-    /// Starts to write down. Names of bots are known without a list.
-    func dictate(_ store: AcornStore) async {
+    /// Set until the microphone is asked for: the terms are still on their way.
+    @ObservationIgnored private var starting: Task<Void, Never>?
+
+    /// Starts to write down for one field, and ends it for the field before.
+    /// `onEnd` comes once, however it ends. Names of bots are known without a list.
+    func dictate(_ store: AcornStore, onText: @escaping (String) -> Void, onEnd: @escaping (SpeechProblem?) -> Void) {
+        cancelDictation()
         reader.stop()
         use(store)
-        let refresh = Task { await loadTerms(store) }
-        if !termsLoaded {
-            // The first time on this device: wait a moment, never long.
-            await withTaskGroup(of: Void.self) { g in
-                g.addTask { await refresh.value }
-                g.addTask { try? await Task.sleep(for: .milliseconds(800)) }
-                await g.next()
-                g.cancelAll()
+        dictation.dismissProblem()
+        dictation.onText = onText
+        dictation.onEnd = { [weak dictation] in onEnd(dictation?.problem) }
+        let known = termsLoaded, load = Task { await loadTerms(store) }
+        starting = Task {
+            if !known {
+                // The first time on this device: wait a moment, never long.
+                // The request goes on by itself.
+                let limit = Task { try? await Task.sleep(for: .milliseconds(800)) }
+                Task { await load.value; limit.cancel() }
+                await limit.value
             }
+            guard !Task.isCancelled else { return }
+            starting = nil
+            await dictation.start(language: language.isEmpty ? nil : language, terms: spokenTerms, names: ["Acorn"] + store.bots.map(\.name))
         }
-        await dictation.start(language: language.isEmpty ? nil : language, terms: spokenTerms, names: ["Acorn"] + store.bots.map(\.name))
+    }
+
+    /// Ends it when the last words are written down.
+    func stopDictation() async {
+        if starting != nil { cancelDictation() } else { await dictation.stop() }
+    }
+
+    /// Ends it at once.
+    func cancelDictation() {
+        guard let starting else { return dictation.cancel() }
+        starting.cancel()
+        self.starting = nil
+        dictation.onEnd?()
     }
 
     // MARK: Reading aloud
@@ -142,7 +172,7 @@ public final class SpeechCenter {
             reader.toggle()
             return
         }
-        dictation.cancel()
+        cancelDictation()
         use(store)
         if !termsLoaded { Task { await loadTerms(store) } }
         // In a group each member has its own voice.
@@ -156,26 +186,29 @@ public final class SpeechCenter {
         let system = own.isEmpty ? systemVoice : own
         var v = SpeechVoice(system: system.isEmpty ? nil : system, terms: spokenTerms)
         if !readsWithDevice {
-            let id = store.bot(bot.id)?.id, name = bot.voice?.name
+            let id = store.bot(bot.id)?.id, voice = bot.voice
             v.server = { [weak self] text in
                 guard let self else { throw CancellationError() }
-                return try await self.speech(text, botId: id, name: name, store: store)
+                return try await self.speech(text, botId: id, voice: voice, store: store)
             }
         }
         return v
     }
 
-    private func speech(_ text: String, botId: String?, name: String?, store: AcornStore) async throws -> SpeechVoice.Sound {
+    private func speech(_ text: String, botId: String?, voice: BotVoice?, store: AcornStore) async throws -> SpeechVoice.Sound {
         if info == nil || Date.now.timeIntervalSince(infoAt) > 300 { await loadInfo(store) }
-        // No answer about the voice (an old server, no connection): the device reads.
-        guard let info, info.status.state != .needsKey, info.status.state != .unavailable else { throw SpeechVoice.NoServerVoice() }
+        // No answer about the voice (no connection): the device reads.
+        guard let info, info.canSpeak, info.status.state != .unavailable else { throw SpeechVoice.NoServerVoice() }
         if let refused, refused.until > .now { throw refused.error }
         do {
             let data = try await store.api.speech(text: text, botId: botId)
             refused = nil
-            return .init(data: data, name: name ?? info.settings.voiceName)
+            let own = voice?.id(for: info.settings.speaks) != nil
+            return .init(data: data, name: own ? voice?.name : info.settings.voiceNameNow, maker: VoiceProvider.inSentence(info.settings.speaks).capitalizedFirst)
         } catch let error as AcornError {
-            if error.code == "elevenlabs_quota" || error.code == "elevenlabs_key" { refused = (.now + 600, error) }
+            if ["elevenlabs_quota", "elevenlabs_key", "speech_quota", "speech_key"].contains(error.code) { refused = (.now + 600, error) }
+            // The user's computer may only sleep.
+            if error.code == "speech_unreachable" { refused = (.now + 60, error) }
             throw error
         }
     }
@@ -192,7 +225,7 @@ public final class SpeechCenter {
 
     /// New from the server or from the settings.
     func set(_ i: VoiceInfo) {
-        if info?.status != i.status { refused = nil }
+        if info?.status != i.status || info?.settings.speaks != i.settings.speaks || info?.providers != i.providers { refused = nil }
         info = i
         infoAt = .now
     }
@@ -228,24 +261,30 @@ public final class SpeechCenter {
     /// Plays a sample of a voice, or stops it.
     func sample(_ id: String, _ text: String, voice: SpeechVoice) {
         if isSampling(id) { reader.stop(); return }
-        dictation.cancel()
+        cancelDictation()
         var v = voice
         v.isExact = v.server != nil || v.system != nil
         sampled = true
         reader.read(text, item: Self.samplePrefix + id, title: "", voice: v)
     }
 
-    /// A sample of an ElevenLabs voice: its own free recording when there is
-    /// one, else a few words (which cost credits).
-    func sample(_ voice: VoiceOption, store: AcornStore) {
+    /// Sound that is here already: what a test spoke.
+    func play(_ sound: Data) {
+        stopSample()
+        sample("test", "Test", voice: SpeechVoice(server: { _ in .init(data: sound, name: nil) }))
+    }
+
+    /// A sample of a voice of a provider: its own free recording when there
+    /// is one, else a few words (which can cost something).
+    func sample(_ voice: VoiceOption, of provider: String? = nil, store: AcornStore) {
         let api = store.api
         sample("eleven." + voice.id, "Hello.", voice: SpeechVoice(server: { _ in
             if let url = voice.previewUrl.flatMap(URL.init(string:)) {
                 let (data, response) = try await URLSession.shared.data(from: url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AcornError(code: "sample", message: "The sample could not be loaded.") }
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AcornError(code: "sample", message: String(localized: "The sample could not be loaded.")) }
                 return .init(data: data, name: voice.name)
             }
-            return .init(data: try await api.speech(text: "Hi, I'm \(voice.name). This is how I sound.", voiceId: voice.id), name: voice.name)
+            return .init(data: try await api.speech(text: "Hi, I'm \(voice.name). This is how I sound.", voiceId: voice.id, provider: provider == VoiceProvider.elevenLabs ? nil : provider), name: voice.name)
         }))
     }
 
@@ -273,7 +312,7 @@ extension AcornError {
     /// of the system where that helps.
     init(_ p: SpeechProblem) {
         var hint = p.recoverySuggestion ?? ""
-        if let url = p.settingsURL { hint += " [Open Settings](\(url.absoluteString))" }
-        self.init(code: "speech", message: p.errorDescription ?? "Speech does not work.", hint: hint)
+        if let url = p.settingsURL { hint += " " + String(localized: "[Open Settings](\(url.absoluteString))") }
+        self.init(code: "speech", message: p.errorDescription ?? String(localized: "Speech does not work."), hint: hint)
     }
 }

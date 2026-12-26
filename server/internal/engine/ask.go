@@ -2,20 +2,22 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/runtime"
+	"acorn/internal/store"
 )
 
 // What the engine does for approval cards besides asking: it says whether a
 // turn still runs, tells a bot about an answer that came after its call gave
 // up, and gives an ended request back to the bot ("Ask again").
 
-// turnAlive reports whether a turn runs and was not stopped.
-func (e *Engine) turnAlive(turnID string) bool {
+// TurnAlive reports whether a turn runs and was not stopped.
+func (e *Engine) TurnAlive(turnID string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, a := range e.actors {
@@ -29,23 +31,29 @@ func (e *Engine) turnAlive(turnID string) bool {
 	return false
 }
 
-// lateDecision tells a bot what the user answered when the call that asked
+// LateDecision tells a bot what the user answered when the call that asked
 // no longer waits. It goes to the session that asked.
-func (e *Engine) lateDecision(r domain.ApprovalRequest, d approvals.Decision) {
+func (e *Engine) LateDecision(r domain.ApprovalRequest, d approvals.Decision) {
+	e.tellSession(r, &input{kind: domain.TurnBySystem, message: message{text: lateText(r, d), attachments: d.Attachments}})
+}
+
+// tellSession gives in to the session that a request came from.
+func (e *Engine) tellSession(r domain.ApprovalRequest, in *input) {
 	ctx := context.Background()
-	in := &input{kind: triggerSystem, text: lateText(r, d), attachments: d.Attachments}
-	if t, err := e.Store.TaskByThread(ctx, r.ThreadID); err == nil {
-		e.lateToTask(ctx, t.ID, in)
-		return
-	}
-	key := r.BotID
-	if g, err := e.Store.GroupByThread(ctx, r.ThreadID); err == nil {
-		if !isMember(g, r.BotID) {
-			return
+	p, err := e.placeOf(ctx, r.ThreadID)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			e.Log.Error("engine: give the bot word of a request", "request", r.ID, "err", err)
 		}
-		key = actorKey(r.BotID, g.ID)
+		return // the place is gone, and nobody waits for the answer there
 	}
-	e.actorFor(key).enqueue(in)
+	switch {
+	case p.task != nil:
+		e.lateToTask(ctx, p.task.ID, in)
+	case p.group != nil && !p.group.Has(r.BotID):
+	default:
+		e.actorFor(p.session(r.BotID)).enqueue(in)
+	}
 }
 
 // lateToTask gives a background task an answer that came late. A task that
@@ -58,13 +66,17 @@ func (e *Engine) lateToTask(ctx context.Context, id string, in *input) {
 		return
 	}
 	if t.State == domain.TaskRunning {
-		in.kind, in.taskFollowUp, in.taskPrompt = triggerTask, true, t.Prompt
-		e.actorFor(taskKey(t.WorkerID, t.ID)).enqueue(in)
+		in.kind, in.taskFollowUp, in.taskPrompt = domain.TurnByTask, true, t.Prompt
+		e.actorFor(domain.TaskSession(t.WorkerID, t.ID)).enqueue(in)
 		e.tasks.mu.Unlock()
 		return
 	}
 	if t.Ended() {
-		e.reopenForOwnerLocked(ctx, &t)
+		if err := e.reopenForOwnerLocked(ctx, &t); err != nil {
+			e.Log.Error("engine: start a task again for a late answer", "task", t.ID, "err", err)
+			e.tasks.mu.Unlock()
+			return
+		}
 	}
 	e.tasks.with(t.ID, func(l *taskLive) {
 		if l.late != nil {
@@ -86,21 +98,26 @@ func (e *Engine) askTaskAgain(ctx context.Context, t domain.Task, m MessageInput
 	}
 	e.tasks.mu.Lock()
 	cur, err := e.Store.Task(ctx, t.ID)
-	if err != nil || !cur.Ended() {
+	if err != nil {
 		e.tasks.mu.Unlock()
-		if err == nil {
-			_, err = e.MessageTask(ctx, "", t.ID, m)
-		}
 		return err
 	}
-	if err := e.workerThere(ctx, cur); err != nil {
+	if !cur.Ended() {
 		e.tasks.mu.Unlock()
+		_, err := e.MessageTask(ctx, "", t.ID, m)
 		return err
 	}
 	bg := context.WithoutCancel(ctx)
-	e.writeTaskMessage(bg, cur, domain.Bot{}, m.Text, &m, true, taskQuoted{})
-	e.reopenForOwnerLocked(bg, &cur)
+	if err = e.workerThere(ctx, cur); err == nil {
+		_, err = e.writeTaskMessage(bg, cur, domain.Bot{}, m.Text, &m, true, taskQuoted{})
+	}
+	if err == nil {
+		err = e.reopenForOwnerLocked(bg, &cur)
+	}
 	e.tasks.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	e.dispatchTasks()
 	return nil
 }
@@ -165,29 +182,45 @@ func (e *Engine) AttachmentBlocks(ctx context.Context, bot domain.Bot, atts []do
 }
 
 // AskAgain gives an ended request back to the bot, as a message of the user
-// in the thread where the card is: a chat, a group or a background task.
+// in the thread where the card is: a chat, a side chat, a group or a
+// background task.
 func (e *Engine) AskAgain(ctx context.Context, id string) (domain.ApprovalRequest, error) {
+	// The mark comes after the message, so that a message that could not be
+	// sent can be sent again; the lock keeps two presses apart.
+	e.askMu.Lock()
+	defer e.askMu.Unlock()
 	r, err := e.Store.ApprovalRequest(ctx, id)
 	if err != nil {
 		return r, err
+	}
+	if r.State != domain.ApprovalExpired && r.State != domain.ApprovalCancelled || r.AskedAgainAt != nil {
+		return r, approvals.ErrNotEnded
 	}
 	bot, err := e.Store.Bot(ctx, r.BotID)
 	if err != nil {
 		return r, err
 	}
-	if r, err = e.Store.MarkAskedAgain(ctx, id, domain.Now()); err != nil {
-		return r, approvals.ErrNotEnded
+	p, err := e.placeOf(ctx, r.ThreadID)
+	if err != nil {
+		return r, err
 	}
 	m := MessageInput{Text: askAgainText(r), Prepared: true}
-	if t, terr := e.Store.TaskByThread(ctx, r.ThreadID); terr == nil {
-		err = e.askTaskAgain(ctx, t, m)
-	} else if g, gerr := e.Store.GroupByThread(ctx, r.ThreadID); gerr == nil {
+	switch {
+	case p.task != nil:
+		err = e.askTaskAgain(ctx, *p.task, m)
+	case p.group != nil:
 		m.Text = "@" + bot.Handle + " " + m.Text
-		_, err = e.SendGroupMessage(ctx, g.ID, m)
-	} else {
+		_, err = e.SendGroupMessage(ctx, p.group.ID, m)
+	case p.side != nil:
+		_, err = e.MessageSide(ctx, p.side.ID, m)
+	default:
 		_, err = e.SendUserMessage(ctx, bot.ID, m)
 	}
 	if err != nil {
+		return r, err
+	}
+	// The message is out: an app that hangs up now must not leave the button.
+	if r, err = e.Store.MarkAskedAgain(context.WithoutCancel(ctx), id, domain.Now()); err != nil {
 		return r, err
 	}
 	if r.ItemID != "" {
@@ -219,7 +252,7 @@ func askAgainText(r domain.ApprovalRequest) string {
 	if what == "" {
 		what = r.Title
 	}
-	text := "Please try this again: " + lowerFirst(what)
+	text := "Please try this again: " + approvals.LowerFirst(what)
 	if r.Server == "acorn" && r.Tool != "" && r.Kind != approvals.KindSecret {
 		text += " (" + r.Tool + ")"
 	}
@@ -228,11 +261,4 @@ func askAgainText(r domain.ApprovalRequest) string {
 		text += "\n\n```\n" + strings.ReplaceAll(domain.Truncate(p, 1500), "```", "~~~") + "\n```"
 	}
 	return text
-}
-
-func lowerFirst(s string) string {
-	if s == "" {
-		return s
-	}
-	return strings.ToLower(s[:1]) + s[1:]
 }

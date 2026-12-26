@@ -9,15 +9,16 @@ final class Autosaver {
     /// Something was saved since the page opened.
     private(set) var hasSaved = false
     private(set) var error: AcornError?
-    @ObservationIgnored private var next: (@MainActor () async throws -> Void)?
+    /// The newest change that waits, with the one who hears of its error.
+    @ObservationIgnored private var next: (change: @MainActor () async throws -> Void, onError: ((Error) -> Void)?)?
 
     /// `onError` is for a page that is gone and can't show the error itself.
     func save(onError: ((Error) -> Void)? = nil, _ change: @escaping @MainActor () async throws -> Void) {
-        next = change
+        next = (change, onError)
         guard !isSaving else { return }
         isSaving = true
         Task {
-            while let change = next {
+            while let (change, onError) = next {
                 next = nil
                 do {
                     try await change()
@@ -62,9 +63,30 @@ private struct Autosaves<Value: Equatable>: ViewModifier {
     @State private var changes = 0
 }
 
+/// The words of a field that is saved when the user leaves it.
+struct SavedText {
+    var text = ""
+    /// What the server has. It may have spaces around it that nobody typed here.
+    private var stored = ""
+
+    init() {}
+
+    /// The server has another text. An edit under way stays.
+    mutating func load(_ value: String, isEditing: Bool) {
+        if isEditing { text.follow(value, from: stored) } else { text = value }
+        stored = value
+    }
+
+    /// What to save; nil when the user changed nothing.
+    var change: String? { text.trimmed == stored.trimmed ? nil : text.trimmed }
+}
+
 extension String {
     /// Without the spaces and line ends around it: what the server keeps.
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// nil for an empty text.
+    var nonEmpty: String? { isEmpty ? nil : self }
 
     /// Takes over a value that changed elsewhere, but only when this one has
     /// no edit since `old`. A space the user just typed is not removed.

@@ -15,9 +15,9 @@ public struct ThreadDisplay: Equatable, Sendable {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .steps: return "Every step"
-            case .line: return "One line"
-            case .hidden: return "Hidden"
+            case .steps: return String(localized: "Every step")
+            case .line: return String(localized: "One line")
+            case .hidden: return String(localized: "Hidden")
             }
         }
     }

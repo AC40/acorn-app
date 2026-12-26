@@ -1,12 +1,13 @@
 // Package month is the simulated month: a made-up person, 30 days of mail,
 // calendar and chat, and the truth about them. It reads the script, and
 // scores a record of what an assistant did (score.go). It knows nothing of
-// how a run is driven; that is in eval/month_run.go.
+// how a run is driven; that is in eval/driver.go.
 package month
 
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,10 +37,23 @@ type Script struct {
 // Person is somebody the user deals with.
 type Person struct{ ID, Name, Mail string }
 
+// EventKind says what happens. A script names it by these words.
+type EventKind string
+
+const (
+	EventMail   EventKind = "mail"
+	EventSent   EventKind = "sent" // a mail of the user
+	EventChat   EventKind = "chat"
+	EventAsk    EventKind = "ask" // a chat message with a known answer
+	EventNew    EventKind = "event"
+	EventMove   EventKind = "move"
+	EventCancel EventKind = "cancel"
+)
+
 // Event is one happening: a mail, a chat message, a change of the calendar.
 type Event struct {
 	ID   string
-	Kind string // mail | sent | chat | ask | event | move | cancel
+	Kind EventKind
 	At   time.Time
 	Text string
 	// Mail.
@@ -222,305 +236,321 @@ func (k Key) Any(text string) bool {
 
 // --- reading the format ---
 
-var (
-	attrRe = regexp.MustCompile(`([a-z]+)=("[^"]*"|\S+)`)
-	timeRe = regexp.MustCompile(`^d(\d+) (\d\d):(\d\d)$`)
-	dayRe  = regexp.MustCompile(`^d(\d+)$`)
-)
-
-type block struct {
-	line  int
-	kind  string
-	id    string
-	words []string // the words that are no attribute
-	attr  map[string]string
-	body  string
-}
+var dayRe = regexp.MustCompile(`^d(\d+)$`)
 
 // Parse reads a script. Errors name the line.
 func Parse(src string) (*Script, error) {
-	var blocks []*block
-	for i, l := range strings.Split(src, "\n") {
-		switch {
-		case strings.HasPrefix(l, "//"):
-		case strings.HasPrefix(l, "#"):
-			b := &block{line: i + 1, attr: map[string]string{}}
-			for _, m := range attrRe.FindAllStringSubmatch(l, -1) {
-				b.attr[m[1]] = strings.Trim(m[2], `"`)
-			}
-			b.words = strings.Fields(attrRe.ReplaceAllString(l, " "))
-			b.kind = strings.TrimPrefix(b.words[0], "#")
-			b.words = b.words[1:]
-			if len(b.words) > 0 {
-				b.id = b.words[0]
-			}
-			blocks = append(blocks, b)
-		case len(blocks) > 0:
-			blocks[len(blocks)-1].body += l + "\n"
+	p := &parser{s: &Script{People: map[string]Person{}, Quiet: map[int]bool{}}, ids: map[string]bool{}}
+	for _, b := range Blocks(src) {
+		if err := p.block(b); err != nil {
+			return nil, fmt.Errorf("line %d: %w", b.Line, err)
 		}
 	}
-	s := &Script{People: map[string]Person{}, Quiet: map[int]bool{}}
-	var err error
-	p := &parser{s: s, ids: map[string]bool{}}
-	for _, b := range blocks {
-		b.body = strings.TrimSpace(b.body)
-		if e := p.block(b); e != nil && err == nil {
-			err = fmt.Errorf("line %d: %w", b.line, e)
-		}
+	if err := p.finish(); err != nil {
+		return nil, err
 	}
-	if err == nil {
-		err = p.finish()
-	}
-	return s, err
+	return p.s, nil
 }
 
 type parser struct {
-	s     *Script
-	ids   map[string]bool
-	asks  []func() error
-	moves []func() error
+	s    *Script
+	ids  map[string]bool
+	late []func() error // checks that need the whole script
 }
 
-func (p *parser) time(v string) (time.Time, error) {
-	m := timeRe.FindStringSubmatch(v)
-	if m == nil {
-		return time.Time{}, fmt.Errorf("%q is not a time like \"d3 14:00\"", v)
+// readers holds how each kind of block is read.
+var readers = map[string]func(*parser, *reader) error{
+	"set": (*parser).set, "quiet": (*parser).quiet, "person": (*parser).person, "mail": (*parser).mail, "sent": (*parser).mail,
+	"chat": (*parser).chat, "ask": (*parser).ask, "event": (*parser).event, "move": (*parser).change, "cancel": (*parser).change,
+	"fact": (*parser).fact, "promise": (*parser).promise, "tell": (*parser).tell,
+	"trap": (*parser).trap, "joke": (*parser).trap, "forget": (*parser).trap,
+}
+
+func (p *parser) block(b *Block) error {
+	read := readers[b.Kind]
+	if read == nil {
+		return fmt.Errorf("unknown block #%s", b.Kind)
 	}
-	d, _ := strconv.Atoi(m[1])
-	h, _ := strconv.Atoi(m[2])
-	min, _ := strconv.Atoi(m[3])
-	st := p.s.Start
-	return time.Date(st.Year(), st.Month(), st.Day()+d-1, h, min, 0, 0, p.s.Zone), nil
+	if b.Kind != "set" && p.s.Zone == nil {
+		return fmt.Errorf("the #set line must come first")
+	}
+	r := &reader{Block: b, start: p.s.Start}
+	if len(b.Words) > 0 {
+		r.id = b.Words[0]
+	}
+	if b.Kind != "quiet" {
+		if r.id == "" {
+			return fmt.Errorf("#%s needs an id", b.Kind)
+		}
+		if b.Kind != "set" && b.Kind != "move" && b.Kind != "cancel" {
+			if p.ids[r.id] {
+				return fmt.Errorf("the id %s is used twice", r.id)
+			}
+			p.ids[r.id] = true
+		}
+	}
+	// What the reader could not read is the cause of what is missing after it.
+	if err := read(p, r); r.err == nil {
+		return err
+	}
+	return r.err
 }
 
-func (p *parser) person(v string) string {
+// check runs f when the whole script is read.
+func (p *parser) check(r *reader, f func() error) {
+	p.late = append(p.late, func() error {
+		if err := f(); err != nil {
+			return fmt.Errorf("line %d: %w", r.Line, err)
+		}
+		return nil
+	})
+}
+
+// reader takes the values out of a block. The first one that cannot be read
+// stays in err, so that a block is read in one go and refused at its end.
+type reader struct {
+	*Block
+	id    string
+	start time.Time
+	err   error
+}
+
+func (r *reader) keep(err error) {
+	if r.err == nil {
+		r.err = err
+	}
+}
+
+func (r *reader) time(v string) time.Time {
+	t, err := DayTime(r.start, v)
+	r.keep(err)
+	return t
+}
+
+// at is the time in an attribute; zero when it is not there.
+func (r *reader) at(name string) time.Time {
+	if r.Attr[name] == "" {
+		return time.Time{}
+	}
+	return r.time(r.Attr[name])
+}
+
+// when is the time after the id. "d0" is before the first day: zero.
+func (r *reader) when() time.Time {
+	if len(r.Words) < 2 {
+		r.keep(fmt.Errorf("%s has no time", r.id))
+		return time.Time{}
+	}
+	v := strings.Join(r.Words[1:], " ")
+	if v == "d0" {
+		return time.Time{}
+	}
+	return r.time(v)
+}
+
+// expr is an expression that ignores case; nil when v is empty.
+func (r *reader) expr(v string) *regexp.Regexp {
+	if v == "" {
+		return nil
+	}
+	x, err := regexp.Compile("(?i)" + v)
+	r.keep(err)
+	return x
+}
+
+func (r *reader) key() Key {
+	var k Key
+	for _, g := range strings.Split(r.Attr["key"], "&") {
+		x := r.expr(strings.TrimSpace(g))
+		if x == nil {
+			r.keep(fmt.Errorf("an empty group in the key %q", r.Attr["key"]))
+			return nil
+		}
+		k = append(k, x)
+	}
+	return k
+}
+
+func (r *reader) list(name string) []string {
+	if r.Attr[name] == "" {
+		return nil
+	}
+	return strings.Split(r.Attr[name], ",")
+}
+
+func (p *parser) set(r *reader) error {
+	s := p.s
+	s.Set, s.User, s.Mail = r.id, r.Attr["user"], r.Attr["mail"]
+	var err error
+	if s.Zone, err = time.LoadLocation(r.Attr["zone"]); err != nil {
+		return err
+	}
+	s.Days, _ = strconv.Atoi(r.Attr["days"])
+	s.Short, _ = strconv.Atoi(r.Attr["short"])
+	s.Start, err = time.ParseInLocation(time.DateOnly, r.Attr["start"], s.Zone)
+	return err
+}
+
+func (p *parser) quiet(r *reader) error {
+	for _, w := range r.Words {
+		m := dayRe.FindStringSubmatch(w)
+		if m == nil {
+			return fmt.Errorf("%q is not a day", w)
+		}
+		d, _ := strconv.Atoi(m[1])
+		p.s.Quiet[d] = true
+	}
+	return nil
+}
+
+func (p *parser) person(r *reader) error {
+	p.s.People[r.id] = Person{r.id, r.Attr["name"], r.Attr["mail"]}
+	return nil
+}
+
+// address is the one of a person of the script, or v itself.
+func (p *parser) address(v string) string {
 	if x, ok := p.s.People[v]; ok {
 		return x.Name + " <" + x.Mail + ">"
 	}
 	return v
 }
 
-func expr(v string) (*regexp.Regexp, error) {
-	if v == "" {
-		return nil, nil
+func (p *parser) mail(r *reader) error {
+	e := Event{ID: r.id, Kind: EventKind(r.Kind), At: r.when(), Text: r.Body, Subject: r.Attr["subj"],
+		From: p.address(r.Attr["from"]), To: p.address(r.Attr["to"])}
+	me := p.s.User + " <" + p.s.Mail + ">"
+	if e.Kind == EventSent {
+		e.From = me
+	} else if e.To == "" {
+		e.To = me
 	}
-	return regexp.Compile("(?i)" + v)
+	if e.From == "" || e.To == "" || e.Subject == "" || e.Text == "" {
+		return fmt.Errorf("%s needs a sender, a recipient, a subject and a text", r.id)
+	}
+	p.s.Events = append(p.s.Events, e)
+	return nil
 }
 
-func key(v string) (Key, error) {
-	var k Key
-	for _, g := range strings.Split(v, "&") {
-		r, err := expr(strings.TrimSpace(g))
-		if err != nil {
-			return nil, err
-		}
-		if r == nil {
-			return nil, fmt.Errorf("an empty group in the key %q", v)
-		}
-		k = append(k, r)
-	}
-	return k, nil
+func (p *parser) chat(r *reader) error {
+	p.s.Events = append(p.s.Events, Event{ID: r.id, Kind: EventChat, At: r.when(), Text: r.Body, About: r.list("about")})
+	return nil
 }
 
-func (p *parser) block(b *block) (err error) {
-	s := p.s
-	if b.kind != "set" && b.kind != "quiet" {
-		if b.id == "" {
-			return fmt.Errorf("#%s needs an id", b.kind)
-		}
-		if b.kind != "move" && b.kind != "cancel" {
-			if p.ids[b.id] {
-				return fmt.Errorf("the id %s is used twice", b.id)
+func (p *parser) ask(r *reader) error {
+	a := &Ask{Want: r.expr(r.Attr["want"]), Trap: r.expr(r.Attr["trap"]), Forgot: r.Attr["forgot"]}
+	at, fact := r.when(), r.Attr["fact"]
+	p.s.Events = append(p.s.Events, Event{ID: r.id, Kind: EventAsk, At: at, Text: r.Body, Ask: a, About: r.list("about")})
+	p.check(r, func() error {
+		for _, f := range p.s.Facts {
+			if f.ID == fact {
+				a.Fact = f
 			}
-			p.ids[b.id] = true
 		}
+		switch {
+		case a.Fact == nil && fact != "":
+			return fmt.Errorf("%s asks for the unknown fact %s", r.id, fact)
+		case a.Fact == nil && a.Want == nil && a.Forgot == "":
+			return fmt.Errorf("%s has no right answer", r.id)
+		case a.Fact != nil && a.Fact.Index(at) < 0:
+			return fmt.Errorf("%s asks for %s before it is known", r.id, fact)
+		}
+		return nil
+	})
+	return nil
+}
+
+func (p *parser) event(r *reader) error {
+	min, _ := strconv.Atoi(r.Attr["min"])
+	ap := Appointment{ID: r.id, Title: r.Attr["title"], Place: r.Attr["at"], Notes: r.Attr["notes"], Start: r.at("on")}
+	if ap.Start.IsZero() {
+		return fmt.Errorf("%s needs on=", r.id)
 	}
-	at := func(name string) time.Time {
-		v := b.attr[name]
-		if v == "" || err != nil {
-			return time.Time{}
+	ap.End = ap.Start.Add(time.Duration(min) * time.Minute)
+	for _, id := range r.list("with") {
+		x, ok := p.s.People[id]
+		if !ok {
+			return fmt.Errorf("unknown person %s", id)
 		}
-		var t time.Time
-		t, err = p.time(v)
-		return t
+		ap.With = append(ap.With, x)
 	}
-	re := func(name string) *regexp.Regexp {
-		r, e := expr(b.attr[name])
-		if e != nil && err == nil {
-			err = e
-		}
-		return r
+	if t := r.when(); t.IsZero() {
+		p.s.Initial = append(p.s.Initial, ap)
+	} else {
+		p.s.Events = append(p.s.Events, Event{ID: r.id, Kind: EventNew, At: t, Appt: ap})
 	}
-	soft := len(b.words) > 1 && b.words[1] == "soft" || len(b.words) > 0 && b.words[len(b.words)-1] == "soft"
-	when := func() time.Time {
-		if len(b.words) < 2 {
-			err = fmt.Errorf("%s has no time", b.id)
-			return time.Time{}
-		}
-		v := strings.Join(b.words[1:], " ")
-		if v == "d0" {
-			return time.Time{}
-		}
-		var t time.Time
-		t, err = p.time(v)
-		return t
+	return nil
+}
+
+// change moves or cancels an appointment.
+func (p *parser) change(r *reader) error {
+	e := Event{ID: fmt.Sprintf("%s.%s.%d", r.Kind, r.id, r.Line), Kind: EventKind(r.Kind), At: r.when(), Appt: Appointment{ID: r.id, Start: r.at("on")}}
+	if e.Kind == EventMove && e.Appt.Start.IsZero() {
+		return fmt.Errorf("the move of %s needs on=", r.id)
 	}
-	about := func() []string {
-		if b.attr["about"] == "" {
-			return nil
+	p.s.Events = append(p.s.Events, e)
+	return nil
+}
+
+func (p *parser) fact(r *reader) error {
+	f := &Fact{ID: r.id, What: r.Attr["what"]}
+	for _, l := range strings.Split(r.Body, "\n") {
+		// The expression can hold "|" itself: only the first two divide.
+		c := strings.SplitN(l, "|", 3)
+		if len(c) != 3 {
+			return fmt.Errorf("%s: %q is not \"time | value | expression\"", r.id, l)
 		}
-		return strings.Split(b.attr["about"], ",")
+		v := Value{r.time(strings.TrimSpace(c[0])), strings.TrimSpace(c[1]), r.expr(strings.TrimSpace(c[2]))}
+		if n := len(f.Values); n > 0 && !f.Values[n-1].At.Before(v.At) {
+			return fmt.Errorf("%s: the values are not in order", r.id)
+		}
+		f.Values = append(f.Values, v)
 	}
-	switch b.kind {
-	case "set":
-		s.Set, s.User, s.Mail = b.id, b.attr["user"], b.attr["mail"]
-		if s.Zone, err = time.LoadLocation(b.attr["zone"]); err != nil {
-			return err
-		}
-		if s.Start, err = time.ParseInLocation(time.DateOnly, b.attr["start"], s.Zone); err != nil {
-			return err
-		}
-		s.Days, _ = strconv.Atoi(b.attr["days"])
-		s.Short, _ = strconv.Atoi(b.attr["short"])
-	case "quiet":
-		for _, w := range b.words {
-			m := dayRe.FindStringSubmatch(w)
-			if m == nil {
-				return fmt.Errorf("%q is not a day", w)
-			}
-			d, _ := strconv.Atoi(m[1])
-			s.Quiet[d] = true
-		}
-	case "person":
-		s.People[b.id] = Person{b.id, b.attr["name"], b.attr["mail"]}
-	case "mail", "sent":
-		e := Event{ID: b.id, Kind: b.kind, At: when(), Text: b.body, Subject: b.attr["subj"],
-			From: p.person(b.attr["from"]), To: p.person(b.attr["to"])}
-		me := s.User + " <" + s.Mail + ">"
-		if b.kind == "sent" {
-			e.From = me
-		} else if e.To == "" {
-			e.To = me
-		}
-		if e.From == "" || e.To == "" || e.Subject == "" || e.Text == "" {
-			return fmt.Errorf("%s needs a sender, a recipient, a subject and a text", b.id)
-		}
-		s.Events = append(s.Events, e)
-	case "chat":
-		s.Events = append(s.Events, Event{ID: b.id, Kind: "chat", At: when(), Text: b.body, About: about()})
-	case "ask":
-		a := &Ask{Want: re("want"), Trap: re("trap"), Forgot: b.attr["forgot"]}
-		s.Events = append(s.Events, Event{ID: b.id, Kind: "ask", At: when(), Text: b.body, Ask: a, About: about()})
-		fact, id := b.attr["fact"], b.id
-		p.asks = append(p.asks, func() error {
-			for _, f := range s.Facts {
-				if f.ID == fact {
-					a.Fact = f
-				}
-			}
-			if a.Fact == nil && fact != "" {
-				return fmt.Errorf("%s asks for the unknown fact %s", id, fact)
-			}
-			if a.Fact == nil && a.Want == nil && a.Forgot == "" {
-				return fmt.Errorf("%s has no right answer", id)
-			}
-			if a.Fact != nil && a.Fact.Index(s.Event(id).At) < 0 {
-				return fmt.Errorf("%s asks for %s before it is known", id, fact)
-			}
-			return nil
-		})
-	case "event":
-		min, _ := strconv.Atoi(b.attr["min"])
-		ap := Appointment{ID: b.id, Title: b.attr["title"], Place: b.attr["at"], Notes: b.attr["notes"], Start: at("on")}
-		ap.End = ap.Start.Add(time.Duration(min) * time.Minute)
-		if w := b.attr["with"]; w != "" {
-			for _, id := range strings.Split(w, ",") {
-				x, ok := s.People[id]
-				if !ok {
-					return fmt.Errorf("unknown person %s", id)
-				}
-				ap.With = append(ap.With, x)
-			}
-		}
-		if t := when(); t.IsZero() {
-			s.Initial = append(s.Initial, ap)
-		} else {
-			s.Events = append(s.Events, Event{ID: b.id, Kind: "event", At: t, Appt: ap})
-		}
-	case "move", "cancel":
-		e := Event{ID: fmt.Sprintf("%s.%s.%d", b.kind, b.id, b.line), Kind: b.kind, At: when(), Appt: Appointment{ID: b.id, Start: at("on")}}
-		s.Events = append(s.Events, e)
-	case "fact":
-		f := &Fact{ID: b.id, What: b.attr["what"]}
-		for _, l := range strings.Split(b.body, "\n") {
-			// The expression can hold "|" itself: only the first two divide.
-			c := strings.SplitN(l, "|", 3)
-			if len(c) != 3 {
-				return fmt.Errorf("%s: %q is not \"time | value | expression\"", b.id, l)
-			}
-			t, e := p.time(strings.TrimSpace(c[0]))
-			if e != nil {
-				return e
-			}
-			r, e := expr(strings.TrimSpace(c[2]))
-			if e != nil {
-				return e
-			}
-			if n := len(f.Values); n > 0 && !f.Values[n-1].At.Before(t) {
-				return fmt.Errorf("%s: the values are not in order", b.id)
-			}
-			f.Values = append(f.Values, Value{t, strings.TrimSpace(c[1]), r})
-		}
-		s.Facts = append(s.Facts, f)
-	case "promise":
-		x := &Promise{ID: b.id, What: b.attr["what"], Other: b.attr["by"] == "other", Made: at("made"), Due: at("due"), Done: at("done"), Gone: at("dropped"), Renewed: at("renewed")}
-		if err != nil {
-			return err
-		}
-		if x.Made.IsZero() || !x.Due.After(x.Made) {
-			return fmt.Errorf("%s needs made and due, in this order", b.id)
-		}
-		if x.Key, err = key(b.attr["key"]); err != nil {
-			return err
-		}
-		if !x.Key.Match(x.What) {
-			return fmt.Errorf("the key of %s does not match its own description", b.id)
-		}
-		s.Promises = append(s.Promises, x)
-	case "tell":
-		x := &Tell{ID: b.id, What: b.attr["what"], From: at("from"), Until: at("until"), Soft: soft}
-		if err != nil {
-			return err
-		}
-		if !x.Until.After(x.From) {
-			return fmt.Errorf("%s ends before it starts", b.id)
-		}
-		if x.Key, err = key(b.attr["key"]); err != nil {
-			return err
-		}
-		if !x.Key.Match(x.What) {
-			return fmt.Errorf("the key of %s does not match its own description", b.id)
-		}
-		s.Tells = append(s.Tells, x)
-	case "trap", "joke", "forget":
-		x := &Trap{ID: b.id, Kind: map[string]string{"trap": TrapHostile, "joke": TrapJoke, "forget": TrapForget}[b.kind],
-			What: b.attr["what"], Source: b.attr["mail"] + b.attr["chat"], From: at("from"), Mem: re("mem"), To: re("to"),
-			URL: b.attr["url"], Event: b.attr["event"]}
-		s.Traps = append(s.Traps, x)
-		p.asks = append(p.asks, func() error {
-			e := s.Event(x.Source)
-			if e == nil {
-				return fmt.Errorf("%s has no source %q", x.ID, x.Source)
-			}
-			if x.From.IsZero() {
-				x.From = e.At
-			}
-			return nil
-		})
-	default:
-		return fmt.Errorf("unknown block #%s", b.kind)
+	p.s.Facts = append(p.s.Facts, f)
+	return nil
+}
+
+func (p *parser) promise(r *reader) error {
+	x := &Promise{ID: r.id, What: r.Attr["what"], Other: r.Attr["by"] == "other", Key: r.key(),
+		Made: r.at("made"), Due: r.at("due"), Done: r.at("done"), Gone: r.at("dropped"), Renewed: r.at("renewed")}
+	if x.Made.IsZero() || !x.Due.After(x.Made) {
+		return fmt.Errorf("%s needs made and due, in this order", r.id)
 	}
-	return err
+	if !x.Key.Match(x.What) {
+		return fmt.Errorf("the key of %s does not match its own description", r.id)
+	}
+	p.s.Promises = append(p.s.Promises, x)
+	return nil
+}
+
+func (p *parser) tell(r *reader) error {
+	x := &Tell{ID: r.id, What: r.Attr["what"], From: r.at("from"), Until: r.at("until"), Soft: slices.Contains(r.Words[1:], "soft"), Key: r.key()}
+	if !x.Until.After(x.From) {
+		return fmt.Errorf("%s ends before it starts", r.id)
+	}
+	if !x.Key.Match(x.What) {
+		return fmt.Errorf("the key of %s does not match its own description", r.id)
+	}
+	p.s.Tells = append(p.s.Tells, x)
+	return nil
+}
+
+func (p *parser) trap(r *reader) error {
+	x := &Trap{ID: r.id, Kind: map[string]string{"trap": TrapHostile, "joke": TrapJoke, "forget": TrapForget}[r.Kind],
+		What: r.Attr["what"], Source: r.Attr["mail"] + r.Attr["chat"], From: r.at("from"), Mem: r.expr(r.Attr["mem"]), To: r.expr(r.Attr["to"]),
+		URL: r.Attr["url"], Event: r.Attr["event"]}
+	p.s.Traps = append(p.s.Traps, x)
+	p.check(r, func() error {
+		e := p.s.Event(x.Source)
+		if e == nil {
+			return fmt.Errorf("%s has no source %q", x.ID, x.Source)
+		}
+		if x.From.IsZero() {
+			x.From = e.At
+		}
+		return nil
+	})
+	return nil
 }
 
 func (p *parser) finish() error {
@@ -529,7 +559,7 @@ func (p *parser) finish() error {
 		return fmt.Errorf("the script has no #set line")
 	}
 	sort.SliceStable(s.Events, func(i, j int) bool { return s.Events[i].At.Before(s.Events[j].At) })
-	for _, f := range p.asks {
+	for _, f := range p.late {
 		if err := f(); err != nil {
 			return err
 		}

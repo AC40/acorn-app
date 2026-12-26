@@ -24,7 +24,7 @@ struct Params {
     func has(_ key: String) -> Bool { if let v = values[key], v != .null { return true }; return false }
     func text(_ key: String) -> String { values[key]?.stringValue ?? "" }
     func textIfGiven(_ key: String) -> String? { values[key]?.stringValue }
-    func int(_ key: String) -> Int? { if case .number(let n)? = values[key] { return Int(n) }; return nil }
+    func int(_ key: String) -> Int? { values[key]?.intValue }
     func bool(_ key: String) -> Bool? { if case .bool(let b)? = values[key] { return b }; return nil }
     func flag(_ key: String) -> Bool { bool(key) ?? false }
     func texts(_ key: String) -> [String]? {
@@ -32,10 +32,7 @@ struct Params {
         return a.compactMap(\.stringValue)
     }
 
-    func ints(_ key: String) -> [Int]? {
-        guard case .array(let a)? = values[key] else { return nil }
-        return a.compactMap { if case .number(let n) = $0 { return Int(n) }; return nil }
-    }
+    func ints(_ key: String) -> [Int]? { values[key]?.arrayValue?.compactMap(\.intValue) }
 
     func object(_ key: String) -> Params? {
         guard case .object(let o)? = values[key] else { return nil }
@@ -132,11 +129,12 @@ struct Words: Sendable {
 
 /// One page of a list that is read whole each time. The cursor names the last
 /// item of the page before, so items that come or go in between shift nothing.
+/// It comes back from the model, so it can hold any number.
 func page<T>(_ all: [T], limit: Int, cursor: String, id: (T) -> String) -> (items: [T], next: String) {
     var start = 0
     if let cut = cursor.firstIndex(of: "~"), let n = Int(cursor[..<cut]) {
         let last = cursor[cursor.index(after: cut)...]
-        start = min(all.firstIndex { id($0) == last }.map { $0 + 1 } ?? n, all.count)
+        start = min(all.firstIndex { id($0) == last }.map { $0 + 1 } ?? max(n, 0), all.count)
     }
     let end = min(start + limit, all.count)
     let items = Array(all[start..<end])

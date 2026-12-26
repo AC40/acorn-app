@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -21,9 +22,6 @@ const (
 
 // DecidedByReviewer is who decided a request that no person saw.
 const DecidedByReviewer = "Safety check"
-
-// BecauseOutside: the bot has read text of other people in this turn.
-const BecauseOutside = "outside"
 
 // SafetySettings are the user's settings for work nobody watches.
 type SafetySettings struct {
@@ -47,13 +45,29 @@ type ApprovalReview struct {
 
 // OutsideMark notes that a session has text of other people in it.
 type OutsideMark struct {
-	Session string
+	Session Session
 	BotID   string
 	TurnID  string
 	Kind    string
-	Label   string
-	At      time.Time
+	// Senders are the addresses of those who wrote it, in small letters, for mail
+	// that arrived. Who may do something because of a mail follows from these.
+	Senders []string
+	// Label is for people, when no senders are known. It can hold any words.
+	Label string
+	At    time.Time
 }
+
+// Name is the source as people read it, in one short line.
+func (m OutsideMark) Name() string {
+	if len(m.Senders) > 0 {
+		return Truncate(MailFrom(m.Senders), 80)
+	}
+	return m.Label
+}
+
+// MailFrom names mails that arrived, for people. Only addresses are in it,
+// because the name of a sender can be anything.
+func MailFrom(senders []string) string { return "Email from " + strings.Join(senders, ", ") }
 
 // Who made an automatic decision.
 const (
@@ -72,15 +86,16 @@ type AutoDecision struct {
 	Kind     string          `json:"kind"`
 	Server   string          `json:"server"`
 	Tool     string          `json:"tool"`
+	Class    ToolClass       `json:"-"`
 	Title    string          `json:"title"`
 	Summary  string          `json:"summary"`
 	Preview  *string         `json:"preview"`
 	Input    json.RawMessage `json:"input"`
 	Risk     string          `json:"risk"`
 	// Decision is allow or deny.
-	Decision string  `json:"decision"`
-	By       string  `json:"by"`
-	RuleID   *string `json:"ruleId"`
+	Decision RuleAction `json:"decision"`
+	By       string     `json:"by"`
+	RuleID   *string    `json:"ruleId"`
 	// Reason is the reviewer's sentence, or the name of the rule or preset.
 	Reason string `json:"reason"`
 	// Outside are the sources the bot had read by then.
@@ -95,14 +110,16 @@ type AutoDecision struct {
 	MadeRule *string `json:"madeRule"`
 
 	// Filled in for a single decision: the rules it can become.
-	RuleChoices []RuleChoice `json:"ruleChoices,omitempty"`
-	NoRule      string       `json:"noRule,omitempty"`
+	RuleChoices []RuleChoice    `json:"ruleChoices,omitempty"`
+	NoRule      string          `json:"noRule,omitempty"`
+	EndChoices  []RuleEndChoice `json:"endChoices,omitempty"`
 }
 
 // AutoDecisionFilter selects from the list.
 type AutoDecisionFilter struct {
-	BotID, By, Decision, Query string
-	Before                     *time.Time
-	BeforeID                   string
-	Limit                      int
+	BotID, By, Query string
+	Decision         RuleAction
+	Before           *time.Time
+	BeforeID         string
+	Limit            int
 }

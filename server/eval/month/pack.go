@@ -3,10 +3,38 @@ package month
 import (
 	"bytes"
 	"compress/gzip"
+	"embed"
 	"encoding/base64"
+	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 )
+
+//go:embed sets
+var sets embed.FS
+
+// Load reads a set.
+func Load(name string) (*Script, error) {
+	src, err := ReadSet(sets, name, ".month")
+	if err != nil {
+		return nil, err
+	}
+	return Parse(src)
+}
+
+// ReadSet returns the text of a set of a test. The held set is stored packed,
+// so that nobody reads it by accident while working on Acorn.
+func ReadSet(sets fs.FS, name, ext string) (string, error) {
+	if b, err := fs.ReadFile(sets, "sets/"+name+ext); err == nil {
+		return string(b), nil
+	}
+	b, err := fs.ReadFile(sets, "sets/"+name+".packed")
+	if err != nil {
+		return "", fmt.Errorf("there is no set %q: %w", name, err)
+	}
+	return Unpack(b)
+}
 
 // Pack makes a set unreadable for a quick look or a search through the
 // repository. It is no secret: whoever wants to can unpack it.

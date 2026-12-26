@@ -8,6 +8,8 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/httpx"
+	"acorn/internal/runtime"
 )
 
 // Favorite models (docs/PROTOCOL.md, "Brains, agents, providers"). They are
@@ -38,9 +40,9 @@ func (s *Server) putFavoriteModel(w http.ResponseWriter, r *http.Request) error 
 	}
 	m := in.FavoriteModel
 	switch {
-	case m.Kind == "acp" && m.AgentID != "":
+	case m.Kind == runtime.BrainACP && m.AgentID != "":
 		m.Provider = ""
-	case m.Kind == "api" && m.Provider != "":
+	case m.Kind == runtime.BrainAPI && m.Provider != "":
 		m.AgentID = ""
 	default:
 		return invalidErr("name an agent (kind acp, agentId) or a provider (kind api, provider)")
@@ -55,7 +57,7 @@ func (s *Server) putFavoriteModel(w http.ResponseWriter, r *http.Request) error 
 	if has != in.Favorite {
 		if in.Favorite {
 			if len(list) >= maxFavorites {
-				return errf(409, "too_many_favorites", "There are already 200 favorite models.", "Remove some first.")
+				return httpx.Err(409, "too_many_favorites", "There are already 200 favorite models.", "Remove some first.")
 			}
 			list = append(list, m)
 		} else {
@@ -66,6 +68,6 @@ func (s *Server) putFavoriteModel(w http.ResponseWriter, r *http.Request) error 
 		}
 		s.Bus.Publish(events.TypeFavoriteModels, map[string]any{"favorites": list})
 	}
-	writeJSON(w, 200, map[string]any{"favorites": list})
+	httpx.Write(w, 200, map[string]any{"favorites": list})
 	return nil
 }

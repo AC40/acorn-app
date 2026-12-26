@@ -64,15 +64,13 @@ public enum FilePaths {
 
     /// The lines outside fenced code.
     private static func prose(_ markdown: String) -> [Substring] {
-        var out: [Substring] = [], fence: String?
+        var out: [Substring] = [], fence: CodeFence?
         for line in markdown.split(separator: "\n") {
-            let t = line.drop(while: { $0 == " " })
             if let open = fence {
-                if t.hasPrefix(open) { fence = nil }
-            } else if t.hasPrefix("```") || t.hasPrefix("~~~") {
-                fence = String(t.prefix(3))
+                if open.closes(line) { fence = nil }
             } else {
-                out.append(line)
+                fence = CodeFence(line)
+                if fence == nil { out.append(line) }
             }
         }
         return out

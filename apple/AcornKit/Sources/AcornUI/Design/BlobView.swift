@@ -7,7 +7,7 @@ import SwiftUI
 // first avatars, which were blobs.
 
 /// What the avatar shows.
-public enum BlobMood: Hashable, Sendable {
+enum BlobMood: Hashable, Sendable {
     case idle
     case thinking
     case working
@@ -20,7 +20,7 @@ public enum BlobMood: Hashable, Sendable {
     case sleeping
 
     /// The mood of a bot. While it is busy, the kind of its work counts.
-    public init(_ status: BotStatus) {
+    init(_ status: BotStatus) {
         self.init(status.state)
         guard self == .thinking || self == .working else { return }
         switch status.doing {
@@ -31,7 +31,7 @@ public enum BlobMood: Hashable, Sendable {
         }
     }
 
-    public init(_ state: BotState) {
+    init(_ state: BotState) {
         switch state {
         case .idle: self = .idle
         case .thinking: self = .thinking
@@ -61,27 +61,18 @@ public enum BlobMood: Hashable, Sendable {
 /// A bot's avatar. It rests as a still picture, flies to its next figure when
 /// the mood changes, and moves while the bot works; see `TangramView` for
 /// what that costs. `audioLevel` (0…1) drives it in voice mode.
-public struct BlobView: View {
-    public var avatar: Avatar
-    public var mood: BlobMood
-    public var audioLevel: Double
+struct BlobView: View {
+    var avatar: Avatar
+    var mood: BlobMood = .idle
+    var audioLevel: Double = 0
     /// False: a still picture that never moves.
-    public var animated: Bool
+    var animated: Bool = true
     /// Also moves at rest (blinks, a tail, a sail): for small windows where the bot is the subject.
-    public var breathes: Bool
+    var breathes: Bool = false
     /// Looks at the pointer, and its tiles can be pulled out.
-    public var touch: Bool
+    var touch: Bool = false
 
-    public init(avatar: Avatar, mood: BlobMood = .idle, audioLevel: Double = 0, animated: Bool = true, breathes: Bool = false, touch: Bool = false) {
-        self.avatar = avatar
-        self.mood = mood
-        self.audioLevel = audioLevel
-        self.animated = animated
-        self.breathes = breathes
-        self.touch = touch
-    }
-
-    public var body: some View {
+    var body: some View {
         TangramView(look: avatar.look, state: mood.tangram, level: audioLevel, motion: !animated ? .still : breathes ? .lively : .calm, touch: touch)
     }
 }
@@ -104,18 +95,12 @@ extension Avatar {
 }
 
 /// A bot's avatar with its status, sized for lists.
-public struct BotAvatar: View {
-    public var bot: Bot
-    public var size: CGFloat
-    public var showsStatus: Bool
+struct BotAvatar: View {
+    var bot: Bot
+    var size: CGFloat = 32
+    var showsStatus: Bool = false
 
-    public init(bot: Bot, size: CGFloat = 32, showsStatus: Bool = false) {
-        self.bot = bot
-        self.size = size
-        self.showsStatus = showsStatus
-    }
-
-    public var body: some View {
+    var body: some View {
         BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
             .frame(width: size, height: size)
             .overlay(alignment: .bottomTrailing) {
@@ -132,17 +117,11 @@ public struct BotAvatar: View {
 
 /// A group's avatar: its members' avatars in a small stack (two or three,
 /// the lead in front). The member answering now moves to the front.
-public struct GroupAvatar: View {
-    public var group: BotGroup
-    public var size: CGFloat
-    public var showsStatus: Bool
+struct GroupAvatar: View {
+    var group: BotGroup
+    var size: CGFloat = 32
+    var showsStatus: Bool = false
     @Environment(AcornStore.self) private var store
-
-    public init(group: BotGroup, size: CGFloat = 32, showsStatus: Bool = false) {
-        self.group = group
-        self.size = size
-        self.showsStatus = showsStatus
-    }
 
     private var faces: [Bot] {
         var members = store.members(of: group)
@@ -150,7 +129,7 @@ public struct GroupAvatar: View {
         return Array(members.prefix(3))
     }
 
-    public var body: some View {
+    var body: some View {
         let faces = faces
         let three = faces.count >= 3
         let blob = size * (three ? 0.56 : 0.66)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"acorn/internal/approvals"
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/files"
@@ -47,37 +48,39 @@ type Notifier interface {
 	Notify(ctx context.Context, botID, title, body string, itemID *string) (domain.Notification, error)
 }
 
-// Approver asks the user before a tool acts.
-type Approver interface {
-	Check(ctx context.Context, r approvals.Request) approvals.Decision
-}
-
-// Readers says which bots read along in the conversation of a call: the
-// members of the group, the owner and the group of a task, a bot that asked.
-type Readers interface {
+// Engine is what the service needs of the engine.
+type Engine interface {
+	// Readers says which bots read along in the conversation of a call: the
+	// members of the group, the owner and the group of a task, a bot that asked.
 	Readers(ctx context.Context, call tools.Call) ([]string, error)
+	// TurnOf names the turn of a tool call.
+	TurnOf(ctx context.Context, call tools.Call) string
 }
 
-// Service manages the accounts.
-type Service struct {
+// Deps are what the service works with. Log has a default.
+type Deps struct {
 	Store     *store.Store
 	Bus       events.Publisher
 	Notify    Notifier
-	Approvals Approver
-	Readers   Readers
+	Approvals approvals.Checker
+	Engine    Engine
 	Files     *files.Manager
+	DataDir   string
 	Log       *slog.Logger
-	Now       func() time.Time
-	Finder    *mailbox.Finder
-	// TurnOf gives the turn of a tool call.
-	TurnOf func(ctx context.Context, call tools.Call) string
 	// Hidden gives a function that takes out of a text of a time what the
 	// user told a bot to forget.
 	Hidden func(ctx context.Context, botID string) (func(at time.Time, text string) string, error)
 	// Arrived is called when new mail came into the inbox of an account, or
 	// when an account works again.
 	Arrived func(accountID string)
-	HTTP    *http.Client // for the sign-in at Microsoft
+}
+
+// Service manages the accounts.
+type Service struct {
+	Deps
+	Now    func() time.Time
+	Finder *mailbox.Finder
+	HTTP   *http.Client // for the sign-in at Microsoft
 
 	copy    *mailCopy
 	ms      *microsoft
@@ -112,16 +115,17 @@ var normal = timing{
 	sent:    []time.Duration{2 * time.Second, 8 * time.Second, 20 * time.Second},
 }
 
-// New opens the local copy in dataDir.
-func New(ctx context.Context, st *store.Store, dataDir string, log *slog.Logger) (*Service, error) {
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
+// New opens the local copy in the data folder.
+func New(ctx context.Context, d Deps) (*Service, error) {
+	deps.Check("mailaccounts", d, "Log")
+	if d.Log == nil {
+		d.Log = slog.New(slog.DiscardHandler)
 	}
-	c, err := openCopy(ctx, dataDir)
+	c, err := openCopy(ctx, d.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("the local copy of mail: %w", err)
 	}
-	s := &Service{Store: st, Log: log, Now: func() time.Time { return time.Now().UTC() }, Finder: mailbox.NewFinder(), copy: c,
+	s := &Service{Deps: d, Now: func() time.Time { return time.Now().UTC() }, Finder: mailbox.NewFinder(), copy: c,
 		workers: map[string]*worker{}, HTTP: &http.Client{Timeout: 30 * time.Second}, timing: normal}
 	s.ms = newMicrosoft(s)
 	return s, nil
@@ -184,7 +188,15 @@ func (s *Service) startWorker(id string) *worker {
 	w := newWorker(s, id)
 	s.workers[id] = w
 	s.wg.Add(1)
-	go func() { defer s.wg.Done(); w.run() }()
+	go func() {
+		defer s.wg.Done()
+		w.run()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.workers[id] == w { // it ended by itself; the next call starts a new one
+			delete(s.workers, id)
+		}
+	}()
 	return w
 }
 
@@ -213,9 +225,6 @@ func (s *Service) worker(id string) *worker {
 
 // publish tells the apps about the present state.
 func (s *Service) publish(ctx context.Context) {
-	if s.Bus == nil {
-		return
-	}
 	if ov, err := s.Overview(ctx); err == nil {
 		s.Bus.Publish(EventUpdated, ov)
 	}
@@ -248,28 +257,31 @@ func copied(a domain.MailAccount) bool { return len(a.BotIDs) > 0 }
 // errSignIn is the state of an account whose password is not accepted.
 var errSignIn = errors.New("the sign-in is no longer accepted; the user has to enter the password again in Settings › Connections")
 
+var errNoSecret = fmt.Errorf("%w: the stored sign-in cannot be read", mailbox.ErrSignIn)
+
+// at is an account at one of its servers, without the password.
+func at(a domain.MailAccount, srv domain.MailServer) mailbox.Account {
+	return mailbox.Account{Address: a.Address, User: a.User, Host: srv.Host, Port: srv.Port, Security: srv.Security}
+}
+
 // credentials make the accounts for the two servers.
 func (s *Service) credentials(ctx context.Context, a domain.MailAccount) (in, out mailbox.Account, err error) {
-	in = mailbox.Account{Address: a.Address, User: a.User, Host: a.IMAP.Host, Port: a.IMAP.Port, Security: a.IMAP.Security}
-	out = mailbox.Account{Address: a.Address, User: a.User, Host: a.SMTP.Host, Port: a.SMTP.Port, Security: a.SMTP.Security}
+	in, out = at(a, a.IMAP), at(a, a.SMTP)
+	if a.Auth == domain.MailAuthMicrosoft {
+		tok, err := s.ms.token(ctx, a.ID)
+		in.Token, out.Token = tok, tok
+		return in, out, err
+	}
 	sec, err := s.Store.MailSecret(ctx, a.ID)
 	if err != nil {
-		return in, out, fmt.Errorf("%w: the stored sign-in cannot be read", mailbox.ErrSignIn)
-	}
-	if a.Auth == domain.MailAuthMicrosoft {
-		tok, err := s.ms.token(ctx, a.ID, sec)
-		if err != nil {
-			return in, out, err
-		}
-		in.Token, out.Token = tok, tok
-		return in, out, nil
+		return in, out, errNoSecret
 	}
 	in.Password, out.Password = string(sec), string(sec)
 	return in, out, nil
 }
 
 // with runs f with the connection of an account.
-func (s *Service) with(ctx context.Context, id string, f func(c box) error) error {
+func (s *Service) with(ctx context.Context, id string, f func(c *mailbox.Conn) error) error {
 	w := s.worker(id)
 	if w == nil {
 		if _, err := s.Store.MailAccount(ctx, id); err != nil {
@@ -284,23 +296,33 @@ func (s *Service) with(ctx context.Context, id string, f func(c box) error) erro
 
 var errGone = errors.New("the account was removed from Acorn")
 
-// told remembers across restarts that the user was told about a sign-in that
-// does not work, so that one trouble gives one notification.
-func (s *Service) told(ctx context.Context, id string, set *bool) bool {
+// markTold notes that the user is told about a sign-in that does not work, so
+// that one trouble gives one notification, also across restarts. It reports
+// whether that is new.
+func (s *Service) markTold(ctx context.Context, id string) (first bool) {
+	return s.setTold(ctx, id, true)
+}
+
+// clearTold: the sign-in works, or the account is gone.
+func (s *Service) clearTold(ctx context.Context, id string) { s.setTold(ctx, id, false) }
+
+func (s *Service) setTold(ctx context.Context, id string, told bool) (changed bool) {
 	s.flagMu.Lock()
 	defer s.flagMu.Unlock()
 	m := map[string]bool{}
 	if v, err := s.Store.Setting(ctx, settingTold); err == nil {
 		_ = json.Unmarshal([]byte(v), &m)
 	}
-	was := m[id]
-	if set != nil && *set != was {
-		if *set {
-			m[id] = true
-		} else {
-			delete(m, id)
-		}
-		_ = s.Store.SetSetting(ctx, settingTold, js(m))
+	if m[id] == told {
+		return false
 	}
-	return was
+	if told {
+		m[id] = true
+	} else {
+		delete(m, id)
+	}
+	if err := s.Store.SetSetting(ctx, settingTold, js(m)); err != nil {
+		s.Log.Error("mail: note that the user was told", "err", err)
+	}
+	return true
 }

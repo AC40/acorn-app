@@ -40,7 +40,7 @@ async def hear(http, key, name, voice, lines):
                 await asyncio.sleep(0.02)  # 2.5 times as fast as speech
         for line in lines:
             text = line.format(n=name)
-            await push(np.concatenate([np.zeros(RATE // 3, np.int16), lab.speech(key, text, voice), np.zeros(RATE // 2, np.int16)]))
+            await push(np.concatenate([np.zeros(RATE // 3, np.int16), lab.speech("", text, voice), np.zeros(RATE // 2, np.int16)]))
             s.flush()
             got = ""
             try:
@@ -62,7 +62,6 @@ async def main():
     if a.again:
         rows = json.load(open(a.again))
     else:
-        lab.FREE = True
         key = open(os.environ["LAB_ELEVENLABS_KEY_FILE"]).read().strip()
         gate = asyncio.Semaphore(4)
         async with aiohttp.ClientSession() as http:

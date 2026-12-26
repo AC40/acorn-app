@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"acorn/internal/domain"
@@ -54,36 +55,16 @@ CREATE INDEX mail_outbox_account ON mail_outbox(account_id, created_at);
 
 const mailAccountCols = `id, address, name, from_name, user, auth, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security, sending, bot_ids, hint, created_at, updated_at`
 
-func scanMailAccount(sc interface{ Scan(...any) error }) (domain.MailAccount, error) {
-	var a domain.MailAccount
-	var bots string
-	var created, updated int64
-	err := sc.Scan(&a.ID, &a.Address, &a.Name, &a.FromName, &a.User, &a.Auth, &a.IMAP.Host, &a.IMAP.Port, &a.IMAP.Security,
-		&a.SMTP.Host, &a.SMTP.Port, &a.SMTP.Security, &a.Sending, &bots, &a.Hint, &created, &updated)
-	if err != nil {
-		return a, notFound(err)
-	}
+func scanMailAccount(row scanner) (a domain.MailAccount, err error) {
 	a.BotIDs = []string{}
-	a.CreatedAt, a.UpdatedAt = fromMs(created), fromMs(updated)
-	return a, fromJSON(bots, &a.BotIDs)
+	err = row.Scan(&a.ID, &a.Address, &a.Name, &a.FromName, &a.User, &a.Auth, &a.IMAP.Host, &a.IMAP.Port, &a.IMAP.Security,
+		&a.SMTP.Host, &a.SMTP.Port, &a.SMTP.Security, &a.Sending, asJSON(&a.BotIDs), &a.Hint, asTime(&a.CreatedAt), asTime(&a.UpdatedAt))
+	return a, rowErr("mail account", a.ID, err)
 }
 
 // MailAccounts lists the mailboxes, the oldest first.
 func (s *Store) MailAccounts(ctx context.Context) ([]domain.MailAccount, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+mailAccountCols+` FROM mail_accounts ORDER BY created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.MailAccount{}
-	for rows.Next() {
-		a, err := scanMailAccount(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanMailAccount, `SELECT `+mailAccountCols+` FROM mail_accounts ORDER BY created_at, id`)
 }
 
 // MailAccount returns one mailbox.
@@ -94,24 +75,40 @@ func (s *Store) MailAccount(ctx context.Context, id string) (domain.MailAccount,
 // SaveMailAccount creates or changes a mailbox. secret nil keeps the stored
 // password or token.
 func (s *Store) SaveMailAccount(ctx context.Context, a domain.MailAccount, secret []byte) error {
-	var sealed any
-	if secret != nil {
-		b, err := s.seal(secret)
-		if err != nil {
+	return s.saveMailAccount(ctx, s.db, a, secret)
+}
+
+// UpdateMailAccount changes a mailbox as it is stored at this moment, so that
+// a slow change does not take back what somebody else changed in between. An
+// error of change leaves it as it was.
+func (s *Store) UpdateMailAccount(ctx context.Context, id string, secret []byte, change func(a *domain.MailAccount) error) (a domain.MailAccount, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if a, err = scanMailAccount(tx.QueryRowContext(ctx, `SELECT `+mailAccountCols+` FROM mail_accounts WHERE id = ?`, id)); err != nil {
 			return err
 		}
-		sealed = b
+		if err := change(&a); err != nil {
+			return err
+		}
+		return s.saveMailAccount(ctx, tx, a, secret)
+	})
+	return a, err
+}
+
+func (s *Store) saveMailAccount(ctx context.Context, q queryer, a domain.MailAccount, secret []byte) error {
+	var sealed []byte
+	if secret != nil {
+		var err error
+		if sealed, err = s.seal(secret); err != nil {
+			return err
+		}
 	}
-	if a.BotIDs == nil {
-		a.BotIDs = []string{}
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO mail_accounts (`+mailAccountCols+`, sealed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := q.ExecContext(ctx, `INSERT INTO mail_accounts (`+mailAccountCols+`, sealed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET address = excluded.address, name = excluded.name, from_name = excluded.from_name, user = excluded.user,
 		auth = excluded.auth, imap_host = excluded.imap_host, imap_port = excluded.imap_port, imap_security = excluded.imap_security,
 		smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port, smtp_security = excluded.smtp_security, sending = excluded.sending,
 		bot_ids = excluded.bot_ids, hint = excluded.hint, updated_at = excluded.updated_at, sealed = coalesce(excluded.sealed, mail_accounts.sealed)`,
 		a.ID, a.Address, a.Name, a.FromName, a.User, a.Auth, a.IMAP.Host, a.IMAP.Port, a.IMAP.Security, a.SMTP.Host, a.SMTP.Port, a.SMTP.Security,
-		a.Sending, toJSON(a.BotIDs), a.Hint, ms(a.CreatedAt), ms(a.UpdatedAt), sealed)
+		a.Sending, jsonList(a.BotIDs), a.Hint, ms(a.CreatedAt), ms(a.UpdatedAt), sealed)
 	return err
 }
 
@@ -150,30 +147,23 @@ func (s *Store) SaveOutgoingMail(ctx context.Context, m domain.OutgoingMail) err
 }
 
 func (s *Store) outgoing(ctx context.Context, where string, args ...any) ([]domain.OutgoingMail, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+outgoingCols+` FROM mail_outbox WHERE `+where+` ORDER BY created_at DESC, id`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []domain.OutgoingMail
-	for rows.Next() {
-		var m domain.OutgoingMail
-		var to string
-		var created, updated int64
-		if err := rows.Scan(&m.ID, &m.AccountID, &m.BotID, &m.MessageID, &m.AskHash, &m.SentHash, &to, &m.Subject, &m.State, &m.Detail, &created, &updated); err != nil {
-			return nil, err
-		}
-		_ = fromJSON(to, &m.Recipients)
-		m.CreatedAt, m.UpdatedAt = fromMs(created), fromMs(updated)
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, func(row scanner) (m domain.OutgoingMail, err error) {
+		err = row.Scan(&m.ID, &m.AccountID, &m.BotID, &m.MessageID, &m.AskHash, &m.SentHash, asJSON(&m.Recipients), &m.Subject, &m.State, &m.Detail,
+			asTime(&m.CreatedAt), asTime(&m.UpdatedAt))
+		return m, rowErr("outgoing mail", m.ID, err)
+	}, `SELECT `+outgoingCols+` FROM mail_outbox WHERE `+where+` ORDER BY created_at DESC, id`, args...)
 }
 
 // SameOutgoingMail finds earlier attempts for the same mail since a time that
 // did not fail, the newest first.
 func (s *Store) SameOutgoingMail(ctx context.Context, accountID, hash string, since time.Time) ([]domain.OutgoingMail, error) {
 	return s.outgoing(ctx, `account_id = ? AND (ask_hash = ? OR sent_hash = ?) AND created_at >= ? AND state <> 'failed'`, accountID, hash, hash, ms(since))
+}
+
+// IsOutgoingMail reports whether Acorn sent a mail with this Message-ID.
+func (s *Store) IsOutgoingMail(ctx context.Context, messageID string) (yes bool, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM mail_outbox WHERE message_id = ?)`, messageID).Scan(&yes)
+	return yes, err
 }
 
 // OutgoingMailIn lists the attempts in a state.

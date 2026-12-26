@@ -8,21 +8,21 @@ import (
 
 // Provider is a mail service whose settings Acorn knows.
 type Provider struct {
-	Name string `json:"name"`
-	Host string `json:"host"`
+	Name string
+	Host string
 	// PasswordURL is where the user makes an app password; empty when the
 	// normal password works.
-	PasswordURL string `json:"passwordUrl,omitempty"`
+	PasswordURL string
 	// Note says what else the user has to do there.
-	Note string `json:"note,omitempty"`
+	Note string
 	// Steps lead to the app password, one short line each.
-	Steps []string `json:"steps,omitempty"`
+	Steps []string
 	// Unsupported says why this service cannot be read with a password.
-	Unsupported string `json:"unsupported,omitempty"`
+	Unsupported string
 	// Auth is "microsoft" for a sign-in in the browser; empty = password.
-	Auth string `json:"auth,omitempty"`
+	Auth string
 
-	imap, smtp domain.MailServer
+	smtp domain.MailServer
 	// local: the sign-in may want the name without the domain.
 	local   bool
 	domains []string
@@ -34,10 +34,10 @@ func (p Provider) Outgoing() domain.MailServer { return p.smtp }
 
 // Incoming is the server for reading.
 func (p Provider) Incoming() domain.MailServer {
-	if p.imap.Host == "" && p.Host != "" {
-		return domain.MailServer{Host: p.Host, Port: 993, Security: domain.MailTLS}
+	if p.Host == "" {
+		return domain.MailServer{}
 	}
-	return p.imap
+	return domain.MailServer{Host: p.Host, Port: 993, Security: domain.MailTLS}
 }
 
 func tlsAt(host string) domain.MailServer {
@@ -119,9 +119,6 @@ func byMX(host string) (Provider, bool) {
 	}
 	return Provider{}, false
 }
-
-// LocalLogin reports that a provider may want the name without the domain.
-func (p Provider) LocalLogin() bool { return p.local }
 
 // ByHost finds the provider of an IMAP server.
 func ByHost(host string) (Provider, bool) {

@@ -104,7 +104,7 @@ Sign in with your existing subscriptions (Claude, ChatGPT/Codex, Cursor, Copilot
 
 ### Clear boundaries, no blind trust
 
-Every bot runs in its own Linux `bubblewrap` sandbox with read-only system access and no view into your home directory or other bots' files. Manage abilities, MCP services, mail accounts, and encrypted secrets in one matrix—and gate risky actions with presets (*Autonomous*, *Balanced*, *Careful*), custom rules, and an optional second-model safety check.
+Every bot runs in its own sandbox (`bubblewrap` on Linux, Seatbelt on macOS) with read-only system access and no view into your home directory or other bots' files. Manage abilities, MCP services, mail accounts, and encrypted secrets in one matrix—and gate risky actions with presets (*Autonomous*, *Balanced*, *Careful*), custom rules, and an optional second-model safety check.
 
 <p align="center">
   <img src="assets/screenshots/access.png" width="760" alt="Acorn Access matrix controlling abilities, services, and secrets per bot">
@@ -117,11 +117,14 @@ Secrets stay encrypted in the vault. Bots reference `{{secret:NAME}}` (or `acorn
 - **Persistent memory** — Bots remember facts across sessions and model swaps; core memories stay pinned and editable in bot settings.
 - **Routines & triggers** — Run prompts on schedules (*"weekdays at 8:00"*, intervals, cron) or react to incoming email, GitHub, Linear, and webhooks.
 - **Bot-to-bot & group chats** — Bots can message each other, delegate background tasks while keeping chat free, or collaborate with you in shared threads.
+- **Skills from anywhere** — Import whole skill folders from GitHub, a zip or a folder. You can read every file before it is installed, and Acorn looks for updates only when you ask.
+- **Bots as files** — Share a bot as an `.acornbot` file, without chats, memories or secrets, and import bots of others with everything turned off until you say yes.
+- **Bring your history** — Import what ChatGPT, Claude or another assistant knows about you, line by line.
 - **Meetings & calls** — Send a self-hosted bot into Meet, Teams, Zoom, or Webex, or record directly on your Mac or iPhone for transcripts, summaries, and action items. See [Calls & Meetings](docs/CALLS.md).
 - **Mac computer use** — Let approved bots see your screen, click, type, or work quietly in the background via Accessibility—with an always-visible Stop button (or hold `Esc`).
-- **Voice mode** — Natural, interruptible voice conversations over LiveKit + ElevenLabs, plus on-device dictation.
+- **Voice mode** — Natural, interruptible voice conversations over LiveKit, with ElevenLabs, OpenAI or your own speech server, plus on-device dictation.
 - **Interactive pages** — Bots can create live tables, kanban boards, charts, and calendars you can edit right in the app.
-- **Connections & channels** — Connect any MCP server (with in-app OAuth), IMAP mail accounts, Apple Calendar/Mail/Notes/Reminders, and Telegram.
+- **Connections & channels** — Connect any MCP server (with in-app OAuth), IMAP mail accounts, Apple Calendar/Mail/Notes/Reminders, Telegram, and Slack.
 
 ### Native Mac & iPhone craft
 
@@ -167,6 +170,7 @@ Designed for macOS 26 and iOS 26 with three themes (*Acorn*, *Quiet*, and *Glass
 ```bash
 # Server (Go)
 cd server && go test ./...
+cd server && go run ./cmd/acorn setup --data /tmp/acorn-dev   # once: the key and a pairing code
 cd server && go run ./cmd/acorn serve --data /tmp/acorn-dev
 
 # Apple apps (Xcode 26 + XcodeGen)

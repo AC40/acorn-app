@@ -32,7 +32,24 @@ final class Drawing: Equatable, Sendable {
     }
 }
 
-struct DrawingError: Error, Equatable { var message: String }
+enum DrawingError: Error, Equatable {
+    /// The text is at fault: drawing it again would end the same way.
+    case source(String)
+    /// The web view went away, as it does behind an iPhone app in the background.
+    case interrupted
+
+    /// A script that throws does so again at the next try.
+    init(_ error: any Error) {
+        self = error as? DrawingError ?? ((error as? WKError)?.code == .javaScriptExceptionOccurred ? .source(Self.interrupted.message) : .interrupted)
+    }
+
+    var message: String {
+        switch self {
+        case .source(let message): message
+        case .interrupted: String(localized: "It could not be drawn.")
+        }
+    }
+}
 
 /// Draws Mermaid, LaTeX and HTML in one hidden web view and keeps the
 /// pictures. The web view is the pages' sandbox: no network, no files, no
@@ -84,7 +101,7 @@ final class Drawings {
         let task = Task { () -> Result<Drawing, DrawingError> in
             await before?.value
             let result = await self.timed(job, look)
-            self.keep(key, result)
+            if case .failure(.interrupted) = result {} else { self.keep(key, result) }
             self.running[key] = nil
             return result
         }
@@ -118,16 +135,14 @@ final class Drawings {
                 done.resume(returning: r)
             }
             let work = Task { () in
-                do { finish(.success(try await self.make(job, look))) } catch let e as DrawingError { finish(.failure(e)) } catch {
-                    finish(.failure(DrawingError(message: "It could not be drawn.")))
-                }
+                do { finish(.success(try await self.make(job, look))) } catch { finish(.failure(DrawingError(error))) }
             }
             Task {
                 try? await Task.sleep(for: .seconds(15))
                 guard open else { return }
                 work.cancel()
                 self.drop()
-                finish(.failure(DrawingError(message: "Drawing it took too long.")))
+                finish(.failure(.source(String(localized: "Drawing it took too long."))))
             }
         }
         release = Task {
@@ -137,7 +152,8 @@ final class Drawings {
         return result
     }
 
-    private func drop() {
+    /// Lets go of the web views; what they are drawing ends with an error.
+    func drop() {
         drawer?.close()
         drawer = nil
         htmlStage?.close()
@@ -151,12 +167,10 @@ final class Drawings {
     private final class Stage: NSObject, WKNavigationDelegate {
         private(set) var view: WKWebView?
         private var done: ((Result<Void, any Error>) -> Void)?
-        private static let gone = DrawingError(message: "It could not be drawn.")
 
-        init(width: CGFloat, height: CGFloat, rules: WKContentRuleList?) {
+        init(width: CGFloat, height: CGFloat, rules: WKContentRuleList) {
             super.init()
-            let config = PageWebView.makeConfiguration()
-            if let rules { config.userContentController.add(rules) }
+            let config = PageWebView.makeConfiguration(rules)
             let w = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: height), configuration: config)
             w.navigationDelegate = self
             #if os(iOS)
@@ -179,13 +193,13 @@ final class Drawings {
             view?.stopLoading()
             view?.removeFromSuperview()
             view = nil
-            finish(.failure(Self.gone))
+            finish(.failure(DrawingError.interrupted))
         }
 
         /// Loads HTML and waits until it stands. Nothing in it may lead away.
         func load(_ html: String) async throws {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in
-                guard let view else { return c.resume(throwing: Self.gone) }
+                guard let view else { return c.resume(throwing: DrawingError.interrupted) }
                 done = { c.resume(with: $0) }
                 view.loadHTMLString(PageSandbox.wrap(html), baseURL: nil)
             }
@@ -194,7 +208,7 @@ final class Drawings {
         func run(_ script: String) async throws -> Any? {
             struct Value: @unchecked Sendable { var v: Any? }
             return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Value, any Error>) in
-                guard let view else { return c.resume(throwing: Self.gone) }
+                guard let view else { return c.resume(throwing: DrawingError.interrupted) }
                 view.evaluateJavaScript(script) { v, e in if let e { c.resume(throwing: e) } else { c.resume(returning: Value(v: v)) } }
             }.v
         }
@@ -203,14 +217,14 @@ final class Drawings {
         func call(_ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
             struct Value: @unchecked Sendable { var v: Any? }
             return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Value, any Error>) in
-                guard let view else { return c.resume(throwing: Self.gone) }
+                guard let view else { return c.resume(throwing: DrawingError.interrupted) }
                 view.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { r in c.resume(with: r.map { Value(v: $0) }) }
             }.v
         }
 
         func snapshot(_ size: CGSize) async throws -> CGImage {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<CGImage, any Error>) in
-                guard let view else { return c.resume(throwing: Self.gone) }
+                guard let view else { return c.resume(throwing: DrawingError.interrupted) }
                 let shot = WKSnapshotConfiguration()
                 shot.rect = CGRect(origin: .zero, size: size)
                 shot.afterScreenUpdates = true
@@ -220,7 +234,7 @@ final class Drawings {
                     #else
                     let cg = image?.cgImage
                     #endif
-                    if let cg { c.resume(returning: cg) } else { c.resume(throwing: Self.gone) }
+                    if let cg { c.resume(returning: cg) } else { c.resume(throwing: DrawingError.interrupted) }
                 }
             }
         }
@@ -229,26 +243,24 @@ final class Drawings {
         func webView(_ w: WKWebView, didFinish navigation: WKNavigation!) { finish(.success(())) }
         func webView(_ w: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { finish(.failure(error)) }
         func webView(_ w: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { finish(.failure(error)) }
-        func webViewWebContentProcessDidTerminate(_ w: WKWebView) { finish(.failure(Self.gone)) }
+        func webViewWebContentProcessDidTerminate(_ w: WKWebView) { finish(.failure(DrawingError.interrupted)) }
         func webView(_ w: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             done != nil && PageSandbox.decide(action.request.url) == .allow ? .allow : .cancel
         }
     }
 
-    /// The web view with a drawing script in it.
-    private func ready(_ script: String) async throws -> Stage {
+    /// The web view with a drawing library in it.
+    private func ready(_ library: String) async throws -> Stage {
         if drawer?.view == nil {
-            let stage = Stage(width: 1200, height: 900, rules: await PageWebView.blockRules())
+            let stage = Stage(width: 1200, height: 900, rules: try await PageWebView.blockRules())
             drawer = stage
             loaded = []
             try await stage.load("<!doctype html><html><head><style>body{margin:0;font-family:-apple-system,system-ui}</style></head><body><div id='stage'></div></body></html>")
-            _ = try await stage.run(Self.toPNG)
         }
-        guard let stage = drawer else { throw DrawingError(message: "It could not be drawn.") }
-        if !loaded.contains(script) {
+        guard let stage = drawer else { throw DrawingError.interrupted }
+        for script in ["acorn-draw", library] where !loaded.contains(script) {
             guard let url = Bundle.module.url(forResource: script, withExtension: "js", subdirectory: "Drawing"),
-                  let source = await Task.detached(operation: { try? String(contentsOf: url, encoding: .utf8) }).value else { throw DrawingError(message: "The drawing script is missing.") }
-            if let first = Self.before[script] { _ = try await stage.run(first) }
+                  let source = await Task.detached(operation: { try? String(contentsOf: url, encoding: .utf8) }).value else { throw DrawingError.source(String(localized: "The drawing script is missing.")) }
             _ = try await stage.run(source + "\n;0")
             if script == "mathjax-tex-svg" { _ = try await stage.call("await MathJax.startup.promise; return 1") }
             loaded.insert(script)
@@ -256,88 +268,21 @@ final class Drawings {
         return stage
     }
 
-    private static let before = ["mathjax-tex-svg": """
-        window.MathJax = { startup: { typeset: false }, svg: { fontCache: 'none' },
-          options: { enableMenu: false, enableAssistiveMml: false },
-          loader: { load: [] },
-          tex: { packages: ['base','ams','newcommand','boldsymbol','braket','cancel','cases','color','mathtools','mhchem','noerrors','noundefined','physics','textmacros','unicode','upgreek','bbox','centernot','gensymb','textcomp'],
-                 maxMacros: 1000, maxBuffer: 20480 } }; 0
-        """]
-
-    /// SVG to PNG, inside the web view.
-    private static let toPNG = """
-        window.acornPNG = async function(svg, w, h, scale) {
-          const img = new Image();
-          img.width = w * scale; img.height = h * scale;
-          const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-          await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('picture')); img.src = src; });
-          const c = document.createElement('canvas');
-          c.width = Math.ceil(w * scale); c.height = Math.ceil(h * scale);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          return c.toDataURL('image/png').split(',')[1];
-        }; 0
-        """
-
     private func make(_ job: Job, _ look: Look) async throws -> Drawing {
         switch job {
         case .math(let tex, let block, let size, let color):
-            guard tex.utf8.count < 8000 else { throw DrawingError(message: "The formula is too long.") }
+            guard tex.utf8.count < 8000 else { throw DrawingError.source(String(localized: "The formula is too long.")) }
             let stage = try await ready("mathjax-tex-svg")
-            let answer = try await stage.call("""
-                MathJax.texReset();
-                const box = await MathJax.tex2svgPromise(tex, { display: block, em: 16, ex: 8, containerWidth: 100000 });
-                const svg = box.querySelector('svg');
-                const bad = svg.querySelector('[data-mml-node="merror"]');
-                if (bad) return { error: bad.getAttribute('data-mjx-error') || 'This is not LaTeX.' };
-                const v = svg.getAttribute('viewBox').split(' ').map(Number), k = size / 1000;
-                const pad = 1, w = v[2] * k + 2 * pad, h = v[3] * k + 2 * pad;
-                if (!(w > 2) || w > 6000 || h > 4000) return { error: 'size' };
-                svg.setAttribute('viewBox', [v[0] - pad / k, v[1] - pad / k, v[2] + 2 * pad / k, v[3] + 2 * pad / k].join(' '));
-                svg.setAttribute('width', w); svg.setAttribute('height', h);
-                svg.style.color = color; svg.setAttribute('color', color);
-                const scale = Math.min(3, 4000 / Math.max(w, h));
-                return { w, h, d: (v[1] + v[3]) * k + pad, png: await acornPNG(new XMLSerializer().serializeToString(svg), w, h, scale) };
-                """, ["tex": tex, "block": block, "size": size * 1.13, "color": color])
+            let answer = try await stage.call("return await acornMath(tex, block, size, color)", ["tex": tex, "block": block, "size": size * 1.13, "color": color])
             return try await drawing(answer)
         case .mermaid(let source):
-            guard source.utf8.count < 40_000 else { throw DrawingError(message: "The diagram is too long.") }
+            guard source.utf8.count < 40_000 else { throw DrawingError.source(String(localized: "The diagram is too long.")) }
             let stage = try await ready("mermaid.min")
-            let answer = try await stage.call("""
-                const stage = document.getElementById('stage');
-                stage.innerHTML = '';
-                mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', htmlLabels: false, suppressErrorRendering: true,
-                  flowchart: { htmlLabels: false, useMaxWidth: false, padding: 12 }, class: { htmlLabels: false, useMaxWidth: false }, sequence: { useMaxWidth: false }, gantt: { useMaxWidth: false, useWidth: 760 },
-                  state: { useMaxWidth: false }, er: { useMaxWidth: false }, pie: { useMaxWidth: false }, journey: { useMaxWidth: false }, mindmap: { useMaxWidth: false }, timeline: { useMaxWidth: false },
-                  gitGraph: { useMaxWidth: false }, quadrantChart: { useMaxWidth: false }, xyChart: { useMaxWidth: false }, sankey: { useMaxWidth: false }, block: { useMaxWidth: false },
-                  secure: ['secure','securityLevel','startOnLoad','maxTextSize','suppressErrorRendering','maxEdges','htmlLabels','theme','themeVariables','themeCSS','fontFamily'],
-                  fontFamily: '-apple-system, system-ui, sans-serif', themeVariables: vars });
-                let svg;
-                try { svg = (await mermaid.render('d' + Date.now(), source, stage)).svg; }
-                catch (e) { return { error: String(e && e.message || e).split('\\n').slice(0, 4).join('\\n') }; }
-                stage.innerHTML = svg;
-                const el = stage.querySelector('svg');
-                const v = (el.getAttribute('viewBox') || '').split(/[ ,]+/).map(Number);
-                const b = el.getBoundingClientRect();
-                const w = (v[2] > 0 ? v[2] : b.width) * zoom, h = (v[3] > 0 ? v[3] : b.height) * zoom;
-                el.setAttribute('width', w); el.setAttribute('height', h);
-                // Without HTML labels Mermaid sets the words of a round mindmap node beside its middle.
-                for (const n of el.querySelectorAll('g.mindmap-node')) {
-                  const label = n.querySelector('g.label'), shape = [...n.querySelectorAll('circle,rect,path,polygon')].find(x => !label || !label.contains(x));
-                  if (!label || !shape) continue;
-                  const a = shape.getBoundingClientRect(), t = label.getBoundingClientRect(), k = n.getScreenCTM().a || 1;
-                  const dx = (a.x + a.width / 2 - t.x - t.width / 2) / k, dy = (a.y + a.height / 2 - t.y - t.height / 2) / k;
-                  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) label.setAttribute('transform', `translate(${dx},${dy}) ` + (label.getAttribute('transform') || ''));
-                }
-                el.style.maxWidth = 'none'; el.style.backgroundColor = 'transparent';
-                const scale = Math.max(0.5, Math.min(2.5, 4600 / Math.max(w, h)));
-                const text = new XMLSerializer().serializeToString(el);
-                stage.innerHTML = '';
-                return { w, h, d: 0, png: await acornPNG(text, w, h, scale) };
-                """, ["source": source, "vars": Self.mermaidColors(look), "zoom": look.text])
+            let answer = try await stage.call("return await acornMermaid(source, vars, zoom)", ["source": source, "vars": Self.mermaidColors(look), "zoom": look.text])
             return try await drawing(answer)
         case .html(let html, let width):
             // A web view of its own: a script in it must not reach the next picture.
-            let stage = Stage(width: width, height: 400, rules: await PageWebView.blockRules())
+            let stage = Stage(width: width, height: 400, rules: try await PageWebView.blockRules())
             htmlStage = stage
             defer { stage.close(); htmlStage = nil }
             #if os(macOS)
@@ -358,14 +303,14 @@ final class Drawings {
     }
 
     private func drawing(_ answer: Any?) async throws -> Drawing {
-        guard let d = answer as? [String: Any] else { throw DrawingError(message: "It could not be drawn.") }
-        if let error = d["error"] as? String { throw DrawingError(message: error) }
-        guard let w = d["w"] as? Double, let h = d["h"] as? Double, let png = d["png"] as? String else { throw DrawingError(message: "It could not be drawn.") }
+        guard let d = answer as? [String: Any] else { throw DrawingError.interrupted }
+        if let error = d["error"] as? String { throw DrawingError.source(error) }
+        guard let w = d["w"] as? Double, let h = d["h"] as? Double, let png = d["png"] as? String else { throw DrawingError.interrupted }
         let image = await Task.detached { () -> CGImage? in
             guard let data = Data(base64Encoded: png), let s = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             return CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }.value
-        guard let image else { throw DrawingError(message: "It could not be drawn.") }
+        guard let image else { throw DrawingError.interrupted }
         return Drawing(image: image, size: CGSize(width: w, height: h), depth: (d["d"] as? Double).map { CGFloat($0) } ?? 0)
     }
 

@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"net/http"
 	"os/exec"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"acorn/internal/acp"
 	"acorn/internal/domain"
 	"acorn/internal/gateway"
 	"acorn/internal/mcpx"
@@ -36,8 +35,7 @@ func (w watchEnv) BotHome(ctx context.Context, botID string) (string, error) {
 	return w.a.Files.EnsureHome(bot.Handle)
 }
 
-// RunCommand runs `sh -c command` the way the bot's own shell runs: in its
-// home folder, with its PATH, inside its sandbox (when the sandbox is on).
+// RunCommand runs `sh -c command` in the shell of the bot.
 func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string, error) {
 	bot, err := w.a.Store.Bot(ctx, botID)
 	if err != nil {
@@ -46,32 +44,29 @@ func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string
 	if !bot.Permissions.Shell {
 		return "", errors.New("the bot may not use the shell, so the command cannot run")
 	}
-	home, err := w.a.Files.EnsureHome(bot.Handle)
+	sh, err := w.a.Engine.Shell(bot)
 	if err != nil {
 		return "", err
 	}
-	path := w.a.Files.BinDir(bot.Handle) + string(os.PathListSeparator) + os.Getenv("PATH")
-	path = BinDir(w.a.Opts.DataDir) + string(os.PathListSeparator) + path
-	shell := "/bin/sh"
-	args := []string{"-c", command}
-	if w.a.Sandbox != nil {
-		if wrap := w.a.Sandbox.For(w.a.Files.BotDir(bot.Handle)); wrap != nil {
-			shell, args = wrap(shell, args)
-		}
-	}
-	cmd := exec.CommandContext(ctx, shell, args...)
-	cmd.Dir = home
-	cmd.Env = acp.BuildEnv(os.Environ(), map[string]string{"HOME": home, "PATH": path,
-		"ACORN_BOT_ID": bot.ID, "ACORN_BOT_HANDLE": bot.Handle})
-	var stdout, stderr limitedBuffer
-	stdout.max, stderr.max = maxCommandOutput, 8<<10
+	cctx, stop := context.WithCancel(ctx)
+	defer stop()
+	// The shell can have children (a pipe, "x &"). They get the end with it, or
+	// they would hold the output open and the watch would wait for ever.
+	cmd := sh.Command(cctx, "/bin/sh", command)
+	stdout, stderr := limitedBuffer{max: maxCommandOutput, full: stop}, limitedBuffer{max: 8 << 10, full: func() {}}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err = cmd.Run()
+	if err = cmd.Start(); err == nil {
+		err = cmd.Wait()
+		_ = cmd.Cancel() // children that the shell has left behind
+	}
+	if stdout.cut {
+		return "", errors.New("the command gave more than 1 MB of output")
+	}
 	if ctx.Err() != nil {
 		return "", errors.New("the command took too long and was stopped")
 	}
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // that one: only a child was still there
+		msg := strings.TrimSpace(stderr.buf.String())
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			if msg == "" {
@@ -81,10 +76,7 @@ func (w watchEnv) RunCommand(ctx context.Context, botID, command string) (string
 		}
 		return "", fmt.Errorf("the command could not run: %v", err)
 	}
-	if stdout.cut {
-		return "", errors.New("the command gave more than 1 MB of output")
-	}
-	return stdout.String(), nil
+	return stdout.buf.String(), nil
 }
 
 // CallTool calls a connection's tool for the bot through the gateway, with
@@ -93,7 +85,7 @@ func (w watchEnv) CallTool(ctx context.Context, botID, connectionID, tool string
 	if w.a.Gateway == nil {
 		return "", errors.New("connections are not available on this server")
 	}
-	res, err := w.a.Gateway.CallTool(gateway.WithoutWaiting(ctx), mcpx.Key{BotID: botID, Sub: connectionID}, mcpx.ToolCall{Name: tool, Args: args})
+	res, err := w.a.Gateway.CallTool(gateway.WithoutWaiting(ctx), connectionID, mcpx.ToolCall{Name: tool, Args: args, Session: domain.ChatSession(botID)})
 	if err != nil {
 		return "", err
 	}
@@ -105,6 +97,11 @@ func (w watchEnv) CallTool(ctx context.Context, botID, connectionID, tool string
 		return "", errors.New(domain.Truncate(text, 400))
 	}
 	return text, nil
+}
+
+// WebClient keeps a client to the websites that the user chose for the bot.
+func (w watchEnv) WebClient(botID string, base *http.Client) *http.Client {
+	return w.a.Sites.Client(botID, base)
 }
 
 func toolText(res *mcp.CallToolResult) string {
@@ -130,22 +127,22 @@ func toolText(res *mcp.CallToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
-// limitedBuffer keeps at most max bytes.
+// limitedBuffer keeps at most max bytes and calls full when more come. The
+// buffer is a field and not embedded: with its ReadFrom, os/exec would write
+// past the limit.
 type limitedBuffer struct {
-	bytes.Buffer
-	max int
-	cut bool
+	buf  bytes.Buffer
+	max  int
+	cut  bool
+	full func()
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	if room := b.max - b.Len(); room < len(p) {
+	keep := p[:min(len(p), b.max-b.buf.Len())]
+	b.buf.Write(keep)
+	if len(keep) < len(p) && !b.cut {
 		b.cut = true
-		if room > 0 {
-			b.Buffer.Write(p[:room])
-		}
-		return n, nil
+		b.full()
 	}
-	b.Buffer.Write(p)
-	return n, nil
+	return len(p), nil
 }

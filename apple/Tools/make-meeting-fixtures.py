@@ -3,8 +3,8 @@
 
 Run: python3 apple/Tools/make-meeting-fixtures.py
 
-All times count from NOW. AcornFixtures and stub_meetings.py move them to the
-real now, so that "live" is live and "tomorrow" is tomorrow.
+All times count from NOW. AcornFixtures moves them to the real now, so that
+"live" is live and "tomorrow" is tomorrow.
 """
 import json, os
 from datetime import datetime, timedelta, timezone

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -23,12 +22,10 @@ var (
 
 const stopWorkTimeout = 20 * time.Second
 
-func ended(status string) bool { return status == "completed" || status == "failed" }
-
 // callItemStatus is the item status of a tool call: one that the user stopped
 // did not fail.
-func callItemStatus(d domain.ToolCallData) string {
-	if ended(d.Status) && (d.Stopped || d.Agent != nil && d.Agent.State == runtime.SubagentStopped) {
+func callItemStatus(d domain.ToolCallData) domain.ItemStatus {
+	if d.Ended() && (d.Stopped || d.Agent != nil && d.Agent.State == runtime.SubagentStopped) {
 		return domain.ItemCancelled
 	}
 	return toolItemStatus(d.Status)
@@ -39,12 +36,13 @@ func callItemStatus(d domain.ToolCallData) string {
 func (h *turnHost) timing(d *domain.ToolCallData, tc runtime.ToolCall) {
 	now := h.a.e.cfg.Now()
 	if tc.Agent != nil {
-		d.Agent = tc.Agent
+		agent := *tc.Agent // closeWork changes it
+		d.Agent = &agent
 	}
 	if d.StartedAt == nil {
 		d.StartedAt = &now
 	}
-	if ended(d.Status) {
+	if d.Ended() {
 		if d.EndedAt == nil {
 			d.EndedAt = &now
 		}
@@ -64,16 +62,13 @@ func (h *turnHost) timing(d *domain.ToolCallData, tc runtime.ToolCall) {
 func (h *turnHost) restart(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	it := h.tools[id]
-	if it == nil || it.Status != domain.ItemStreaming {
+	c := h.tools[id]
+	if c == nil || c.item.Status != domain.ItemStreaming {
 		return
 	}
-	var d domain.ToolCallData
-	_ = json.Unmarshal(it.Data, &d)
 	now := h.a.e.cfg.Now()
-	d.StartedAt = &now
-	it.Data = domain.MustJSON(d)
-	_ = h.a.e.Writer.Update(h.bg(), it)
+	c.data.StartedAt = &now
+	h.save(c)
 }
 
 // closeWork ends what still ran when the turn ended.
@@ -143,44 +138,38 @@ func (e *Engine) StopWork(ctx context.Context, itemID string) (domain.Item, erro
 	if !ok {
 		return it, ErrCannotStopWork
 	}
-	var id string
-	if h.mark(itemID, true, &id); id == "" {
+	id := h.mark(itemID, true)
+	if id == "" {
 		return it, ErrWorkEnded
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWorkTimeout)
 	defer cancel()
-	switch err := ws.StopWork(sctx, id); {
-	case err == nil:
-	case errors.Is(err, runtime.ErrNotRunning):
-		h.mark(itemID, false, &id)
-		return it, ErrWorkEnded
-	case errors.Is(err, runtime.ErrUnsupported):
-		h.mark(itemID, false, &id)
-		return it, ErrCannotStopWork
-	default:
-		h.mark(itemID, false, &id)
+	if err := ws.StopWork(sctx, id); err != nil {
+		h.mark(itemID, false)
+		switch {
+		case errors.Is(err, runtime.ErrNotRunning):
+			err = ErrWorkEnded
+		case errors.Is(err, runtime.ErrUnsupported):
+			err = ErrCannotStopWork
+		}
 		return it, err
 	}
 	return e.Store.Item(ctx, itemID)
 }
 
 // mark notes on a running call that the user stopped it (so that its end does
-// not read as a failure) and returns its id.
-func (h *turnHost) mark(itemID string, stopped bool, id *string) {
+// not read as a failure) and returns its id ("" = it does not run).
+func (h *turnHost) mark(itemID string, stopped bool) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for tid, it := range h.tools {
-		if it.ID != itemID || it.Status != domain.ItemStreaming {
-			continue
+	for id, c := range h.tools {
+		if c.item.ID == itemID && c.item.Status == domain.ItemStreaming {
+			c.data.Stopped = stopped
+			h.save(c)
+			return id
 		}
-		*id = tid
-		var d domain.ToolCallData
-		_ = json.Unmarshal(it.Data, &d)
-		d.Stopped = stopped
-		it.Data = domain.MustJSON(d)
-		_ = h.a.e.Writer.Update(h.bg(), it)
-		return
 	}
+	return ""
 }
 
 // turnOf finds a running turn in any session: the chat, a group, a routine

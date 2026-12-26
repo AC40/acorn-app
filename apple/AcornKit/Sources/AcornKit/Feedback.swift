@@ -34,13 +34,16 @@ public struct FeedbackReport: Encodable, Equatable, Sendable {
     public var app: About
     /// A JPEG; base64 in the JSON.
     public var picture: Data?
+    /// The text of `Diagnostics`, when the user has added it.
+    public var diagnostics: String?
 
-    public init(kind: Kind, text: String, contact: String? = nil, app: About, picture: Data? = nil) {
+    public init(kind: Kind, text: String, contact: String? = nil, app: About, picture: Data? = nil, diagnostics: String? = nil) {
         self.kind = kind
         self.text = text
         self.contact = contact
         self.app = app
         self.picture = picture
+        self.diagnostics = diagnostics
     }
 }
 
@@ -69,12 +72,12 @@ public struct FeedbackSender: Sendable {
         do { (data, answer) = try await transport.send(r) } catch let e as URLError {
             // The usual words are about the user's own server.
             let offline = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains(e.code)
-            throw AcornError(code: "feedback", message: offline ? "You're offline." : "The feedback could not be sent.", hint: "Your text stays here. Try again later.")
+            throw AcornError(code: "feedback", message: offline ? String(localized: "You're offline.") : String(localized: "The feedback could not be sent."), hint: String(localized: "Your text stays here. Try again later."))
         }
         guard answer.statusCode != 201 else { return }
         struct Refusal: Decodable { struct Why: Decodable { var message: String }; var error: Why }
         let why = try? JSONDecoder().decode(Refusal.self, from: data).error.message
-        throw AcornError(code: "feedback", message: why ?? "The feedback could not be sent.", hint: "Your text stays here.", status: answer.statusCode)
+        throw AcornError(code: "feedback", message: why ?? String(localized: "The feedback could not be sent."), hint: String(localized: "Your text stays here."), status: answer.statusCode)
     }
 }
 

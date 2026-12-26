@@ -6,37 +6,30 @@ import (
 	"strconv"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/pages"
 	"acorn/internal/store"
 )
 
-func (s *Server) pagesOn() error {
-	if s.Pages == nil {
-		return errf(501, "not_configured", "Pages are not available on this server.", "Update the server.")
-	}
-	return nil
+func (s *Server) pageRoutes() {
+	s.device("GET /api/pages", s.listPages)
+	s.device("GET /api/pages/{id}", s.getPage)
+	s.device("DELETE /api/pages/{id}", s.deletePage)
+	s.device("GET /api/pages/{id}/versions", s.pageVersions)
+	s.device("GET /api/pages/{id}/versions/{version}", s.pageVersion)
+	s.device("POST /api/pages/{id}/restore", s.restorePage)
 }
 
 // GET /api/pages?botId=&q=&limit=
 func (s *Server) listPages(w http.ResponseWriter, r *http.Request) error {
-	if err := s.pagesOn(); err != nil {
-		return err
-	}
 	q := r.URL.Query()
 	f := store.PageFilter{Query: q.Get("q")}
-	if id := q.Get("botId"); id != "" {
-		b, err := s.Store.Bot(r.Context(), id)
-		if err != nil {
-			return toNotFound(err, "bot")
-		}
-		f.BotID = b.ID
+	var err error
+	if f.BotID, err = s.botID(r.Context(), q.Get("botId")); err != nil {
+		return err
 	}
-	if l := q.Get("limit"); l != "" {
-		n, err := strconv.Atoi(l)
-		if err != nil || n < 1 {
-			return invalidErr("limit must be a positive number")
-		}
-		f.Limit = n
+	if f.Limit, err = queryInt(r, "limit", 0, 1); err != nil {
+		return err
 	}
 	ps, err := s.Store.Pages(r.Context(), f)
 	if err != nil {
@@ -45,20 +38,17 @@ func (s *Server) listPages(w http.ResponseWriter, r *http.Request) error {
 	for i := range ps {
 		ps[i] = pages.Summary(ps[i])
 	}
-	writeJSON(w, 200, ps)
+	httpx.Write(w, 200, ps)
 	return nil
 }
 
 func (s *Server) page(r *http.Request) (domain.Page, error) {
-	if err := s.pagesOn(); err != nil {
-		return domain.Page{}, err
-	}
 	p, err := s.Store.Page(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return p, toNotFound(err, "page")
 	}
 	if _, err := s.Store.Bot(r.Context(), p.BotID); err != nil {
-		return p, notFoundErr("page") // the bot was deleted
+		return p, toNotFound(err, "page") // the bot was deleted
 	}
 	return p, nil
 }
@@ -72,7 +62,7 @@ func (s *Server) getPage(w http.ResponseWriter, r *http.Request) error {
 	content := p.Content
 	p = pages.Summary(p)
 	p.Content = content
-	writeJSON(w, 200, p)
+	httpx.Write(w, 200, p)
 	return nil
 }
 
@@ -99,7 +89,7 @@ func (s *Server) pageVersions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, vs)
+	httpx.Write(w, 200, vs)
 	return nil
 }
 
@@ -117,7 +107,7 @@ func (s *Server) pageVersion(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return toNotFound(err, "version")
 	}
-	writeJSON(w, 200, v)
+	httpx.Write(w, 200, v)
 	return nil
 }
 
@@ -137,16 +127,16 @@ func (s *Server) restorePage(w http.ResponseWriter, r *http.Request) error {
 		return invalidErr("version is required")
 	}
 	if in.Version == p.Version {
-		writeJSON(w, 200, pages.Summary(p))
+		httpx.Write(w, 200, pages.Summary(p))
 		return nil
 	}
 	np, err := s.Pages.Restore(r.Context(), p.ID, in.Version)
 	if errors.Is(err, store.ErrNotFound) {
-		return errf(404, "not_found", "This version is no longer kept.", "Only the last 20 versions of a page are kept.")
+		return httpx.Err(404, "not_found", "This version is no longer kept.", "Only the last 20 versions of a page are kept.")
 	}
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, pages.Summary(np))
+	httpx.Write(w, 200, pages.Summary(np))
 	return nil
 }

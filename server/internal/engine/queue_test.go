@@ -4,59 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"acorn/internal/approvals"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/events"
-	"acorn/internal/files"
-	"acorn/internal/memory"
 	"acorn/internal/runtime"
-	"acorn/internal/store"
-	"acorn/internal/threads"
 )
 
-// promptTexts are the texts of all prompts the bot's brain got.
-func (e *env) promptTexts() []string {
-	var out []string
-	for _, r := range e.fake.Runtimes() {
-		for _, p := range r.Prompts() {
-			out = append(out, fakeruntime.PromptText(p))
-		}
-	}
-	return out
-}
-
-func (e *env) queue(b domain.Bot, text string) domain.Item {
-	e.t.Helper()
-	it, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: text})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return it
-}
-
-func userData(it domain.Item) domain.UserMessageData {
-	var d domain.UserMessageData
-	_ = json.Unmarshal(it.Data, &d)
-	return d
-}
-
 func TestEditQueuedMessage(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 4)
 	e := newEnv(t, fakeruntime.Gate(release))
 	b := e.bot("eda", domain.BotPermissions{})
-	e.queue(b, "first")
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
-	second := e.queue(b, "secnod")
-	quoted := e.queue(b, "third")
-	if err := e.eng.RemoveQueued(e.ctx, b.ID, quoted.ID); err != nil {
+	e.say(b, "first")
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
+	second := e.say(b, "secnod")
+	quoted := e.say(b, "third")
+	if err := e.eng.RemoveQueued(e.ctx, domain.ChatSession(b.ID), quoted.ID); err != nil {
 		t.Fatal(err)
 	}
 	sub, _, _, _ := e.bus.Subscribe(0, 64)
@@ -65,7 +34,7 @@ func TestEditQueuedMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if domain.Deref(it.Text) != "second, fixed" || it.Status != domain.ItemQueued || userData(it).Edited == nil {
+	if domain.Deref(it.Text) != "second, fixed" || it.Status != domain.ItemQueued || decodeData[domain.UserMessageData](t, it).Edited == nil {
 		t.Fatalf("edited item: %+v", it)
 	}
 	// Clients hear of it.
@@ -101,13 +70,14 @@ func TestEditQueuedMessage(t *testing.T) {
 // An edit that races with the start of the message's turn either reaches
 // the brain or is refused; it never lands after the start.
 func TestEditRacesWithTurnStart(t *testing.T) {
+	t.Parallel()
 	for round := 0; round < 20; round++ {
 		release := make(chan struct{}, 4)
 		e := newEnv(t, fakeruntime.Gate(release))
 		b := e.bot("race", domain.BotPermissions{})
-		e.queue(b, "first")
-		e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
-		second := e.queue(b, "original")
+		e.say(b, "first")
+		e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
+		second := e.say(b, "original")
 		edited := make(chan error, 1)
 		go func() {
 			_, err := e.eng.EditQueued(e.ctx, b.ID, second.ID, engine.MessageInput{Text: "edited"})
@@ -135,14 +105,15 @@ func TestEditRacesWithTurnStart(t *testing.T) {
 }
 
 func TestSendNowStopsTurnAndGoesFirst(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 4)
 	e := newEnv(t, fakeruntime.Gate(release))
 	b := e.bot("now", domain.BotPermissions{})
-	e.queue(b, "long task")
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
-	e.queue(b, "B")
-	c := e.queue(b, "C")
-	stopped, err := e.eng.SendQueuedNow(e.ctx, b.ID, c.ID)
+	e.say(b, "long task")
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
+	e.say(b, "B")
+	c := e.say(b, "C")
+	stopped, err := e.eng.SendQueuedNow(e.ctx, domain.ChatSession(b.ID), c.ID)
 	if err != nil || !stopped {
 		t.Fatalf("send now: %v %v", stopped, err)
 	}
@@ -161,18 +132,19 @@ func TestSendNowStopsTurnAndGoesFirst(t *testing.T) {
 	if count(e.items(b), domain.KindSystem) == 0 {
 		t.Fatal("no Stopped note")
 	}
-	if _, err := e.eng.SendQueuedNow(e.ctx, b.ID, c.ID); !errors.Is(err, engine.ErrNotQueued) {
+	if _, err := e.eng.SendQueuedNow(e.ctx, domain.ChatSession(b.ID), c.ID); !errors.Is(err, engine.ErrNotQueued) {
 		t.Fatalf("send now of a done message: %v", err)
 	}
 }
 
 func TestReorderQueue(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 8)
 	e := newEnv(t, fakeruntime.Gate(release))
 	b := e.bot("ord", domain.BotPermissions{})
-	e.queue(b, "first")
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
-	x, y, z := e.queue(b, "X"), e.queue(b, "Y"), e.queue(b, "Z")
+	e.say(b, "first")
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
+	x, y, z := e.say(b, "X"), e.say(b, "Y"), e.say(b, "Z")
 	if q := e.eng.StatusOf(b).Queue; !slices.Equal(q, []string{x.ID, y.ID, z.ID}) {
 		t.Fatalf("queue %v", q)
 	}
@@ -212,12 +184,13 @@ func TestReorderQueue(t *testing.T) {
 }
 
 func TestWaitingMessageMovesToItsTurn(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 4)
 	e := newEnv(t, fakeruntime.Gate(release))
 	b := e.bot("mov", domain.BotPermissions{})
-	e.queue(b, "first")
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
-	second := e.queue(b, "second")
+	e.say(b, "first")
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
+	second := e.say(b, "second")
 	release <- struct{}{}
 	e.waitFor("second turn", func() bool { return len(e.promptTexts()) == 2 })
 	it, _ := e.store.Item(e.ctx, second.ID)
@@ -237,14 +210,15 @@ func TestWaitingMessageMovesToItsTurn(t *testing.T) {
 // The turn ends before the agent answers that it has the message: what waits
 // behind the message runs all the same.
 func TestSteerAnsweredAfterTheTurn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForSteer)
 	e.fake.Steerable, e.fake.SteerAnswer = true, 300*time.Millisecond
 	b := e.bot("ste", domain.BotPermissions{})
-	e.queue(b, "task")
+	e.say(b, "task")
 	e.waitFor("prompt started", func() bool { return e.eng.StatusOf(b).CanSteer && len(e.promptTexts()) == 1 })
-	msg := e.queue(b, "use blue")
-	e.queue(b, "and then this")
-	if _, outcome, err := e.eng.SteerQueued(e.ctx, b.ID, msg.ID); err != nil || outcome != engine.SteerSteered {
+	msg := e.say(b, "use blue")
+	e.say(b, "and then this")
+	if _, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID); err != nil || outcome != engine.SteerSteered {
 		t.Fatalf("steer: %v %v", outcome, err)
 	}
 	e.waitFor("next turn", func() bool { return len(e.promptTexts()) == 2 })
@@ -255,22 +229,23 @@ func TestSteerAnsweredAfterTheTurn(t *testing.T) {
 }
 
 func TestSteerIntoRunningTurn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForSteer)
 	e.fake.Steerable = true
 	b := e.bot("ste", domain.BotPermissions{})
-	e.queue(b, "task")
+	e.say(b, "task")
 	e.waitFor("running with a brain", func() bool { return e.eng.StatusOf(b).CanSteer })
 	// The brain has the prompt: before that, a steer comes too early and
 	// the message runs next instead.
 	e.waitFor("prompt started", func() bool { return len(e.promptTexts()) == 1 })
 	e.waitFor("first words", func() bool { return count(e.items(b), domain.KindAssistantMessage) == 1 })
-	turn := e.eng.CurrentTurn(b.ID)
-	msg := e.queue(b, "use blue")
-	it, outcome, err := e.eng.SteerQueued(e.ctx, b.ID, msg.ID)
+	turn := e.eng.CurrentTurn(domain.ChatSession(b.ID))
+	msg := e.say(b, "use blue")
+	it, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID)
 	if err != nil || outcome != engine.SteerSteered {
 		t.Fatalf("steer: %v %v", outcome, err)
 	}
-	if it.Status != domain.ItemDone || domain.Deref(it.TurnID) != turn || !userData(it).Steered {
+	if it.Status != domain.ItemDone || domain.Deref(it.TurnID) != turn || !decodeData[domain.UserMessageData](t, it).Steered {
 		t.Fatalf("steered item %+v", it)
 	}
 	e.waitFor("idle", func() bool { return e.idle(b) })
@@ -302,21 +277,22 @@ func TestSteerIntoRunningTurn(t *testing.T) {
 	if !(working < user && user < answer) {
 		t.Fatalf("order working=%d user=%d answer=%d", working, user, answer)
 	}
-	if _, _, err := e.eng.SteerQueued(e.ctx, b.ID, msg.ID); !errors.Is(err, engine.ErrNotQueued) {
+	if _, _, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID); !errors.Is(err, engine.ErrNotQueued) {
 		t.Fatalf("steer twice: %v", err)
 	}
 }
 
 func TestSteerRefusedWhenBrainCannot(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForCancel)
 	b := e.bot("nos", domain.BotPermissions{})
-	e.queue(b, "task")
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" && len(e.promptTexts()) == 1 })
+	e.say(b, "task")
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
 	if e.eng.StatusOf(b).CanSteer {
 		t.Fatal("canSteer for a brain without steering")
 	}
-	msg := e.queue(b, "hello")
-	if _, _, err := e.eng.SteerQueued(e.ctx, b.ID, msg.ID); !errors.Is(err, engine.ErrCannotSteer) {
+	msg := e.say(b, "hello")
+	if _, _, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), msg.ID); !errors.Is(err, engine.ErrCannotSteer) {
 		t.Fatalf("steer: %v", err)
 	}
 	// Still waiting, still editable.
@@ -328,6 +304,7 @@ func TestSteerRefusedWhenBrainCannot(t *testing.T) {
 
 // A steer that comes when the turn has just ended runs as the next turn.
 func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{}, 4)
 	// Like Gate, but a stopped turn also waits for release: the test steers
 	// while the turn is still stopping.
@@ -343,10 +320,10 @@ func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
 	e := newEnv(t, slowStop)
 	e.fake.Steerable, e.fake.SteerTooLate = true, true
 	b := e.bot("lat", domain.BotPermissions{})
-	e.queue(b, "task")
+	e.say(b, "task")
 	e.waitFor("running", func() bool { return e.eng.StatusOf(b).CanSteer })
-	y, z := e.queue(b, "Y"), e.queue(b, "Z")
-	it, outcome, err := e.eng.SteerQueued(e.ctx, b.ID, z.ID)
+	y, z := e.say(b, "Y"), e.say(b, "Z")
+	it, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), z.ID)
 	if err != nil || outcome != engine.SteerNext || it.Status != domain.ItemQueued {
 		t.Fatalf("steer: %v %v %s", outcome, err, it.Status)
 	}
@@ -355,7 +332,7 @@ func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
 	}
 	// While stopping, a steer also makes it the next turn.
 	e.eng.Cancel(e.ctx, b.ID)
-	if _, outcome, err := e.eng.SteerQueued(e.ctx, b.ID, y.ID); err != nil || outcome != engine.SteerNext {
+	if _, outcome, err := e.eng.SteerQueued(e.ctx, domain.ChatSession(b.ID), y.ID); err != nil || outcome != engine.SteerNext {
 		t.Fatalf("steer while stopping: %v %v", outcome, err)
 	}
 	for i := 0; i < 3; i++ {
@@ -369,49 +346,25 @@ func TestSteerAfterTurnEndedRunsNext(t *testing.T) {
 }
 
 func TestRestartKeepsQueueOrder(t *testing.T) {
-	ctx := context.Background()
+	t.Parallel()
 	dir := t.TempDir()
-	st, _ := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
-	defer st.Close()
-	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Handle: "hal", Name: "Hal", ThreadID: domain.NewID(),
-		Brain: domain.Brain{Kind: "acp", AgentID: "fake"}, CreatedAt: now, UpdatedAt: now}
-	st.CreateBot(ctx, b)
-	var ids []string
-	for _, txt := range []string{"one", "two", "three"} {
-		txt := txt
-		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(), Status: domain.ItemQueued,
-			Text: &txt, Data: json.RawMessage(`{"attachments":[],"voice":false}`)}
-		st.CreateItem(ctx, &it)
-		ids = append(ids, it.ID)
-	}
-	order, _ := json.Marshal([]string{ids[2], ids[0], ids[1]})
-	st.SetSetting(ctx, "queue_order:"+b.ID, string(order))
-
-	bus := events.NewBus(100)
-	w := threads.New(st, bus)
-	f := &fakeruntime.Factory{}
-	eng := engine.New(engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: approvals.New(st, bus, w, nil),
-		Memory: memory.New(st), Files: files.New(dir)}, engine.Config{BaseURL: "http://x"})
-	eng.Register(f)
-	if err := eng.Start(ctx); err != nil {
+	s := startSrv(t, dir, fakeruntime.Gate(nil), nil, nil)
+	b := s.bot("hal", domain.BotPermissions{})
+	s.say(b, "zero")
+	s.waitFor("running", func() bool { return len(s.promptTexts()) == 1 })
+	one, two, three := s.say(b, "one"), s.say(b, "two"), s.say(b, "three")
+	if _, err := s.eng.ReorderQueue(s.ctx, b.ID, []string{three.ID, one.ID, two.ID}); err != nil {
 		t.Fatal(err)
 	}
-	defer eng.Stop()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if r := f.Last(); r != nil && len(r.Prompts()) == 3 {
-			var tails []string
-			for _, p := range r.Prompts() {
-				text := fakeruntime.PromptText(p)
-				tails = append(tails, text[strings.LastIndex(text, "\n")+1:])
-			}
-			if strings.Join(tails, ",") != "three,one,two" {
-				t.Fatalf("order %v", tails)
-			}
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+	s.stop()
+	s = startSrv(t, dir, fakeruntime.Echo, nil, nil)
+	defer s.stop()
+	s.waitFor("all ran", func() bool { return len(s.promptTexts()) == 4 && s.idle(b) })
+	var tails []string
+	for _, p := range s.promptTexts() {
+		tails = append(tails, p[strings.LastIndex(p, "\n")+1:])
 	}
-	t.Fatal("queued messages did not run")
+	if got := strings.Join(tails, ","); got != "zero,three,one,two" {
+		t.Fatalf("order %s", got)
+	}
 }

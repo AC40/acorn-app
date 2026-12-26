@@ -9,43 +9,36 @@ struct AcornMacApp: App {
     @State private var app: AppModel
 
     init() {
+        SpeechCenter.warmUp()
         let app = AppModel()
         MacAppDelegate.app = app
         // "Let bots use this Mac" (AcornComputer) serves computer requests for the active server.
         app.makeComputerExecutor = { store in MacComputer.shared.attach(store) }
+        let appleData = AppleDataController.system()
+        app.appleData = appleData
+        // Nobody at this Mac: bots reach the user in Telegram instead.
+        let inUse = MacInUse(appleData)
+        inUse.start()
+        MacAppDelegate.inUse = inUse
+        app.recordings.recorder = AppRecorder()
         // System notifications while the app runs (Settings › Notifications).
-        // Started in applicationWillFinishLaunching; not in unit tests.
-        if !MacAppDelegate.isTesting {
-            let appleData = AppleDataController.system()
-            app.appleData = appleData
-            // Nobody at this Mac: bots reach the user in Telegram instead.
-            let inUse = MacInUse(appleData)
-            inUse.start()
-            MacAppDelegate.inUse = inUse
-            app.recordings.recorder = AppRecorder()
-            let notifier = LocalNotifier(app: app)
-            notifier.focusedBotId = { [weak app] in MacAppDelegate.focusedBotId(app) }
-            notifier.openLink = { url in MacAppDelegate.open([url]) }
-            app.notifier = notifier
-            let system = SystemHub()
-            system.indexForSpotlight = SpotlightIndex.update
-            system.start(app: app)
-            // The key for a quick message from any app. Not under a test driver:
-            // a test takes no key away from the person at this Mac.
-            if ProcessInfo.processInfo.environment["ACORN_DRIVER_DIR"] == nil {
-                QuickMessageCenter.shared.start(app: app)
-                // A new version, and the iPhone app this Mac installed.
-                AppUpdate.shared.start()
-                UsageNumbers.shared.start()
-                PhoneSetup.shared.keepFresh()
-            }
-        }
+        // Started in applicationWillFinishLaunching.
+        let notifier = LocalNotifier(app: app)
+        notifier.focusedBotId = { [weak app] in MacAppDelegate.focusedBotId(app) }
+        notifier.openLink = { url in MacAppDelegate.open([url]) }
+        app.notifier = notifier
+        let system = SystemHub()
+        system.indexForSpotlight = SpotlightIndex.update
+        system.start(app: app)
+        // The key for a quick message from any app.
+        QuickMessageCenter.shared.start(app: app)
+        // A new version, and the iPhone app this Mac installed.
+        AppUpdate.shared.start()
+        UsageNumbers.shared.start()
+        PhoneSetup.shared.keepFresh()
         IntentApp.model = app
         _app = State(initialValue: app)
         MacShortcuts.install(app: app)
-        #if DEBUG || ACORN_DRIVER
-        UIDriver.startIfRequested()
-        #endif
     }
 
     var body: some Scene {
@@ -108,12 +101,13 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var app: AppModel?
     static var inUse: MacInUse?
 
-    static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-
     func applicationWillFinishLaunching(_ notification: Notification) {
         // The notification delegate must be in place before launch ends, so
         // that a click on a notification that launched the app arrives.
-        MainActor.assumeIsolated { Self.app?.notifier?.start() }
+        MainActor.assumeIsolated {
+            Self.app?.notifier?.start()
+            AppIconSetting.shared.apply()
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -128,8 +122,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// By the scene's id: a page's window has the title of its page, which can be "Acorn" too.
     @MainActor static func isMainWindow(_ window: NSWindow) -> Bool {
-        window.identifier?.rawValue.hasPrefix("main") == true || window.title == "Acorn"
+        window.identifier?.rawValue.hasPrefix("main") == true
     }
 
     /// The bot or group whose thread the user is looking at: Acorn is the

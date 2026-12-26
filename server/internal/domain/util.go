@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -26,14 +28,6 @@ func (o *Optional[T]) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	return json.Unmarshal(b, &o.Value)
-}
-
-// MarshalJSON implements json.Marshaler.
-func (o Optional[T]) MarshalJSON() ([]byte, error) {
-	if !o.Set || o.Null {
-		return []byte("null"), nil
-	}
-	return json.Marshal(o.Value)
 }
 
 // Some returns a set Optional.
@@ -151,10 +145,10 @@ func Truncate(s string, n int) string {
 // SecretAllowed reports whether a bot may use a secret: the bot allows it
 // (secretIds null = all) and the secret allows the bot (botIds null = all).
 func SecretAllowed(s Secret, b Bot) bool {
-	if b.SecretIDs != nil && !contains(b.SecretIDs, s.ID) {
+	if b.SecretIDs != nil && !slices.Contains(b.SecretIDs, s.ID) {
 		return false
 	}
-	if s.BotIDs != nil && !contains(s.BotIDs, b.ID) {
+	if s.BotIDs != nil && !slices.Contains(s.BotIDs, b.ID) {
 		return false
 	}
 	return true
@@ -163,17 +157,20 @@ func SecretAllowed(s Secret, b Bot) bool {
 // ConnectionAttached reports whether a bot may use a connection: the bot
 // lists it, or the connection is for all bots (botIds null) or lists the bot.
 func ConnectionAttached(c Connection, b Bot) bool {
-	if contains(b.ConnectionIDs, c.ID) || c.BotIDs == nil {
+	if slices.Contains(b.ConnectionIDs, c.ID) || c.BotIDs == nil {
 		return true
 	}
-	return contains(c.BotIDs, b.ID)
+	return slices.Contains(c.BotIDs, b.ID)
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
+// SizeText says how large a file is. It counts in thousands as the apps do, so
+// that a person reads the same number everywhere.
+func SizeText(n int64) string {
+	switch {
+	case n >= 1e6:
+		return fmt.Sprintf("%.1f MB", float64(n)/1e6)
+	case n >= 1e3:
+		return fmt.Sprintf("%d KB", (n+500)/1e3)
 	}
-	return false
+	return fmt.Sprintf("%d bytes", n)
 }

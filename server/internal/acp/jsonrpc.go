@@ -18,8 +18,6 @@ import (
 
 // JSON-RPC and ACP error codes.
 const (
-	CodeParseError     = -32700
-	CodeInvalidRequest = -32600
 	CodeMethodNotFound = -32601
 	CodeInvalidParams  = -32602
 	CodeInternalError  = -32603
@@ -102,27 +100,23 @@ type Conn struct {
 	inflight map[string]context.CancelFunc
 	closed   bool
 	closeErr error
-	done     chan struct{}
 
-	// Trace, when set, receives every line in ("<<") and out (">>").
-	Trace func(dir string, line []byte)
+	trace func(dir string, line []byte)
 }
 
-// NewConn starts reading r. Call Close (or let r hit EOF) to stop.
-func NewConn(r io.Reader, w io.Writer, h Handler) *Conn {
+// NewConn starts reading r. Call Close (or let r hit EOF) to stop. trace, when
+// set, receives every line in ("<<") and out (">>").
+func NewConn(r io.Reader, w io.Writer, h Handler, trace func(dir string, line []byte)) *Conn {
 	c := &Conn{
 		w:        w,
 		handler:  h,
 		pending:  map[string]chan wireMsg{},
 		inflight: map[string]context.CancelFunc{},
-		done:     make(chan struct{}),
+		trace:    trace,
 	}
 	go c.readLoop(r)
 	return c
 }
-
-// Done is closed when the connection ends.
-func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Err returns why the connection ended (nil while open).
 func (c *Conn) Err() error {
@@ -182,7 +176,6 @@ func (c *Conn) shutdown(err error) {
 	for _, ch := range pend {
 		close(ch)
 	}
-	close(c.done)
 }
 
 // Close ends the connection. Pending calls fail with ErrClosed.
@@ -196,8 +189,8 @@ func (c *Conn) dispatch(line []byte) {
 	if len(line) == 0 || line[0] != '{' {
 		return // agents sometimes print junk to stdout; ignore non-JSON lines
 	}
-	if c.Trace != nil {
-		c.Trace("<<", line)
+	if c.trace != nil {
+		c.trace("<<", line)
 	}
 	var m wireMsg
 	if err := json.Unmarshal(line, &m); err != nil {
@@ -219,9 +212,7 @@ func (c *Conn) dispatch(line []byte) {
 			c.mu.Unlock()
 			return
 		}
-		if c.handler != nil {
-			c.handler.HandleNotification(m.Method, m.Params)
-		}
+		c.handler.HandleNotification(m.Method, m.Params)
 	default:
 		key := string(m.ID)
 		c.mu.Lock()
@@ -256,10 +247,6 @@ func (c *Conn) serveRequest(m wireMsg) {
 					err = fmt.Errorf("panic in handler: %v", r)
 				}
 			}()
-			if c.handler == nil {
-				err = &RPCError{Code: CodeMethodNotFound, Message: "method not found: " + m.Method}
-				return
-			}
 			res, err = c.handler.HandleRequest(ctx, m.Method, m.Params)
 		}()
 		out := wireMsg{JSONRPC: "2.0", ID: m.ID}
@@ -290,8 +277,8 @@ func (c *Conn) write(m wireMsg) error {
 	if err != nil {
 		return err
 	}
-	if c.Trace != nil {
-		c.Trace(">>", b)
+	if c.trace != nil {
+		c.trace(">>", b)
 	}
 	b = append(b, '\n')
 	c.wmu.Lock()

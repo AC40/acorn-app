@@ -3,12 +3,15 @@ package native
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 	"acorn/internal/runtime"
 )
 
@@ -67,12 +70,38 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply(w, body)
 }
 
+func toolReply(id, name, input, stop string) func(http.ResponseWriter, map[string]any) {
+	return func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		part, _ := json.Marshal(input)
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10}}}\n\n")
+		fmt.Fprintf(w, "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":%q,\"name\":%q,\"input\":{}}}\n\n", id, name)
+		fmt.Fprintf(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":%s}}\n\n", part)
+		fmt.Fprint(w, "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
+		fmt.Fprintf(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":%q},\"usage\":{\"output_tokens\":5}}\n\n", stop)
+		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+	}
+}
+
+func textAnswer(s string) func(http.ResponseWriter, map[string]any) {
+	return func(w http.ResponseWriter, _ map[string]any) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		b, _ := json.Marshal(s)
+		fmt.Fprint(w, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10}}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
+		fmt.Fprintf(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%s}}\n\n", b)
+		fmt.Fprint(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"message_stop\"}\n\n")
+	}
+}
+
 type host struct {
 	mu     sync.Mutex
 	events []runtime.Event
 	perms  []runtime.PermissionRequest
 	answer string
 	note   string
+	acorn  bool // the note is Acorn's
 }
 
 func (h *host) Emit(e runtime.Event) {
@@ -88,7 +117,7 @@ func (h *host) RequestPermission(ctx context.Context, r runtime.PermissionReques
 	if h.answer == "" {
 		return runtime.PermissionDecision{OptionID: "allow_once"}
 	}
-	return runtime.PermissionDecision{OptionID: h.answer, Note: h.note}
+	return runtime.PermissionDecision{OptionID: h.answer, Note: h.note, FromAcorn: h.acorn}
 }
 
 func (h *host) text(ch string) string {
@@ -207,6 +236,15 @@ func TestDeniedToolAndAlwaysAllow(t *testing.T) {
 	if got := mustJSON(f.bodies[len(f.bodies)-1]["messages"]); !strings.Contains(got, "Move it to archive instead.") || !strings.Contains(got, "do not run the denied action") {
 		t.Errorf("the note did not reach the model: %s", got)
 	}
+	// Words of Acorn are not told as the user's.
+	h4 := &host{answer: "reject_once", note: "This is turned off.", acorn: true}
+	f.replies = append(f.replies, f.sse("anthropic_tool_use.sse"), f.sse("anthropic_text.sse"))
+	r4 := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}})
+	r4.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, h4)
+	r4.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: "x"}}})
+	if got := mustJSON(f.bodies[len(f.bodies)-1]["messages"]); !strings.Contains(got, "This is turned off.") || strings.Contains(got, "The user denied") {
+		t.Errorf("Acorn's own reason: %s", got)
+	}
 	if _, ok := any(r3).(runtime.DenialNoter); !ok {
 		t.Error("the native runtime must say that it delivers denial notes")
 	}
@@ -290,79 +328,6 @@ func TestStreamErrorAndRetry(t *testing.T) {
 	}
 }
 
-func TestCompactionAndSummarize(t *testing.T) {
-	textReply := func(s string) func(http.ResponseWriter, map[string]any) {
-		return func(w http.ResponseWriter, _ map[string]any) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10}}}\n\n")
-			fmt.Fprintf(w, "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
-			b, _ := json.Marshal(s)
-			fmt.Fprintf(w, "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%s}}\n\n", b)
-			fmt.Fprintf(w, "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n")
-			fmt.Fprintf(w, "data: {\"type\":\"message_stop\"}\n\n")
-		}
-	}
-	// Answer by content: summary requests get a summary, others an answer.
-	var compactions, summaries int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		switch {
-		case strings.Contains(string(raw), "getting long"):
-			compactions++
-			textReply("SUMMARY OF EARLIER TALK")(w, nil)
-		case strings.Contains(string(raw), "handoff summary"):
-			summaries++
-			textReply("HANDOFF")(w, nil)
-		default:
-			textReply("answer")(w, nil)
-		}
-	}))
-	defer srv.Close()
-	h := &host{}
-	r := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{BaseURL: srv.URL, Client: srv.Client()}, ContextWindow: 4000, NoBuiltinTools: true})
-	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, h)
-	big := strings.Repeat("word ", 1200) // ~1500 tokens each
-	for i := 0; i < 3; i++ {
-		if _, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: []runtime.ContentBlock{{Type: "text", Text: fmt.Sprintf("msg %d %s", i, big)}}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if compactions == 0 {
-		t.Fatal("never compacted")
-	}
-	hist := r.History()
-	if !strings.Contains(hist[0].TextOf(), "SUMMARY OF EARLIER TALK") || hist[1].Role != "assistant" {
-		t.Fatalf("history not compacted: %d msgs, first %q", len(hist), hist[0].TextOf()[:50])
-	}
-	if !strings.Contains(hist[len(hist)-2].TextOf(), "msg 2") {
-		t.Error("recent message lost")
-	}
-	var notices int
-	for _, e := range h.events {
-		if c, ok := e.(runtime.Compaction); ok && c.Status == "completed" && c.Summary != "" {
-			notices++
-		}
-	}
-	if notices == 0 {
-		t.Error("the compaction was not reported")
-	}
-	// Summarize: hidden; only its usage is reported, as a summary.
-	before := len(h.events)
-	hist = r.History()
-	s, err := r.Summarize(context.Background(), "")
-	if err != nil || s != "HANDOFF" || len(h.events) > before+1 {
-		t.Fatalf("%q %v events %d→%d", s, err, before, len(h.events))
-	}
-	for _, e := range h.events[before:] {
-		if u, ok := e.(runtime.Usage); !ok || u.Source != "summary" {
-			t.Fatalf("summary emitted %#v", e)
-		}
-	}
-	if len(r.History()) != len(hist) || summaries != 1 {
-		t.Error("summary changed the history")
-	}
-}
-
 func TestCancelDuringStream(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -390,7 +355,7 @@ func TestCancelDuringStream(t *testing.T) {
 	if err != nil || res.StopReason != runtime.StopCancelled {
 		t.Fatalf("%v %+v", err, res)
 	}
-	hist := r.History()
+	hist := r.history
 	if len(hist) != 2 || !strings.Contains(hist[1].TextOf(), "partial") {
 		t.Errorf("history %+v", hist)
 	}
@@ -466,19 +431,41 @@ data: {"type":"message_stop"}
 	}
 }
 
+// OpenAI refuses a whole request for one name over 64 characters.
+func TestToolNamesStayShortAndApart(t *testing.T) {
+	used := map[string]bool{}
+	conn := &mcpConn{name: strings.Repeat("s", 40)}
+	for range 12 {
+		name := mcpTool(conn, &mcp.Tool{Name: strings.Repeat("t", 70)}, used).def.Name
+		if len(name) > 64 {
+			t.Errorf("%d characters: %s", len(name), name)
+		}
+	}
+	if len(used) != 12 {
+		t.Errorf("%d names for 12 tools", len(used))
+	}
+}
+
 func TestProviderService(t *testing.T) {
 	f := &fakeAPI{t: t, models: `{"data":[{"id":"claude-opus-5-5","display_name":"Claude Opus 5.5","max_input_tokens":1000000},{"id":"claude-haiku-4-5","display_name":"Claude Haiku 4.5","max_input_tokens":200000}],"has_more":false}`}
 	srv := httptest.NewServer(f)
 	defer srv.Close()
-	store := &MemoryKeyStore{}
-	s := NewProviderService(store, ServiceOptions{HTTPClient: srv.Client()})
+	store := memoryKeys{}
+	var checked []string
+	s := NewProviderService(store, ServiceOptions{HTTPClient: srv.Client(), CheckVoice: func(_ context.Context, rec ProviderRecord) error {
+		checked = append(checked, rec.ID+" "+rec.APIKey+" "+rec.BaseURL)
+		if rec.ID == domain.ProviderElevenLabs {
+			return errors.New("ElevenLabs did not accept the key")
+		}
+		return nil
+	}})
 	ctx := context.Background()
 	list, _ := s.List(ctx)
-	if len(list) != 5 || list[0].ID != "anthropic" || list[0].Configured || list[4].ID != KindElevenLabs || list[4].Purpose != PurposeVoice {
+	if len(list) != 6 || list[0].ID != "anthropic" || list[0].Configured || list[4].ID != domain.ProviderElevenLabs || list[4].Purpose != domain.PurposeVoice || list[5].ID != VoiceServerID || list[5].Purpose != domain.PurposeVoice {
 		t.Fatalf("%+v", list)
 	}
 	key, base := "sk-ant-"+"api03-abcdefgh1234", srv.URL
-	info, err := s.Put(ctx, "anthropic", ProviderInput{APIKey: &key, BaseURL: &base})
+	info, err := s.Put(ctx, "anthropic", domain.ProviderInput{APIKey: &key, BaseURL: &base})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,12 +475,28 @@ func TestProviderService(t *testing.T) {
 	if f.headers[0].Get("x-api-key") != key {
 		t.Error("key not sent")
 	}
-	if _, err := s.Put(ctx, "my-llm", ProviderInput{APIKey: &key}); err == nil {
+	if _, err := s.Put(ctx, "my-llm", domain.ProviderInput{APIKey: &key}); err == nil {
 		t.Error("custom without base URL accepted")
 	}
 	b := "http://localhost:11434/v1"
-	if info, err := s.Put(ctx, "my-llm", ProviderInput{BaseURL: &b}); err != nil || info.Kind != KindOpenAICompatible {
+	if info, err := s.Put(ctx, "my-llm", domain.ProviderInput{BaseURL: &b}); err != nil || info.Kind != domain.ProviderOpenAICompatible {
 		t.Fatalf("%+v %v", info, err)
+	}
+	// The speech server of the user works without a key, too.
+	if info, err := s.Put(ctx, VoiceServerID, domain.ProviderInput{BaseURL: &base}); err != nil || !info.Configured || info.LastError != nil {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if info, err := s.Put(ctx, domain.ProviderElevenLabs, domain.ProviderInput{APIKey: &key}); err != nil || info.LastError == nil || *info.LastError != "ElevenLabs did not accept the key" {
+		t.Fatalf("%+v %v", info, err)
+	}
+	if want := []string{VoiceServerID + "  " + base, domain.ProviderElevenLabs + " " + key + " "}; !slices.Equal(checked, want) {
+		t.Errorf("checked %q, want %q", checked, want)
+	}
+	for id, address := range map[string]string{VoiceServerID: "http://me:secret@nas:8000", domain.ProviderElevenLabs: base} {
+		var p *runtime.Problem
+		if _, err := s.Put(ctx, id, domain.ProviderInput{BaseURL: &address}); !errors.As(err, &p) || p.Code != "invalid_base_url" {
+			t.Errorf("%s at %s: %v", id, address, err)
+		}
 	}
 	rt, err := s.Factory().New(runtime.Brain{Kind: "api", Provider: "anthropic", Model: "claude-opus-5-5"})
 	if err != nil {
@@ -531,56 +534,6 @@ func TestOpenRouterModels(t *testing.T) {
 	}
 }
 
-func TestSplitForCompaction(t *testing.T) {
-	u := func(s string) Message { return Message{Role: "user", Parts: []Part{{Type: "text", Text: s}}} }
-	a := func(s string) Message { return Message{Role: "assistant", Parts: []Part{{Type: "text", Text: s}}} }
-	tr := Message{Role: "user", Parts: []Part{{Type: "tool_result", ToolID: "x", Text: strings.Repeat("r", 400)}}}
-	msgs := []Message{u(strings.Repeat("a", 4000)), a("ok"), u("q2"), a("use tool"), tr, a("done"), u("q3")}
-	cut := splitForCompaction(msgs, 200)
-	if msgs[cut].Role != "user" || isToolResults(msgs[cut]) || cut == 0 {
-		t.Fatalf("cut at %d", cut)
-	}
-}
-
-func TestBuiltinTools(t *testing.T) {
-	work := t.TempDir()
-	tools := builtinTools(work, os.Environ(), acp.NewFSPolicy(work), nil, nil)
-	by := map[string]*tool{}
-	for _, tl := range tools {
-		by[tl.def.Name] = tl
-	}
-	ctx := context.Background()
-	if r := by["write_file"].run(ctx, json.RawMessage(`{"path":"d/x.txt","content":"one two two"}`)); r.IsError {
-		t.Fatal(r.Text)
-	}
-	if r := by["edit_file"].run(ctx, json.RawMessage(`{"path":"d/x.txt","old_string":"two","new_string":"3"}`)); !r.IsError {
-		t.Error("ambiguous edit allowed")
-	}
-	if r := by["edit_file"].run(ctx, json.RawMessage(`{"path":"d/x.txt","old_string":"two","new_string":"3","replace_all":true}`)); r.IsError || r.Diff.NewText != "one 3 3" {
-		t.Errorf("%+v", r)
-	}
-	if r := by["read_file"].run(ctx, json.RawMessage(`{"path":"/etc/passwd"}`)); !r.IsError {
-		t.Error("read outside work dir allowed")
-	}
-	if r := by["list_dir"].run(ctx, json.RawMessage(`{}`)); !strings.Contains(r.Text, "d/") {
-		t.Error(r.Text)
-	}
-	if r := by["bash"].run(ctx, json.RawMessage(`{"command":"exit 3"}`)); !r.IsError || !strings.Contains(r.Text, "exit code 3") {
-		t.Error(r.Text)
-	}
-	if r := by["bash"].run(ctx, json.RawMessage(`{"command":"sleep 5","timeout_seconds":1}`)); !r.IsError || !strings.Contains(r.Text, "timed out") {
-		t.Error(r.Text)
-	}
-	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte(`<html><head><script>x()</script></head><body><h1>Title</h1><p>Hello &amp; welcome</p></body></html>`))
-	}))
-	defer page.Close()
-	if r := by["web_fetch"].run(ctx, json.RawMessage(`{"url":"`+page.URL+`"}`)); r.IsError || !strings.Contains(r.Text, "Hello & welcome") || strings.Contains(r.Text, "x()") {
-		t.Error(r.Text)
-	}
-}
-
 func TestOpenRouterUsageCost(t *testing.T) {
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -614,4 +567,52 @@ func TestKeyHintShortKeys(t *testing.T) {
 	if h := keyHint("abcd"); *h != "…" {
 		t.Fatalf("short key shown: %q", *h)
 	}
+}
+
+// web_fetch goes through the client that keeps to the websites of the bot.
+func TestWebFetchUsesTheClientOfTheBot(t *testing.T) {
+	r := NewRuntime(runtime.Brain{Kind: "api", Model: "claude-opus-5-5"}, RuntimeOptions{Provider: &Anthropic{}})
+	pages := t.TempDir()
+	if err := os.WriteFile(filepath.Join(pages, "a.txt"), []byte("a page of the bot"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := runtime.SessionConfig{WorkDir: t.TempDir(), WebClient: func(*http.Client) *http.Client {
+		return &http.Client{Transport: http.NewFileTransport(http.Dir(pages))}
+	}}
+	if _, _, err := r.Open(t.Context(), cfg, &host{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range r.tools {
+		if tl.def.Name == "web_fetch" {
+			if res := tl.run(t.Context(), json.RawMessage(`{"url":"https://example.com/a.txt"}`)); !strings.Contains(res.Text, "a page of the bot") {
+				t.Fatal(res.Text)
+			}
+			return
+		}
+	}
+	t.Fatal("no web_fetch")
+}
+
+func windowOf(tokens int) func(string) int { return func(string) int { return tokens } }
+
+// memoryKeys is a KeyStore without a database.
+type memoryKeys map[string]ProviderRecord
+
+func (m memoryKeys) ListProviders(context.Context) ([]ProviderRecord, error) {
+	return slices.Collect(maps.Values(m)), nil
+}
+
+func (m memoryKeys) GetProvider(_ context.Context, id string) (ProviderRecord, bool, error) {
+	r, ok := m[id]
+	return r, ok, nil
+}
+
+func (m memoryKeys) PutProvider(_ context.Context, rec ProviderRecord) error {
+	m[rec.ID] = rec
+	return nil
+}
+
+func (m memoryKeys) DeleteProvider(_ context.Context, id string) error {
+	delete(m, id)
+	return nil
 }

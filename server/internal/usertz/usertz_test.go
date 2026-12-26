@@ -15,8 +15,8 @@ func TestSetAndRead(t *testing.T) {
 	t.Setenv("TZ", "UTC")
 	ctx := context.Background()
 	s := mem{}
-	if Name(ctx, s) != "" || Location(ctx, s) != time.UTC || Label(Location(ctx, s)) != "UTC" {
-		t.Fatalf("unknown zone: %q", Name(ctx, s))
+	if got := Location(ctx, s); got != time.UTC || Label(got) != "UTC" {
+		t.Fatalf("unknown zone: %q", got)
 	}
 	for _, bad := range []string{"", "Local", "Berlin time", "Europe/Nowhere"} {
 		if Set(ctx, s, bad) == nil {
@@ -26,23 +26,23 @@ func TestSetAndRead(t *testing.T) {
 	if err := Set(ctx, s, " Europe/Berlin "); err != nil {
 		t.Fatal(err)
 	}
-	if Name(ctx, s) != "Europe/Berlin" || Label(Location(ctx, s)) != "Europe/Berlin" {
-		t.Fatalf("zone %q", Name(ctx, s))
+	if got := Label(Location(ctx, s)); got != "Europe/Berlin" {
+		t.Fatalf("zone %q", got)
 	}
 	// A stored value that is no zone (hand-edited) falls back.
 	s[SettingKey] = "nonsense"
-	if Name(ctx, s) != "" {
-		t.Fatalf("bad stored value used: %q", Name(ctx, s))
+	if got := Location(ctx, s); got != time.UTC {
+		t.Fatalf("bad stored value used: %q", got)
 	}
 }
 
 func TestServerZoneIsTheFallback(t *testing.T) {
 	t.Setenv("TZ", "America/New_York")
-	if got := Name(context.Background(), mem{}); got != "America/New_York" {
+	if got := Location(context.Background(), mem{}).String(); got != "America/New_York" {
 		t.Fatalf("fallback %q", got)
 	}
 	t.Setenv("TZ", "Etc/UTC")
-	if got := Name(context.Background(), mem{}); got != "" {
-		t.Fatalf("UTC is not a user zone: %q", got)
+	if got := Location(context.Background(), mem{}); got != time.UTC {
+		t.Fatalf("a server in UTC: %q", got)
 	}
 }

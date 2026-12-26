@@ -47,8 +47,8 @@ actor FakeDataServer: HTTPTransport {
         let path = request.url!.path, method = request.httpMethod!
         paths.append(method + " " + path)
         if let b = request.httpBody { sent.append(String(decoding: b, as: UTF8.self)) }
-        if offline { throw URLError(.notConnectedToInternet) }
         if delay != .zero { try await Task.sleep(for: delay) }
+        if offline { throw URLError(.notConnectedToInternet) }
         let (data, status) = try answer(path.split(separator: "/").map(String.init), method, request.httpBody ?? Data())
         return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
@@ -189,28 +189,32 @@ struct PageDataTests {
         #expect(try ids("Due after today") == [1, 3, 5])
         #expect(try ids("Due on or before today + 2") == [0, 1, 2, 3, 4, 5])
         #expect(try ids("Due before 2026-12-24") == [0, 2, 4])
+        // A time may be written in other ways than a cell stores it, as on the server.
+        for written in ["2026-12-22T09:30", "2026-12-22 9:30", "2026-12-22 09:30", "2026-12-22T09:30:15", "\"2026-12-22T9:30\""] {
+            #expect(try DataQuery.filter(Self.columns, "Due before \(written)").values == ["2026-12-22T09:30"], "\(written)")
+        }
+        let moment = Date(timeIntervalSince1970: 1_798_000_200)
+        for written in [moment.ISO8601Format(), "2026-12-23T13:30:00.5+09:00"] {
+            #expect(try DataQuery.filter(Self.columns, "Due is \(written)").values == [DataCells.dayTime(moment)], "\(written)")
+        }
         #expect(try ids("Paid is not checked").count == 6)
         #expect(try ids("Site is empty").count == 6)
         #expect(try ids("Name contains EAL 3") == [3])
-        for bad in ["Region is North", "Nope is 1", "Name > 3", "Value > x", "Due before soon", "Stage", "Paid is checked now"] {
+        for bad in ["Region is North", "Nope is 1", "Name > 3", "Value > x", "Due before soon", "Due is 2026-02-30", "Due is 2026-12-22T25:00", "Due is 2026-12-22T09", "Due is 2026-12-22 ٩:٣٠", "Stage", "Paid is checked now"] {
             #expect(throws: DataProblem.self, "\(bad)") { try DataQuery.filter(Self.columns, bad) }
         }
     }
 
-    @Test func sortingAndTwoThousandRows() throws {
+    @Test func filteringAndSortingTwoThousandRows() throws {
         var rows = Self.makeRows(2000)
         rows[7].cells["c_value"] = nil
         let sort = try DataQuery.sort(Self.columns, "Stage, Value desc")
         let filters = [try DataQuery.filter(Self.columns, "Stage is not Won")]
-        let start = ContinuousClock.now
         let out = DataQuery.run(rows, columns: Self.columns, filters: filters, search: "deal", sort: sort)
-        let took = ContinuousClock.now - start
         #expect(out.count == rows.filter { $0.cells["c_stage"] != "o_won" }.count)
         let open = out.prefix { $0.cells["c_stage"] == "o_open" }.compactMap { $0.cells["c_value"]?.doubleValue }
         #expect(open.count == 667 && open == open.sorted(by: >))
         #expect(out.last?.id == rows[7].id) // empty last, also when descending
-        #expect(took < .milliseconds(400), "\(took)")
-        print("2,000 rows filtered, searched and sorted in \(took)")
     }
 
     // MARK: Blocks
@@ -262,7 +266,7 @@ struct PageDataTests {
         store.apply(.pageData(one)) // twice: ignored
         #expect(t.info.rev == 6)
         store.apply(.pageData(three)) // one is missing
-        for _ in 0..<200 where t.info.rev != 8 { try await Task.sleep(for: .milliseconds(20)) }
+        try await until("loaded again") { t.info.rev == 8 }
         #expect(t.rows[1].cells["c_name"] == "Renamed" && t.rows[2].cells["c_name"] == "Third" && t.info.rev == 8)
         store.apply(.pageData(two)) // late: ignored
         #expect(t.info.rev == 8)
@@ -351,22 +355,49 @@ struct PageDataTests {
         #expect(data.notice?.kind == .failed)
     }
 
-    @Test func twoThousandRowsTakeAnEditQuickly() async throws {
-        let (server, store, _, t) = try await open(2000)
-        let e = await server.bot("deals", "r101500", "c_name", "Late")
-        let start = ContinuousClock.now
-        store.apply(.pageData(e))
-        let took = ContinuousClock.now - start
-        #expect(t.rows[1500].cells["c_name"] == "Late")
-        #expect(took < .milliseconds(100), "\(took)")
-        print("one change in 2,000 rows applied in \(took)")
+    /// Real time says nothing on a busy machine, so this runs only on request:
+    /// `ACORN_TIMING=1 swift test --filter twoThousandRowsAreQuick`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ACORN_TIMING"] != nil)) func twoThousandRowsAreQuick() async throws {
+        let filters = [try DataQuery.filter(Self.columns, "Stage is not Won")], sort = try DataQuery.sort(Self.columns, "Stage, Value desc")
+        let query = ContinuousClock().measure { _ = DataQuery.run(Self.makeRows(2000), columns: Self.columns, filters: filters, search: "deal", sort: sort) }
+        #expect(query < .milliseconds(400), "filter, search and sort")
+        let (server, store, _, _) = try await open(2000)
+        let change = await server.bot("deals", "r101500", "c_name", "Late")
+        #expect(ContinuousClock().measure { store.apply(.pageData(change)) } < .milliseconds(100), "one change of a row")
     }
 
-    @Test func anOldServerHasNoData() async throws {
-        let store = AcornStore(account: Fixtures.account, transport: DecodingTests.Canned(status: 404, body: "{}"))
+    @Test func aPageThatIsGoneSaysSo() async throws {
+        let server = ScriptedServer()
+        server.on("GET /api/pages/p1/data", 404, #"{"error":{"code":"not_found","message":"This page was deleted."}}"#)
+        let store = AcornStore(account: Fixtures.account, transport: server)
         let data = PageDataStore(pageId: "p1", store: store)
         await data.start()
-        #expect(data.phase == .unavailable)
+        guard case .failed(let e) = data.phase else { Issue.record("\(data.phase)"); return }
+        #expect(e.message == "This page was deleted.")
+    }
+
+    /// Offline, a table that knows it is behind waits for the next word of the server.
+    @Test(.timeLimit(.minutes(1))) func aReadThatFailsIsNotRepeatedAtOnce() async throws {
+        let (server, store, _, t) = try await open()
+        _ = await server.bot("deals", "r100000", "c_name", "One")
+        let second = await server.bot("deals", "r100000", "c_name", "Two")
+        let third = await server.bot("deals", "r100000", "c_name", "Three")
+        await server.set(delay: .milliseconds(20), offline: true)
+        let before = await server.paths.count
+        // A table that asks a second time gets its answer, so that the test ends.
+        let online = Task {
+            while !Task.isCancelled, await server.paths.count < before + 2 { await Task.yield() }
+            await server.set()
+        }
+        store.apply(.pageData(second)) // a gap: the table is read again
+        while await server.paths.count == before { try Task.checkCancellation(); await Task.yield() }
+        store.apply(.pageData(third))
+        await t.reload()
+        #expect(await server.paths.count == before + 1 && t.error != nil)
+        online.cancel()
+        await online.value
+        await t.reload()
+        #expect(t.rows[0].cells["c_name"] == "Three" && t.error == nil)
     }
 
     // MARK: The bridge of HTML pages
@@ -416,7 +447,7 @@ struct PageDataTests {
         _ = try await bridge.handle(["op": "update", "id": "r100000", "cells": ["Value": 1]], now: now.addingTimeInterval(11))
     }
 
-    @Test func aScriptPressesAButtonOnlyAfterAClickAndConsent() async throws {
+    @Test(.timeLimit(.minutes(1))) func aScriptPressesAButtonOnlyAfterAClickAndConsent() async throws {
         let (server, _, data, _) = try await open()
         await server.set(actions: #"[{"key":"k1","name":"refresh","label":"Refresh","kind":"routine","target":"Daily","does":"Starts the routine “Daily”.","confirmed":false}]"#)
         await data.refresh()
@@ -432,7 +463,7 @@ struct PageDataTests {
         let calls = await server.paths
         #expect(asked == 1 && !calls.contains { $0.contains("/actions/") })
         answer = true
-        bridge.patience = 0
+        bridge.patience = .zero
         bridge.gesture(at: now)
         #expect(try await bridge.handle(["op": "action", "name": "refresh"], now: now)["state"] == "running")
         // The same click does not count twice.
@@ -440,15 +471,28 @@ struct PageDataTests {
         bridge.gesture(at: now)
         await #expect(throws: PageBridge.Refused.self) { try await bridge.handle(["op": "action", "name": "other"], now: now) }
         // The answer comes when the run has ended.
-        bridge.patience = 20
-        bridge.gesture(at: now)
-        async let end = bridge.handle(["op": "action", "name": "refresh"], now: now)
-        try await Task.sleep(for: .milliseconds(400))
-        var run = try #require(data.actions.first { $0.name == "refresh" }?.run)
-        #expect(run.state == .running)
+        bridge.patience = .seconds(600)
+        func refresh() throws -> PageActionRun { try #require(data.actions.first { $0.name == "refresh" }?.run) }
+        /// Presses, and comes back when the page waits for the end.
+        func press() async throws -> Task<JSONValue, any Error> {
+            var old = try refresh()
+            old.id = "run0" // the next press is another run
+            old.state = .done
+            data.apply(.pageAction(old))
+            bridge.gesture(at: now)
+            let end = Task { try await bridge.handle(["op": "action", "name": "refresh"], now: now) }
+            while try refresh().state != .running { try Task.checkCancellation(); await Task.yield() }
+            return end
+        }
+        var end = try await press()
+        var run = try refresh()
         run.state = .done
         data.apply(.pageAction(run))
-        #expect(try await end["state"] == "done")
+        #expect(try await end.value["state"] == "done")
+        // Nobody waits on a page that was closed.
+        end = try await press()
+        data.stop()
+        #expect(try await end.value["state"] == "running")
     }
 
     // MARK: Export

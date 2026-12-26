@@ -3,7 +3,6 @@ package channels
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 )
 
 func TestMarkdownToTelegram(t *testing.T) {
@@ -19,6 +18,8 @@ func TestMarkdownToTelegram(t *testing.T) {
 		{"~~gone~~", "<s>gone</s>"},
 		{"> quote\n> more", "<blockquote>quote\nmore</blockquote>"},
 		{"```go\nfmt.Println(\"<hi>\")\n```", "<pre><code class=\"language-go\">fmt.Println(&#34;&lt;hi&gt;&#34;)</code></pre>"},
+		{"```echo hi```\nThen restart.", "<code>echo hi</code>\nThen restart."},
+		{"~~~ a`b\nx\n~~~", "<pre>x</pre>"},
 		{"2 * 3 * 4", "2 * 3 * 4"},
 		{"**unclosed", "**unclosed"},
 		{"- [x] done", "☑ done"},
@@ -44,7 +45,7 @@ func TestSplitForTelegram(t *testing.T) {
 	}
 	var plain strings.Builder
 	for i, p := range parts {
-		if n := utf8.RuneCountInString(p.html); n > tgMaxLen {
+		if n := units(p.html); n > tgMaxLen {
 			t.Fatalf("part %d has %d chars", i, n)
 		}
 		if strings.Count(p.html, "<pre>") != strings.Count(p.html, "</pre>") {
@@ -64,10 +65,23 @@ func TestSplitForTelegram(t *testing.T) {
 	if p := splitForTelegram("short"); len(p) != 1 || p[0].html != "short" {
 		t.Fatalf("short: %+v", p)
 	}
-	// Escaping grows the text: a part of 3500 "<" is too long as HTML.
-	for _, p := range splitForTelegram(strings.Repeat("<", 3500)) {
-		if utf8.RuneCountInString(p.html) > tgMaxLen {
-			t.Fatal("escaped part too long")
+	// "<" grows when it is escaped, 😀 counts twice.
+	for _, sign := range []string{"<", "😀", "\""} {
+		kept := 0
+		for _, p := range splitForTelegram(strings.Repeat(sign, 3500)) {
+			if units(p.html) > tgMaxLen {
+				t.Fatalf("a part of %s is too long", sign)
+			}
+			kept += strings.Count(p.plain, sign)
+		}
+		if kept != 3500 {
+			t.Fatalf("%d of 3500 %s kept", kept, sign)
+		}
+	}
+	// A line of code between backticks is not the start of a block.
+	for _, p := range splitForTelegram("```ls -la```\n" + strings.Repeat("word ", 1500)) {
+		if strings.Contains(p.html, "<pre>") {
+			t.Fatalf("text became code: %q", p.html[:60])
 		}
 	}
 }
@@ -84,21 +98,7 @@ func TestParseCommand(t *testing.T) {
 	}
 }
 
-func TestMailText(t *testing.T) {
-	if got := htmlToText(`<html><head><style>p{}</style></head><body><p>Hello&nbsp;there</p><ul><li>one</li><li>two</li></ul><p>Bye</p></body></html>`); got != "Hello there\n\n• one\n• two\n\nBye" {
-		t.Fatalf("html: %q", got)
-	}
-	plain := "Sure, see below.\n\nAm 17.12.2026 um 10:00 schrieb Anna <anna@example.org>:\n> old"
-	if got := trimQuoted(plain); got != "Sure, see below." {
-		t.Fatalf("german quote: %q", got)
-	}
-	outlook := "Yes.\n\n________________________________\nFrom: Bob <bob@x.org>\nSent: Monday\nTo: me\nSubject: Q"
-	if got := trimQuoted(outlook); !strings.HasPrefix(got, "Yes.") || strings.Contains(got, "Sent:") {
-		t.Fatalf("outlook: %q", got)
-	}
-	if got := trimQuoted("> only quoted"); got != "> only quoted" {
-		t.Fatalf("all quoted: %q", got)
-	}
+func TestAddresses(t *testing.T) {
 	if !matchesAddress("Bot+News@Example.com", []string{"bot+*@example.com"}) || matchesAddress("bot@example.com.evil", []string{"bot@example.com"}) {
 		t.Fatal("address match")
 	}

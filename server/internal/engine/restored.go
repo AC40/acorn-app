@@ -39,7 +39,7 @@ func AfterBackup(ctx context.Context, st *store.Store) error {
 			}
 			d.Recovery.State, d.Recovery.ResumeAt = domain.RecoveryOpen, nil
 			it.Data = domain.MustJSON(d)
-			if err := st.UpdateItem(ctx, it); err != nil {
+			if err := st.SaveItem(ctx, &it); err != nil {
 				return err
 			}
 		}

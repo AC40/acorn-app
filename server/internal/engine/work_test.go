@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine"
@@ -24,6 +23,7 @@ func (e *env) call(b domain.Bot, id string) (domain.Item, domain.ToolCallData) {
 }
 
 func TestStopWorkInsideATurn(t *testing.T) {
+	t.Parallel()
 	stopped := make(chan string, 4)
 	e := newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		h := r.Host()
@@ -91,6 +91,7 @@ func TestStopWorkInsideATurn(t *testing.T) {
 }
 
 func TestStopWorkThatCannot(t *testing.T) {
+	t.Parallel()
 	leave := make(chan struct{})
 	e := newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		r.Host().Emit(runtime.ToolCall{ID: "c1", Title: "x", Kind: "execute", Status: "in_progress"})
@@ -117,6 +118,7 @@ func TestStopWorkThatCannot(t *testing.T) {
 
 // A subagent asks like the bot, by the same rules; its call gets no item.
 func TestSubagentPermission(t *testing.T) {
+	t.Parallel()
 	var got runtime.PermissionDecision
 	e := newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		got = r.Host().RequestPermission(ctx, runtime.PermissionRequest{Subagent: "Helper",
@@ -133,5 +135,4 @@ func TestSubagentPermission(t *testing.T) {
 	if it, _ := e.call(b, "s1"); it.ID != "" {
 		t.Fatal("the call of a subagent is no item")
 	}
-	time.Sleep(10 * time.Millisecond)
 }

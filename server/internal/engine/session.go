@@ -127,18 +127,24 @@ func (a *actor) onContext(ev runtime.Context) {
 			v.WindowTokens = ev.Window
 		}
 	}
-	a.e.setContext(a.ctx, a.botID, v)
+	a.e.setContext(a.ctx, a.BotID, v)
 }
 
 // --- between turns ---
 
 // control runs fn on the actor's goroutine between two turns, before
-// anything that waits in the queue.
-func (a *actor) control(fn func()) {
+// anything that waits in the queue. It says false when the actor has
+// stopped: nothing would run fn, and the caller must not promise it.
+func (a *actor) control(fn func()) bool {
 	a.mu.Lock()
+	if a.drained || a.ctx.Err() != nil {
+		a.mu.Unlock()
+		return false
+	}
 	a.controls = append(a.controls, fn)
 	a.mu.Unlock()
 	a.poke()
+	return true
 }
 
 // chatActor finds a bot with the actor of its chat; busy says that a turn runs.
@@ -147,7 +153,7 @@ func (e *Engine) chatActor(ctx context.Context, botID string) (domain.Bot, *acto
 	if err != nil {
 		return bot, nil, false, err
 	}
-	a := e.actorFor(bot.ID)
+	a := e.actorFor(domain.ChatSession(bot.ID))
 	return bot, a, a.currentTurnID() != "", nil
 }
 
@@ -176,20 +182,21 @@ func (e *Engine) freshMark(ctx context.Context, botID string) *freshMark {
 }
 
 // freshSeq is the item after which the session of the bot's chat begins
-// (0 = with the first one). thread is the thread that is read.
-func (e *Engine) freshSeq(ctx context.Context, bot domain.Bot, thread string) int64 {
+// (0 = with the first one). In a turn of a group or a task, bot has the
+// thread of that one.
+func (e *Engine) freshSeq(ctx context.Context, bot domain.Bot) int64 {
 	m := e.freshMark(ctx, bot.ID)
 	if m == nil {
 		return 0
 	}
-	if b, err := e.Store.Bot(ctx, bot.ID); err != nil || b.ThreadID != thread {
-		return 0 // the thread of a group or a task
+	if b, err := e.Store.Bot(ctx, bot.ID); err != nil || b.ThreadID != bot.ThreadID {
+		return 0
 	}
 	return m.Seq
 }
 
 // messageKinds are the items people see as messages.
-var messageKinds = []string{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun}
+var messageKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun}
 
 // FreshSession gives a bot's chat an empty session. The bot keeps its
 // memory, files and routines, and the messages stay in the thread. queued
@@ -200,67 +207,77 @@ func (e *Engine) FreshSession(ctx context.Context, botID string) (queued bool, e
 		return false, err
 	}
 	if !busy {
-		if n, err := e.Store.CountItems(ctx, bot.ThreadID, messageKinds, e.freshSeq(ctx, bot, bot.ThreadID)); err == nil && n == 0 {
+		if n, err := e.Store.CountItems(ctx, bot.ThreadID, messageKinds, e.freshSeq(ctx, bot)); err == nil && n == 0 {
 			return false, ErrAlreadyFresh
 		}
 	}
-	done := make(chan struct{})
-	a.control(func() { a.fresh(); close(done) })
-	return busy, waitUnless(ctx, busy, done)
-}
-
-func waitUnless(ctx context.Context, busy bool, done <-chan struct{}) error {
+	res := make(chan error, 1)
+	if !a.control(func() {
+		err := a.fresh()
+		if err != nil {
+			e.Log.Error("engine: fresh session", "bot", botID, "err", err)
+		}
+		res <- err
+	}) {
+		return false, ErrStopped
+	}
 	if busy {
-		return nil
+		return true, nil
 	}
 	select {
-	case <-done:
+	case err := <-res:
+		return false, err
+	case <-a.done:
+		return false, ErrStopped
 	case <-ctx.Done():
-	case <-time.After(20 * time.Second):
+		return false, ctx.Err()
 	}
-	return nil
 }
 
-func (a *actor) fresh() {
+// fresh ends the session of the chat. The mark stands before the old session
+// goes: without it, the next session would get the old messages again.
+func (a *actor) fresh() error {
 	e, ctx := a.e, a.ctx
-	bot, err := e.Store.Bot(ctx, a.botID)
+	bot, err := e.Store.Bot(ctx, a.BotID)
 	if err != nil {
-		return
+		return err
 	}
 	old := e.freshMark(ctx, bot.ID)
 	if old != nil {
 		old.Before = nil
 	}
 	m := freshMark{Before: old, Context: e.ContextOf(ctx, bot.ID)}
-	m.Sessions, _ = e.Store.ChatSessions(ctx, bot.ID)
-	a.closeRuntime()
-	for _, s := range m.Sessions {
-		_ = e.Store.DeleteRuntimeSessions(ctx, bot.ID, s.Harness)
+	if m.Sessions, err = e.Store.ChatSessions(ctx, bot.ID); err != nil {
+		return err
 	}
 	text := "Fresh session. " + bot.Name + " keeps its memory and files, but no longer has the messages above in mind."
 	it := domain.Item{ThreadID: bot.ThreadID, Kind: domain.KindSystem, Author: threads.SystemAuthor(), Status: domain.ItemDone,
 		Text: &text, Data: domain.MustJSON(domain.SystemData{Level: "info", Code: domain.Ptr("fresh_session")})}
 	if err := e.Writer.Create(ctx, &it); err != nil {
-		return
+		return err
 	}
 	m.Seq, m.ItemID = it.Seq, it.ID
-	_ = e.Store.SetSetting(ctx, freshPrefix+bot.ID, string(domain.MustJSON(m)))
-	e.takeBesideNotes(ctx, bot.ID) // they are in the thread above
-	if e.Approvals != nil {
-		// What it read is not in the new session. search_history, its files
-		// and its memory bring their own marks.
-		e.Approvals.KeepMarks(ctx, bot.ID, beforeFresh(bot.ID))
+	if err := e.Store.SetSetting(ctx, freshPrefix+bot.ID, string(domain.MustJSON(m))); err != nil {
+		it.Status = domain.ItemCancelled // clients leave it out
+		return errors.Join(err, e.Writer.Update(ctx, &it))
 	}
+	a.closeRuntime()
+	for _, s := range m.Sessions {
+		if err := e.Store.DeleteRuntimeSessions(ctx, bot.ID, s.Harness); err != nil {
+			return errors.Join(err, a.undoFresh())
+		}
+	}
+	e.takeBesideNotes(ctx, bot.ID) // they are in the thread above
+	// What it read is not in the new session. search_history, its files
+	// and its memory bring their own marks.
+	e.Approvals.KeepMarks(ctx, domain.ChatSession(bot.ID), domain.BeforeFresh(bot.ID))
 	if s := a.loadStandIn(ctx); s != nil {
 		s.Seq = it.Seq // nothing above is to be handed over
 		a.saveStandIn(ctx, s)
 	}
 	e.setContext(ctx, bot.ID, nil)
+	return nil
 }
-
-// beforeFresh is where the marks of the session before a fresh one stay, for
-// UndoFresh.
-func beforeFresh(botID string) string { return "before:" + botID }
 
 // UndoFresh brings the session before the last FreshSession back, as long
 // as the bot has not worked in the new one.
@@ -273,10 +290,14 @@ func (e *Engine) UndoFresh(ctx context.Context, botID string) error {
 		return ErrCannotUndo
 	}
 	res := make(chan error, 1)
-	a.control(func() { res <- a.undoFresh() })
+	if !a.control(func() { res <- a.undoFresh() }) {
+		return ErrStopped
+	}
 	select {
 	case err := <-res:
 		return err
+	case <-a.done:
+		return ErrStopped
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -284,8 +305,8 @@ func (e *Engine) UndoFresh(ctx context.Context, botID string) error {
 
 func (a *actor) undoFresh() error {
 	e, ctx := a.e, a.ctx
-	m := e.freshMark(ctx, a.botID)
-	bot, err := e.Store.Bot(ctx, a.botID)
+	m := e.freshMark(ctx, a.BotID)
+	bot, err := e.Store.Bot(ctx, a.BotID)
 	if err != nil {
 		return err
 	}
@@ -296,9 +317,7 @@ func (a *actor) undoFresh() error {
 		return ErrCannotUndo
 	}
 	a.closeRuntime()
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(ctx, beforeFresh(bot.ID), bot.ID, bot.ID)
-	}
+	e.Approvals.PassMarks(ctx, domain.BeforeFresh(bot.ID), domain.ChatSession(bot.ID), bot.ID)
 	for _, s := range m.Sessions {
 		_ = e.Store.PutRuntimeSession(ctx, s)
 	}
@@ -317,7 +336,7 @@ func (a *actor) undoFresh() error {
 
 // freshNote tells a new session after a fresh start that there is more.
 func (e *Engine) freshNote(ctx context.Context, bot domain.Bot) string {
-	if e.freshSeq(ctx, bot, bot.ThreadID) == 0 {
+	if e.freshSeq(ctx, bot) == 0 {
 		return ""
 	}
 	return "[The user started a fresh session of this chat. What was said before it is not here on purpose. When the user refers to it, find it with search_history.]\n\n"
@@ -326,7 +345,7 @@ func (e *Engine) freshNote(ctx context.Context, bot domain.Bot) string {
 // lastSummary is the newest summary of a thread between two items. A
 // compaction inside an agent may have none.
 func (e *Engine) lastSummary(ctx context.Context, bot domain.Bot, after, before int64) string {
-	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []string{domain.KindCompaction}, before, 10)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindCompaction}, before, 10)
 	if err != nil {
 		return ""
 	}
@@ -338,7 +357,9 @@ func (e *Engine) lastSummary(ctx context.Context, bot domain.Bot, after, before 
 	return ""
 }
 
-// forgetSession removes what is kept about the sessions of a deleted bot.
+// forgetSession removes what is kept about the sessions of a deleted bot. The
+// mark of a fresh session stays for a bot that comes back from the trash;
+// store.PurgeBot removes it with the rest.
 func (e *Engine) forgetSession(ctx context.Context, botID string) {
 	_ = e.Store.DeleteSetting(ctx, contextPrefix+botID)
 	if all, err := e.Store.SettingsWithPrefix(ctx, standInPrefix+botID); err == nil {
@@ -363,26 +384,31 @@ func (e *Engine) Compact(ctx context.Context, botID string) (queued bool, err er
 		return false, err
 	}
 	if !busy {
-		if n, err := e.Store.CountItems(ctx, bot.ThreadID, messageKinds, max(e.freshSeq(ctx, bot, bot.ThreadID), e.compactedSeq(ctx, bot))); err == nil && n < 2 {
+		if n, err := e.Store.CountItems(ctx, bot.ThreadID, messageKinds, max(e.freshSeq(ctx, bot), e.compactedSeq(ctx, bot))); err == nil && n < 2 {
 			return false, ErrNothingToCompact
 		}
 	}
-	a.control(a.compact)
+	if !a.control(a.compact) {
+		return false, ErrStopped
+	}
 	return busy, nil
 }
 
 // compactedSeq is the last compaction of a thread.
 func (e *Engine) compactedSeq(ctx context.Context, bot domain.Bot) int64 {
-	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []string{domain.KindCompaction}, 0, 1)
+	items, err := e.Store.ItemsByKind(ctx, bot.ThreadID, []domain.ItemKind{domain.KindCompaction}, 0, 1)
 	if err != nil || len(items) == 0 || items[0].Status != domain.ItemDone {
 		return 0
 	}
 	return items[0].Seq
 }
 
+// compactTimeout bounds a compaction the user asked for.
+const compactTimeout = 5 * time.Minute
+
 func (a *actor) compact() {
 	e, ctx := a.e, a.ctx
-	bot, err := e.Store.Bot(ctx, a.botID)
+	bot, err := e.Store.Bot(ctx, a.BotID)
 	if err != nil {
 		return
 	}
@@ -400,7 +426,7 @@ func (a *actor) compact() {
 	if err := e.Writer.Create(ctx, &it); err != nil {
 		return
 	}
-	cctx, cancel := context.WithTimeout(ctx, e.cfg.CompactTimeout)
+	cctx, cancel := context.WithTimeout(ctx, compactTimeout)
 	defer cancel()
 	summary, err := a.compactSession(cctx, bot, it.Seq)
 	it.Status = domain.ItemDone
@@ -469,7 +495,7 @@ func (h *turnHost) compaction(ctx context.Context, ev runtime.Compaction) {
 		if ev.Status == "failed" && ev.Error == "" {
 			return
 		}
-		if c := h.a.e.ContextOf(ctx, h.a.botID); c != nil && h.a.isChat() {
+		if c := h.a.e.ContextOf(ctx, h.a.BotID); c != nil && h.a.isChat() {
 			d.Before = c.UsedTokens
 		}
 		it = &domain.Item{ThreadID: h.bot.ThreadID, TurnID: &h.turnID, Kind: domain.KindCompaction, Author: threads.SystemAuthor(),
@@ -509,7 +535,7 @@ func (e *Engine) PreviewSwitch(ctx context.Context, botID string, to domain.Brai
 	if to.SameHarness(now) || to.SameHarness(bot.Brain) {
 		return p, nil // the session goes on with the other model
 	}
-	if p.Messages, err = e.Store.CountItems(ctx, bot.ThreadID, messageKinds, e.freshSeq(ctx, bot, bot.ThreadID)); err != nil || p.Messages == 0 {
+	if p.Messages, err = e.Store.CountItems(ctx, bot.ThreadID, messageKinds, e.freshSeq(ctx, bot)); err != nil || p.Messages == 0 {
 		return p, err
 	}
 	if h := e.buildHandoff(ctx, bot, 0); h != nil {
@@ -521,7 +547,7 @@ func (e *Engine) PreviewSwitch(ctx context.Context, botID string, to domain.Brai
 	if c := e.ContextOf(ctx, bot.ID); c != nil {
 		p.ContextTokens = c.UsedTokens
 	}
-	if a := e.existingActor(bot.ID); a != nil {
+	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
 		a.mu.Lock()
 		p.LiveSummary = a.live
 		a.mu.Unlock()

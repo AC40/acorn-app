@@ -59,7 +59,7 @@ func IsNews(it *domain.Item) bool {
 		domain.KindSignIn, domain.KindRoutineSuggestion, domain.KindMeeting:
 		return true
 	case domain.KindAssistantMessage, domain.KindRoutineNotice:
-		return !strings.Contains(string(it.Data), `"quiet":true`)
+		return !it.Quiet()
 	}
 	return false
 }
@@ -124,7 +124,7 @@ func ValidEmoji(s string) bool {
 
 // Reactable reports whether items of a kind can get reactions: messages
 // and routine prompts.
-func Reactable(kind string) bool {
+func Reactable(kind domain.ItemKind) bool {
 	switch kind {
 	case domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun:
 		return true

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/pages"
@@ -13,6 +12,7 @@ import (
 )
 
 func TestPageDataOverHTTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Tracker", nil)
 	ctx := context.Background()
@@ -74,6 +74,18 @@ func TestPageDataOverHTTP(t *testing.T) {
 	if body := string(h.do("PATCH", base+"/one-data/rows", edit(3, "much"), 400, nil)); !strings.Contains(body, "needs a number") {
 		t.Fatalf("bad value %s", body)
 	}
+	// The names of the bot's tools are not for people.
+	for _, c := range []struct {
+		method, want string
+		rows         []any
+	}{
+		{"PATCH", `There is no row \"gone\" in \"one-data\"."`, []any{map[string]any{"id": "gone", "cells": map[string]any{value: 1}}}},
+		{"POST", `Row 2: \"much\" is not valid for the column \"Value\"`, []any{map[string]any{}, map[string]any{"cells": map[string]any{"Value": "much"}}}},
+	} {
+		if body := string(h.do(c.method, base+"/one-data/rows", map[string]any{"rows": c.rows}, 400, nil)); !strings.Contains(body, c.want) {
+			t.Errorf("%s, want %s", body, c.want)
+		}
+	}
 	// Adding with the same id twice adds once.
 	for range 2 {
 		ev = domain.PageDataEvent{}
@@ -112,15 +124,11 @@ func TestPageDataOverHTTP(t *testing.T) {
 		}
 		return false
 	})
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	h.until("the run of the button", func() bool {
 		h.do("GET", base, nil, 200, &all)
-		if r := all.Actions[0].Run; r != nil && r.State == "done" {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("run %+v", all.Actions[0].Run)
-		}
-	}
+		r := all.Actions[0].Run
+		return r != nil && r.State == "done"
+	})
 
 	// An older app reads pages as before.
 	var pg map[string]json.RawMessage

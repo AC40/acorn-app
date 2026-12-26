@@ -2,28 +2,34 @@ package domain
 
 import "time"
 
-// Task states. Waiting is never stored: a running task whose approval or
-// question waits for the user is shown as waiting.
+// TaskState says how far a task is. Waiting is never stored: a running task whose
+// approval or question waits for the user is shown as waiting.
+type TaskState string
+
 const (
-	TaskQueued  = "queued"
-	TaskRunning = "running"
-	TaskWaiting = "waiting"
-	TaskDone    = "done"
-	TaskFailed  = "failed"
-	TaskStopped = "stopped"
+	TaskQueued  TaskState = "queued"
+	TaskRunning TaskState = "running"
+	TaskWaiting TaskState = "waiting"
+	TaskDone    TaskState = "done"
+	TaskFailed  TaskState = "failed"
+	TaskStopped TaskState = "stopped"
 )
 
-// Task kinds.
+// TaskKind says what does the work of a task.
+type TaskKind string
+
 const (
-	TaskAgent   = "agent"   // a brain works on Prompt
-	TaskCommand = "command" // a shell command runs in the bot's sandbox
+	TaskAgent   TaskKind = "agent"   // a brain works on Prompt
+	TaskCommand TaskKind = "command" // a shell command runs in the bot's sandbox
 )
 
-// How the results of a batch come back to the bot that started it.
+// TaskReport says how the results of a batch come back to the bot that started it.
+type TaskReport string
+
 const (
-	ReportAll  = "all"  // one wake-up when every task of the batch has ended
-	ReportEach = "each" // a wake-up for each task
-	ReportUser = "user" // the user started it: they are told, the bot is not woken
+	ReportAll  TaskReport = "all"  // one wake-up when every task of the batch has ended
+	ReportEach TaskReport = "each" // a wake-up for each task
+	ReportUser TaskReport = "user" // the user started it: they are told, the bot is not woken
 )
 
 // Task limits.
@@ -31,12 +37,6 @@ const (
 	TaskMaxPerCall = 10
 	TaskMaxOpen    = 30 // of one bot, queued and running
 )
-
-// KindTasks is the card of a batch in the chat that started it.
-const KindTasks = "tasks"
-
-// KindTaskResults marks the turn in which a bot reads the results of a batch.
-const KindTaskResults = "task_results"
 
 // Task is one background job. It has its own thread and agent session and
 // runs as WorkerID (a bot); OwnerID is the bot whose chat it belongs to.
@@ -49,17 +49,17 @@ type Task struct {
 	GroupID  *string `json:"groupId,omitempty"`
 	ThreadID string  `json:"threadId"`
 	// CardItemID is the batch's card in the chat.
-	CardItemID string `json:"cardItemId"`
-	Kind       string `json:"kind"`
-	Title      string `json:"title"`
+	CardItemID string   `json:"cardItemId"`
+	Kind       TaskKind `json:"kind"`
+	Title      string   `json:"title"`
 	// Prompt is what the task was asked, or the command.
 	Prompt string `json:"prompt"`
 	// WithChat gives the task the recent messages of the chat.
-	WithChat  bool   `json:"withChat,omitempty"`
-	Brain     *Brain `json:"brain,omitempty"` // nil = the worker's own
-	StartedBy string `json:"startedBy"`       // bot | user
-	Report    string `json:"report"`
-	State     string `json:"state"`
+	WithChat  bool       `json:"withChat,omitempty"`
+	Brain     *Brain     `json:"brain,omitempty"` // nil = the worker's own
+	StartedBy string     `json:"startedBy"`       // bot | user
+	Report    TaskReport `json:"report"`
+	State     TaskState  `json:"state"`
 	// Result is the final answer (or the tail of the output of a command).
 	Result *string `json:"result"`
 	// Error says in plain words why the task failed or was stopped.
@@ -95,7 +95,7 @@ type Task struct {
 func (t Task) Ended() bool { return TaskEnded(t.State) }
 
 // TaskEnded reports whether a state is final.
-func TaskEnded(state string) bool {
+func TaskEnded(state TaskState) bool {
 	return state == TaskDone || state == TaskFailed || state == TaskStopped
 }
 
@@ -105,10 +105,10 @@ func TaskEnded(state string) bool {
 type TaskOrigin struct {
 	// ID is the same for all batches that go back to one input.
 	ID            string         `json:"id,omitempty"`
-	Trigger       string         `json:"trigger,omitempty"`
+	Trigger       TurnTrigger    `json:"trigger,omitempty"`
 	RoutineID     string         `json:"routineId,omitempty"`
 	RunID         string         `json:"runId,omitempty"`
-	RunTrigger    string         `json:"runTrigger,omitempty"`
+	RunTrigger    TriggerType    `json:"runTrigger,omitempty"`
 	Beside        bool           `json:"beside,omitempty"` // the run has its own session beside the chat
 	FromBotID     string         `json:"fromBotId,omitempty"`
 	ReplyToItemID string         `json:"replyToItemId,omitempty"`
@@ -162,9 +162,4 @@ type TaskRoutine struct {
 	Name   string `json:"name"`
 	RunID  string `json:"runId"`
 	Beside bool   `json:"beside,omitempty"` // it has its own session beside the chat
-}
-
-// TaskPromptData is Item.Data of the first item of a task's thread.
-type TaskPromptData struct {
-	TaskID string `json:"taskId"`
 }

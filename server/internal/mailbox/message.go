@@ -3,15 +3,16 @@ package mailbox
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"mime/multipart"
-	"mime/quotedprintable"
 	"net/mail"
 	"net/textproto"
 	"regexp"
@@ -53,15 +54,15 @@ type Message struct {
 	UID   uint32
 	Flags []string
 	At    time.Time // when the server got it
-	Size  uint32
-	// Key is made of the address-free header block; the same mail has the
-	// same key in every folder.
+	// Key is the hash of the whole header block; the same mail has the same
+	// key in every folder.
 	Key       string
 	MessageID string
 	InReplyTo string
 	Refs      []string
 	From, To  []string
 	Cc        []string
+	Bcc       []string // only a draft, or the user's own copy, has them
 	ReplyTo   []string
 	Subject   string
 	Date      time.Time // as written in the mail
@@ -69,8 +70,13 @@ type Message struct {
 	Cut       bool      // the text is longer than what is kept
 	Files     []File
 	// Forged: the server that got the mail says that it does not come from
-	// where its sender address says (forged).
+	// where its sender address says.
 	Forged bool
+	// Delivered are more addresses the mail came in for: an alias or a blind
+	// copy stands only in the headers the servers add.
+	Delivered []string
+	// AutoReply: a program answered, not a person ("I am on vacation").
+	AutoReply bool
 }
 
 // Has reports a flag.
@@ -104,7 +110,7 @@ type part struct {
 	enc        string
 	size       int
 	kids       []*part
-	body       []byte // only when it was read from the mail itself
+	body       []byte // nil until it was read
 }
 
 func (p *part) leaf() bool { return !strings.HasPrefix(p.kind, "multipart/") }
@@ -124,7 +130,7 @@ func (p *part) name() string {
 // (filename*0*=utf-8”…).
 func param(m map[string]string, key string) string {
 	if v := m[key]; v != "" {
-		return cleanLine(decodeWords(v))
+		return cleanLine(DecodeWords(v))
 	}
 	var b strings.Builder
 	b.WriteString("x/y")
@@ -158,13 +164,21 @@ func (p *part) attached() bool {
 // choice is one stretch of the text, in one or both forms.
 type choice struct{ plain, rich *part }
 
+// maxStretches is how many stretches of text are read of a mail.
+const maxStretches = 8
+
 // sort finds the text and the files of a mail.
 func (p *part) sort() (text []choice, files []File) {
+	text, files = p.sortAll()
+	return text[:min(len(text), maxStretches)], files
+}
+
+func (p *part) sortAll() (text []choice, files []File) {
 	switch {
 	case p.kind == "multipart/alternative":
 		var c choice
 		for _, k := range p.kids {
-			t, f := k.sort()
+			t, f := k.sortAll()
 			files = append(files, f...)
 			for _, x := range t {
 				if c.plain == nil {
@@ -180,7 +194,7 @@ func (p *part) sort() (text []choice, files []File) {
 		}
 	case !p.leaf():
 		for _, k := range p.kids {
-			t, f := k.sort()
+			t, f := k.sortAll()
 			text, files = append(text, t...), append(files, f...)
 		}
 	case (p.kind == "text/plain" || p.kind == "") && !p.attached():
@@ -222,8 +236,8 @@ func (c choice) pick() (use, other *part) {
 	return c.plain, c.rich
 }
 
-func (p *part) text(raw []byte) string {
-	s := decodeCharset(decodeTransfer(raw, p.enc), p.params["charset"])
+func (p *part) text() string {
+	s := decodeCharset(decodeTransfer(p.body, p.enc), p.params["charset"])
 	if p.kind == "text/html" {
 		return mailtext.Whole(s)
 	}
@@ -260,141 +274,179 @@ func (c *Conn) Messages(uids []uint32) (out []Message, failed []uint32, err erro
 	if len(uids) == 0 {
 		return nil, nil, nil
 	}
-	head := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier}, Peek: true}
-	type entry struct {
-		m    Message
-		tree *part
-	}
-	got := map[uint32]*entry{}
-	var bad error
-	ferr := c.fetch(uidSet(uids), []imap.FetchItem{imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchRFC822Size, imap.FetchBodyStructure, head.FetchItem()}, func(m *imap.Message) {
-		h := section(m, head)
-		if h == nil || m.BodyStructure == nil {
-			return
-		}
-		e := &entry{m: parseHeader(h), tree: fromStructure(m.BodyStructure, "")}
-		e.m.UID, e.m.Flags, e.m.At, e.m.Size = m.Uid, m.Flags, m.InternalDate.UTC(), m.Size
-		got[m.Uid] = e
-	})
-	if ferr != nil {
-		if errors.Is(ferr, ErrUnreachable) || errors.Is(ferr, ErrBusy) {
-			return nil, nil, ferr
-		}
-		bad = ferr // one mail the library cannot read ends the answer; the rest goes one by one
-		if len(uids) > 1 {
-			for _, u := range uids {
-				if got[u] != nil {
-					continue
-				}
-				o, f, err := c.Messages([]uint32{u})
-				if err != nil {
-					return nil, nil, err
-				}
-				out, failed = append(out, o...), append(failed, f...)
-			}
-		}
-	}
-
-	// The text parts, all mails with the same place in one go.
-	want := map[string][]uint32{}
-	bodies := map[uint32]map[string][]byte{}
-	limit := map[string]int{}
-	ask := func(u uint32, p *part) {
-		if p == nil || p.size == 0 {
-			return
-		}
-		want[p.path] = append(want[p.path], u)
-		n := maxPlain
-		if p.kind == "text/html" {
-			n = maxRich
-		}
-		limit[p.path] = max(limit[p.path], n)
-	}
-	texts := map[uint32][]choice{}
-	for u, e := range got {
-		texts[u], e.m.Files = e.tree.sort()
-		texts[u] = texts[u][:min(len(texts[u]), 8)]
-		for _, ch := range texts[u] {
-			use, _ := ch.pick()
-			ask(u, use)
-		}
-	}
-	load := func() error {
-		for path, us := range want {
-			b, err := c.parts(us, path, limit[path])
-			if err != nil {
-				return err
-			}
-			for u, v := range b {
-				if bodies[u] == nil {
-					bodies[u] = map[string][]byte{}
-				}
-				bodies[u][path] = v
-			}
-		}
-		clear(want)
-		return nil
-	}
-	if err := load(); err != nil {
+	mails, odd, err := c.heads(uids)
+	if err != nil {
 		return nil, nil, err
 	}
-	// Where the first form is empty the other one has the text.
-	for u := range got {
-		for _, ch := range texts[u] {
-			if use, other := ch.pick(); use != nil && other != nil && strings.TrimSpace(use.text(bodies[u][use.path])) == "" {
-				ask(u, other)
-			}
-		}
-	}
-	if err := load(); err != nil {
+	if err := c.loadTexts(mails); err != nil {
 		return nil, nil, err
 	}
-	for u, e := range got {
-		var all []string
-		missing := false
-		for _, ch := range texts[u] {
-			use, other := ch.pick()
-			if use == nil {
-				continue
-			}
-			b, ok := bodies[u][use.path]
-			missing = missing || !ok && use.size > 0
-			t := use.text(b)
-			if t == "" && other != nil {
-				t = other.text(bodies[u][other.path])
-			}
-			e.m.Cut = e.m.Cut || use.size > len(b) && len(b) >= maxPlain
-			if t != "" {
-				all = append(all, t)
-			}
-		}
-		if missing { // the server does not hand out single parts: read it whole
-			if raw, err := c.Raw(u, maxRich); err == nil {
-				w := ParseMessage(raw)
-				e.m.Text, e.m.Files, e.m.Cut = w.Text, w.Files, w.Cut
-				out = append(out, e.m)
-				continue
-			} else if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) {
+	for _, h := range mails {
+		text, cut, missing := join(h.text)
+		if missing { // the server does not hand out single parts
+			m, err := c.whole(h.m.UID)
+			if lineBroke(err) {
 				return nil, nil, err
 			}
+			if err == nil {
+				out = append(out, m)
+				continue
+			}
 		}
-		e.m.setText(strings.Join(all, "\n\n"))
-		out = append(out, e.m)
+		h.m.Cut = cut
+		h.m.setText(text)
+		out = append(out, h.m)
 	}
-	if bad != nil && len(uids) == 1 && len(got) == 0 {
-		raw, err := c.Raw(uids[0], maxRich)
+	for _, u := range odd {
+		m, err := c.whole(u)
+		if lineBroke(err) {
+			return nil, nil, err
+		}
 		if err != nil {
-			if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) {
-				return nil, nil, err
-			}
-			return nil, uids, nil
+			failed = append(failed, u)
+			continue
 		}
-		m := ParseMessage(raw)
-		m.UID = uids[0]
 		out = append(out, m)
 	}
-	slices.SortFunc(out, func(a, b Message) int { return int(int64(a.UID) - int64(b.UID)) })
+	slices.SortFunc(out, func(a, b Message) int { return cmp.Compare(a.UID, b.UID) })
 	return out, failed, nil
+}
+
+// lineBroke tells the end of a connection from trouble with one mail.
+func lineBroke(err error) bool { return errors.Is(err, ErrUnreachable) || errors.Is(err, ErrBusy) }
+
+// head is a mail without its text, and where the text is.
+type head struct {
+	m    Message
+	text []choice
+}
+
+// heads reads what the server tells about mails. odd are those it cannot
+// describe; a mail that is gone is in neither.
+func (c *Conn) heads(uids []uint32) (out []*head, odd []uint32, err error) {
+	sec := &imap.BodySectionName{BodyPartName: imap.BodyPartName{Specifier: imap.HeaderSpecifier}, Peek: true}
+	got := map[uint32]*head{} // nil: the server named the mail, but not what is in it
+	err = c.fetch(uidSet(uids), []imap.FetchItem{imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, imap.FetchBodyStructure, sec.FetchItem()}, func(m *imap.Message) {
+		b := section(m, sec)
+		if b == nil || m.BodyStructure == nil {
+			if got[m.Uid] == nil { // a change of flags can come beside the answer
+				got[m.Uid] = nil
+			}
+			return
+		}
+		h := &head{m: parseHeader(b)}
+		h.m.UID, h.m.Flags, h.m.At = m.Uid, m.Flags, m.InternalDate.UTC()
+		h.text, h.m.Files = fromStructure(m.BodyStructure, "").sort()
+		got[m.Uid] = h
+	})
+	if lineBroke(err) {
+		return nil, nil, err
+	}
+	for _, u := range uids {
+		h, named := got[u]
+		switch {
+		case h != nil:
+			out = append(out, h)
+		case named, err != nil && len(uids) == 1:
+			odd = append(odd, u)
+		case err != nil:
+			// One mail that cannot be read ends the whole answer, so the rest
+			// comes one by one.
+			o, f, err := c.heads([]uint32{u})
+			if err != nil {
+				return nil, nil, err
+			}
+			out, odd = append(out, o...), append(odd, f...)
+		}
+	}
+	return out, odd, nil
+}
+
+// whole reads a mail in one piece and takes it apart here.
+func (c *Conn) whole(uid uint32) (Message, error) {
+	sec := &imap.BodySectionName{Peek: true, Partial: []int{0, maxRich}}
+	var out Message
+	err := c.fetch(uidSet([]uint32{uid}), []imap.FetchItem{imap.FetchUid, imap.FetchFlags, imap.FetchInternalDate, sec.FetchItem()}, func(m *imap.Message) {
+		if raw := section(m, sec); raw != nil {
+			out = ParseMessage(raw)
+			out.UID, out.Flags, out.At = uid, m.Flags, m.InternalDate.UTC()
+		}
+	})
+	if err == nil && out.UID == 0 {
+		err = ErrGone
+	}
+	return out, err
+}
+
+// loadTexts reads the text parts of mails.
+func (c *Conn) loadTexts(mails []*head) error {
+	if err := c.loadParts(mails, func(ch choice) *part {
+		use, _ := ch.pick()
+		return use
+	}); err != nil {
+		return err
+	}
+	// Where the first form is empty the other one has the text.
+	return c.loadParts(mails, func(ch choice) *part {
+		if use, other := ch.pick(); use != nil && use.body != nil && use.text() == "" {
+			return other
+		}
+		return nil
+	})
+}
+
+// loadParts reads one part of every stretch, all mails with the same place in
+// one go.
+func (c *Conn) loadParts(mails []*head, which func(choice) *part) error {
+	want := map[string]map[uint32]*part{}
+	for _, h := range mails {
+		for _, ch := range h.text {
+			if p := which(ch); p != nil && p.size > 0 {
+				if want[p.path] == nil {
+					want[p.path] = map[uint32]*part{}
+				}
+				want[p.path][h.m.UID] = p
+			}
+		}
+	}
+	for path, ps := range want {
+		limit := maxPlain
+		for _, p := range ps {
+			if p.kind == "text/html" {
+				limit = maxRich
+			}
+		}
+		bodies, err := c.parts(slices.Collect(maps.Keys(ps)), path, limit)
+		if err != nil {
+			return err
+		}
+		for u, p := range ps {
+			p.body = bodies[u]
+		}
+	}
+	return nil
+}
+
+// join puts the text of a mail together. cut: a part is longer than what was
+// read of it. missing: a part was not read.
+func join(text []choice) (s string, cut, missing bool) {
+	var all []string
+	for _, ch := range text {
+		use, other := ch.pick()
+		if use == nil {
+			continue
+		}
+		missing = missing || use.body == nil && use.size > 0
+		cut = cut || len(use.body) >= maxPlain && use.size > len(use.body)
+		t := use.text()
+		if t == "" && other != nil {
+			t = other.text()
+		}
+		if t != "" {
+			all = append(all, t)
+		}
+	}
+	return strings.Join(all, "\n\n"), cut, missing
 }
 
 func (m *Message) setText(s string) {
@@ -433,7 +485,7 @@ func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, 
 			out[m.Uid] = b
 		}
 	})
-	if err != nil && !errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrBusy) {
+	if !lineBroke(err) {
 		err = nil // the caller reads what is missing in another way
 	}
 	return out, err
@@ -442,12 +494,9 @@ func (c *Conn) parts(uids []uint32, path string, limit int) (map[uint32][]byte, 
 // ErrGone: the mail is no longer at this place.
 var ErrGone = errors.New("the mail is not there any more")
 
-// Raw reads the start of a mail of the open folder (limit 0 = all of it).
-func (c *Conn) Raw(uid uint32, limit int) ([]byte, error) {
+// raw reads a mail of the open folder as it is.
+func (c *Conn) raw(uid uint32) ([]byte, error) {
 	sec := &imap.BodySectionName{Peek: true}
-	if limit > 0 {
-		sec.Partial = []int{0, limit}
-	}
 	var out []byte
 	err := c.fetch(uidSet([]uint32{uid}), []imap.FetchItem{imap.FetchUid, sec.FetchItem()}, func(m *imap.Message) { out = section(m, sec) })
 	if err == nil && out == nil {
@@ -470,7 +519,7 @@ func (c *Conn) File(uid uint32, f File, limit int) ([]byte, error) {
 	}
 	raw, ok := b[uid]
 	if !ok {
-		whole, err := c.Raw(uid, 0)
+		whole, err := c.raw(uid)
 		if err != nil {
 			return nil, err
 		}
@@ -504,22 +553,9 @@ func ParseMessage(raw []byte) Message {
 	m := parseHeader(head)
 	text, files := readParts(raw, "").sort()
 	m.Files = files
-	var all []string
-	for _, ch := range text[:min(len(text), 8)] {
-		use, other := ch.pick()
-		if use == nil {
-			continue
-		}
-		t := use.text(use.body)
-		if t == "" && other != nil {
-			t = other.text(other.body)
-		}
-		if t != "" {
-			all = append(all, t)
-		}
-	}
-	m.setText(strings.Join(all, "\n\n"))
-	if len(headerMap(head)) == 0 && m.Text == "" {
+	s, _, _ := join(text)
+	m.setText(s)
+	if len(HeaderMap(head)) == 0 && m.Text == "" {
 		m.setText(decodeCharset(raw, ""))
 	}
 	return m
@@ -537,7 +573,7 @@ func splitHeader(raw []byte) (head, body []byte) {
 // readParts takes a mail apart without the help of the server.
 func readParts(raw []byte, path string) *part {
 	head, body := splitHeader(raw)
-	return partOf(headerMap(head), body, path, 0)
+	return partOf(HeaderMap(head), body, path, 0)
 }
 
 func partOf(h textproto.MIMEHeader, body []byte, path string, depth int) *part {
@@ -577,8 +613,8 @@ func partOf(h textproto.MIMEHeader, body []byte, path string, depth int) *part {
 	return p
 }
 
-// headerMap reads header lines and skips what is no header.
-func headerMap(raw []byte) textproto.MIMEHeader {
+// HeaderMap reads header lines and skips what is no header.
+func HeaderMap(raw []byte) textproto.MIMEHeader {
 	h := textproto.MIMEHeader{}
 	key := ""
 	sc := bufio.NewScanner(bytes.NewReader(raw))
@@ -615,7 +651,7 @@ func ids(v string) (out []string) {
 
 func parseHeader(raw []byte) Message {
 	sum := sha256.Sum256(bytes.TrimSpace(raw))
-	h := headerMap(raw)
+	h := HeaderMap(raw)
 	m := Message{Key: hex.EncodeToString(sum[:])}
 	if l := ids(h.Get("Message-Id")); len(l) > 0 {
 		m.MessageID = l[0]
@@ -626,11 +662,32 @@ func parseHeader(raw []byte) Message {
 		m.InReplyTo = l[0]
 	}
 	m.Refs = ids(h.Get("References"))
-	m.Forged = forged(h)
-	m.Subject = cleanLine(decodeWords(h.Get("Subject")))
+	m.Forged = Forged(h)
+	m.Subject = cleanLine(DecodeWords(h.Get("Subject")))
 	m.Date, _ = mail.ParseDate(h.Get("Date"))
-	m.From, m.To, m.Cc, m.ReplyTo = addresses(h["From"]), addresses(h["To"]), addresses(h["Cc"]), addresses(h["Reply-To"])
+	m.From, m.To, m.Cc, m.Bcc, m.ReplyTo = addresses(h["From"]), addresses(h["To"]), addresses(h["Cc"]), addresses(h["Bcc"]), addresses(h["Reply-To"])
+	for _, k := range DeliveredHeaders {
+		for _, v := range h[k] {
+			m.Delivered = append(m.Delivered, addresses([]string{addressType.ReplaceAllString(v, "")})...)
+		}
+	}
+	m.AutoReply = autoReply(h)
 	return m
+}
+
+// addressType begins the value of Original-Recipient (RFC 3798).
+var addressType = regexp.MustCompile(`(?i)^\s*rfc822\s*;`)
+
+// DeliveredHeaders are the headers that may name the address a mail was
+// delivered to, besides To and Cc. They are in the canonical form.
+var DeliveredHeaders = []string{"Bcc", "Delivered-To", "X-Original-To", "Envelope-To", "X-Envelope-To", "X-Delivered-To", "X-Rcpt-To", "X-Forwarded-To",
+	"Original-Recipient", "Resent-To", "Resent-Cc", "X-Apparently-To"}
+
+// autoReply reads the marks of vacation notes and the like (RFC 3834, and what
+// older programs write).
+func autoReply(h textproto.MIMEHeader) bool {
+	return strings.HasPrefix(strings.ToLower(h.Get("Auto-Submitted")), "auto-replied") || strings.EqualFold(h.Get("Precedence"), "auto_reply") ||
+		h.Get("X-Autoreply") != "" || h.Get("X-Autorespond") != ""
 }
 
 // dmarcFail is how a mail server notes that a mail failed the rules that the
@@ -640,9 +697,9 @@ var dmarcFail = regexp.MustCompile(`(?i)\bdmarc\s*=\s*fail\b`)
 // comment is a note in brackets in such a header.
 var comment = regexp.MustCompile(`\([^()]*\)`)
 
-// forged reads what the user's mail server found out about the sender. Only a
+// Forged reads what the user's mail server found out about the sender. Only a
 // "fail" is used: a sender can put a header with a "pass" into the mail.
-func forged(h textproto.MIMEHeader) bool {
+func Forged(h textproto.MIMEHeader) bool {
 	return slices.ContainsFunc(h["Authentication-Results"], func(v string) bool {
 		return dmarcFail.MatchString(comment.ReplaceAllString(v, " "))
 	})
@@ -653,7 +710,9 @@ var words = &mime.WordDecoder{CharsetReader: func(cs string, in io.Reader) (io.R
 	return strings.NewReader(decodeCharset(b, cs)), err
 }}
 
-func decodeWords(s string) string {
+// DecodeWords makes readable text of a header value ("=?utf-8?Q?…?="), in
+// every character set that mails use.
+func DecodeWords(s string) string {
 	if !utf8.ValidString(s) {
 		s = decodeCharset([]byte(s), "")
 	}
@@ -674,7 +733,7 @@ func addresses(lines []string) (out []string) {
 		}
 		list, err := (&mail.AddressParser{WordDecoder: words}).ParseList(v)
 		if err != nil {
-			if v = cleanLine(decodeWords(v)); v != "" {
+			if v = cleanLine(DecodeWords(v)); v != "" {
 				out = append(out, v)
 			}
 			continue
@@ -719,14 +778,52 @@ func decodeTransfer(b []byte, enc string) []byte {
 		n, _ := base64.RawStdEncoding.Decode(out, clean)
 		return out[:n]
 	case "quoted-printable":
-		r := bytes.NewReader(b)
-		out, err := io.ReadAll(quotedprintable.NewReader(r))
-		if err != nil && len(out) < len(b)/4 {
-			return b
-		}
-		return out
+		return unquote(b)
 	}
 	return b
+}
+
+// unquote undoes quoted-printable. A "=" that stands for nothing stays as it
+// is: mail programs forget to write it as "=3D", and the text goes on.
+func unquote(b []byte) []byte {
+	hex := func(c byte) int {
+		switch {
+		case c >= '0' && c <= '9':
+			return int(c - '0')
+		case c >= 'A' && c <= 'F':
+			return int(c-'A') + 10
+		case c >= 'a' && c <= 'f':
+			return int(c-'a') + 10
+		}
+		return -1
+	}
+	out := make([]byte, 0, len(b))
+	for len(b) > 0 {
+		line, rest, more := bytes.Cut(b, []byte("\n"))
+		b = rest
+		end := "\n"
+		if bytes.HasSuffix(line, []byte("\r")) && more {
+			end = "\r\n"
+		}
+		line = bytes.TrimRight(line, " \t\r") // spaces at the end were added on the way
+		if bytes.HasSuffix(line, []byte("=")) {
+			line, end = line[:len(line)-1], ""
+		}
+		for i := 0; i < len(line); i++ {
+			if line[i] == '=' && i+2 < len(line) {
+				if h, l := hex(line[i+1]), hex(line[i+2]); h >= 0 && l >= 0 {
+					out = append(out, byte(h<<4|l))
+					i += 2
+					continue
+				}
+			}
+			out = append(out, line[i])
+		}
+		if more {
+			out = append(out, end...)
+		}
+	}
+	return out
 }
 
 // decodeCharset makes UTF-8 of any character set. A set that is missing,

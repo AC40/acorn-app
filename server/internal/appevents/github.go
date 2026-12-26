@@ -1,6 +1,7 @@
 package appevents
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -314,125 +315,129 @@ func checksKey(repo string, suite int64, at time.Time) string {
 	return fmt.Sprintf("github:%s:checks:%d:%d", repo, suite, at.Unix())
 }
 
-func githubEvent(kind string, p ghPayload, repo, actor string, at time.Time) (Event, bool) {
-	e := Event{Source: GitHub, Actor: actor, At: at}
-	key := func(format string, a ...any) { e.Key = "github:" + repo + ":" + fmt.Sprintf(format, a...) }
-	set := func(t time.Time) {
-		if !t.IsZero() {
-			e.At = t
-		}
-	}
-	thing := func(t *ghThing) {
-		e.Title, e.URL, e.Text = fmt.Sprintf("%s#%d %s", repo, t.Number, t.Title), t.HTMLURL, t.Body
-		e.Fields = fields("repo", repo, "author", t.User.Login, "actor", actor, "title", t.Title, "text", t.Body, "branch", t.Base.Ref)
-		for _, l := range t.Labels {
-			e.Fields["label"] = append(e.Fields["label"], l.Name)
-		}
-		for _, a := range t.Assignees {
-			e.Fields["assignee"] = append(e.Fields["assignee"], a.Login)
-		}
-		for _, r := range t.Reviewers {
-			e.Fields["reviewer"] = append(e.Fields["reviewer"], r.Login)
-		}
-	}
+// githubEvent reads one happening. at is when it was, for payloads that do
+// not say it themselves. ok is false when it is no event of the catalog.
+func githubEvent(kind string, p ghPayload, repo, actor string, at time.Time) (e Event, ok bool) {
 	switch {
 	case kind == "issues" && p.Issue != nil:
-		t := p.Issue
-		thing(t)
-		set(t.UpdatedAt)
-		switch p.Action {
-		case "opened":
-			e.Name = "issue.opened"
-			set(t.CreatedAt)
-			key("issue:%d:opened", t.Number)
-		case "closed":
-			e.Name = "issue.closed"
-			if t.ClosedAt != nil {
-				set(*t.ClosedAt)
-			}
-			key("issue:%d:closed:%d", t.Number, e.At.Unix())
-		case "labeled":
-			if p.Label == nil {
-				return e, false
-			}
-			// Only the new label counts, or every label would match again.
-			e.Name, e.Fields["label"] = "issue.labeled", []string{p.Label.Name}
-			key("issue:%d:labeled:%s:%d", t.Number, p.Label.Name, e.At.Unix())
-		case "assigned":
-			if p.Assignee == nil {
-				return e, false
-			}
-			e.Name, e.Fields["assignee"] = "issue.assigned", []string{p.Assignee.Login}
-			key("issue:%d:assigned:%s:%d", t.Number, p.Assignee.Login, e.At.Unix())
-		}
+		return issueEvent(p, repo, actor, at)
 	case kind == "pull_request" && p.PullRequest != nil:
-		t := p.PullRequest
-		thing(t)
-		set(t.UpdatedAt)
-		merged := t.Merged || t.MergedAt != nil
-		switch {
-		case p.Action == "opened":
-			e.Name = "pull_request.opened"
-			set(t.CreatedAt)
-			key("pr:%d:opened", t.Number)
-		case p.Action == "synchronize":
-			e.Name = "pull_request.updated"
-			key("pr:%d:updated:%s", t.Number, t.Head.SHA)
-		case p.Action == "review_requested" && p.Reviewer != nil:
-			e.Name, e.Fields["reviewer"] = "pull_request.review_requested", []string{p.Reviewer.Login}
-			key("pr:%d:review_requested:%s:%d", t.Number, p.Reviewer.Login, e.At.Unix())
-		case p.Action == "merged", p.Action == "closed" && merged:
-			e.Name = "pull_request.merged"
-			if t.MergedAt != nil {
-				set(*t.MergedAt)
-			}
-			key("pr:%d:merged", t.Number)
-		case p.Action == "closed":
-			e.Name = "pull_request.closed"
-			if t.ClosedAt != nil {
-				set(*t.ClosedAt)
-			}
-			key("pr:%d:closed:%d", t.Number, e.At.Unix())
-		}
+		return pullEvent(p, repo, actor, at)
 	case (kind == "issue_comment" || kind == "pull_request_review_comment") && p.Comment != nil && p.Action == "created":
-		t := p.Issue
-		if t == nil {
-			t = p.PullRequest
-		}
-		if t == nil {
-			return e, false
-		}
-		thing(t)
-		set(p.Comment.CreatedAt)
-		e.Name, e.URL, e.Text = "comment.created", p.Comment.HTMLURL, p.Comment.Body
-		e.Fields["text"] = []string{p.Comment.Body}
-		key("%s:%d", kind, p.Comment.ID)
+		return commentEvent(kind, p, repo, actor, at)
 	case kind == "pull_request_review" && p.Review != nil && p.PullRequest != nil && p.Action == "submitted":
-		thing(p.PullRequest)
-		set(p.Review.SubmittedAt)
-		e.Name, e.URL, e.Text = "review.submitted", p.Review.HTMLURL, p.Review.Body
-		e.Fields["text"], e.Fields["reviewer"] = []string{p.Review.Body}, []string{p.Review.User.Login}
-		e.Title += " (" + strings.ReplaceAll(strings.ToLower(p.Review.State), "_", " ") + ")"
-		key("review:%d", p.Review.ID)
+		return reviewEvent(p, repo, actor, at), true
 	case kind == "release" && p.Release != nil && p.Action == "published":
-		r := p.Release
-		set(r.PublishedAt)
-		name := r.Name
-		if name == "" {
-			name = r.TagName
-		}
-		e.Name, e.Title, e.URL, e.Text = "release.published", repo+" "+name, r.HTMLURL, r.Body
-		e.Fields = fields("repo", repo, "author", r.Author.Login, "actor", actor, "title", name, "text", r.Body)
-		key("release:%d", r.ID)
+		return releaseEvent(p, repo, actor, at), true
 	case kind == "check_suite" && p.CheckSuite != nil && p.Action == "completed":
-		c := p.CheckSuite
-		set(c.UpdatedAt)
-		e.Name = checksName(c.Conclusion)
-		e.Title, e.URL = fmt.Sprintf("%s checks on %s", repo, c.HeadBranch), p.Repository.HTMLURL+"/commit/"+c.HeadSHA+"/checks"
-		e.Fields = fields("repo", repo, "branch", c.HeadBranch, "actor", actor)
-		e.Key = checksKey(repo, c.ID, e.At)
+		return suiteEvent(p, repo, actor, at)
 	}
-	return e, e.Name != "" && e.Key != ""
+	return Event{}, false
+}
+
+// thingEvent is an event of an issue or a pull request. The key names it
+// within the repository.
+func thingEvent(name, repo, actor string, t *ghThing, at time.Time, key string, a ...any) Event {
+	e := Event{Source: GitHub, Name: name, Key: "github:" + repo + ":" + fmt.Sprintf(key, a...), At: at, Actor: actor,
+		Title: fmt.Sprintf("%s#%d %s", repo, t.Number, t.Title), URL: t.HTMLURL, Text: t.Body,
+		Fields: fields("repo", repo, "author", t.User.Login, "actor", actor, "title", t.Title, "text", t.Body, "branch", t.Base.Ref)}
+	for _, l := range t.Labels {
+		e.Fields["label"] = append(e.Fields["label"], l.Name)
+	}
+	for _, u := range t.Assignees {
+		e.Fields["assignee"] = append(e.Fields["assignee"], u.Login)
+	}
+	for _, u := range t.Reviewers {
+		e.Fields["reviewer"] = append(e.Fields["reviewer"], u.Login)
+	}
+	return e
+}
+
+func issueEvent(p ghPayload, repo, actor string, at time.Time) (Event, bool) {
+	t := p.Issue
+	at = cmp.Or(t.UpdatedAt, at)
+	switch {
+	case p.Action == "opened":
+		return thingEvent("issue.opened", repo, actor, t, cmp.Or(t.CreatedAt, at), "issue:%d:opened", t.Number), true
+	case p.Action == "closed":
+		at = timeOr(t.ClosedAt, at)
+		return thingEvent("issue.closed", repo, actor, t, at, "issue:%d:closed:%d", t.Number, at.Unix()), true
+	case p.Action == "labeled" && p.Label != nil:
+		e := thingEvent("issue.labeled", repo, actor, t, at, "issue:%d:labeled:%s:%d", t.Number, p.Label.Name, at.Unix())
+		// Only the new label counts, or every label would match again.
+		e.Fields["label"] = []string{p.Label.Name}
+		return e, true
+	case p.Action == "assigned" && p.Assignee != nil:
+		e := thingEvent("issue.assigned", repo, actor, t, at, "issue:%d:assigned:%s:%d", t.Number, p.Assignee.Login, at.Unix())
+		e.Fields["assignee"] = []string{p.Assignee.Login}
+		return e, true
+	}
+	return Event{}, false
+}
+
+func pullEvent(p ghPayload, repo, actor string, at time.Time) (Event, bool) {
+	t := p.PullRequest
+	at = cmp.Or(t.UpdatedAt, at)
+	switch {
+	case p.Action == "opened":
+		return thingEvent("pull_request.opened", repo, actor, t, cmp.Or(t.CreatedAt, at), "pr:%d:opened", t.Number), true
+	case p.Action == "synchronize":
+		return thingEvent("pull_request.updated", repo, actor, t, at, "pr:%d:updated:%s", t.Number, t.Head.SHA), true
+	case p.Action == "review_requested" && p.Reviewer != nil:
+		e := thingEvent("pull_request.review_requested", repo, actor, t, at, "pr:%d:review_requested:%s:%d", t.Number, p.Reviewer.Login, at.Unix())
+		e.Fields["reviewer"] = []string{p.Reviewer.Login}
+		return e, true
+	case p.Action == "merged", p.Action == "closed" && (t.Merged || t.MergedAt != nil):
+		return thingEvent("pull_request.merged", repo, actor, t, timeOr(t.MergedAt, at), "pr:%d:merged", t.Number), true
+	case p.Action == "closed":
+		at = timeOr(t.ClosedAt, at)
+		return thingEvent("pull_request.closed", repo, actor, t, at, "pr:%d:closed:%d", t.Number, at.Unix()), true
+	}
+	return Event{}, false
+}
+
+func commentEvent(kind string, p ghPayload, repo, actor string, at time.Time) (Event, bool) {
+	t := cmp.Or(p.Issue, p.PullRequest)
+	if t == nil {
+		return Event{}, false
+	}
+	e := thingEvent("comment.created", repo, actor, t, cmp.Or(p.Comment.CreatedAt, at), "%s:%d", kind, p.Comment.ID)
+	e.URL, e.Text = p.Comment.HTMLURL, p.Comment.Body
+	e.Fields["text"] = []string{p.Comment.Body}
+	return e, true
+}
+
+func reviewEvent(p ghPayload, repo, actor string, at time.Time) Event {
+	r := p.Review
+	e := thingEvent("review.submitted", repo, actor, p.PullRequest, cmp.Or(r.SubmittedAt, at), "review:%d", r.ID)
+	e.Title += " (" + strings.ReplaceAll(strings.ToLower(r.State), "_", " ") + ")"
+	e.URL, e.Text = r.HTMLURL, r.Body
+	e.Fields["text"], e.Fields["reviewer"] = []string{r.Body}, []string{r.User.Login}
+	return e
+}
+
+func releaseEvent(p ghPayload, repo, actor string, at time.Time) Event {
+	r := p.Release
+	name := cmp.Or(r.Name, r.TagName)
+	return Event{Source: GitHub, Name: "release.published", Key: fmt.Sprintf("github:%s:release:%d", repo, r.ID), At: cmp.Or(r.PublishedAt, at),
+		Actor: actor, Title: repo + " " + name, URL: r.HTMLURL, Text: r.Body,
+		Fields: fields("repo", repo, "author", r.Author.Login, "actor", actor, "title", name, "text", r.Body)}
+}
+
+func suiteEvent(p ghPayload, repo, actor string, at time.Time) (Event, bool) {
+	c := p.CheckSuite
+	name := checksName(c.Conclusion)
+	at = cmp.Or(c.UpdatedAt, at)
+	return Event{Source: GitHub, Name: name, Key: checksKey(repo, c.ID, at), At: at,
+		Actor: actor, Title: fmt.Sprintf("%s checks on %s", repo, c.HeadBranch), URL: p.Repository.HTMLURL + "/commit/" + c.HeadSHA + "/checks",
+		Fields: fields("repo", repo, "branch", c.HeadBranch, "actor", actor)}, name != ""
+}
+
+func timeOr(t *time.Time, or time.Time) time.Time {
+	if t == nil {
+		return or
+	}
+	return cmp.Or(*t, or)
 }
 
 // fields makes single-valued fields and leaves out empty ones.

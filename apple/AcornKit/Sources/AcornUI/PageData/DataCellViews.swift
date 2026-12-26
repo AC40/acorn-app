@@ -45,6 +45,20 @@ struct OptionPill: View {
     }
 }
 
+/// The heading of a group: its value, and how many rows have it.
+struct GroupLabel: View {
+    var group: DataGroup
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if let option = group.option { OptionPill(option: option) } else {
+                Text(group.title).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+            }
+            Text("\(group.count)").font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary)
+        }
+    }
+}
+
 /// The box of a checkbox cell.
 struct CheckMark: View {
     var on: Bool
@@ -144,7 +158,7 @@ struct DateEditor: View {
             DatePicker("Date", selection: $date, displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
                 .datePickerStyle(.graphical).labelsHidden()
                 .environment(\.calendar, DataCells.calendar)
-            Toggle("Time", isOn: $hasTime).font(.acornCallout).toggleStyle(.switch).tint(AcornColor.moss).controlSize(.small)
+            Toggle("Time", isOn: $hasTime).font(.acornCallout).toggleStyle(.switch).tint(AcornColor.moss).controlSize(.small).spokenAsOneSwitch()
             HStack {
                 Button("Clear") { save(nil) }.buttonStyle(.acornSecondary(small: true))
                 Spacer()

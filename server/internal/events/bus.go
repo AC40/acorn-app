@@ -4,6 +4,7 @@ package events
 
 import (
 	"encoding/json"
+	"log/slog"
 	"sync"
 
 	"acorn/internal/domain"
@@ -79,7 +80,7 @@ type Event struct {
 
 // Publisher is what most packages need from the bus.
 type Publisher interface {
-	Publish(typ string, data any) Event
+	Publish(typ string, data any)
 }
 
 // Bus assigns sequence numbers, keeps a replay buffer, and fans events out
@@ -97,9 +98,8 @@ type Bus struct {
 
 // Sub is one subscription.
 type Sub struct {
-	C       chan Event
-	bus     *Bus
-	dropped bool
+	C   chan Event
+	bus *Bus
 }
 
 // NewBus returns a bus that keeps the last size events for resume.
@@ -121,11 +121,13 @@ func (b *Bus) Seq() int64 {
 	return b.seq
 }
 
-// Publish sends an event to every subscriber.
-func (b *Bus) Publish(typ string, data any) Event {
+// Publish sends an event to every subscriber. One that cannot be encoded is
+// not sent: clients could not read it.
+func (b *Bus) Publish(typ string, data any) {
 	raw, err := json.Marshal(data)
 	if err != nil {
-		raw = []byte("null")
+		slog.Error("event not sent: it cannot be encoded", "type", typ, "error", err)
+		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -142,12 +144,10 @@ func (b *Bus) Publish(typ string, data any) Event {
 		select {
 		case s.C <- ev:
 		default:
-			s.dropped = true
 			delete(b.subs, s)
 			close(s.C)
 		}
 	}
-	return ev
 }
 
 // Subscribe registers a subscriber. With since > 0 it also returns the
@@ -188,11 +188,4 @@ func (s *Sub) Close() {
 		delete(s.bus.subs, s)
 		close(s.C)
 	}
-}
-
-// Dropped reports whether the bus dropped the subscriber for being slow.
-func (s *Sub) Dropped() bool {
-	s.bus.mu.Lock()
-	defer s.bus.mu.Unlock()
-	return s.dropped
 }

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import AcornUI
 import AcornKit
+import AcornFixtures
 
 @MainActor
 @Suite("Thread layout")
@@ -131,18 +132,56 @@ struct ThreadLayoutTests {
         #expect(rows.count == 12 + 2)
     }
 
-    /// A long thread is laid out fast: the view does this on every change
-    /// (each streamed word). Was ~3 ms for 2000 items in release on the Mac.
-    @Test func longThreadLayoutIsFast() {
-        var items: [Item] = []
+    /// The view lays the thread out on every change, each streamed word, so
+    /// the work for one item must not grow with the length of the thread.
+    @Test func aLongThreadCostsNoMoreForEachItem() {
         let kinds: [ItemKind] = [.userMessage, .thinking, .toolCall, .toolCall, .thinking, .toolCall, .assistantMessage, .turnSummary]
-        for i in 0..<2000 { items.append(item("i\(i)", i + 1, kinds[i % kinds.count], seconds: 3)) }
-        let clock = ContinuousClock()
-        var rows: [ThreadRow] = []
-        let took = clock.measure { for _ in 0..<10 { rows = ThreadLayout.rows(for: items) } } / 10
-        #expect(rows.count > 500)
-        // Generous for debug builds and busy machines.
-        #expect(took < .milliseconds(60), "ThreadLayout.rows took \(took) for 2000 items")
+        let items = (0..<4000).map { item("i\($0)", $0 + 1, kinds[$0 % kinds.count], seconds: 3) }
+        let start = Array(items.prefix(500))
+        #expect(ThreadLayout.rows(for: items).count > 1000)
+        let short = fastest { _ = ThreadLayout.rows(for: start) }, long = fastest { _ = ThreadLayout.rows(for: items) }
+        // 8 times the items. A step that looks at every other item takes 64 times as long.
+        #expect(long < short * 24, "\(short) for 500 items, \(long) for 4000")
+    }
+
+    /// In a group each member's run starts with the member's name, also when
+    /// a thought comes first (the name was only on answers, and a thought
+    /// before the answer took it away). A run of the same member does not
+    /// name it again.
+    @Test func eachMemberOfAGroupIsNamedWhereTheirRunStarts() {
+        func by(_ i: Item, _ bot: String) -> Item { var i = i; i.author = Author(type: .bot, id: bot, name: bot.capitalized); return i }
+        let items = [
+            item("u", 1, .userMessage),
+            by(item("pt", 2, .thinking), "pac"), by(item("pa", 3, .assistantMessage), "pac"),
+            by(item("st", 4, .thinking), "shopper"), by(item("sa", 5, .assistantMessage), "shopper"), by(item("sa2", 6, .assistantMessage), "shopper"),
+            by(item("bt", 7, .thinking), "studybro"), by(item("bc", 8, .toolCall), "studybro"),
+            by(item("ba", 9, .assistantMessage), "studybro"),
+        ]
+        let rows = ThreadLayout.rows(for: items)
+        let named: [(String, Bool)] = rows.compactMap { row in
+            switch row {
+            case .item(let i, let a): return (i.id, a)
+            case .thoughts(let list, let a), .work(let list, let a): return (list[0].id, a)
+            default: return nil
+            }
+        }
+        #expect(named.map(\.0) == ["u", "pt", "pa", "st", "sa", "sa2", "bt", "bc", "ba"])
+        #expect(named.map(\.1) == [false, true, false, true, false, false, true, false, false])
+    }
+
+    /// A member who left the group keeps the name their items carry; the
+    /// group's own name and the lead's face are not theirs.
+    @Test func aFormerMemberKeepsTheirName() {
+        let standIn = Fixtures.bots[0]
+        let row = ThreadRowView(row: .day(Date()), bot: standIn, authors: ["here": Fixtures.bots[1]])
+        var gone = item("g", 1, .assistantMessage)
+        gone.author = Author(type: .bot, id: "gone", name: "Studybro")
+        let author = row.author(of: gone)
+        #expect(author.name == "Studybro")
+        #expect(author.id == "gone")
+        #expect(author.avatar != standIn.avatar)
+        // In a bot's own thread nothing changes.
+        #expect(ThreadRowView(row: .day(Date()), bot: standIn).author(of: gone) == standIn)
     }
 
     /// Rows do not see the bot's status: a status change must not draw

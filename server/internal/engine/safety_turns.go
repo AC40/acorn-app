@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"acorn/internal/approvals/evidence"
 	"acorn/internal/domain"
 )
 
@@ -19,7 +20,7 @@ const markLife = 24 * time.Hour
 // markAgain marks a session that takes up earlier work: the prompt tells it
 // what that work did and what its tools returned. The work can have run in
 // another session of the bot, and a limit of a week outlives the marks.
-func (a *actor) markAgain(ctx context.Context, bot domain.Bot, turns []string, mark func(kind, label string)) {
+func (a *actor) markAgain(ctx context.Context, bot domain.Bot, turns []string, mark func(kind, label string, senders ...string)) {
 	e := a.e
 	marks, err := e.Store.OutsideMarksOfTurns(ctx, bot.ID, turns)
 	if err != nil {
@@ -27,11 +28,12 @@ func (a *actor) markAgain(ctx context.Context, bot domain.Bot, turns []string, m
 		return
 	}
 	for _, m := range marks {
-		mark(m.Kind, m.Label)
+		mark(m.Kind, m.Label, m.Senders...)
 	}
 	for _, turn := range turns {
 		items, err := e.Store.TurnItems(ctx, bot.ThreadID, turn)
 		if err != nil {
+			mark("web", "Earlier work")
 			continue
 		}
 		for _, it := range items {
@@ -40,7 +42,7 @@ func (a *actor) markAgain(ctx context.Context, bot domain.Bot, turns []string, m
 			}
 			var d domain.ToolCallData
 			_ = json.Unmarshal(it.Data, &d)
-			for _, src := range outsideOf(d) {
+			for _, src := range evidence.SourcesOf(d) {
 				mark(src.Kind, src.Label)
 			}
 			if domain.Deref(d.Server) != "" && domain.Deref(d.Output) != "" {
@@ -54,21 +56,19 @@ func (a *actor) markAgain(ctx context.Context, bot domain.Bot, turns []string, m
 // markSideQuestion passes on what the chat has read: a side question starts
 // with the chat's words.
 func (a *actor) markSideQuestion(ctx context.Context, bot domain.Bot) {
-	a.e.Approvals.PassMarks(ctx, bot.ID, a.key, bot.ID)
+	a.e.Approvals.PassMarks(ctx, domain.ChatSession(bot.ID), a.Session, bot.ID)
 }
 
 // sideMarksToChat does the same the other way, when a side talk moves into
 // the chat.
 func (e *Engine) sideMarksToChat(ctx context.Context, botID, sideID string) {
-	if e.Approvals != nil {
-		e.Approvals.PassMarks(ctx, sideKey(botID, sideID), botID, botID)
-	}
+	e.Approvals.PassMarks(ctx, domain.SideSession(botID, sideID), domain.ChatSession(botID), botID)
 }
 
 // workingBrain is the brain a bot can use now: its fallback while its own is
 // out. The check must not ask a brain that cannot answer.
 func (e *Engine) workingBrain(ctx context.Context, bot domain.Bot) domain.Brain {
-	if o, out := e.outNow(ctx, bot.Brain); out {
+	if o, out := e.brainOut(ctx, bot, bot.Brain); out {
 		if fb, ok, _ := e.usableFallback(ctx, bot, bot.Brain, o.Cause); ok {
 			return fb
 		}

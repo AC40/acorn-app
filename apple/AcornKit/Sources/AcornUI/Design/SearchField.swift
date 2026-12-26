@@ -1,19 +1,20 @@
 import SwiftUI
 
 /// The search field of a page or a panel: a glass, the text, a button to clear.
-public struct SearchField: View {
+struct SearchField: View {
     var prompt: String
     @Binding var text: String
-    public init(_ prompt: String, text: Binding<String>) {
+    @FocusState private var types: Bool
+    init(_ prompt: String, text: Binding<String>) {
         self.prompt = prompt
         _text = text
     }
 
-    public var body: some View {
+    var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
                 .accessibilityHidden(true)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.acornBody)
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(.acornBody).focused($types)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
@@ -32,8 +33,15 @@ public struct SearchField: View {
                     .accessibilityLabel("Clear the search")
             }
         }
+        #if os(iOS)
+        // Inside a page; the search of a whole page is `acornSearch`.
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .acornPill(AcornColor.control, stroke: .clear)
+        #else
         .padding(.horizontal, 10).padding(.vertical, 6)
         .acornSurface(radius: Radius.m)
+        #endif
+        .typesWhenTapped($types)
     }
 }
 

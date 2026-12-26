@@ -2,18 +2,18 @@ package mailbox
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
-	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/emersion/go-message/mail"
 
 	"acorn/internal/domain"
 	"acorn/internal/mailbox/mailtest"
@@ -176,13 +176,13 @@ func TestMoveIsNeverALoss(t *testing.T) {
 			a := u.Put("INBOX", mailtest.Mail("1", "a@x.test", "me@x.test", "one", "x"))
 			u.Put("INBOX", mailtest.Mail("2", "a@x.test", "me@x.test", "two", "x"))
 			c := dialTest(t, imapOf(s, "me@x.test", "pw"))
-			if c.Has("MOVE") != move {
+			if c.caps["MOVE"] != move {
 				t.Fatal("wrong server")
 			}
 			if _, err := c.Open("INBOX", true); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.Move([]uint32{a}, "Archive"); !errors.Is(err, ErrNoFolder) && err == nil {
+			if err := c.Move([]uint32{a}, "Archive"); !errors.Is(err, ErrNoFolder) {
 				t.Fatalf("a missing folder: %v", err)
 			}
 			if len(u.Mails("INBOX")) != 2 || slices.Contains(slices.Concat(u.Flags("INBOX")...), "\\Deleted") {
@@ -237,12 +237,108 @@ func TestSignInErrors(t *testing.T) {
 	if _, err := Dial(t.Context(), a); !errors.Is(err, ErrSignIn) {
 		t.Fatalf("%v", err)
 	}
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := Dial(ended, imapOf(s, "me@x.test", "pw")); err == nil {
+		t.Fatal("an ended context must stop it")
+	}
 	s.Down(true)
 	if _, err := Dial(t.Context(), imapOf(s, "me@x.test", "pw")); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("%v", err)
 	}
 	if _, err := Dial(t.Context(), Account{Address: "a@b.c", Host: "no-such-host.invalid"}); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "no server with this name") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestARefusedFolderIsNotAMissingOne(t *testing.T) {
+	s := mailtest.New(t)
+	u := s.User("me@x.test", "pw")
+	c := dialTest(t, imapOf(s, "me@x.test", "pw"))
+	if _, err := c.Open("Nope", false); !errors.Is(err, ErrNoFolder) || !strings.Contains(err.Error(), `"Nope"`) {
+		t.Errorf("a missing folder: %v", err)
+	}
+	for _, r := range [][2]string{{"UNAVAILABLE", "Please wait"}, {"INUSE", "Locked"}, {"", "Server busy, try again later"}} {
+		u.Refuse("Sent", r[0], r[1])
+		if _, err := c.Open("Sent", false); err == nil || errors.Is(err, ErrNoFolder) || !strings.Contains(err.Error(), r[1]) {
+			t.Errorf("%q: %v", r, err)
+		}
+	}
+	// The connection still works.
+	if _, err := c.Open("INBOX", false); err != nil || c.Current() != "INBOX" {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestMailsTheServerCannotHandOver(t *testing.T) {
+	s := mailtest.New(t)
+	u := s.User("me@x.test", "pw")
+	at := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	put := func(id string) uint32 {
+		return u.PutAt("INBOX", mailtest.Mail(id, "a@x.test", "me@x.test", id, "Hello"), at, "\\Seen")
+	}
+	uids := []uint32{put("whole"), put("no structure"), put("no parts"), put("unreadable"), put("last")}
+	u.Damage("INBOX", uids[1], mailtest.NoStructure)
+	u.Damage("INBOX", uids[2], mailtest.NoParts)
+	u.Damage("INBOX", uids[3], mailtest.Unreadable)
+	c := dialTest(t, imapOf(s, "me@x.test", "pw"))
+	if _, err := c.Open("INBOX", false); err != nil {
+		t.Fatal(err)
+	}
+	ms, failed, err := c.Messages(uids)
+	if err != nil || !slices.Equal(failed, uids[3:4]) {
+		t.Fatalf("failed %v, %v", failed, err)
+	}
+	var got []string
+	for _, m := range ms {
+		got = append(got, m.Subject)
+		if m.Text != "Hello" || !m.At.Equal(at) || !m.Has("\\Seen") {
+			t.Errorf("%s: %q, %v, %v", m.Subject, m.Text, m.At, m.Flags)
+		}
+	}
+	if want := []string{"whole", "no structure", "no parts", "last"}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestEncryption(t *testing.T) {
+	s := mailtest.New(t)
+	s.User("me@x.test", "pw")
+	p := s.TLS(t)
+	raw := []byte("Subject: x\r\n\r\nHello\r\n")
+	for _, c := range []struct {
+		security   string
+		imap, smtp int
+	}{{domain.MailTLS, p.IMAP, p.SMTP}, {domain.MailStartTLS, p.IMAPStart, p.SMTPStart}} {
+		in := Account{Address: "me@x.test", Password: "pw", Host: s.Host, Port: c.imap, Security: c.security, roots: p.Roots}
+		out := in
+		out.Port = c.smtp
+		dialTest(t, in)
+		if err := Send(t.Context(), out, "me@x.test", []string{"a@x.test"}, raw); err != nil {
+			t.Errorf("%s: %v", c.security, err)
+		}
+		// Without the certificate the system knows, nothing is told.
+		in.roots, out.roots = nil, nil
+		before := s.Logins()
+		if _, err := Dial(t.Context(), in); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "certificate is not valid") || s.Logins() != before {
+			t.Errorf("%s: %v", c.security, err)
+		}
+		if err := CheckSMTP(t.Context(), out); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "certificate is not valid") {
+			t.Errorf("%s: %v", c.security, err)
+		}
+	}
+	if len(s.Got()) != 2 {
+		t.Errorf("%d mails were sent", len(s.Got()))
+	}
+	// A server that offers no encryption gets no password.
+	plain := mailtest.New(t)
+	in, out := imapOf(plain, "me@x.test", "pw"), smtpOf(plain, "me@x.test", "pw")
+	in.Security, out.Security = domain.MailStartTLS, domain.MailStartTLS
+	if _, err := Dial(t.Context(), in); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "no encryption") || plain.Logins() != 0 {
+		t.Errorf("%v", err)
+	}
+	if err := CheckSMTP(t.Context(), out); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "no encryption") {
+		t.Errorf("%v", err)
 	}
 }
 
@@ -275,7 +371,7 @@ func TestIdleTellsNews(t *testing.T) {
 func TestSending(t *testing.T) {
 	s := mailtest.New(t)
 	s.User("me@x.test", "pw")
-	raw, err := Compose(Outgoing{From: *mustAddr("me@x.test", "Jörg Ü"), To: []string{"a@x.test"}, Cc: []string{"b@bücher.test"}, Subject: "Größe\r\nBcc: evil@x.test",
+	raw, err := Compose(Outgoing{From: mail.Address{Name: "Jörg Ü", Address: "me@x.test"}, To: []string{"a@x.test"}, Cc: []string{"b@bücher.test"}, Subject: "Größe\r\nBcc: evil@x.test",
 		Text: "Hallo Ümit,\n\n.\nein Punkt allein\n" + strings.Repeat("lang ", 60), MessageID: "id@x.test", InReplyTo: "p@x.test", Refs: []string{"o@x.test", "p@x.test"}, Date: time.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -325,8 +421,6 @@ func TestSending(t *testing.T) {
 	}
 }
 
-func mustAddr(a, name string) *netAddr { return &netAddr{Name: name, Address: a} }
-
 // --- finding servers ---
 
 type trip func(*http.Request) (*http.Response, error)
@@ -361,11 +455,11 @@ func TestFindServers(t *testing.T) {
 		if r.URL.Host != "autoconfig.firma.test" {
 			return nil, none
 		}
-		return &http.Response{StatusCode: 200, Body: nopBody(`<?xml version="1.0"?><clientConfig version="1.1"><emailProvider id="firma.test"><displayName>Firma Mail</displayName>
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`<?xml version="1.0"?><clientConfig version="1.1"><emailProvider id="firma.test"><displayName>Firma Mail</displayName>
 <incomingServer type="pop3"><hostname>pop.firma.test</hostname><port>995</port><socketType>SSL</socketType></incomingServer>
 <incomingServer type="imap"><hostname>plain.firma.test</hostname><port>143</port><socketType>plain</socketType></incomingServer>
 <incomingServer type="imap"><hostname>mail.firma.test</hostname><port>993</port><socketType>SSL</socketType><username>%EMAILLOCALPART%</username></incomingServer>
-<outgoingServer type="smtp"><hostname>mail.firma.test</hostname><port>587</port><socketType>STARTTLS</socketType></outgoingServer></emailProvider></clientConfig>`)}, nil
+<outgoingServer type="smtp"><hostname>mail.firma.test</hostname><port>587</port><socketType>STARTTLS</socketType></outgoingServer></emailProvider></clientConfig>`))}, nil
 	})}
 	if s := f.Find(ctx, "anna@firma.test"); s.IMAP != (domain.MailServer{Host: "mail.firma.test", Port: 993, Security: "tls"}) || s.SMTP != startAt("mail.firma.test") || s.User != "anna" || s.Provider.Name != "Firma Mail" {
 		t.Errorf("%+v", s)
@@ -401,97 +495,22 @@ func TestFindServers(t *testing.T) {
 	}
 }
 
-// TestRealServers runs against Dovecot and Exim on this machine; see
-// ACORN_TEST_MAIL_CA. Nothing leaves the machine.
-func TestRealServers(t *testing.T) {
-	ca := os.Getenv("ACORN_TEST_MAIL_CA")
-	if ca == "" {
-		t.Skip("no local mail servers")
-	}
-	pem, err := os.ReadFile(ca)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := x509.NewCertPool()
-	pool.AppendCertsFromPEM(pem)
-	TLSConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-	defer func() { TLSConfig = nil }()
-	anna := Account{Address: "anna@mail.test", Password: "secret-anna", Host: "127.0.0.1", Port: 10993, Security: "tls"}
-	start143 := anna
-	start143.Port, start143.Security = 10143, "starttls"
-	c := dialTest(t, start143)
-	c.Close()
-	c = dialTest(t, anna)
-	fs, err := c.Folders()
-	if err != nil || fs[0].Role != RoleInbox || !slices.ContainsFunc(fs, func(f Folder) bool { return f.Role == RoleSent }) {
-		t.Fatalf("%+v %v", fs, err)
-	}
-	box := fmt.Sprintf("Prüfung %d", time.Now().UnixNano())
-	if err := c.Create(box); err != nil {
-		t.Fatal(err)
-	}
-	var want []Message
-	for _, o := range odd {
-		raw := []byte(strings.ReplaceAll(o.raw, "\n", "\r\n"))
-		if uid, err := c.Append(box, nil, time.Now(), raw); err != nil || uid == 0 {
-			t.Fatal(uid, err)
+func TestAProbeAsksForTheEncryption(t *testing.T) {
+	s := mailtest.New(t)
+	p := s.TLS(t)
+	for name, c := range map[string]struct {
+		server domain.MailServer
+		roots  *x509.CertPool
+		want   bool
+	}{
+		"TLS":                         {domain.MailServer{Host: s.Host, Port: p.IMAP, Security: domain.MailTLS}, p.Roots, true},
+		"STARTTLS":                    {domain.MailServer{Host: s.Host, Port: p.SMTPStart, Security: domain.MailStartTLS}, p.Roots, true},
+		"TLS, wrong certificate":      {domain.MailServer{Host: s.Host, Port: p.IMAP, Security: domain.MailTLS}, nil, false},
+		"STARTTLS, wrong certificate": {domain.MailServer{Host: s.Host, Port: p.SMTPStart, Security: domain.MailStartTLS}, nil, false},
+		"STARTTLS, no mail server":    {domain.MailServer{Host: s.Host, Port: p.IMAPStart, Security: domain.MailStartTLS}, p.Roots, false},
+	} {
+		if got := answers(t.Context(), c.server, c.roots); got != c.want {
+			t.Errorf("%s: %v", name, got)
 		}
-		want = append(want, ParseMessage(raw))
-	}
-	if _, err := c.Open(box, true); err != nil {
-		t.Fatal(err)
-	}
-	ids, err := c.Search(newCrit())
-	if err != nil || len(ids) != len(odd) {
-		t.Fatal(ids, err)
-	}
-	ms, failed, err := c.Messages(ids)
-	if err != nil || len(failed) > 0 || len(ms) != len(odd) {
-		t.Fatal(len(ms), failed, err)
-	}
-	for i, m := range ms {
-		w := want[i]
-		var names, wnames []string
-		for _, f := range m.Files {
-			names = append(names, f.Path+f.Name)
-		}
-		for _, f := range w.Files {
-			wnames = append(wnames, f.Path+f.Name)
-		}
-		if m.Text != w.Text || m.Subject != w.Subject || !reflect.DeepEqual(names, wnames) || m.Key != w.Key {
-			t.Errorf("%s: %q %q, %q %q, %q %q", odd[i].name, m.Text, w.Text, m.Subject, w.Subject, names, wnames)
-		}
-	}
-	if b, err := c.File(ms[5].UID, ms[5].Files[0], 1000); err != nil || string(b) != "%PDF-" {
-		t.Errorf("%q %v", b, err)
-	}
-	if err := c.Move(ids[:1], "Trash"); err != nil {
-		t.Error(err)
-	}
-	c.caps["MOVE"] = false
-	if err := c.Move(ids[1:2], "Trash"); err != nil {
-		t.Error(err)
-	}
-	c.caps["UIDPLUS"] = false
-	if err := c.Move(ids[2:3], "Trash"); err != nil {
-		t.Error(err)
-	}
-	if left, err := c.Search(newCrit()); err != nil || len(left) != len(odd)-3 {
-		t.Error(left, err)
-	}
-	raw, _ := Compose(Outgoing{From: *mustAddr("anna@mail.test", "Anna"), To: []string{"work@mail.test"}, Subject: "Größe", Text: "Hallo\n.\nEnde", MessageID: NewMessageID("anna@mail.test"), Date: time.Now()})
-	for _, a := range []Account{{Address: anna.Address, Password: anna.Password, Host: "127.0.0.1", Port: 10465, Security: "tls"}, {Address: anna.Address, Password: anna.Password, Host: "127.0.0.1", Port: 10587, Security: "starttls"}} {
-		if err := Send(t.Context(), a, "anna@mail.test", []string{"work@mail.test"}, raw); err != nil {
-			t.Error(err)
-		}
-	}
-	var no *RefusedError
-	if err := Send(t.Context(), Account{Address: anna.Address, Password: anna.Password, Host: "127.0.0.1", Port: 10465, Security: "tls"}, "anna@mail.test", []string{"work@mail.test", "nobody@elsewhere.test"}, raw); !errors.As(err, &no) || no.Recipient != "nobody@elsewhere.test" {
-		t.Error(err)
-	}
-	bad := anna
-	bad.Password = "x"
-	if _, err := Dial(t.Context(), bad); !errors.Is(err, ErrSignIn) {
-		t.Error(err)
 	}
 }

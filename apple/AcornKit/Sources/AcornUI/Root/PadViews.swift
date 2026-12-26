@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - iPad
 
 /// Sidebar · chat · details, as on the Mac. In a narrow window the iPhone's
-/// tabs take over (see `PadNavigation`).
+/// tabs take over (see PadNavigation.swift).
 struct PadMainView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -39,38 +39,29 @@ struct PadMainView: View {
         }
         .background(AcornColor.canvas.ignoresSafeArea())
         .onGeometryChange(for: Bool.self) { $0.size.width >= Self.panelFitsFrom } action: { app.panelFits = $0 }
-        .onChange(of: columns, initial: true) { app.showsPadSidebar = columns != .detailOnly }
-        .onChange(of: app.sidebarToggleToken) { withAnimation(Motion.gentle(Motion.standard)) { columns = columns == .detailOnly ? .all : .detailOnly } }
+        .onChange(of: columns, initial: true) { app.showsSidebar = columns != .detailOnly }
+        .onChange(of: app.sidebarToggleToken) { withAnimation(Motion.standard) { columns = columns == .detailOnly ? .all : .detailOnly } }
     }
 
     private var panel: PadPanel.Content? {
         if let p = app.panel { return .work(p) }
-        guard app.showsInspector else { return nil }
-        return app.selectedBot.map { .bot($0.id) } ?? app.selectedGroup.map { .group($0.id) }
+        return app.showsInspector ? app.currentChat.map { PadPanel.Content.details($0.id) } : nil
     }
 
     /// A task that has no place beside the chat is a page over it.
     private var pushed: Binding<[TaskRoute]> {
         Binding { !app.hasPanel ? app.openTask.map { [TaskRoute(id: $0)] } ?? [] : [] } set: { path in
-            if path.isEmpty, !app.hasPanel { app.openTask = nil }
+            if path.isEmpty, !app.hasPanel, app.openTask != nil { app.panel = nil }
         }
     }
 
     @ViewBuilder private var detail: some View {
         switch app.selection {
-        case .bot(let id):
-            if let bot = store.bot(id) { PhoneThread(bot: bot) } else { EmptyStateView(symbol: "questionmark", title: "Bot not found", message: "It may have been deleted.") }
-        case .group(let id):
-            if let group = store.group(id) { PhoneGroupThread(group: group) } else { EmptyStateView(symbol: "questionmark", title: "Group not found", message: "It may have been deleted.") }
-        case .inbox, nil: MainChrome(underTitle: true) { InboxView() }
-        case .routines: LibraryPageView(page: .routines)
-        case .tasks: LibraryPageView(page: .tasks)
-        case .meetings: LibraryPageView(page: .meetings)
+        case .bot(let id), .group(let id): PhoneChat(chatId: id)
+        case .inbox, nil: MainChrome { InboxView() }
+        case .library(let page): MainChrome { LibraryPageView(page: page) }
+        case .page: MainChrome { LibraryPageView(page: .pages) }
         case .meeting(let id): MainChrome { MeetingView(meetingId: id).id(id) }
-        case .files: LibraryPageView(page: .files)
-        case .skills: LibraryPageView(page: .skills)
-        case .usage: LibraryPageView(page: .usage)
-        case .pages, .page: LibraryPageView(page: .pages)
         }
     }
 }
@@ -78,7 +69,7 @@ struct PadMainView: View {
 /// The column beside the chat: its details, a background task or a side question.
 struct PadPanel: View {
     enum Content: Hashable {
-        case bot(String), group(String), work(PanelContent)
+        case details(String), work(PanelContent)
         /// A thread needs more room than the details.
         var isWide: Bool { if case .work = self { true } else { false } }
     }
@@ -91,8 +82,7 @@ struct PadPanel: View {
         Group {
             switch content {
             case .work(let p): PanelView(content: p)
-            case .bot(let id): details { if let bot = store.bot(id) { BotInspector(bot: bot) } }
-            case .group(let id): details { if let group = store.group(id) { GroupInspector(group: group) } }
+            case .details(let id): if let chat = store.chat(id) { details(chat) }
             }
         }
         .environment(\.horizontalSizeClass, .compact)
@@ -100,9 +90,9 @@ struct PadPanel: View {
         .id(content)
     }
 
-    private func details(@ViewBuilder _ inner: () -> some View) -> some View {
+    private func details(_ chat: ChatEntry) -> some View {
         NavigationStack {
-            inner()
+            ChatInspector(chat: chat)
                 .navigationTitle("Details")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -136,7 +126,7 @@ struct PadRowBackground: ViewModifier {
 private struct PadPageRow: View {
     /// The page beside the sidebar. nil: Settings, a sheet over both.
     var item: SidebarItem?
-    var title: String
+    var title: LocalizedStringResource
     var symbol: String
     var tint: Color
     var badge = 0
@@ -159,7 +149,7 @@ private struct PadPageRow: View {
         // First: of two of these, the inner one counts.
         .listRowSeparator(.hidden)
         .modifier(PadRowBackground(isOpen: item != nil && app.selection == item))
-        .accessibilityIdentifier("sidebar.\(title.lowercased())")
+        .accessibilityIdentifier("sidebar.\(title.key.lowercased())")
     }
 }
 
@@ -182,35 +172,12 @@ struct PadLibraryRows: View {
                 .listRowInsets(EdgeInsets(top: 20, leading: 16, bottom: 4, trailing: 16))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            ForEach(PhoneLibrary.Page.allCases.filter { store.shows($0.sidebarItem) }, id: \.self) { p in
-                PadPageRow(item: p.sidebarItem, title: p.title, symbol: p.symbol, tint: p.tint, badge: p == .tasks ? store.openTasks.count : p == .meetings ? store.meetings.now.count : 0)
+            ForEach(LibraryPage.allCases.filter(store.shows), id: \.self) { p in
+                PadPageRow(item: .library(p), title: p.name, symbol: p.symbol, tint: p.tint, badge: p.count(store))
             }
             PadPageRow(item: nil, title: "Settings", symbol: "gearshape.fill", tint: AcornColor.inkSecondary)
         }
         .listSectionSeparator(.hidden)
-    }
-}
-
-/// A page of the Library, pushed on the iPhone and beside the sidebar on the iPad.
-struct LibraryPageView: View {
-    var page: PhoneLibrary.Page
-
-    var body: some View {
-        MainChrome {
-            FeatureGate(item: page.sidebarItem) { content }
-        }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch page {
-        case .routines: RoutinesView()
-        case .tasks: TasksView()
-        case .meetings: MeetingsView()
-        case .files: FilesView()
-        case .pages: PagesLibraryView()
-        case .skills: SkillsView()
-        case .usage: UsageView()
-        }
     }
 }
 
@@ -243,16 +210,18 @@ struct PadAdaptive: ViewModifier {
             .onChange(of: phase == .background ? app.isWide : wants, initial: true) { _, wide in app.setWide(wide) }
             .onAppear { app.openSettingsWindow = { [weak app] in app?.openSettings() } }
             .modifier(PadMenuState(app: app))
-            .sheet(isPresented: $app.showsPadSettings) {
+            .sheet(isPresented: $app.showsPadSettings, onDismiss: {
+                guard let next = app.botSettingsAfterPadSettings else { return }
+                app.botSettingsAfterPadSettings = nil
+                app.botSettings = next
+            }) {
                 NavigationStack(path: $app.phoneSettingsPath) {
                     SettingsList().toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { app.showsPadSettings = false }.accessibilityIdentifier("settings.done") } }
                 }
                 .presentationSizing(.form)
                 .environment(store).environment(app)
             }
-            .overlay {
-                if app.showsCommandPalette { CommandPalette().transition(.identity) }
-            }
+            .overlay { PaletteHost() }
     }
 }
 
@@ -260,7 +229,7 @@ struct PadAdaptive: ViewModifier {
 private struct PadMenuState: ViewModifier {
     var app: AppModel
     func body(content: Content) -> some View {
-        if UIDevice.current.userInterfaceIdiom == .pad { content.publishesMenuState(app, showsSidebar: app.showsPadSidebar) } else { content }
+        if UIDevice.current.userInterfaceIdiom == .pad { content.publishesMenuState(app) } else { content }
     }
 }
 

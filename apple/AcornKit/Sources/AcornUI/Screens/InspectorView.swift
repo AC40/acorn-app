@@ -6,7 +6,9 @@ public struct BotInspector: View {
     public var bot: Bot
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    @State private var files: [FileEntry] = []
+    /// Nil until they are read.
+    @State private var files: [FileEntry]?
+    @State private var filesError: AcornError?
     @State private var previewURL: URL?
     #if os(iOS)
     /// On iPhone the page is pushed from the thread, so it presents the
@@ -24,7 +26,7 @@ public struct BotInspector: View {
                 // The toolbar and the thread already show the face and the
                 // name; here only what they do not: what the bot is for and
                 // what it is doing.
-                section("About", action: ("Settings", { app.botSettings = .init(botId: bot.id) })) {
+                InspectorSection(String(localized: "About"), action: store.setUp(String(localized: "Settings"), { app.botSettings = .init(botId: bot.id) })) {
                     if !bot.role.isEmpty {
                         Text(bot.role).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -39,13 +41,13 @@ public struct BotInspector: View {
                 #endif
                 let tasks = store.openTasks(chat: bot.id)
                 if !tasks.isEmpty {
-                    section("Tasks", action: ("All", { app.selection = .tasks; app.showTasksOnPhone() })) {
+                    InspectorSection(String(localized: "Tasks"), action: (String(localized: "All"), { app.selection = .library(.tasks); app.showTasksOnPhone() })) {
                         VStack(spacing: 0) {
                             ForEach(tasks) { TaskRow(task: $0).padding(.horizontal, -12) }
                         }
                     }
                 }
-                section("Brain", action: ("Change", changeBrain)) {
+                InspectorSection(String(localized: "Brain"), action: store.setUp(String(localized: "Change"), changeBrain)) {
                     HStack(spacing: 10) {
                         BrainSourceIcon(brain: bot.brain, size: 28)
                         VStack(alignment: .leading, spacing: 1) {
@@ -57,15 +59,17 @@ public struct BotInspector: View {
                     }
                     StandInNote(bot: bot)
                 }
-                if store.turnsSupported { section("Session") { SessionRows(bot: bot) } }
-                section("Memory", action: ("All", { app.botSettings = .init(botId: bot.id, section: .memory) })) {
-                    MemoryListView(botId: bot.id, limit: 5)
+                InspectorSection(String(localized: "Session")) { SessionRows(bot: bot) }
+                if store.maySetUp {
+                    InspectorSection(String(localized: "Memory"), action: (String(localized: "All"), { app.botSettings = .init(botId: bot.id, section: .memory) })) {
+                        MemoryListView(botId: bot.id, limit: 5)
+                    }
                 }
                 if store.chiefs[bot.id]?.settings.on == true && store.chiefs[bot.id]?.settings.hasWorkList == true {
-                    section("Open Work", action: ("All", { app.botSettings = .init(botId: bot.id, section: .chief) })) { InspectorWork(bot: bot) }
+                    InspectorSection(String(localized: "Open Work"), action: store.setUp(String(localized: "All"), { app.botSettings = .init(botId: bot.id, section: .chief) })) { InspectorWork(bot: bot) }
                 }
                 if store.has(.routines) {
-                    section("Routines", action: ("Edit", { app.botSettings = .init(botId: bot.id, section: .routines) })) {
+                    InspectorSection(String(localized: "Routines"), action: (String(localized: "Edit"), { app.botSettings = .init(botId: bot.id, section: .routines) })) {
                         let list = store.routines(for: bot.id)
                         if list.isEmpty {
                             Text("No routines.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
@@ -85,38 +89,43 @@ public struct BotInspector: View {
                         }
                     }
                 }
-                section("Files", action: ("Open", openFiles)) {
-                    if files.isEmpty {
-                        Text("No files yet.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
-                    }
-                    ForEach(files.prefix(6)) { f in
-                        Button {
-                            Task { previewURL = try? await FilePreviewLoader.load(entry: f, root: .bot(bot.id), api: store.api) }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: FileIcon.symbol(name: f.name, mime: f.mimeType ?? "", isDir: f.isDir)).font(.system(size: 11)).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(16))
-                                Text(f.name).font(.acornCallout).lineLimit(1).truncationMode(.middle)
-                                Spacer()
-                                if let m = f.modifiedAt { RelativeTime(m).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
-                            }
-                            .contentShape(Rectangle())
+                if store.maySetUp {
+                    InspectorSection(String(localized: "Files"), action: (String(localized: "Open"), openFiles)) {
+                        if let filesError {
+                            Text(filesError.message).font(.acornCallout).foregroundStyle(AcornColor.rust)
+                        } else if files?.isEmpty == true {
+                            Text("No files yet.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(f.isDir)
+                        ForEach((files ?? []).prefix(6)) { f in
+                            Button { preview(f) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: FileIcon.symbol(name: f.name, mime: f.mimeType ?? "", isDir: f.isDir)).font(.system(size: 11)).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(16))
+                                    Text(f.name).font(.acornCallout).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    if let m = f.modifiedAt { RelativeTime(m).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(f.isDir)
+                        }
                     }
+                } else {
+                    LimitedLine(String(localized: "This device may chat with \(bot.name), but not change it."))
                 }
             }
             .padding(16)
             #if os(iOS)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
+            .heroContent()
             #endif
         }
         #if os(iOS)
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .sheet(isPresented: $showsBrainPicker) {
             BrainPicker(current: bot.brain, botId: bot.id, onSelect: switchBrain, onClose: { showsBrainPicker = false })
-                .presentationDetents([.medium, .large])
+                .acornPartSheet()
                 .environment(store)
         }
         .navigationDestination(isPresented: $showsFiles) {
@@ -124,10 +133,19 @@ public struct BotInspector: View {
         }
         #endif
         .filePreview($previewURL)
+        // The view stays when another bot is chosen.
+        .onChange(of: bot.id) { files = nil; filesError = nil }
         // Again when the bot goes from working to idle: a turn often leaves new files.
         .task(id: "\(bot.id) \(bot.status.state.isBusy)") {
-            if store.chiefs[bot.id] == nil { try? await store.refreshChief(bot.id) } // an older server has none
-            files = ((try? await store.api.files(root: .bot(bot.id), path: "/")) ?? [])
+            // Open work only adds to this page; the page of the chief says what went wrong.
+            if store.chiefs[bot.id] == nil { try? await store.refreshChief(bot.id) }
+            await loadFiles()
+        }
+    }
+
+    private func loadFiles() async {
+        do {
+            files = try await store.api.files(root: .bot(bot.id), path: "/")
                 .filter { !$0.name.hasPrefix(".") } // agent settings and caches
                 // Newest first. The instruction files the server writes for
                 // the agent before each turn are always "new": they go last.
@@ -136,6 +154,16 @@ public struct BotInspector: View {
                     if a != b { return b }
                     return ($0.modifiedAt ?? .distantPast) > ($1.modifiedAt ?? .distantPast)
                 }
+            filesError = nil
+        } catch {
+            let e = AcornError.from(error)
+            if e.code != "cancelled" { filesError = e }
+        }
+    }
+
+    private func preview(_ file: FileEntry) {
+        Task {
+            do { previewURL = try await FilePreviewLoader.load(entry: file, root: .bot(bot.id), api: store.api) } catch { store.report(error) }
         }
     }
 
@@ -151,7 +179,7 @@ public struct BotInspector: View {
         #if os(iOS)
         showsFiles = true
         #else
-        app.selection = .files
+        app.showFiles(in: .bot(bot.id))
         #endif
     }
 
@@ -166,22 +194,20 @@ public struct BotInspector: View {
 
     private static let generated: Set<String> = ["AGENTS.md", "CLAUDE.md"]
 
+    #if os(macOS)
     private var statusLine: String {
         var parts = [bot.status.detail ?? bot.status.state.label]
-        if bot.status.queueLength > 0 { parts.append("\(bot.status.queueLength) queued") }
+        if bot.status.queueLength > 0 { parts.append(String(localized: "\(bot.status.queueLength) queued")) }
         parts.append("@" + bot.handle)
         return parts.joined(separator: " · ")
     }
+    #endif
 
+    #if os(iOS)
     private var card: some View {
         VStack(spacing: 10) {
-            #if os(iOS)
             BlobView(avatar: bot.avatar, mood: BlobMood(bot.status), touch: true).frame(width: 104, height: 104)
-            Text(bot.name).font(.acornDisplay(26))
-            #else
-            BlobView(avatar: bot.avatar, mood: BlobMood(bot.status), touch: true).frame(width: 88, height: 88)
-            Text(bot.name).font(.acornDisplay(21))
-            #endif
+            Text(bot.name).font(.acornDisplay(26)).heroName()
             if !bot.role.isEmpty {
                 Text(bot.role).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center).lineLimit(3)
             }
@@ -189,49 +215,15 @@ public struct BotInspector: View {
                 StatusDot(state: bot.status.state, size: 7)
                 Text(bot.status.detail ?? bot.status.state.label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
-            HStack(spacing: 8) {
-                #if os(iOS)
-                Button { app.botSettings = .init(botId: bot.id) } label: {
-                    Label("Settings", systemImage: "slider.horizontal.3")
-                        .font(.acornCallout.weight(.medium))
-                        .padding(.horizontal, 16).frame(height: textScaled(38))
-                }
-                .buttonStyle(.glass)
-                .padding(.top, 4)
-                #else
+            // Part of the page, so no glass: that is for what floats over it.
+            if store.maySetUp {
                 Button { app.botSettings = .init(botId: bot.id) } label: { Label("Settings", systemImage: "slider.horizontal.3") }
                     .buttonStyle(.acornSecondary(small: true))
-                #endif
+                    .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
-
-    private func section<C: View>(_ title: String, action: (String, () -> Void)? = nil, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title).acornSectionLabel()
-                    #if os(iOS)
-                    .padding(.leading, 14)
-                    #endif
-                Spacer()
-                if let action {
-                    Button(action.0, action: action.1).buttonStyle(.acornLink)
-                        #if os(iOS)
-                        .padding(.trailing, 14)
-                        #endif
-                }
-            }
-            #if os(iOS)
-            // On the phone page each section is a card, as in a contact's page.
-            VStack(alignment: .leading, spacing: 10) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(AcornColor.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            #else
-            VStack(alignment: .leading, spacing: 8) { content() }
-            #endif
-        }
-    }
+    #endif
 }

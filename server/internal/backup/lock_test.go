@@ -9,6 +9,7 @@ import (
 )
 
 func TestLockTo(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	src, dst := filepath.Join(dir, "plain"), filepath.Join(dir, "out", "locked")
 	var b bytes.Buffer
@@ -38,7 +39,7 @@ func TestLockTo(t *testing.T) {
 		t.Fatal("the file is not locked")
 	}
 	out := filepath.Join(dir, "again")
-	if err := Unlock(f, out, "correct horse"); err != nil {
+	if err := UnlockTo(f, out, "correct horse"); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(out); !bytes.Equal(got, b.Bytes()) {

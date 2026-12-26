@@ -30,29 +30,20 @@ public struct RecordingRequest: Sendable, Equatable {
     /// The id of the meeting. It names the folder of the recording.
     public var id: String
     public var kind: Kind
-    /// The id (Core Audio UID) of a microphone. nil: in a call the one the call
-    /// app uses, else the system's.
-    public var microphone: String?
     /// The language people speak. nil: the device's language, or English.
     public var language: Locale?
     /// Write down live what is said.
     public var liveTranscript: Bool
-    /// Kept with the recording, for the app (title, bot, server, …). No secrets.
-    public var info: [String: String]
 
-    public init(id: String = UUID().uuidString, kind: Kind, microphone: String? = nil, language: Locale? = nil, liveTranscript: Bool = true, info: [String: String] = [:]) {
+    public init(id: String, kind: Kind, language: Locale? = nil, liveTranscript: Bool = true) {
         self.id = id
         self.kind = kind
-        self.microphone = microphone
         self.language = language
         self.liveTranscript = liveTranscript
-        self.info = info
     }
-
-    var parts: [RecordingPart] { kind == .room ? [.mix] : [.mix, .me, .others] }
 }
 
-public enum PauseReason: String, Codable, Sendable {
+public enum PauseReason: Sendable {
     /// The user tapped Pause.
     case user
     /// A phone call, Siri or another app took the microphone.
@@ -88,10 +79,9 @@ public struct RecorderLevels: Sendable, Equatable {
 }
 
 /// A piece of the live transcript, as `POST /api/meetings/{id}/segments` wants it.
-public struct TranscriptSegment: Codable, Sendable, Equatable, Identifiable {
-    /// Raw values are the words of the protocol. In a room there is one track
-    /// for everybody; its lines are `others`.
-    public enum Speaker: String, Codable, Sendable { case me, others }
+public struct TranscriptSegment: Sendable, Equatable, Identifiable {
+    /// In a room there is one track for everybody; its lines are `others`.
+    public enum Speaker: String, Sendable { case me, others }
 
     /// The same key again replaces the older one.
     public var key: String
@@ -115,14 +105,6 @@ public struct TranscriptSegment: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// A time without recording. `atMs` is the place in the recording.
-public struct RecordedPause: Codable, Sendable, Equatable {
-    public var atMs: Int
-    public var from: Date
-    public var to: Date?
-    public var reason: PauseReason
-}
-
 /// A recording whose files are ready to send.
 public struct FinishedRecording: Sendable, Equatable {
     public struct File: Sendable, Equatable {
@@ -137,10 +119,6 @@ public struct FinishedRecording: Sendable, Equatable {
     /// Without the pauses. The same for all parts.
     public var durationMs: Int
     public var parts: [RecordingPart: File]
-    public var pauses: [RecordedPause]
-    /// The final lines of the live transcript.
-    public var segments: [TranscriptSegment]
-    public var info: [String: String]
 }
 
 /// A recording on this device that was not removed yet.
@@ -152,7 +130,6 @@ public struct StoredRecording: Sendable, Equatable, Identifiable {
     /// False: Acorn was closed in the middle of it. `finish` makes the files.
     /// True: the files are there and wait to be sent.
     public var isFinished: Bool
-    public var info: [String: String]
 }
 
 /// What the app can tell the user while it records.

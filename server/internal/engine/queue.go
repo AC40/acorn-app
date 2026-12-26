@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"acorn/internal/domain"
@@ -68,19 +67,21 @@ func (a *actor) canSteerLocked() bool {
 
 // saveOrder stores the order of the queue, so a restart keeps it.
 func (a *actor) saveOrder(ctx context.Context) {
-	if a.side != "" {
-		return // the order that is kept is that of the chat
-	}
-	if a.taskID != "" {
-		return // a task takes what waits in its thread, in order
+	if a.isFront() || a.Kind == domain.SessionSide || a.Kind == domain.SessionTask {
+		return // the order that is kept is that of the chat; a task takes what waits in its thread, in order
 	}
 	a.mu.Lock()
 	ids := a.queueIDsLocked()
 	a.mu.Unlock()
-	_ = a.e.Store.SetSetting(context.WithoutCancel(ctx), queueOrderKey(a.botID), string(domain.MustJSON(ids)))
+	_ = a.e.Store.SetSetting(context.WithoutCancel(ctx), queueOrderKey(a.BotID), string(domain.MustJSON(ids)))
 }
 
-// userQueued finds a waiting user message of the bot (actor locked by the
+func (a *actor) moveFirstLocked(i int) {
+	in := a.queue[i]
+	a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+}
+
+// userQueuedLocked finds a waiting user message of the bot (actor locked by the
 // caller). The error is ErrNotQueued when its turn took it already, or it
 // is being steered.
 func (a *actor) userQueuedLocked(itemID string) (int, *input, error) {
@@ -89,7 +90,7 @@ func (a *actor) userQueuedLocked(itemID string) (int, *input, error) {
 		return -1, nil, ErrNotQueued
 	}
 	in := a.queue[i]
-	if in.kind != triggerUser || in.steering {
+	if in.kind != domain.TurnByUser || in.steering {
 		return -1, nil, ErrNotQueued
 	}
 	return i, in, nil
@@ -103,25 +104,14 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 	if err != nil {
 		return domain.Item{}, err
 	}
-	if m.Empty() {
-		return domain.Item{}, errors.New("the message is empty")
-	}
-	mentions, err := cleanMentions(m.Mentions)
-	if err != nil {
-		return domain.Item{}, err
-	}
 	if m.ReplyTo == itemID {
 		return domain.Item{}, fmt.Errorf("%w: a message cannot reply to itself", ErrBadReply)
 	}
-	reply, err := e.replyRef(ctx, bot, m.ReplyTo, m.ReplyQuote)
+	msg, err := e.checkMessage(ctx, bot.ThreadID, m)
 	if err != nil {
 		return domain.Item{}, err
 	}
-	quotes, err := e.quoteRefs(ctx, bot, m.Quotes)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	a := e.queueActor(botID, itemID)
+	a := e.queueActor(domain.ChatSession(botID), itemID)
 	if a == nil {
 		return domain.Item{}, ErrNotQueued
 	}
@@ -144,29 +134,29 @@ func (e *Engine) EditQueued(ctx context.Context, botID, itemID string, m Message
 	var d domain.UserMessageData
 	_ = json.Unmarshal(it.Data, &d)
 	now := e.cfg.Now()
-	d.Attachments, d.Mentions, d.ReplyTo, d.Quotes, d.Edited = domain.NonNil(m.Attachments), mentions, reply, quotes, &now
+	d.Attachments, d.Mentions, d.ReplyTo, d.Quotes, d.Edited = msg.attachments, msg.mentions, msg.replyTo, msg.quotes, &now
 	it.Text, it.Data = domain.Ptr(m.Text), domain.MustJSON(d)
 	if err := e.Writer.Update(context.WithoutCancel(ctx), &it); err != nil {
 		return domain.Item{}, err
 	}
-	in.text, in.attachments, in.mentions, in.replyTo, in.quotes = m.Text, m.Attachments, mentions, reply, quotes
+	in.text, in.attachments, in.mentions, in.replyTo, in.quotes = msg.text, msg.attachments, msg.mentions, msg.replyTo, msg.quotes
 	return it, nil
 }
 
 // SendQueuedNow puts a waiting message first and stops the running turn
 // (as Stop does), so it runs next. stopped says whether a turn was stopped.
-func (e *Engine) SendQueuedNow(ctx context.Context, botID, itemID string) (bool, error) {
-	a := e.queueActor(botID, itemID)
+func (e *Engine) SendQueuedNow(ctx context.Context, s domain.Session, itemID string) (bool, error) {
+	a := e.queueActor(s, itemID)
 	if a == nil {
 		return false, ErrNotQueued
 	}
 	a.mu.Lock()
-	i, in, err := a.userQueuedLocked(itemID)
+	i, _, err := a.userQueuedLocked(itemID)
 	if err != nil {
 		a.mu.Unlock()
 		return false, err
 	}
-	a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+	a.moveFirstLocked(i)
 	a.mu.Unlock()
 	a.saveOrder(ctx)
 	a.publishStatus()
@@ -180,12 +170,12 @@ func (e *Engine) SendQueuedNow(ctx context.Context, botID, itemID string) (bool,
 // unknown ids are ignored. Other inputs (bot messages, routine runs) keep
 // their places. Returns the new queue (BotStatus.Queue).
 func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) ([]string, error) {
-	a := e.actorFor(botID)
+	a := e.actorFor(domain.ChatSession(botID))
 	a.mu.Lock()
 	var slots []int
 	byID := map[string]*input{}
 	for i, in := range a.queue {
-		if in.kind == triggerUser && in.itemID != "" {
+		if in.kind == domain.TurnByUser && in.itemID != "" {
 			slots = append(slots, i)
 			byID[in.itemID] = in
 		}
@@ -207,8 +197,8 @@ func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) (
 		a.queue[i] = order[k]
 	}
 	for i, in := range a.queue {
-		if in.steering && i > 0 {
-			a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+		if in.steering {
+			a.moveFirstLocked(i)
 			break
 		}
 	}
@@ -223,13 +213,12 @@ func (e *Engine) ReorderQueue(ctx context.Context, botID string, ids []string) (
 // it. When the turn ended before the message got in, the message is first
 // in the queue and runs next (outcome SteerNext). ErrCannotSteer when the
 // brain cannot take messages while it works.
-func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.Item, string, error) {
-	id, _, _ := strings.Cut(botID, "#") // botID may be the key of a task
-	bot, err := e.Store.Bot(ctx, id)
+func (e *Engine) SteerQueued(ctx context.Context, s domain.Session, itemID string) (domain.Item, string, error) {
+	bot, err := e.Store.Bot(ctx, s.BotID)
 	if err != nil {
 		return domain.Item{}, "", err
 	}
-	a := e.queueActor(botID, itemID)
+	a := e.queueActor(s, itemID)
 	if a == nil {
 		return domain.Item{}, "", ErrNotQueued
 	}
@@ -243,7 +232,7 @@ func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.
 	switch {
 	case t == nil || t.cancelled:
 		// Nothing runs (or the turn is stopping): it is the next turn.
-		a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+		a.moveFirstLocked(i)
 		a.mu.Unlock()
 		a.saveOrder(ctx)
 		a.publishStatus()
@@ -263,27 +252,11 @@ func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.
 	// First in the queue and marked: the actor does not start it while the
 	// brain is asked, and edits and removal are refused.
 	in.steering = true
-	a.queue = slices.Insert(slices.Delete(a.queue, i, i+1), 0, in)
+	a.moveFirstLocked(i)
 	steerer := t.rt.(runtime.Steerer)
 	a.mu.Unlock()
 
-	a.markRead(ctx, bot, in, t.id) // before the brain has it
-	content := e.promptContent(ctx, bot, &input{kind: triggerUser, steered: true, itemID: in.itemID, seq: in.seq, text: in.text,
-		attachments: in.attachments, mentions: in.mentions, replyTo: in.replyTo, quotes: in.quotes, source: in.source,
-		taskFollowUp: in.taskFollowUp, taskFrom: in.taskFrom})
-	bg := context.WithoutCancel(ctx)
-	// The message goes after everything the turn wrote so far, and the
-	// answer that streams now is closed: what the bot writes once it has
-	// the message shows below it.
-	t.host.breakText(func() {
-		if it, err := e.Store.Item(bg, itemID); err == nil {
-			_, _ = e.Store.MoveItemToEnd(bg, &it)
-		}
-	})
-	sctx, cancel := context.WithTimeout(bg, steerTimeout)
-	serr := steerer.Steer(sctx, content)
-	cancel()
-
+	serr := e.steerInto(ctx, bot, a, t, steerer, in)
 	if serr != nil {
 		a.mu.Lock()
 		in.steering = false
@@ -298,23 +271,13 @@ func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.
 		if errors.Is(serr, runtime.ErrUnsupported) {
 			return domain.Item{}, "", ErrCannotSteer
 		}
-		e.Log.Warn("engine: steer", "bot", botID, "err", serr)
+		e.Log.Warn("engine: steer", "session", s, "err", serr)
 		return domain.Item{}, "", serr
 	}
 	// The item says that the brain has it before the message leaves the
 	// queue: a task ends only with an empty queue, and its report tells
 	// what the user wrote in it.
-	it, err := e.Store.Item(bg, itemID)
-	if err == nil {
-		it.Status, it.TurnID = domain.ItemDone, &t.id
-		if it.Kind == domain.KindUserMessage {
-			var d domain.UserMessageData
-			_ = json.Unmarshal(it.Data, &d)
-			d.Steered = true
-			it.Data = domain.MustJSON(d)
-		}
-		err = e.Writer.Update(bg, &it)
-	}
+	it, err := e.steered(context.WithoutCancel(ctx), itemID, t.id)
 	a.mu.Lock()
 	in.steering = false
 	if j := a.findLocked(itemID); j >= 0 {
@@ -328,6 +291,45 @@ func (e *Engine) SteerQueued(ctx context.Context, botID, itemID string) (domain.
 	}
 	a.publishStatus()
 	return it, SteerSteered, nil
+}
+
+// steerInto gives a message to the brain that works on turn t.
+func (e *Engine) steerInto(ctx context.Context, bot domain.Bot, a *actor, t *turnState, s runtime.Steerer, in *input) error {
+	a.markRead(ctx, bot, in, t.id) // before the brain has it
+	content, told := e.promptContent(ctx, bot, &input{kind: domain.TurnByUser, steered: true, message: in.message,
+		taskFollowUp: in.taskFollowUp, taskFrom: in.taskFrom})
+	ctx = context.WithoutCancel(ctx)
+	// The message goes after everything the turn wrote so far, and the
+	// answer that streams now is closed: what the bot writes once it has
+	// the message shows below it.
+	t.host.breakText(func() {
+		if it, err := e.Store.Item(ctx, in.itemID); err == nil {
+			_, _ = e.Store.MoveItemToEnd(ctx, &it)
+		}
+	})
+	sctx, cancel := context.WithTimeout(ctx, steerTimeout)
+	defer cancel()
+	if err := s.Steer(sctx, content); err != nil {
+		return err
+	}
+	e.setReactionsTold(ctx, told.key, told.upTo)
+	return nil
+}
+
+// steered says in the item of a message that the brain got it during a turn.
+func (e *Engine) steered(ctx context.Context, itemID, turnID string) (domain.Item, error) {
+	it, err := e.Store.Item(ctx, itemID)
+	if err != nil {
+		return it, err
+	}
+	it.Status, it.TurnID = domain.ItemDone, &turnID
+	if it.Kind == domain.KindUserMessage {
+		d := userData(it)
+		d.Steered = true
+		it.Data = domain.MustJSON(d)
+	}
+	err = e.Writer.Update(ctx, &it) // sets the time of the change in it
+	return it, err
 }
 
 // restoreOrder sorts restored inputs by the saved queue order (unknown

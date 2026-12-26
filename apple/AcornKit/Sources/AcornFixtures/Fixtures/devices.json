@@ -13,7 +13,8 @@
       "shell": true,
       "appleScript": true,
       "displayName": "MacBook Pro"
-    }
+    },
+    "rights": "all"
   },
   {
     "id": "dev_phone",
@@ -22,6 +23,7 @@
     "createdAt": "2026-11-18T09:41:00.000000Z",
     "lastSeenAt": "2026-12-17T07:41:00.000000Z",
     "online": false,
-    "computer": null
+    "computer": null,
+    "rights": "approve"
   }
 ]

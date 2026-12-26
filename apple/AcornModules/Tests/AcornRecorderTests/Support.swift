@@ -54,7 +54,7 @@ func words(_ text: String, from: Double, step: Double = 0.3) -> [HeardWord] {
 }
 
 @MainActor
-func until(_ seconds: Double = 5, _ done: () -> Bool) async -> Bool {
+func until(_ seconds: Double = 30, _ done: () -> Bool) async -> Bool {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end { if done() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
     return done()

@@ -33,6 +33,19 @@ struct RowRoomTests {
         #expect(room.range().isEmpty && room.fit(top: 0, bottom: 800) == nil)
     }
 
+    /// Long messages fill the screen: the others are not built for the first frame.
+    @Test func opensWithWhatFillsTheScreen() {
+        let author = Author(type: .bot, id: "b", name: "B")
+        let long = (0..<60).map { i in
+            ThreadRow.item(Item(id: "i\(i)", threadId: "t", seq: i, turnId: nil, kind: .assistantMessage, author: author, createdAt: Date(), status: .done,
+                                text: String(repeating: "word ", count: 400), data: [:]), showsAvatar: false)
+        }
+        #expect(RowRoom.firstBuilt(long, screen: 800) == 56)
+        #expect(RowRoom.firstBuilt(long, screen: 300) == 57)
+        #expect(RowRoom.firstBuilt(Array(long.prefix(2)), screen: 800) == 0)
+        #expect(RowRoom.firstBuilt(long + rows(0..<30), screen: 800) == 81)
+    }
+
     /// The fault this replaces: a short row beside a very tall one changed the
     /// guess for all others, and the same rows were built and dropped without end.
     @Test func veryTallRowsComeToRest() {
@@ -53,8 +66,8 @@ struct RowRoomTests {
         room.span = room.span(91..<200)
         for i in 0..<200 { room.note(room.ids[i], 86) }
         #expect(room.fit(top: 9_700, bottom: 10_500)?.lowerBound == 90)
-        // Hardly anything is left: all that is missing at once.
-        #expect(room.fit(top: 9_300, bottom: 10_100)?.lowerBound == 81)
+        // Hardly anything is left: what is needed now, the others follow.
+        #expect(room.fit(top: 9_300, bottom: 10_100)?.lowerBound == 89)
         // Far rows below are let go.
         #expect((room.fit(top: 9_700, bottom: 10_500)?.upperBound ?? 200) < 200)
     }
@@ -104,6 +117,37 @@ struct RowRoomTests {
         let space = room.space(0..<90)
         room.note(room.ids[98], 9_000)
         #expect(room.space(0..<90) == space)
+    }
+
+    /// An older page while the reader is at the end: nothing far away is built.
+    @Test func anOlderPageBuildsNothingAtTheEnd() {
+        let room = RowRoom()
+        room.use(rows(100..<150), thread: "t")
+        for i in 0..<50 { room.note(room.ids[i], 86) }
+        room.screen = (4_200 + RowRoom.spacing, 800)
+        for _ in 0..<50 { room.build() }
+        let built = room.range().map { room.ids[$0] }
+        room.use(rows(50..<150), thread: "t")
+        room.build()
+        #expect(room.range().map { room.ids[$0] } == built)
+    }
+
+    /// The oldest row is a group of tool calls, and the older page has more of them.
+    @Test func aRowThatJoinsAnotherIsReplaced() {
+        let room = RowRoom()
+        var moved: CGFloat = 0
+        room.shift = { moved += $0 }
+        room.use(rows(50..<70), thread: "t")
+        for i in 0..<20 { room.note(room.ids[i], 86) }
+        room.span = room.span(0..<10)
+        room.look(top: 0)
+        room.use(rows(20..<50) + rows(51..<70), thread: "t")
+        #expect(room.range() == 30..<39)
+        room.hold()
+        #expect(moved > 0)
+        // And once more, before anything was built.
+        room.use(rows(0..<50) + rows(52..<70), thread: "t")
+        #expect(room.range() == 50..<58)
     }
 
     @Test func theSpanFollowsRowsThatComeIn() {

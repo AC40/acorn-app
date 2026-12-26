@@ -25,7 +25,7 @@ struct TaskCardView: View {
                             .contentTransition(.opacity)
                     }
                     if open.count > 1 {
-                        Button("Stop All") { store.attempt { s in for t in open { try await s.stopTask(t.id) } } }
+                        Button("Stop All") { store.attempt { try await $0.stopTasks(batch: data.batchId) } }
                             .buttonStyle(.acornLink(tint: AcornColor.rust))
                             .accessibilityIdentifier("tasks.stopAll")
                             .transition(.opacity)
@@ -44,9 +44,9 @@ struct TaskCardView: View {
                 }
             }
             .frame(maxWidth: 520, alignment: .leading)
-            .acornClipped()
+            .acornClipped(radius: Radius.l)
             .background(AcornColor.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            .animation(Motion.gentle(Motion.standard), value: tasks.map(\.state))
+            .animation(Motion.standard, value: tasks.map(\.state))
         }
         .task(id: data.batchId) {
             if tasks.count < data.taskIds.count && !deleted { await store.loadBatch(data.batchId) }
@@ -79,11 +79,11 @@ struct TaskResultsMarker: View {
     private var count: Int { data.done + data.failed + data.stopped }
 
     private var title: String {
-        if count == 1 { return data.failed == 1 ? "A background task failed" : data.stopped == 1 ? "A background task was stopped" : "A background task is done" }
-        if data.failed + data.stopped == 0 { return "\(count) background tasks are done" }
-        var parts = ["\(data.done) of \(count) background tasks done"]
-        if data.failed > 0 { parts.append("\(data.failed) failed") }
-        if data.stopped > 0 { parts.append("\(data.stopped) stopped") }
+        if count == 1 { return data.failed == 1 ? String(localized: "A background task failed") : data.stopped == 1 ? String(localized: "A background task was stopped") : String(localized: "A background task is done") }
+        if data.failed + data.stopped == 0 { return String(localized: "\(count) background tasks are done") }
+        var parts = [String(localized: "\(data.done) of \(count) background tasks done")]
+        if data.failed > 0 { parts.append(String(localized: "\(data.failed) failed")) }
+        if data.stopped > 0 { parts.append(String(localized: "\(data.stopped) stopped")) }
         return parts.joined(separator: " · ")
     }
 
@@ -114,7 +114,7 @@ struct TaskResultsMarker: View {
                     }
                 }
                 .frame(maxWidth: 520)
-                .acornSurface()
+                .acornSurface(radius: Radius.l)
                 .transition(.reveal)
             }
         }
@@ -137,7 +137,7 @@ struct TaskStrip: View {
         Group {
             if !open.isEmpty { strip(open).transition(.opacity) }
         }
-        .animation(Motion.gentle(Motion.standard), value: open.map(\.id))
+        .animation(Motion.standard, value: open.map(\.id))
         .onChange(of: open.isEmpty) { _, none in if none { expanded = false } }
     }
 

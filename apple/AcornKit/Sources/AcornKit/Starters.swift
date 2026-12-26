@@ -4,36 +4,36 @@ import Foundation
 public enum Starters {
     private static let known: [(words: [String], prompts: [String])] = [
         (["code", "coding", "developer", "engineer", "software", "programm", "devops", "deploy", "github", "entwickl"],
-         ["Look at my project and tell me what it does", "Find a bug that is easy to fix, and fix it", "Write tests for the part that has none"]),
+         [String(localized: "Look at my project and tell me what it does"), String(localized: "Find a bug that is easy to fix, and fix it"), String(localized: "Write tests for the part that has none")]),
         (["travel", "trip", "flight", "hotel", "reise", "holiday", "vacation"],
-         ["Plan a weekend trip for two, about €500", "What should I pack for four days in the mountains?", "Compare train and plane for my next trip"]),
+         [String(localized: "Plan a weekend trip for two, about €500"), String(localized: "What should I pack for four days in the mountains?"), String(localized: "Compare train and plane for my next trip")]),
         (["cook", "recipe", "food", "meal", "kitchen", "kochen", "rezept", "nutrition"],
-         ["Plan five simple dinners and a shopping list", "What can I cook in 20 minutes with eggs and spinach?", "Remember what I do not eat: "]),
+         [String(localized: "Plan five simple dinners and a shopping list"), String(localized: "What can I cook in 20 minutes with eggs and spinach?"), String(localized: "Remember what I do not eat:") + " "]),
         (["fitness", "train", "sport", "health", "workout", "running", "gesundheit", "coach"],
-         ["Make a plan for three short workouts a week", "Ask me what you need to know to set a goal", "Remind me to move every weekday at 15:00"]),
+         [String(localized: "Make a plan for three short workouts a week"), String(localized: "Ask me what you need to know to set a goal"), String(localized: "Remind me to move every weekday at 15:00")]),
         (["money", "finance", "budget", "tax", "invoice", "account", "invest", "finanz", "steuer", "rechnung"],
-         ["Make a simple monthly budget with me", "Read the invoices in my folder and add them up", "Which subscriptions should I check?"]),
+         [String(localized: "Make a simple monthly budget with me"), String(localized: "Read the invoices in my folder and add them up"), String(localized: "Which subscriptions should I check?")]),
         (["mail", "inbox", "newsletter", "e-mail"],
-         ["Which mails need an answer from me today?", "Draft a friendly reply that says no", "Every morning at 8, sum up what came in"]),
+         [String(localized: "Which mails need an answer from me today?"), String(localized: "Draft a friendly reply that says no"), String(localized: "Every morning at 8, sum up what came in")]),
         (["calendar", "schedule", "assistant", "secretary", "organi", "assistent", "reminder", "chief of staff"],
-         ["What does my day look like?", "Every weekday at 8, send me a short plan for the day", "Ask me about my open tasks and sort them"]),
+         [String(localized: "What does my day look like?"), String(localized: "Every weekday at 8, send me a short plan for the day"), String(localized: "Ask me about my open tasks and sort them")]),
         (["research", "analyst", "news", "market", "analys", "recherche", "science", "study", "investigat"],
-         ["Give me the state of a topic in ten lines, with sources: ", "Compare three products for me: ", "Every Monday, tell me what is new in my field"]),
+         [String(localized: "Give me the state of a topic in ten lines, with sources:") + " ", String(localized: "Compare three products for me:") + " ", String(localized: "Every Monday, tell me what is new in my field")]),
         (["write", "writer", "editor", "copy", "blog", "text", "content", "schreib", "redakt", "translat", "story", "marketing", "social media"],
-         ["Make this text shorter and clearer: ", "Give me five headlines for: ", "Learn my style from these examples: "]),
+         [String(localized: "Make this text shorter and clearer:") + " ", String(localized: "Give me five headlines for:") + " ", String(localized: "Learn my style from these examples:") + " "]),
         (["teach", "tutor", "learn", "language", "lehrer", "math", "school", "homework", "lern"],
-         ["Explain a topic to me step by step: ", "Quiz me with five questions, one at a time", "Make a two-week learning plan for: "]),
+         [String(localized: "Explain a topic to me step by step:") + " ", String(localized: "Quiz me with five questions, one at a time"), String(localized: "Make a two-week learning plan for:") + " "]),
         (["design", "ui", "ux", "brand", "logo", "image", "photo", "bild"],
-         ["Give me honest feedback on this design", "Suggest three colour directions for: ", "Make a page that shows the idea"]),
+         [String(localized: "Give me honest feedback on this design"), String(localized: "Suggest three colour directions for:") + " ", String(localized: "Make a page that shows the idea")]),
         (["data", "excel", "spreadsheet", "statistic", "sql", "daten", "report", "chart"],
-         ["Read this file and tell me what stands out", "Make a chart of these numbers: ", "Turn this list into a clean table: "]),
+         [String(localized: "Read this file and tell me what stands out"), String(localized: "Make a chart of these numbers:") + " ", String(localized: "Turn this list into a clean table:") + " "]),
         (["home", "house", "garden", "smart home", "haus", "garten", "family", "familie"],
-         ["Make a cleaning plan that takes 15 minutes a day", "What needs doing in the garden this month?", "Keep a shopping list for us"]),
+         [String(localized: "Make a cleaning plan that takes 15 minutes a day"), String(localized: "What needs doing in the garden this month?"), String(localized: "Keep a shopping list for us")]),
         (["support", "customer", "sales", "crm", "kunden", "vertrieb"],
-         ["Draft an answer to this customer: ", "Collect the questions customers ask most", "Write a short follow-up for: "]),
+         [String(localized: "Draft an answer to this customer:") + " ", String(localized: "Collect the questions customers ask most"), String(localized: "Write a short follow-up for:") + " "]),
     ]
 
-    private static let general = ["What can you do for me?", "Ask me three questions to get to know my work", "Every weekday at 8, send me a short overview of my day"]
+    private static let general = [String(localized: "What can you do for me?"), String(localized: "Ask me three questions to get to know my work"), String(localized: "Every weekday at 8, send me a short overview of my day")]
 
     public static func prompts(name: String, role: String) -> [String] {
         let words = role.lowercased().split(whereSeparator: { !$0.isLetter && $0 != "-" }).map(String.init)

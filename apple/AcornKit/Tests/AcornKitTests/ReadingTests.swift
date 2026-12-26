@@ -195,6 +195,22 @@ struct PreviewTextTests {
     @Test func drawnBlocksAreNamed() {
         #expect(PlainText.fromMarkdown("Here it is:\n```chart\ntype: bar\ntitle: Visitors\nJan, 3\n```\nBye") == "Here it is: Chart: Visitors Bye")
         #expect(PlainText.fromMarkdown("```mermaid\ngraph TD\nA-->B") == "Diagram")
+        #expect(PlainText.fromMarkdown("~~~md\n```\n# x\n```\n~~~\n# Bye") == "# x Bye")
+    }
+
+    /// "```ls -la```" in one line is code in the text: what follows is no code. As on the server.
+    @Test func codeInOneLineOpensNoBlock() {
+        #expect(CodeFence("```ls -la```") == nil)
+        #expect(CodeFence("``") == nil)
+        #expect(CodeFence("  ```` swift ")?.info == "swift")
+        #expect(CodeFence("~~~ a~b")?.info == "a~b")
+        #expect(CodeFence("````")?.closes("```") == false)
+        #expect(CodeFence("```")?.closes(" ```` ") == true)
+        #expect(CodeFence("```")?.closes("```swift") == false)
+        #expect(PlainText.fromMarkdown("```ls -la```\n# Bye") == "ls -la Bye")
+        #expect(FilePaths.candidates(in: "```ls -la```\nSee `notes/a.md`").contains("notes/a.md"))
+        let text = "```ls -la```\n" + String(repeating: "word \n", count: 60)
+        #expect(FoldedText.head(text, .message)?.hasSuffix("```") == false)
         #expect(PlainText.fromMarkdown("```html\n<b>x</b>\n```") == "HTML")
         #expect(PlainText.fromMarkdown("Run\n```sh\nls -l\n```") == "Run ls -l")
     }

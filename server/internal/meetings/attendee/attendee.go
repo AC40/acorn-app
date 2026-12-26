@@ -26,7 +26,6 @@ type Client struct {
 	// Storage and StorageAddr: links to recordings name the host Storage,
 	// which this computer reaches at StorageAddr (own stack only).
 	Storage, StorageAddr string
-	HTTP                 *http.Client
 }
 
 // Error is an answer that is not a success.
@@ -46,7 +45,7 @@ func StatusOf(err error) int {
 	return 0
 }
 
-var defaultHTTP = &http.Client{Timeout: 45 * time.Second}
+var httpClient = &http.Client{Timeout: 45 * time.Second}
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
@@ -65,11 +64,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	h := c.HTTP
-	if h == nil {
-		h = defaultHTTP
-	}
-	res, err := h.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -94,6 +89,13 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 	return nil
 }
 
+// get reads an answer into a new value.
+func get[T any](ctx context.Context, c *Client, path string) (T, error) {
+	var v T
+	err := c.do(ctx, "GET", path, nil, &v)
+	return v, err
+}
+
 // Status is how the own stack stands.
 type Status struct {
 	Version string `json:"version"`
@@ -107,16 +109,15 @@ type Status struct {
 
 // Status asks the own stack.
 func (c *Client) Status(ctx context.Context) (Status, error) {
-	var s Status
-	return s, c.do(ctx, "GET", "/acorn/status", nil, &s)
+	return get[Status](ctx, c, "/acorn/status")
 }
 
 // Queued reports whether a bot of the own stack still waits for a seat.
 func (c *Client) Queued(ctx context.Context, id string) (bool, error) {
-	var a struct {
+	a, err := get[struct {
 		Queued bool `json:"queued"`
-	}
-	return a.Queued, c.do(ctx, "GET", "/acorn/queued/"+url.PathEscape(id), nil, &a)
+	}](ctx, c, "/acorn/queued/"+url.PathEscape(id))
+	return a.Queued, err
 }
 
 // Cancel takes a bot of the own stack out of the queue for a seat; false: a
@@ -125,7 +126,8 @@ func (c *Client) Cancel(ctx context.Context, id string) (bool, error) {
 	var a struct {
 		Cancelled bool `json:"cancelled"`
 	}
-	return a.Cancelled, c.do(ctx, "POST", "/acorn/cancel/"+url.PathEscape(id), nil, &a)
+	err := c.do(ctx, "POST", "/acorn/cancel/"+url.PathEscape(id), nil, &a)
+	return a.Cancelled, err
 }
 
 // SetZoom saves the keys of a Zoom app in the own stack; empty ones remove
@@ -142,22 +144,35 @@ func (c *Client) Check(ctx context.Context) error {
 	return c.do(ctx, "GET", "/api/v1/bots?limit=1", nil, nil)
 }
 
-// States of a bot.
+// State is where a bot is on its way through a call.
+type State string
+
 const (
-	Ready            = "ready"
-	Scheduled        = "scheduled"
-	Staged           = "staged"
-	Joining          = "joining"
-	WaitingRoom      = "waiting_room"
-	NotRecording     = "joined_not_recording"
-	Recording        = "joined_recording"
-	RecordingPaused  = "joined_recording_paused"
-	PermissionDenied = "joined_recording_permission_denied"
-	Leaving          = "leaving"
-	PostProcessing   = "post_processing"
-	FatalError       = "fatal_error"
-	Ended            = "ended"
-	DataDeleted      = "data_deleted"
+	Ready            State = "ready"
+	Scheduled        State = "scheduled"
+	Staged           State = "staged"
+	Joining          State = "joining"
+	WaitingRoom      State = "waiting_room"
+	NotRecording     State = "joined_not_recording"
+	Recording        State = "joined_recording"
+	RecordingPaused  State = "joined_recording_paused"
+	PermissionDenied State = "joined_recording_permission_denied"
+	JoiningBreakout  State = "joining_breakout_room"
+	LeavingBreakout  State = "leaving_breakout_room"
+	Leaving          State = "leaving"
+	PostProcessing   State = "post_processing"
+	FatalError       State = "fatal_error"
+	Ended            State = "ended"
+	DataDeleted      State = "data_deleted"
+)
+
+// Progress is how far a recording or a transcript is: one of these, or
+// paused, complete, failed.
+type Progress string
+
+const (
+	NotStarted Progress = "not_started"
+	InProgress Progress = "in_progress"
 )
 
 // Event is a step of a bot.
@@ -169,14 +184,11 @@ type Event struct {
 
 // Bot is a bot in a call.
 type Bot struct {
-	ID         string  `json:"id"`
-	MeetingURL string  `json:"meeting_url"`
-	State      string  `json:"state"`
-	Events     []Event `json:"events"`
-	// TranscriptionState and RecordingState: not_started, in_progress,
-	// paused, complete, failed.
-	TranscriptionState string `json:"transcription_state"`
-	RecordingState     string `json:"recording_state"`
+	ID                 string   `json:"id"`
+	State              State    `json:"state"`
+	Events             []Event  `json:"events"`
+	TranscriptionState Progress `json:"transcription_state"`
+	RecordingState     Progress `json:"recording_state"`
 }
 
 // Over reports whether nothing will change any more.
@@ -194,10 +206,11 @@ func (b Bot) Event(kind string) *Event {
 	return nil
 }
 
-// Create sends a bot. spec is the body as Attendee documents it.
-func (c *Client) Create(ctx context.Context, spec map[string]any) (Bot, error) {
+// Create sends a bot.
+func (c *Client) Create(ctx context.Context, spec Spec) (Bot, error) {
 	var b Bot
-	return b, c.do(ctx, "POST", "/api/v1/bots", spec, &b)
+	err := c.do(ctx, "POST", "/api/v1/bots", spec, &b)
+	return b, err
 }
 
 // ByKey finds the bot that was made with a deduplication key: the one that is
@@ -217,8 +230,7 @@ func (c *Client) ByKey(ctx context.Context, key string) (Bot, error) {
 
 // Bot reads a bot.
 func (c *Client) Bot(ctx context.Context, id string) (Bot, error) {
-	var b Bot
-	return b, c.do(ctx, "GET", botPath(id, ""), nil, &b)
+	return get[Bot](ctx, c, botPath(id, ""))
 }
 
 func botPath(id, rest string) string { return "/api/v1/bots/" + url.PathEscape(id) + rest }
@@ -238,11 +250,6 @@ func (c *Client) Resume(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/resume_recording"), map[string]any{}, nil)
 }
 
-// Say writes into the chat of the call.
-func (c *Client) Say(ctx context.Context, id, text string) error {
-	return c.do(ctx, "POST", botPath(id, "/send_chat_message"), map[string]any{"to": "everyone", "message": text}, nil)
-}
-
 // DeleteData removes recording and transcript from Attendee.
 func (c *Client) DeleteData(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", botPath(id, "/delete_data"), map[string]any{}, nil)
@@ -259,13 +266,11 @@ type Word struct {
 type Utterance struct {
 	SpeakerName string `json:"speaker_name"`
 	SpeakerUUID string `json:"speaker_uuid"`
-	SpeakerHost bool   `json:"speaker_is_host"`
 	TimestampMs int64  `json:"timestamp_ms"` // Unix time
 	DurationMs  int64  `json:"duration_ms"`
 	// Transcription is null while it is not written down yet.
 	Transcription *struct {
 		Transcript string `json:"transcript"`
-		Language   string `json:"language"`
 		Words      []Word `json:"words"`
 	} `json:"transcription"`
 }
@@ -276,8 +281,7 @@ func (c *Client) Transcript(ctx context.Context, id string, after time.Time) ([]
 	if !after.IsZero() {
 		p += "?updated_after=" + url.QueryEscape(after.UTC().Format("2006-01-02T15:04:05.000Z"))
 	}
-	var u []Utterance
-	return u, c.do(ctx, "GET", p, nil, &u)
+	return get[[]Utterance](ctx, c, p)
 }
 
 // Participant is a person who is or was in the call.
@@ -291,24 +295,24 @@ type Participant struct {
 func page[T any](ctx context.Context, c *Client, path string) ([]T, error) {
 	var out []T
 	for range 40 {
-		var p struct {
+		p, err := get[struct {
 			Next    *string `json:"next"`
 			Results []T     `json:"results"`
-		}
-		if err := c.do(ctx, "GET", path, nil, &p); err != nil {
+		}](ctx, c, path)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, p.Results...)
 		if p.Next == nil || *p.Next == "" {
-			break
+			return out, nil
 		}
 		u, err := url.Parse(*p.Next)
 		if err != nil {
-			break
+			return nil, fmt.Errorf("attendee: the link to the next page: %w", err)
 		}
 		path = u.RequestURI()
 	}
-	return out, nil
+	return nil, errors.New("attendee: the list does not end")
 }
 
 // Participants lists the people of a call.

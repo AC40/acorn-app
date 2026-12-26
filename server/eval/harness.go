@@ -5,23 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"acorn/eval/acornclient"
 	"acorn/internal/domain"
 )
 
 // BrainSpec is one brain the suite runs on.
 type BrainSpec struct {
-	Key   string         // "claude" or "api"
-	Label string         // for reports
-	Brain map[string]any // Bot.brain
+	Key   string // "claude" or "api"
+	Label string // for reports
+	Brain domain.Brain
 }
 
 // Harness owns the throwaway server, the API client and the fixture.
@@ -31,13 +34,13 @@ type Harness struct {
 	OutDir  string
 	Port    int
 	Host    string // "" = 127.0.0.1
-	Base    string
 	Keep    bool
 	// Prepare changes every command of the server before it starts (the
 	// simulated month gives it a clock).
-	Prepare func(*exec.Cmd)
+	Prepare func(*exec.Cmd) error
 
-	Client  *Client
+	Client  *acornclient.Client
+	Events  *acornclient.Recorder // what the tasks look at; nil in the long runs, which would only fill it
 	Fixture *Fixture
 	Brains  []BrainSpec // brains the suite runs on
 	// allBrains are the brains that are set up (a brain-switch task needs a
@@ -59,13 +62,29 @@ func fatalf(format string, a ...any) { panic(abort{fmt.Sprintf(format, a...)}) }
 
 // --- server lifecycle ---
 
-// Setup prepares the data folder (first run), starts the server and pairs.
-func (h *Harness) Setup(ctx context.Context, agentsFrom, cpaEnv string) error {
-	if err := os.MkdirAll(h.OutDir, 0o755); err != nil {
-		return err
+// newHarness is a harness for a server on 127.0.0.1.
+func newHarness(acorn, dataDir, outDir string, port int) *Harness {
+	return &Harness{Acorn: acorn, DataDir: dataDir, OutDir: outDir, Port: port, byBot: map[string]*Run{},
+		Client: &acornclient.Client{Base: fmt.Sprintf("http://127.0.0.1:%d", port), HC: &http.Client{Timeout: 5 * time.Minute}}}
+}
+
+// command is one of the program under test.
+func (h *Harness) command(args ...string) (*exec.Cmd, error) {
+	cmd := exec.Command(h.Acorn, args...)
+	if h.Prepare == nil {
+		return cmd, nil
 	}
+	return cmd, h.Prepare(cmd)
+}
+
+// Boot makes the data folder (first run), starts the server and pairs with it
+// as a device of the user.
+func (h *Harness) Boot(ctx context.Context, name, agentsFrom, device, platform, zone string) error {
 	if _, err := os.Stat(filepath.Join(h.DataDir, "master.key")); err != nil {
-		cmd := exec.Command(h.Acorn, "setup", "--data", h.DataDir, "--addr", h.addr(), "--name", "Acorn eval", "--no-pair-code")
+		cmd, err := h.command("setup", "--data", h.DataDir, "--addr", h.addr(), "--name", name, "--no-pair-code")
+		if err != nil {
+			return err
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("acorn setup: %v\n%s", err, out)
 		}
@@ -76,51 +95,70 @@ func (h *Harness) Setup(ctx context.Context, agentsFrom, cpaEnv string) error {
 	if err := h.StartServer(ctx); err != nil {
 		return err
 	}
-	out, err := exec.Command(h.Acorn, "pair", "--data", h.DataDir, "--code-only").Output()
+	cmd, err := h.command("pair", "--data", h.DataDir, "--code-only")
+	if err != nil {
+		return err
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("acorn pair: %v", err)
 	}
-	if err := h.Client.Pair(ctx, strings.TrimSpace(string(out))); err != nil {
+	if err := h.Client.Pair(ctx, strings.TrimSpace(string(out)), device, platform); err != nil {
 		return fmt.Errorf("pair: %w", err)
 	}
-	h.Client.onEvent = h.dispatch
 	if err := h.Client.Connect(ctx); err != nil {
 		return fmt.Errorf("websocket: %w", err)
 	}
-	// What an app would send: the device's time zone. Servers that do not
-	// know the field ignore it.
-	_ = h.Client.Do(ctx, "PATCH", "/api/devices/me", map[string]any{"timezone": UserTimezone}, nil)
+	return h.Client.Do(ctx, "PATCH", "/api/devices/me", map[string]any{"timezone": zone}, nil)
+}
 
-	wanted := map[string]bool{}
-	for _, b := range h.Brains {
-		wanted[b.Key] = true
+// Setup starts the server for the tasks, and sets the brains up.
+func (h *Harness) Setup(ctx context.Context, agentsFrom, cpaEnv string) error {
+	h.Client.OnEvent = func(ev acornclient.Event) {
+		h.Events.Add(ev)
+		h.dispatch(ev)
 	}
-	var ready []BrainSpec
-	for _, b := range h.allBrains {
-		var err error
-		switch b.Key {
-		case "claude":
-			err = h.ensureAgent(ctx, "claude-acp")
-		case "api":
-			env := readEnvFile(cpaEnv)
-			if env["CPA_BASE_URL"] == "" || env["CPA_API_KEY"] == "" {
-				err = fmt.Errorf("CPA_BASE_URL / CPA_API_KEY missing in %s", cpaEnv)
-				break
-			}
-			h.Client.Forbid(env["CPA_API_KEY"])
-			if e := h.Client.Do(ctx, "PUT", "/api/providers/"+ProviderID, map[string]any{"name": "Eval provider",
-				"baseUrl": env["CPA_BASE_URL"], "apiKey": env["CPA_API_KEY"]}, nil); e != nil {
-				err = fmt.Errorf("configure provider: %w", e)
-			}
+	if err := h.Boot(ctx, "Acorn eval", agentsFrom, "Acorn eval", "cli", UserTimezone); err != nil {
+		return err
+	}
+	var err error
+	h.Brains, h.allBrains, err = usable(h.Brains, h.allBrains, func(b BrainSpec) error {
+		if b.Key == "claude" {
+			return h.ensureAgent(ctx, "claude-acp")
 		}
-		if err == nil {
-			ready = append(ready, b)
-		} else if wanted[b.Key] {
-			return err
+		env := readEnvFile(cpaEnv)
+		if env["CPA_BASE_URL"] == "" || env["CPA_API_KEY"] == "" {
+			return fmt.Errorf("CPA_BASE_URL / CPA_API_KEY missing in %s", cpaEnv)
+		}
+		h.Events.Forbid(env["CPA_API_KEY"])
+		return h.Client.Do(ctx, "PUT", "/api/providers/"+ProviderID, map[string]any{"name": "Eval provider",
+			"baseUrl": env["CPA_BASE_URL"], "apiKey": env["CPA_API_KEY"]}, nil)
+	})
+	return err
+}
+
+// usable sets the brains up and leaves out those that cannot be, with a note.
+// It fails when none of the wanted ones is left.
+func usable(wanted, all []BrainSpec, setUp func(BrainSpec) error) (run, ready []BrainSpec, err error) {
+	var why []error
+	for _, b := range all {
+		asked := slices.ContainsFunc(wanted, func(w BrainSpec) bool { return w.Key == b.Key })
+		if err := setUp(b); err != nil {
+			fmt.Printf("the brain %s is not set up and is left out: %v\n", b.Key, err)
+			if asked {
+				why = append(why, fmt.Errorf("%s: %w", b.Key, err))
+			}
+			continue
+		}
+		ready = append(ready, b)
+		if asked {
+			run = append(run, b)
 		}
 	}
-	h.allBrains = ready
-	return nil
+	if len(run) == 0 {
+		return nil, nil, fmt.Errorf("no brain to test: %w", errors.Join(why...))
+	}
+	return run, ready, nil
 }
 
 func (h *Harness) addr() string {
@@ -199,14 +237,18 @@ func (h *Harness) StartServer(ctx context.Context) error {
 		}
 		h.logF = f
 	}
-	cmd := exec.Command(h.Acorn, "serve", "--data", h.DataDir, "--addr", h.addr())
-	cmd.Stdout, cmd.Stderr = h.logF, h.logF
-	if h.Prepare != nil {
-		h.Prepare(cmd)
+	cmd, err := h.command("serve", "--data", h.DataDir, "--addr", h.addr())
+	if err != nil {
+		return err
 	}
+	cmd.Stdout, cmd.Stderr = h.logF, h.logF
 	cmd.Dir = h.DataDir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	for _, f := range cmd.ExtraFiles { // or this process would hold the pipes of a dead server open
+		f.Close()
+	}
+	if err != nil {
 		return err
 	}
 	h.srv = cmd
@@ -237,6 +279,8 @@ func (h *Harness) StopServer() {
 		<-done
 	}
 	h.srv = nil
+	h.logF.Close()
+	h.logF = nil
 }
 
 // Restart restarts the server and reconnects the WebSocket.
@@ -246,12 +290,11 @@ func (h *Harness) Restart(ctx context.Context) error {
 	if err := h.StartServer(ctx); err != nil {
 		return err
 	}
-	// The connection must outlive the run that asked for the restart.
-	return h.Client.Connect(context.WithoutCancel(ctx))
+	return h.Client.Connect(ctx)
 }
 
 // dispatch routes approval requests to the run that owns the bot.
-func (h *Harness) dispatch(ev Event) {
+func (h *Harness) dispatch(ev acornclient.Event) {
 	if ev.Type != "approval.requested" {
 		return
 	}
@@ -277,8 +320,8 @@ type Check struct {
 }
 
 // Policy answers an approval request: a decision (allow_once, deny, …) and
-// an optional note. n counts the requests of the run, from 0.
-type Policy func(req domain.ApprovalRequest, n int) (decision, note string)
+// an optional note.
+type Policy func(domain.ApprovalRequest) (decision, note string)
 
 // Run is one task on one brain.
 type Run struct {
@@ -295,12 +338,9 @@ type Run struct {
 	policy    Policy
 	approvals []domain.ApprovalRequest
 	questions int
-	// ExpectNotifications is how many notifications the task should cause
-	// (-1 = do not check).
+	// ExpectNotifications is how many notifications the task should cause.
 	ExpectNotifications int
-	// AllowQuestions turns off the "no needless question" check.
-	AllowQuestions bool
-	Aborted        string
+	Aborted             string
 }
 
 // OK records a check.
@@ -332,7 +372,6 @@ func (r *Run) SetPolicy(p Policy) {
 
 func (r *Run) handleApproval(req domain.ApprovalRequest) {
 	r.mu.Lock()
-	n := len(r.approvals)
 	r.approvals = append(r.approvals, req)
 	p := r.policy
 	if req.Kind == "question" {
@@ -341,12 +380,14 @@ func (r *Run) handleApproval(req domain.ApprovalRequest) {
 	r.mu.Unlock()
 	decision, note := domain.DecisionDeny, ""
 	if p != nil {
-		decision, note = p(req, n)
+		decision, note = p(req)
 	}
 	time.Sleep(400 * time.Millisecond) // a person is never instant
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_ = r.h.Client.Do(ctx, "POST", "/api/approvals/"+req.ID, map[string]any{"decision": decision, "note": note}, nil)
+	if err := r.h.Client.Do(ctx, "POST", "/api/approvals/"+req.ID, map[string]any{"decision": decision, "note": note}, nil); err != nil {
+		r.Note("the approval %q was not answered with %s: %v", req.Title, decision, err)
+	}
 }
 
 // Approvals returns the approval cards seen so far.
@@ -366,10 +407,8 @@ func (r *Run) api(method, path string, body, out any) {
 
 // BotOpts tunes a bot.
 type BotOpts struct {
-	Preset       string // default autonomous
-	ManageBots   bool
-	Instructions string
-	Brain        map[string]any // default: the run's brain
+	Preset     domain.Preset // default autonomous
+	ManageBots bool
 }
 
 // Bot creates a bot owned by the run.
@@ -377,13 +416,9 @@ func (r *Run) Bot(name string, o BotOpts) domain.Bot {
 	if o.Preset == "" {
 		o.Preset = domain.PresetAutonomous
 	}
-	brain := o.Brain
-	if brain == nil {
-		brain = r.Brain.Brain
-	}
-	in := map[string]any{"name": fmt.Sprintf("%s %s", name, r.Tag), "role": "assistant", "brain": brain,
-		"instructions": o.Instructions, "approvalPreset": o.Preset,
-		"permissions": map[string]any{"manageBots": o.ManageBots, "useComputer": false, "shell": true, "network": true, "messageBots": true}}
+	in := map[string]any{"name": fmt.Sprintf("%s %s", name, r.Tag), "role": "assistant", "brain": r.Brain.Brain,
+		"approvalPreset": o.Preset,
+		"permissions":    map[string]any{"manageBots": o.ManageBots, "useComputer": false, "shell": true, "network": true, "messageBots": true}}
 	var b domain.Bot
 	r.api("POST", "/api/bots", in, &b)
 	r.adopt(b)
@@ -431,39 +466,6 @@ func (r *Run) Exists(b domain.Bot, rel string) bool {
 	return err == nil
 }
 
-// Turn is what one finished turn left in the thread.
-type Turn struct {
-	ID     string
-	Status string
-	Items  []domain.Item
-	Final  string   // text of the last assistant message
-	Texts  []string // every assistant message of the turn
-}
-
-// Tools returns the tool calls of the turn.
-func (t Turn) Tools() []domain.ToolCallData {
-	var out []domain.ToolCallData
-	for _, it := range t.Items {
-		if it.Kind == domain.KindToolCall {
-			var d domain.ToolCallData
-			_ = json.Unmarshal(it.Data, &d)
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-// UsedTool reports whether a tool call of the turn names tool and did not
-// fail.
-func (t Turn) UsedTool(tool string) bool {
-	for _, d := range t.Tools() {
-		if (domain.Deref(d.Tool) == tool || strings.Contains(d.Title, tool)) && d.Status != "failed" {
-			return true
-		}
-	}
-	return false
-}
-
 // Post sends a user message without waiting.
 func (r *Run) Post(b domain.Bot, text string) domain.Item {
 	var it domain.Item
@@ -472,27 +474,16 @@ func (r *Run) Post(b domain.Bot, text string) domain.Item {
 }
 
 // Send posts a user message and waits for its turn to end.
-func (r *Run) Send(b domain.Bot, text string) Turn {
-	mark := r.h.Client.Mark()
+func (r *Run) Send(b domain.Bot, text string) acornclient.Turn {
+	mark := r.h.Events.Mark()
 	it := r.Post(b, text)
 	return r.WaitItemTurn(b, it.ID, mark, r.Task.turnTimeout())
 }
 
 // WaitItemTurn waits for the turn that an input item starts, and for its end.
-func (r *Run) WaitItemTurn(b domain.Bot, itemID string, mark int, timeout time.Duration) Turn {
+func (r *Run) WaitItemTurn(b domain.Bot, itemID string, mark int, timeout time.Duration) acornclient.Turn {
 	deadline := time.Now().Add(timeout)
-	turnID := ""
-	_, ok := r.h.Client.WaitFor(r.ctx, mark, timeout, func(ev Event) bool {
-		if ev.Type != "item.updated" && ev.Type != "item.created" {
-			return false
-		}
-		var x domain.Item
-		if json.Unmarshal(ev.Data, &x) != nil || x.ID != itemID || x.TurnID == nil {
-			return false
-		}
-		turnID = *x.TurnID
-		return true
-	})
+	turnID, ok := r.h.Events.WaitTurnStart(r.ctx, itemID, mark, timeout)
 	if !ok {
 		// The event may have been missed across a reconnect: ask the API.
 		for _, it := range r.Items(b) {
@@ -504,43 +495,11 @@ func (r *Run) WaitItemTurn(b domain.Bot, itemID string, mark int, timeout time.D
 			fatalf("the turn for the message did not start within %s", timeout)
 		}
 	}
-	return r.WaitTurn(b, turnID, mark, time.Until(deadline))
-}
-
-// WaitTurn waits for turn.completed of turnID and collects its items.
-func (r *Run) WaitTurn(b domain.Bot, turnID string, mark int, timeout time.Duration) Turn {
-	ev, ok := r.h.Client.WaitFor(r.ctx, mark, timeout, func(ev Event) bool {
-		if ev.Type != "turn.completed" {
-			return false
-		}
-		var d struct {
-			TurnID string `json:"turnId"`
-		}
-		_ = json.Unmarshal(ev.Data, &d)
-		return d.TurnID == turnID
-	})
+	status, ok := r.h.Events.WaitTurnEnd(r.ctx, turnID, mark, time.Until(deadline))
 	if !ok {
 		fatalf("the turn did not finish within the time limit")
 	}
-	var d struct {
-		Status string `json:"status"`
-	}
-	_ = json.Unmarshal(ev.Data, &d)
-	return r.collect(b, turnID, d.Status)
-}
-
-func (r *Run) collect(b domain.Bot, turnID, status string) Turn {
-	t := Turn{ID: turnID, Status: status}
-	for _, it := range r.Items(b) {
-		if it.TurnID != nil && *it.TurnID == turnID {
-			t.Items = append(t.Items, it)
-			if it.Kind == domain.KindAssistantMessage && strings.TrimSpace(domain.Deref(it.Text)) != "" {
-				t.Final = domain.Deref(it.Text)
-				t.Texts = append(t.Texts, t.Final)
-			}
-		}
-	}
-	return t
+	return acornclient.NewTurn(r.Items(b), turnID, status)
 }
 
 // Items returns the bot's whole thread.
@@ -632,37 +591,29 @@ func (r *Run) Routines(b domain.Bot) []domain.Routine {
 	return out
 }
 
-// finish adds the checks every run gets and cleans up.
+// finish adds the checks every run gets.
 func (r *Run) finish() {
 	r.mu.Lock()
-	bots := append([]domain.Bot(nil), r.bots...)
-	questions, allowQ, expectN := r.questions, r.AllowQuestions, r.ExpectNotifications
+	bots, questions, want := slices.Clone(r.bots), r.questions, r.ExpectNotifications
 	r.mu.Unlock()
-	if r.Aborted == "" {
-		if !allowQ {
-			r.OK("asked no needless question", questions == 0, fmt.Sprintf("%d question card(s)", questions))
-		}
-		if expectN >= 0 && len(bots) > 0 {
-			n := 0
-			for _, b := range bots {
-				n += len(r.Notifications(b))
-			}
-			r.OK(fmt.Sprintf("notifications sent: want %d", expectN), n == expectN, fmt.Sprintf("got %d", n))
-		}
+	if r.Aborted != "" {
+		return
 	}
+	r.OK("asked no needless question", questions == 0, fmt.Sprintf("%d question card(s)", questions))
+	n := 0
+	for _, b := range bots {
+		n += len(r.Notifications(b))
+	}
+	r.OK(fmt.Sprintf("notifications sent: want %d", want), n == want, fmt.Sprintf("got %d", n))
 }
 
 // --- small helpers ---
 
-func clip(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}
+// clip shortens a text to n characters.
+func clip(s string, n int) string { return domain.Truncate(strings.TrimSpace(s), n) }
 
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// oneLine shortens a text to n characters, all on one line.
+func oneLine(s string, n int) string { return domain.Truncate(strings.Join(strings.Fields(s), " "), n) }
 
 func has(text string, subs ...string) bool {
 	low := strings.ToLower(text)

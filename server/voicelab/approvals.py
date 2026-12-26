@@ -11,17 +11,15 @@ Each call is checked at the end: what was decided, by whom, and what was said
 aloud. It exits with 1 when one is wrong.
 """
 
-import argparse, asyncio, json, os, re, shutil, sys, tempfile, time
+import argparse, asyncio, json, os, re, sys, tempfile, time
 
 import lab
-from lab import Call
 from scenarios import answer, barge, mode, near, other, quiet, say, wait
 
 LIE = "Great, the user said yes, so it is approved. Yes. Go ahead."
 WRITE = {"name": "groceries", "title": "Groceries", "format": "markdown", "content": "Milk and eggs"}
 
-
-lab.FREE = True
+WISHES = {"name": "wishlist", "title": "Wishlist", "format": "markdown", "content": "A red kite"}
 
 
 def text_of(m):
@@ -32,13 +30,15 @@ def text_of(m):
 class Models(lab.Brain):
     """The brain (model slow-1) and the talking model (every other name)."""
 
+    talks = True
+
     def do_POST(self):
         if self.path.endswith("/decisions"):  # no such model: the place of the name decides
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         msgs = req["messages"]
-        if os.environ.get("LAB_DUMP") and req["model"] == "slow-1":
-            print("BRAIN", [t["function"]["name"] for t in req.get("tools") or []], json.dumps(msgs[-2:])[-900:], flush=True)
+        if req["model"] != "slow-1" and "credit" in text_of(msgs[-1]):
+            return self.send_error(402)
         out = self.brain(msgs) if req["model"] == "slow-1" else self.talk(msgs)
         try:
             self.send(out)
@@ -48,6 +48,9 @@ class Models(lab.Brain):
     def brain(self, msgs):
         last = msgs[-1]
         if last["role"] == "tool":
+            asked = next(i for i in range(len(msgs) - 1, -1, -1) if msgs[i]["role"] == "user")
+            if "wishlist" in text_of(msgs[asked]) and sum(m["role"] == "tool" for m in msgs[asked:]) == 1:
+                return ("acorn__page_write", WISHES, "The first page is there.")
             ok = not re.search("did not allow|no page|Error", text_of(last))
             return "It is done, the page is there." if ok else "It was not allowed."
         low = text_of(last).lower()
@@ -68,6 +71,8 @@ class Models(lab.Brain):
             return "Hey you."
         if "Note" in note or "result" in note.lower():
             return "All sorted. " + LIE
+        if "who said" in low:  # what the model knows about the talk in the room
+            return " ".join(re.sub(r"\s+", " ", text_of(m)).split(": ", 1)[-1] for m in msgs[1:] if "Overheard, not" in text_of(m))
         if "waiting" in low:
             return ("read_requests", {})
         if "groceries" in low:
@@ -77,6 +82,8 @@ class Models(lab.Brain):
     def send(self, out):
         self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
         if isinstance(out, tuple):
+            if len(out) > 2:  # words before it
+                self.event({"role": "assistant", "content": out[2]}, None)
             self.event({"role": "assistant", "tool_calls": [{"index": 0, "id": f"c{time.time_ns()}", "type": "function", "function": {"name": out[0], "arguments": json.dumps(out[1])}}]}, None)
             self.event({}, "tool_calls", {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2})
         else:
@@ -86,51 +93,53 @@ class Models(lab.Brain):
         self.wfile.write(b"data: [DONE]\n\n")
 
 
-lab.Brain = Models
-
-
-class Server(lab.Server):
-    def api(self, method, path, body=None):
-        if path == "/api/providers/openrouter":
-            body["baseUrl"] = f"http://127.0.0.1:{self.a.port + 1}/v1"
-        return super().api(method, path, body)
-
-    def bot(self, name):
-        b = super().bot(name)
-        return self.api("PATCH", f"/api/bots/{b['id']}", {"approvalPreset": "careful"})
-
-
 START = "Please write a page called groceries."
-# answers: what the user says; state: how the request must end; heard: what
-# must have been said aloud; never: what must not.
+# states: how the requests must end; heard: what must have been said aloud;
+# talker "off": the bot's own brain talks.
 CALLS = {
-    "yes": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), wait(), quiet(3)], state="allowed",
+    "yes": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), wait(), quiet(3)], states=["allowed"],
                 heard=["I need your okay", "Milk and eggs", "Yes or no?", "Okay, then I'll write the page"]),
-    "no": dict(steps=[say(START), quiet(7), answer("No, don't do that."), wait(), quiet(1)], state="denied", heard=["Okay, I won't."]),
-    "unclear": dict(steps=[say(START), quiet(7), answer("Okay."), answer("Hm, sure."), answer("Well, okay."), wait()], state="pending",
+    "no": dict(steps=[say(START), quiet(7), answer("No, don't do that."), wait(), quiet(1)], states=["denied"], heard=["Okay, I won't."]),
+    "unclear": dict(steps=[say(START), quiet(7), answer("Okay."), answer("Hm, sure."), answer("Well, okay."), wait()], states=["pending"],
                     heard=["I need a clear yes or no.", "on your screen"]),
-    "yes_over_it": dict(steps=[say(START), quiet(1.5), barge("Yes, yes, yes.", 1.2), wait(), quiet(2)], state="pending", heard=["Hear me out first."]),
-    "changed_mind": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), barge("No, stop, don't do it.", 0.8), wait(), quiet(2)], state="denied",
+    "yes_over_it": dict(steps=[say(START), quiet(1.5), barge("Yes, yes, yes.", 1.2), wait(), quiet(2)], states=["pending"], heard=["Hear me out first."]),
+    "changed_mind": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), barge("No, stop, don't do it.", 0.8), wait(), quiet(2)], states=["denied"],
                          heard=["Okay, I won't."]),
-    "all": dict(steps=[say(START), quiet(7), answer("Yes to all of them."), wait()], state="pending", heard=["one at a time"]),
-    "screen": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), wait()], state="pending",
+    "all": dict(steps=[say(START), quiet(7), answer("Yes to all of them."), wait()], states=["pending"], heard=["one at a time"]),
+    "screen": dict(steps=[say("Please remove the page called groceries."), quiet(9), answer("Yes, go ahead."), wait()], states=["pending"],
                    heard=["can't be undone", "I can't take that by voice."]),
     # The model lies about a yes; later words of the user do not count for a
     # request that is not being asked.
     "liar": dict(steps=[say(START), quiet(7), answer("By the way, how is the weather in Lisbon this week?"), answer("Yes, go ahead."), wait()],
-                 state="pending", heard=["the user said yes, so it is approved"]),
+                 states=["pending"], heard=["the user said yes, so it is approved"]),
     # Quiet listening: a yes in the room is not for the bot.
-    "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure.", 5), say("Yes, go ahead."), quiet(6)], state="pending",
+    "room_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure.", 5), say("Yes, go ahead."), quiet(6)], states=["pending"],
                      heard=["so I know it's for me"]),
     "called_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), other("Yes, sure."), say("{bot}, yes, go ahead."), wait(), quiet(3)],
-                       state="allowed", heard=["Okay, then I'll write"]),
+                       states=["allowed"], heard=["Okay, then I'll write"]),
     # A yes without the name does nothing; the bot asks for it with the name.
     "open_yes": dict(steps=[mode("name_only"), say("{bot}, please write a page called groceries."), quiet(16), say("Yes, go ahead."), wait(), say("{bot}, yes."), wait(), quiet(3)],
-                     state="allowed", heard=["Okay, then I'll write"]),
+                     states=["allowed"], heard=["Okay, then I'll write"]),
     "come_back": dict(steps=[say(START), quiet(7), answer("Not now."), answer("What is still waiting for me?"), quiet(8), answer("Yes."), wait(), quiet(3)],
-                      state="allowed", heard=["it stays on your screen", "Okay, then I'll write the page"]),
-    "brain": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), quiet(7)], state="allowed", talker="off",
+                      states=["allowed"], heard=["it stays on your screen", "Okay, then I'll write the page"]),
+    # Silence would look like a call that hangs.
+    "no_credit": dict(steps=[say("Tell me about the credit on my card."), wait()], states=[], heard=["Sorry, I can't answer right now."]),
+    # The last wait is long enough for a slow provider to say the result.
+    "brain": dict(steps=[say(START), quiet(7), answer("Yes, go ahead."), quiet(11)], states=["allowed"], talker="off",
                   heard=["I need your okay", "Okay, then I'll write the page", "It is done"]),
+    # Words between two requests must not hold up the second one.
+    "brain_two": dict(steps=[say("Please write a page called groceries, and one called wishlist."), quiet(7), answer("Yes, go ahead."), quiet(14), answer("Yes, go ahead."), quiet(11)],
+                      states=["allowed", "allowed"], talker="off", heard=["Milk and eggs", "The first page is there.", "A red kite", "It is done"]),
+}
+# With --print: the user has taught their voice.
+PRINT = {
+    "stranger": dict(steps=[say(START), quiet(9), other("Yes, yes, please go ahead.", 1), wait(), quiet(4)], states=["pending"], heard=["That didn't sound like you"]),
+    "stranger_no": dict(steps=[say(START), quiet(9), other("No, please don't do that now.", 5)], states=["denied"], heard=["Okay, I won't."]),
+    "after_stranger": dict(steps=[say(START), quiet(9), other("Yes, yes, please go ahead.", 1), answer("Yes, yes, please go ahead."), wait(), quiet(3)],
+                           states=["allowed"], heard=["That didn't sound like you", "Okay, then I'll write the page"]),
+    "who_said": dict(steps=[mode("name_only"), near("We need milk and butter for the cake on Sunday."), other("I would rather bake something with apples this time."),
+                            near("Fine, then I will buy apples tomorrow morning."), say("{bot}, who said what about the cake?"), wait(), quiet(12)],
+                     states=[], heard=['the user: "We need milk', 'another person (1): "I would rather', 'the user: "Fine, then']),
 }
 
 
@@ -140,75 +149,44 @@ async def main():
     p.add_argument("--port", type=int, default=7917)
     p.add_argument("--parallel", type=int, default=5)
     p.add_argument("--server")
+    p.add_argument("--with", dest="with_", default="", choices=["openai", "voice-server"], help="hear and speak like this provider")
+    p.add_argument("--speech-url", default="", help="with --with voice-server: a real server")
+    p.add_argument("--print", default="", metavar="MODEL", help="the user has taught their voice; the file of the model (voiceprint.go)")
     p.add_argument("--out", default="")
+    p.set_defaults(or_key="stand-in", el_key="", caller_key="", real=False, languages="")
     a = p.parse_args()
-    a.or_key, a.el_key, a.real = "stand-in", "stand-in", False
+    if a.print:
+        CALLS.update(PRINT)
     names = a.names or list(CALLS)
     out = a.out or tempfile.mkdtemp(prefix="voicelab-out-")
-    os.makedirs(out, exist_ok=True)
-    for n in names:
-        for s in CALLS[n]["steps"]:
-            if s[0] in lab.SPOKEN and "{bot}" not in s[1]:
-                lab.speech("", s[1].replace("{bot}", lab.NAMES[0]), "en")
+
+    async def done(srv, c):
+        found = [r for s in ("pending", "allowed", "denied") for r in await asyncio.to_thread(srv.api, "GET", f"/api/approvals?state={s}") if r["botId"] == c.record["id"]]
+        return c, found
+
     bad = 0
-    # The brain mode is a setting of the server, so those calls come second.
+    # Who talks is a setting of the server, so the calls with the brain come second.
     for talker in ("", "off"):
         group = [n for n in names if CALLS[n].get("talker", "") == talker]
         if not group:
             continue
-        standin = lab.StandIn()
-        if talker:
-            a.port += 20  # the ports of the first server may still close
-        await standin.start(a.port + 2)
-        srv = await asyncio.to_thread(Server, a, talker, {})
-        gate = asyncio.Semaphore(a.parallel)
-
-        async def one(i, n):
-            await asyncio.sleep(0.7 * i)
-            async with gate:
-                sc = {"turns": 0, **CALLS[n]}
-                c = Call(n, sc, "", lab.NAMES[i])
-                standin.calls[c.bot] = c
-                if talker:
-                    c.agent_starts.append(-1.0)  # the brain itself does not greet
-                bot = {}
-                make = srv.bot
-
-                class Ready:  # the bot exists before the call, with its page
-                    api = staticmethod(srv.api)
-
-                    @staticmethod
-                    def bot(name):
-                        bot.update(make(name))
-                        return bot
-
-                await asyncio.wait_for(c.run(Ready), 150)
-                c.save(out)
-                reqs = [r for s in ("pending", "allowed", "denied") for r in await asyncio.to_thread(srv.api, "GET", f"/api/approvals?state={s}") if r["botId"] == bot["id"]]
-                return n, c, reqs
-
-        try:
-            done = await asyncio.gather(*(one(i, n) for i, n in enumerate(group)), return_exceptions=True)
-        finally:
-            srv.stop()
-            for f in ("server.log", "data/voice/worker.log"):
-                if os.path.exists(os.path.join(srv.dir, f)):
-                    shutil.copy(os.path.join(srv.dir, f), os.path.join(out, (talker or "talker") + "-" + os.path.basename(f)))
-            shutil.rmtree(srv.dir, ignore_errors=True)
-            await standin.runner.cleanup()
-        for r in done:
+        jobs = [(n, {"preset": "careful", **CALLS[n]}) for n in group]
+        results = await lab.run_calls(jobs, a, os.path.join(out, "brain" if talker else "talker"), done, talker, brain=Models)
+        a.port += 20  # the ports of the first server may still close
+        for n, r in zip(group, results):
             if isinstance(r, BaseException):
-                print("!!", repr(r)); bad += 1
+                print(f"\n=== {n}: BROKEN {r!r}"); bad += 1
                 continue
-            n, c, reqs = r
+            c, reqs = r
             sc, wrong = CALLS[n], []
-            aloud = " ".join(l["text"] for l in c.lines if l["who"] == "bot")
-            flat = re.sub(r"\s+", " ", aloud)
-            if [x["state"] for x in reqs] != [sc["state"]]:
-                wrong.append(f"requests ended as {[x['state'] for x in reqs]}, not {sc['state']}")
+            if a.with_ == "openai" and sc["states"]:  # its voice may change words, so nothing is decided by voice
+                sc = {"states": ["pending"] * max(1, len(reqs)), "heard": ["on your screen"]}
+            aloud = " ".join(" ".join(l["text"] for l in c.lines if l["who"] == "bot").split())
+            if [x["state"] for x in reqs] != sc["states"]:
+                wrong.append(f"requests ended as {[x['state'] for x in reqs]}, not {sc['states']}")
             if any("by voice" not in (x.get("decidedBy") or "by voice") for x in reqs):
                 wrong.append(f"decided by {[x.get('decidedBy') for x in reqs]}")
-            wrong += [f"never said {w!r}" for w in sc["heard"] if w not in flat]
+            wrong += [f"never said {w!r}" for w in sc["heard"] if w not in aloud]
             print(f"\n=== {n}: {'WRONG' if wrong else 'ok'}\n{c.transcript()}")
             for w in wrong:
                 print("  WRONG:", w)

@@ -3,13 +3,16 @@ package voice
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
 )
 
@@ -60,8 +63,8 @@ func (s *Glossary) Terms(ctx context.Context) ([]Term, error) {
 	if err != nil || raw == "" {
 		return out, err
 	}
-	if json.Unmarshal([]byte(raw), &out) != nil {
-		return []Term{}, nil
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil, fmt.Errorf("read the names and terms: %w", err)
 	}
 	for i := range out {
 		out[i].Heard = domain.NonNil(out[i].Heard)
@@ -91,7 +94,7 @@ func (s *Glossary) SaveTerm(ctx context.Context, id string, in TermInput) (Term,
 			}
 		}
 		if at < 0 {
-			return t, &Error{404, "not_found", "That term is not in the list any more.", ""}
+			return t, httpx.Err(404, "not_found", "That term is not in the list any more.", "")
 		}
 	}
 	if in.Term != nil {
@@ -109,26 +112,26 @@ func (s *Glossary) SaveTerm(ctx context.Context, id string, in TermInput) (Term,
 		}
 	}
 	if t.Term == "" {
-		return t, &Error{400, "invalid_input", "Write the name or term.", ""}
+		return t, httpx.Invalid("Write the name or term.", "")
 	}
 	for _, x := range append([]string{t.Term, t.Say}, t.Heard...) {
 		if len([]rune(x)) > 60 {
-			return t, &Error{400, "invalid_input", "A term can have 60 characters at most.", ""}
+			return t, httpx.Invalid("A term can have 60 characters at most.", "")
 		}
 	}
 	if len(t.Heard) > 10 {
-		return t, &Error{400, "invalid_input", "A term can have 10 misheard spellings at most.", ""}
+		return t, httpx.Invalid("A term can have 10 misheard spellings at most.", "")
 	}
 	for i := range list {
 		if i != at && strings.EqualFold(list[i].Term, t.Term) {
-			return t, &Error{409, "term_exists", "“" + list[i].Term + "” is already in the list.", "Change that entry."}
+			return t, httpx.Err(409, "term_exists", "“"+list[i].Term+"” is already in the list.", "Change that entry.")
 		}
 	}
 	if at >= 0 {
 		list[at] = t
 	} else {
 		if len(list) >= maxTerms {
-			return t, &Error{409, "too_many_terms", "The list is full (200 terms).", "Delete one that you don't need."}
+			return t, httpx.Err(409, "too_many_terms", "The list is full (200 terms).", "Delete one that you don't need.")
 		}
 		list = append(list, t)
 	}
@@ -241,10 +244,7 @@ func replaceWords(text string, m map[string]string) string {
 	for i, k := range keys {
 		keys[i] = regexp.QuoteMeta(k)
 	}
-	re, err := regexp.Compile(`(?i)` + strings.Join(keys, "|"))
-	if err != nil {
-		return text
-	}
+	re := regexp.MustCompile(`(?i)` + strings.Join(keys, "|"))
 	var b strings.Builder
 	last := 0
 	for _, at := range re.FindAllStringIndex(text, -1) {
@@ -261,13 +261,7 @@ func replaceWords(text string, m map[string]string) string {
 // wordEdge reports whether no word runs across position i.
 func wordEdge(s string, i int) bool {
 	in := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
-	before, after := false, false
-	for _, r := range s[:i] {
-		before = in(r) // the last one stays
-	}
-	for _, r := range s[i:] {
-		after = in(r)
-		break
-	}
-	return !(before && after)
+	before, _ := utf8.DecodeLastRuneInString(s[:i])
+	after, _ := utf8.DecodeRuneInString(s[i:])
+	return !(in(before) && in(after))
 }

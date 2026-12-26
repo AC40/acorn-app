@@ -9,9 +9,6 @@ struct TasksTests {
     static func json(_ id: String, state: String = "running", minute: Int = 0, extra: String = "") -> String {
         #"{"id":"\#(id)","batchId":"x1","botId":"b1","workerId":"b2","threadId":"th-\#(id)","cardItemId":"c1","kind":"agent","title":"Job \#(id)","prompt":"Do it","startedBy":"bot","report":"all","state":"\#(state)","result":null,"error":null,"createdAt":"2026-12-22T10:00:00Z","updatedAt":"2026-12-22T10:0\#(minute):00Z","startedAt":"2026-12-22T10:00:00Z","finishedAt":null,"steps":2\#(extra)}"#
     }
-    func event(_ type: String, _ data: String) throws -> ServerEvent {
-        try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"\#(type)","seq":1,"data":\#(data)}"#.utf8)).event
-    }
     func store() -> AcornStore { AcornStore(account: Fixtures.account, transport: FixtureTransport(fresh: true)) }
 
     @Test func eventsKeepTasksCurrent() throws {
@@ -65,6 +62,63 @@ struct TasksTests {
         // A state from a newer server does not break the app.
         #expect(try task("dreaming").state == .running)
         #expect(done.duration(now: done.startedAt!.addingTimeInterval(90)) == 90)
+    }
+
+    /// Answers as a server that knows the tasks t1 and t3, fails for "bad"
+    /// and knows no other.
+    nonisolated final class Server: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        /// Nothing is reached: no answer at all.
+        let offline: Bool
+        init(offline: Bool = false) { self.offline = offline }
+        var calls: [String] { lock.withLock { asked } }
+
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let path = r.url!.path
+            lock.withLock { asked.append("\(r.httpMethod ?? "GET") \(path)") }
+            if offline { throw URLError(.notConnectedToInternet) }
+            let known = path == "/api/tasks/stop" || ["t1", "t3"].contains(path.split(separator: "/").last.map(String.init))
+            let body = known ? "" : #"{"error":{"code":"not_found","message":"There is no such task."}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: r.url!, statusCode: known ? 204 : path.hasSuffix("/bad") ? 500 : 404, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+    func store(_ server: Server, _ ids: [String]) throws -> AcornStore {
+        let s = AcornStore(account: Fixtures.account, transport: server)
+        for id in ids { s.apply(try event("task.updated", Self.json(id, state: "done"))) }
+        return s
+    }
+
+    @Test func aTaskTheServerDoesNotKnowIsGone() async throws {
+        let s = try store(Server(), ["t2"])
+        await #expect(throws: AcornError.self) { try await s.loadTask("t2") }
+        #expect(s.task("t2") == nil && s.deletedTasks == ["t2"])
+        // Without a connection nobody can say that it was deleted.
+        let away = try store(Server(offline: true), [])
+        await #expect(throws: AcornError.self) { try await away.loadTask("t2") }
+        #expect(away.deletedTasks.isEmpty)
+    }
+
+    @Test func deletingATaskThatIsGoneIsDone() async throws {
+        let s = try store(Server(), ["t2"])
+        try await s.deleteTask("t2")
+        #expect(s.tasks.isEmpty && s.deletedTasks == ["t2"])
+    }
+
+    @Test func clearingGoesOnAfterAnError() async throws {
+        let server = Server(), s = try store(server, ["t1", "bad", "t2", "t3"])
+        await #expect { try await s.deleteTasks(["t1", "bad", "t2", "t3"]) } throws: { ($0 as? AcornError)?.status == 500 }
+        #expect(s.tasks.map(\.id) == ["bad"])
+        // Nobody answers: it does not ask for each of them.
+        let away = Server(offline: true), s2 = try store(away, ["t1", "t3"])
+        await #expect(throws: AcornError.self) { try await s2.deleteTasks(["t1", "t3"]) }
+        #expect(s2.tasks.count == 2 && away.calls.count == 1)
+    }
+
+    @Test func aBatchIsStoppedWithOneCall() async throws {
+        let server = Server(), s = try store(server, ["t1", "t3"])
+        try await s.stopTasks(batch: "x1")
+        #expect(server.calls == ["POST /api/tasks/stop"])
     }
 
     @Test func itemsDecode() throws {

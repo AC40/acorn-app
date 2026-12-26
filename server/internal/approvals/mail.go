@@ -9,11 +9,11 @@ const KindMail = "mail"
 // mailPreset decides a request for a mail account when no rule matches. The
 // user has given the bot this account, so reading is allowed. Balanced also
 // allows what only sorts mail; the bin asks.
-func mailPreset(preset string, req Request) string {
+func mailPreset(preset domain.Preset, req Request) domain.RuleAction {
 	switch {
-	case NeedsPerson(req.Kind, req.Tool), req.Destructive != nil && *req.Destructive:
+	case req.Class.Effect == domain.Hides, req.destructive():
 		return domain.ActionAsk
-	case req.ReadOnly != nil && *req.ReadOnly, preset != domain.PresetCareful:
+	case req.readOnly(), preset != domain.PresetCareful:
 		return domain.ActionAllow
 	}
 	return domain.ActionAsk

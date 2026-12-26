@@ -14,17 +14,11 @@ func TestSearch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	put := func(p, s string) {
-		_ = os.MkdirAll(filepath.Dir(filepath.Join(home, p)), 0o755)
-		if err := os.WriteFile(filepath.Join(home, p), []byte(s), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put("work/Report March.md", "Numbers\nThe Budget is 40 €")
-	put("work/deep/a/report.txt", "x")
-	put("notes.md", "see the budget")
-	put("bin.dat", "budget\x00\x01")
-	put("node_modules/report.js", "budget")
+	put(t, filepath.Join(home, "work/Report March.md"), "Numbers\nThe Budget is 40 €")
+	put(t, filepath.Join(home, "work/deep/a/report.txt"), "x")
+	put(t, filepath.Join(home, "notes.md"), "see the budget")
+	put(t, filepath.Join(home, "bin.dat"), "budget\x00\x01")
+	put(t, filepath.Join(home, "node_modules/report.js"), "budget")
 	outside := filepath.Join(t.TempDir(), "report-secret.md")
 	_ = os.WriteFile(outside, []byte("budget"), 0o600)
 	_ = os.Symlink(outside, filepath.Join(home, "report-link.md"))

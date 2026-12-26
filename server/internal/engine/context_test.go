@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +22,7 @@ func newSkillEnv(t *testing.T) (*env, *skills.Library) {
 	t.Helper()
 	var lib *skills.Library
 	e := newEnvWith(t, nil, nil, func(dir string, d *engine.Deps) {
-		lib = skills.New(filepath.Join(dir, "skills"), d.Bus)
+		lib = skills.New(filepath.Join(dir, "skills"), d.Bus, http.DefaultClient)
 		d.Skills = lib
 	})
 	if _, err := lib.Create(e.ctx, pdfSkill, skills.SourceUser); err != nil {
@@ -30,21 +31,8 @@ func newSkillEnv(t *testing.T) (*env, *skills.Library) {
 	return e, lib
 }
 
-// send posts a user message and waits for its turn; it returns the text the
-// brain got.
-func (e *env) send(b domain.Bot, m engine.MessageInput) (domain.Item, runtime.PromptRequest) {
-	e.t.Helper()
-	before := count(e.items(b), domain.KindTurnSummary)
-	it, err := e.eng.SendUserMessage(e.ctx, b.ID, m)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	e.waitFor("turn", func() bool { return count(e.items(b), domain.KindTurnSummary) == before+1 })
-	ps := e.fake.Last().Prompts()
-	return it, ps[len(ps)-1]
-}
-
 func TestSkillTokensExpand(t *testing.T) {
+	t.Parallel()
 	e, lib := newSkillEnv(t)
 	b := e.bot("ada", domain.BotPermissions{})
 	typed := "Fill this with $pdf-tools. It costs $5, and $nope is no skill."
@@ -82,6 +70,7 @@ func TestSkillTokensExpand(t *testing.T) {
 }
 
 func TestMentionsResolve(t *testing.T) {
+	t.Parallel()
 	e, _ := newSkillEnv(t)
 	me := e.bot("ada", domain.BotPermissions{MessageBots: true})
 	other := e.bot("bob", domain.BotPermissions{})
@@ -100,9 +89,13 @@ func TestMentionsResolve(t *testing.T) {
 
 	now := domain.Now()
 	r := domain.Routine{RoutineInput: domain.RoutineInput{BotID: me.ID, Name: "Mail check", Prompt: "Check the mail.",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 4 * 3600}, Enabled: true, Notify: domain.NotifyOnFindings},
+		Enabled: true, Notify: domain.NotifyOnFindings},
 		ID: domain.NewID(), CreatedBy: "user", CreatedAt: now, UpdatedAt: now}
+	every4h := domain.Schedule{Type: "interval", EverySeconds: 4 * 3600}
 	if err := e.store.CreateRoutine(e.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SaveRoutineTriggers(e.ctx, r.ID, []domain.Trigger{{ID: "t", Type: domain.TriggerSchedule, Schedule: &every4h}}, now); err != nil {
 		t.Fatal(err)
 	}
 	given := domain.Connection{ConnectionInput: domain.ConnectionInput{Name: "Git Hub", Transport: "http", URL: domain.Ptr("https://x")},
@@ -174,6 +167,7 @@ func TestMentionsResolve(t *testing.T) {
 }
 
 func TestSlashCommandUnchanged(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	e.fake.Commands = []runtime.Command{{Name: "review", Description: "Review", Hint: domain.Ptr("what")}}
 	b := e.bot("ada", domain.BotPermissions{})
@@ -216,6 +210,7 @@ func TestSlashCommandUnchanged(t *testing.T) {
 }
 
 func TestSlashCommandDefersHandoff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	b := e.bot("ada", domain.BotPermissions{})
 	e.send(b, engine.MessageInput{Text: "remember the word acorn"})

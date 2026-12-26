@@ -53,10 +53,8 @@ import AppleFixtures
         let missing = NotesDatabase(file: dir.appending(path: "none.sqlite"), scripts: RecordingScripts())
         #expect(throws: AppleDataError(.permissionDenied)) { try missing.search("", folder: "", limit: 1, cursor: "") }
         try? Data("not a database, just some text that is long enough".utf8).write(to: dir.appending(path: "bad"))
-        #expect { try MessagesDatabaseProbe.read(dir.appending(path: "bad")) } throws: { ($0 as? AppleDataError)?.code == .failed }
+        #expect { try Database(dir.appending(path: "bad")).all("SELECT 1 FROM message") { $0.int(0) } } throws: { ($0 as? AppleDataError)?.code == .failed }
     }
-
-    private enum MessagesDatabaseProbe { static func read(_ u: URL) throws { _ = try Database(u).columns("message") } }
 
     private func mail(_ mails: [FixtureDatabases.Mail], scripts: RecordingScripts = RecordingScripts()) -> MailDatabase {
         FixtureDatabases.mail(dir.appending(path: "V10"), accounts: dir.appending(path: "acc"), mails)
@@ -71,6 +69,7 @@ import AppleFixtures
             .init(row: 12347, subject: "Copy", from: ("Anna", "anna@example.org"), date: now - 5, box: 4, global: 7, source: "Content-Type: text/plain\n\nfrom all mail"),
             .init(row: 9, subject: "Spam", from: ("X", "x@example.org"), date: now - 6, box: 3),
             .init(row: 10, subject: "Old one", from: ("Y", "y@example.org"), date: now - 90000, box: 5, flagged: true, source: "Content-Type: application/pdf; name=a.pdf\n\nx", partial: true),
+            .init(row: 13, subject: "Photo", from: ("Z", "z@example.org"), date: now - 90001, box: 5, source: "Content-Type: image/jpeg; name=b.jpg\n\nx"),
             .init(row: 11, subject: "Deleted", from: ("Y", "y@example.org"), date: now, deleted: true),
         ], scripts: scripts)
         func ids(_ change: (inout MailQuery) -> Void) throws -> [String] {
@@ -78,13 +77,13 @@ import AppleFixtures
             change(&q)
             return try db.search(q).items.map(\.id)
         }
-        #expect(try ids { _ in } == ["12345", "7", "10"]) // no junk, nothing twice, nothing deleted
+        #expect(try ids { _ in } == ["12345", "7", "10", "13"]) // no junk, nothing twice, nothing deleted
         #expect(try ids { $0.words = "größe anna" } == ["12345"])
         #expect(try ids { $0.to = "bo@" } == ["12345"])
         #expect(try ids { $0.from = "y@example" } == ["10"])
         #expect(try ids { $0.unread = true } == ["12345"] && ids { $0.flagged = true } == ["10"])
         #expect(try ids { $0.mailbox = "junk" } == ["9"] && ids { $0.mailbox = "all mail" } == ["7"])
-        #expect(try ids { $0.account = "home" } == ["12345", "7"] && ids { $0.account = "On My Mac" } == ["10"])
+        #expect(try ids { $0.account = "home" } == ["12345", "7"] && ids { $0.account = "On My Mac" } == ["10", "13"])
         #expect(try ids { $0.since = now - 5; $0.before = now } == ["7"])
         #expect(throws: AppleDataError.self) { try ids { $0.mailbox = "nope" } }
         let a = try #require(try db.mail("12345"))
@@ -92,6 +91,9 @@ import AppleFixtures
         #expect(try db.mail("7")?.text == "from all mail")
         let p = try #require(try db.mail("10"))
         #expect(p.partial && p.attachments == ["a.pdf"])
+        // Only an attachment, but the whole file is here.
+        let photo = try #require(try db.mail("13"))
+        #expect(!photo.partial && photo.attachments == ["b.jpg"] && photo.text == "")
         #expect(try db.mail("999") == nil && db.mail("x") == nil)
         #expect(try db.mailboxes().map(\.name) == ["Archive", "INBOX", "Junk", "[Gmail]/All Mail", "Old Mail"])
         try await db.send(MailDraft(from: "", to: ["a@example.org"], cc: ["b@example.org"], bcc: [], subject: "S", text: "T"))
@@ -136,6 +138,9 @@ import AppleFixtures
         #expect(try await db.messages(chat: "", query: "LUNCH", since: nil, before: nil, limit: 1, cursor: found.next).items.map(\.text) == ["Hi, lunch?"])
         #expect(try await db.messages(chat: "any;+;c", query: "", since: nil, before: now - 45, limit: 9, cursor: "").items.first?.attachments == ["photo.heic"])
         #expect(try await db.messages(chat: "", query: "", since: now - 45, before: nil, limit: 9, cursor: "").items.count == 1)
+        // Dates outside of what the database can hold.
+        let first = try #require(Params.parse("0001-01-01T00:00:00Z")), last = try #require(Params.parse("9999-12-31T00:00:00Z"))
+        #expect(try await db.messages(chat: "", query: "", since: first, before: last, limit: 9, cursor: "").items.count == 4)
     }
 
     @Test func messageTargetTakesNumbersAsPeopleWriteThem() async throws {
@@ -150,9 +155,30 @@ import AppleFixtures
 
     @Test func messagesReportFailedDelivery() async throws {
         let file = dir.appending(path: "chat.db")
-        try await messages(scripts: RecordingScripts { _, a in FixtureDatabases.addSent(file, chat: a[1], text: a[0]) }).send("ok", chat: "any;-;+491", address: "")
+        try await messages(scripts: RecordingScripts { _, a in FixtureDatabases.addSent(file, chat: a[1], text: a[0]) }).send("ok", to: .chat("any;-;+491"))
         try FileManager.default.removeItem(at: file)
         let bad = messages(scripts: RecordingScripts { _, a in FixtureDatabases.addSent(file, chat: a[1], text: a[0], error: 22) })
-        await #expect { try await bad.send("x", chat: "any;-;+491", address: "") } throws: { ($0 as? AppleDataError)?.message.contains("could not deliver") == true }
+        await #expect { try await bad.send("x", to: .chat("any;-;+491")) } throws: { ($0 as? AppleDataError)?.message.contains("could not deliver") == true }
+    }
+
+    /// The text is out: an error here would make the bot send it a second time.
+    @Test func aSentMessageThatCannotBeCheckedIsNoFailure() async throws {
+        let file = dir.appending(path: "chat.db")
+        try await messages(scripts: RecordingScripts { _, _ in try! FileManager.default.removeItem(at: file) }).send("ok", to: .chat("any;-;+491"))
+    }
+
+    /// The user writes to somebody else at the same moment.
+    @Test func onlyTheOwnMessageIsLookedAt() async throws {
+        let file = dir.appending(path: "chat.db")
+        try await messages(scripts: RecordingScripts { _, a in
+            FixtureDatabases.addSent(file, chat: "any;-;+491", text: a[0])
+            FixtureDatabases.addSent(file, chat: "any;+;c", text: "from the iPhone", error: 22)
+        }).send("ok", to: .chat("any;-;+491"))
+        try FileManager.default.removeItem(at: file)
+        let refused = messages(scripts: RecordingScripts { _, a in
+            FixtureDatabases.addSent(file, chat: "any;-;+491", text: a[0], error: 22)
+            FixtureDatabases.addSent(file, chat: "any;+;c", text: "from the iPhone")
+        })
+        await #expect(throws: AppleDataError.self) { try await refused.send("ok", to: .address("+491")) }
     }
 }

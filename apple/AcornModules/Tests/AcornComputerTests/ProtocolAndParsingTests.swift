@@ -13,31 +13,24 @@ struct ProtocolTests {
         #expect(back == v)
         #expect(String(decoding: data, as: UTF8.self).contains("\"a\":1"))
         #expect(back["b"]?.arrayValue?.count == 4)
-        #expect(JSONValue.string("12.6").intValue == 13)
-        #expect(JSONValue.number(3).stringValue == "3")
-        #expect(JSONValue(any: ["x": 1, "y": true, "z": NSNull()] as [String: Any]) == ["x": 1, "y": true, "z": nil])
     }
 
-    @Test func decodesComputerRequestAndEncodesResponse() throws {
-        let json = #"{"requestId":"r1","botId":"b1","botName":"Nova","action":"click","params":{"x":100,"y":"200","button":"right"}}"#
-        let req = try JSONDecoder().decode(ComputerRequest.self, from: Data(json.utf8))
-        #expect(req.action == "click")
-        #expect(req.params["x"]?.doubleValue == 100)
-        #expect(req.params["y"]?.doubleValue == 200)
+    /// Models write numbers as text, and a pid as a number.
+    @Test func paramsInAnotherType() throws {
+        #expect(try ComputerCommand(.click, ["x": "12.6", "y": " 3 ", "count": "1.6"]) == .click(.init(x: 12.6, y: 3), button: .left, count: 2))
+        #expect(try ComputerCommand(.shell, ["command": 42, "timeoutSeconds": "5"]) == .shell("42", timeout: 5))
+        #expect(try ComputerCommand(.uiTree, ["app": 713]) == .uiTree(app: "713", window: nil, maxDepth: 25, maxNodes: 400))
+    }
 
-        let minimal = try JSONDecoder().decode(ComputerRequest.self, from: Data(#"{"requestId":"r2","action":"screenshot"}"#.utf8))
-        #expect(minimal.params.isEmpty)
-
-        let resp = ComputerResponse(requestId: "r1", ok: false, result: nil, error: "Nope.")
-        let obj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(resp)) as? [String: Any]
-        #expect(obj?["ok"] as? Bool == false)
-        #expect(obj?["error"] as? String == "Nope.")
-        #expect(obj?["result"] is NSNull)
-        #expect(resp.message["type"] == "computer.response")
-
-        let caps = ComputerCapabilities(enabled: true, screen: false, accessibility: true, shell: true, appleScript: false, displayName: "Mac")
-        let capsObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(caps)) as? [String: Any]
-        #expect(Set(capsObj!.keys) == ["enabled", "screen", "accessibility", "shell", "appleScript", "displayName"])
+    /// A bot can send any number; none may end the app.
+    @Test func hugeNumbersAreNoCrash() throws {
+        #expect(try ComputerCommand(.click, ["x": 1, "y": 1, "count": "1e300"]) == .click(.init(x: 1, y: 1), button: .left, count: 3))
+        #expect(try ComputerCommand(.click, ["x": 1, "y": 1, "count": "nan"]) == .click(.init(x: 1, y: 1), button: .left, count: 1))
+        #expect(try ComputerCommand(.shell, ["command": 1e300]) == .shell("1e+300", timeout: 60))
+        #expect(try ComputerCommand(.scroll, ["x": 1, "y": 1, "dx": 300, "dy": -1e300]) == .scroll(.init(x: 1, y: 1), dx: 300, dy: -20_000))
+        #expect(try ComputerCommand(.shell, ["command": "ls", "timeoutSeconds": 1e300]) == .shell("ls", timeout: 600))
+        #expect(try ComputerCommand(.click, ["x": 1e30, "y": 1]).summary.hasPrefix("Clicked at 1e+30"))
+        #expect(throws: ComputerError.self) { try ComputerCommand(.click, ["x": "nan", "y": 1]) }
     }
 }
 
@@ -118,8 +111,8 @@ struct GeometryTests {
         #expect(g.imageSize == (1568, 882))
         let p = g.screenPoint(imageX: 100, imageY: 50)
         #expect(p.x < 0 && p.y < 0)
-        let back = g.imagePoint(screen: p)
-        #expect(abs(back.x - 100) < 0.01 && abs(back.y - 50) < 0.01)
+        // The middle of the pixel, 2560 / 1568 points for each.
+        #expect(abs(p.x - (-2560 + 100.5 * 2560 / 1568)) < 0.01 && abs(p.y - (-129 + 50.5 * 2560 / 1568)) < 0.01)
         #expect(g.contains(imageX: 1567, imageY: 881))
         #expect(!g.contains(imageX: 1600, imageY: 10))
     }

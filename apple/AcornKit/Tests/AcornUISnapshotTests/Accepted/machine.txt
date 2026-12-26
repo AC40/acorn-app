@@ -1,0 +1,4 @@
+macOS 26.7
+dates Dec 17, 2024 at 2:40 PM
+accent 0,122,255,255
+scroll bars thin

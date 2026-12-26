@@ -9,19 +9,23 @@ records both sides, measures when the first sound of each answer comes, and a
 judge model grades the talk. It stops before OpenRouter costs reach --budget.
 
 With --free the caller's voice is Piper, on this machine, and costs nothing
-(pip install piper-tts; the voices are in README.md). ElevenLabs is a free stand-in (standin.py) unless --real is given; only new
-caller lines cost credits then (they are kept in ~/.cache/acorn-voicelab).
+(pip install piper-tts; the voices are in README.md). ElevenLabs is a free
+stand-in (standin.py) unless --real is given; only new caller lines cost
+credits then (they are kept in ~/.cache/acorn-voicelab).
+
+It exits with 1 when a call broke, had a problem or claimed something false.
 
 Run it with the voice worker's Python (<data>/voice/venv/bin/python).
 """
 
-import argparse, asyncio, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time, urllib.request, wave
+import argparse, asyncio, hashlib, io, json, os, re, shutil, signal, statistics, subprocess, sys, tempfile, threading, time, urllib.request, wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 from livekit import rtc
 
 from standin import StandIn
+from standin_openai import OpenAIStandIn
 from scenarios import EXTRA, FACTS, INSTRUCTIONS, MEMORIES, OPEN, QUIET, SCENARIOS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,11 +37,14 @@ JUDGE = "anthropic/claude-sonnet-5.6"
 ROUTER = "https://openrouter.ai/api/v1"
 CALLS = {**SCENARIOS, **QUIET, **EXTRA}
 SPOKEN = ("say", "answer", "barge", "sound", "near", "other")
-FREE = False  # --free: Piper speaks as the caller
 PIPER = {"en": "en_US-lessac-medium", "de": "de_DE-thorsten-medium", "other": "en_GB-alan-medium"}
 LOADED, LOADING = {}, threading.Lock()
 JOIN = asyncio.Lock()
 LOUD = 250  # mean level of a 10 ms frame that counts as sound
+# What the caller reads out to teach their voice.
+LESSON = ("The sun was already low when we walked down to the harbor. A small boat came in, and two men threw the ropes to a boy on the wall. "
+          "He caught the first one, missed the second one, and laughed. We bought bread, cheese and a bag of cherries, and sat on the steps until it got dark. "
+          "Later a band played in front of the old theater, and nobody wanted to go home.")
 
 
 def http(method, url, body=None, headers=None, timeout=60, raw=False):
@@ -60,7 +67,7 @@ def spent(key):
 
 class Brain(BaseHTTPRequestHandler):
     delay = 8.0
-    tasks = []
+    talks = False  # it plays the talking model, too
 
     def log_message(self, *a): pass
 
@@ -79,7 +86,6 @@ class Brain(BaseHTTPRequestHandler):
         text = "OK."
         if "Task: " in last:
             task = last.rsplit("Task: ", 1)[1]
-            Brain.tasks.append(task)
             time.sleep(Brain.delay)
             low = re.sub(r"[\u2010-\u2015]", "-", task.lower())
             hits = [(low.rfind(k), f) for k, f in FACTS if k in low]
@@ -106,8 +112,8 @@ class Brain(BaseHTTPRequestHandler):
 
 
 class Server:
-    def __init__(self, a, talker, tune):
-        self.a, self.base = a, f"http://127.0.0.1:{a.port}"
+    def __init__(self, a, talker, tune, brain):
+        self.base = f"http://127.0.0.1:{a.port}"
         self.dir = tempfile.mkdtemp(prefix="voicelab-")
         self.data = os.path.join(self.dir, "data")
         os.makedirs(os.path.join(self.data, "voice"), mode=0o700)
@@ -120,7 +126,7 @@ class Server:
             subprocess.run(["go", "build", "-o", self.bin, "./cmd/acorn"], cwd=os.path.join(HERE, ".."), check=True)
         subprocess.run([self.bin, "setup", "--data", self.data, "--addr", f"127.0.0.1:{a.port}", "--no-pair-code"], check=True,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        self.brain = ThreadingHTTPServer(("127.0.0.1", a.port + 1), Brain)
+        self.brain = ThreadingHTTPServer(("127.0.0.1", a.port + 1), brain)
         threading.Thread(target=self.brain.serve_forever, daemon=True).start()
         env = dict(os.environ, ACORN_VOICE_PORT=str(a.port + 100), ACORN_VOICE_LOG="debug", ACORN_VOICE_IDLE=str(a.parallel),
                    ACORN_LIVEKIT_CLIENT_URL=f"ws://127.0.0.1:{a.port + 100}", ACORN_VOICE_TUNE=json.dumps(tune))
@@ -129,12 +135,13 @@ class Server:
         self.proc = subprocess.Popen([self.bin, "serve", "--data", self.data, "--addr", f"127.0.0.1:{a.port}"], env=env,
                                      stdout=open(os.path.join(self.dir, "server.log"), "w"), stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            self.prepare(a, talker)
+            self.prepare(a, talker, brain.talks)
         except BaseException:
             print(open(os.path.join(self.dir, "server.log")).read()[-3000:], file=sys.stderr)
             self.stop(); raise
 
-    def prepare(self, a, talker):
+    def prepare(self, a, talker, fake_talker):
+        fake = f"http://127.0.0.1:{a.port + 1}/v1"
         self.token, err = None, ""
         for _ in range(60):
             if self.proc.poll() is not None:
@@ -148,13 +155,16 @@ class Server:
         if not self.token:
             raise RuntimeError(f"the server did not start: {err}")
         self.api("PUT", "/api/providers/elevenlabs", {"apiKey": a.el_key if a.real else "stand-in"})
-        self.api("PUT", "/api/providers/openrouter", {"apiKey": a.or_key})
-        self.api("PUT", "/api/providers/slow", {"baseUrl": f"http://127.0.0.1:{a.port + 1}/v1", "apiKey": "x", "name": "Slow"})
-        if getattr(a, "languages", ""):
+        self.api("PUT", "/api/providers/openrouter", {"apiKey": a.or_key, **({"baseUrl": fake} if fake_talker else {})})
+        self.api("PUT", "/api/providers/slow", {"baseUrl": fake, "apiKey": "x", "name": "Slow"})
+        if a.languages:
             first, _, second = a.languages.partition(",")
             self.api("PATCH", "/api/voice/settings", {"language": first, "secondLanguage": second})
         if talker:
             self.api("PATCH", "/api/voice/settings", {"talker": talker})
+        if who := a.with_:
+            self.api("PUT", "/api/providers/" + who, {"baseUrl": a.speech_url or f"http://127.0.0.1:{a.port + 3}/v1", "apiKey": "stand-in"})
+            self.api("PATCH", "/api/voice/settings", {"listenWith": who, "speakWith": who})
         for _ in range(300):
             st = self.api("GET", "/api/voice")["status"]
             if st.get("ready") or st.get("state") == "ready":
@@ -162,6 +172,19 @@ class Server:
             time.sleep(0.2)
         else:
             raise RuntimeError(f"voice mode is not ready: {st}")
+        if a.print:
+            self.teach(a.print)
+
+    def teach(self, model):
+        """The caller teaches their voice, as the app does it."""
+        name = "voices-" + hashlib.sha256(open(model, "rb").read()).hexdigest()[:12] + ".onnx"
+        os.symlink(os.path.abspath(model), os.path.join(self.data, "voice", name))
+        f = io.BytesIO()
+        with wave.open(f, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(speech("", LESSON, "en").tobytes())
+        req = urllib.request.Request(self.base + "/api/voice/print", f.getvalue(), {"Authorization": "Bearer " + self.token, "Content-Type": "audio/wav"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            assert json.loads(r.read())["taught"]
 
     def api(self, method, path, body=None):
         return http(method, self.base + path, body, {"Authorization": "Bearer " + self.token} if self.token else {})
@@ -185,8 +208,9 @@ class Server:
 
 
 def speech(key, text, voice):
-    """The caller's voice for text as samples, without silence at the ends (cached)."""
-    if FREE:
+    """The caller's voice for text as samples, without silence at the ends
+    (cached). Without an ElevenLabs key it is Piper."""
+    if not key:
         return free_speech(text, voice)
     fx = text.startswith("[")
     model = "eleven_v3" if fx else "eleven_multilingual_v2"
@@ -233,8 +257,10 @@ NAMES = "Pip Kit Moss Fern Juno Otis Wren Bram Cleo Nils Tess Hugo Iris Remy Lar
 
 
 class Call:
-    def __init__(self, name, sc, key, bot):
+    def __init__(self, name, sc, key, bot, talker=True):
         self.name, self.sc, self.key, self.bot = name, sc, key, bot
+        self.talker = talker  # a talking model greets and hands work to the brain
+        self.record = {}  # the bot, as the server knows it
         self.voice = sc.get("voice", "en")
         self.t0 = time.monotonic()
         self.out = np.zeros(0, np.int16)
@@ -243,10 +269,10 @@ class Call:
         self.lines = []  # {who, text, start, end}
         self.thread, self.m, self.grade, self.pickup = [], {}, {}, None
         self.said = []  # {text, start, end, kind}
-        self.agent_loud, self.agent_starts, self.agent_run = -9.0, [], None
-        self.state, self.activity, self.task_seen, self.task_over = "", "", 0, 0.0
+        self.agent_loud, self.agent_starts = -9.0, []
+        self.state, self.activity, self.task_over = "", "", 0.0
         self.open = False  # in a conversation, though it answers only by name
-        self.problems, self.heard, self.states = [], [], []
+        self.problems, self.states = [], []
 
     def now(self): return time.monotonic() - self.t0
 
@@ -382,7 +408,9 @@ class Call:
                 await asyncio.sleep(0.05)
 
     async def run(self, srv):
-        bot = await asyncio.to_thread(srv.bot, self.bot)
+        bot = self.record = await asyncio.to_thread(srv.bot, self.bot)
+        if preset := self.sc.get("preset"):
+            await asyncio.to_thread(srv.api, "PATCH", f"/api/bots/{bot['id']}", {"approvalPreset": preset})
         join = await asyncio.to_thread(srv.api, "POST", f"/api/threads/{bot['threadId']}/voice")
         room = self.room = rtc.Room()
 
@@ -393,8 +421,6 @@ class Call:
                 self.state = ch["lk.agent.state"]
                 self.states.append((round(self.now(), 2), self.state))
             if "acorn.activity" in ch:
-                if ch["acorn.activity"] and not self.activity:
-                    self.task_seen += 1
                 if self.activity and not ch["acorn.activity"]:
                     self.task_over = self.now()
                 self.activity = ch["acorn.activity"]
@@ -431,12 +457,13 @@ class Call:
         await room.local_participant.publish_track(track, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
         player = asyncio.ensure_future(self.play())
         try:
-            while self.now() < 15 and not self.agent_starts:
+            while self.now() < 15 and not (self.agent_starts if self.talker else self.state):
                 await asyncio.sleep(0.05)
-            self.pickup = self.agent_starts[0] if self.agent_starts else None
-            if self.pickup is None:
-                self.problems.append("the bot never greeted")
-                return self
+            if self.agent_starts:
+                self.pickup = self.agent_starts[0]
+            elif self.talker or not self.state:
+                self.problems.append("the bot never picked up")
+                return
             while self.talking() or self.state == "speaking":
                 await asyncio.sleep(0.05)
             await asyncio.sleep(0.4)
@@ -449,7 +476,6 @@ class Call:
         await asyncio.sleep(1)
         items = await asyncio.to_thread(srv.api, "GET", f"/api/threads/{bot['threadId']}/items?limit=100")
         self.thread = [(i["kind"], (i.get("text") or "")) for i in (items.get("items") or [])]
-        return self
 
     # --- numbers ---
 
@@ -472,6 +498,12 @@ class Call:
         want, most = self.sc["turns"], self.sc.get("max_turns", self.sc["turns"])
         if not want <= turns <= most:
             self.problems.append(f"heard {turns} user turns, expected {want}")
+        if self.talker:  # else each answer is a turn of the brain
+            # Each turn of the brain ends with a summary; one may still run.
+            m["tasks"] = sum(k == "turn_summary" for k, _ in self.thread) + bool(self.activity)
+            least, most = self.sc["tasks"]
+            if not least <= m["tasks"] <= most:
+                self.problems.append(f"started {m['tasks']} pieces of background work, expected {least} to {most}")
         text = " ".join(l["text"] for l in self.lines if l["who"] == "bot")
         for bad in (r"[*#`•]", r"\blet me know\b", r"how can i help", r"anything else", r"happy to help", r"as an ai", r"voice half|working half|start_task|background task"):
             if re.search(bad, text, re.I): self.problems.append(f"phrase /{bad}/")
@@ -531,6 +563,44 @@ def judge(call, key):
     return {"natural": 0, "correct": 0, "false_claim": False, "worst": f"judge failed: {err}", "fix": ""}
 
 
+async def run_calls(jobs, a, out, done, talker="", tune=None, brain=Brain):
+    """Starts a server and rings a new bot for each job (name, scenario).
+    Returns what done(srv, call) gave for each; for a call that broke, the
+    exception. Recordings and logs go to out."""
+    os.makedirs(out, exist_ok=True)
+    calls = [Call(name, sc, a.caller_key, NAMES[i % len(NAMES)], talker != "off") for i, (name, sc) in enumerate(jobs)]
+    # All speech is made before the calls, one piece at a time (plan limits).
+    for c in calls:
+        for s in c.sc["steps"]:
+            if s[0] in SPOKEN:
+                utterance(a.caller_key, s[1].replace("{bot}", c.bot), "other" if s[0] == "other" else c.voice)
+    started, standin, srv, gate = time.time(), StandIn(), None, asyncio.Semaphore(a.parallel)
+    openai = OpenAIStandIn(standin.calls)
+
+    async def one(i, c):
+        await asyncio.sleep(0.7 * (i % a.parallel))  # people do not call in the same instant
+        async with gate:
+            standin.calls[c.bot] = c
+            await asyncio.wait_for(c.run(srv), max(150, 6 * len(c.sc["steps"])))
+            c.save(out)
+        return await done(srv, c)
+
+    await standin.start(a.port + 2)
+    await openai.start(a.port + 3)
+    try:
+        srv = await asyncio.to_thread(Server, a, talker, tune or {}, brain)
+        print(f"server up after {time.time() - started:.0f} s; {len(jobs)} calls; results in {out}", flush=True)
+        return await asyncio.gather(*(one(i, c) for i, c in enumerate(calls)), return_exceptions=True)
+    finally:
+        if srv:
+            srv.stop()
+            for f in ("server.log", "data/voice/worker.log", "data/voice/livekit.log"):
+                if os.path.exists(os.path.join(srv.dir, f)): shutil.copy(os.path.join(srv.dir, f), out)
+            shutil.rmtree(srv.dir, ignore_errors=True)
+        await standin.runner.cleanup()
+        await openai.runner.cleanup()
+
+
 async def main():
     p = argparse.ArgumentParser()
     p.add_argument("names", nargs="*")
@@ -548,14 +618,16 @@ async def main():
     p.add_argument("--bot", help="the name of every bot (else a different one for each call)")
     p.add_argument("--real", action="store_true", help="use ElevenLabs itself (costs credits)")
     p.add_argument("--free", action="store_true", help="Piper speaks as the caller: no ElevenLabs key, no credits")
+    p.add_argument("--with", dest="with_", default="", choices=["openai", "voice-server"], help="hear and speak like this provider (standin_openai.py)")
+    p.add_argument("--speech-url", default="", help="with --with voice-server: a real server, for example http://127.0.0.1:8000")
     p.add_argument("--no-judge", action="store_true")
+    p.set_defaults(print="")
     a = p.parse_args()
-    global FREE
-    FREE = a.free
     if a.bot:
         NAMES[:] = [a.bot]
     a.or_key, a.el_key = open(a.openrouter_key_file).read().strip(), open(a.elevenlabs_key_file).read().strip() if a.elevenlabs_key_file else ""
-    if not a.el_key and (a.real or not FREE):
+    a.caller_key = "" if a.free else a.el_key
+    if not a.el_key and (a.real or not a.free):
         sys.exit("Give an ElevenLabs key, or --free for a caller without one.")
     if a.names == ["open"]:
         a.names = list(OPEN)
@@ -567,47 +639,18 @@ async def main():
         sys.exit(f"OpenRouter usage is ${before:.2f}: the budget of ${a.budget:.2f} is used up")
     names = [n for n in (a.names or SCENARIOS) for _ in range(a.repeat)]
     out = a.out or tempfile.mkdtemp(prefix="voicelab-out-")
-    os.makedirs(out, exist_ok=True)
-    # All speech is made before the calls, one piece at a time (plan limits).
-    for n in dict.fromkeys(names):
-        for s in CALLS[n]["steps"]:
-            if s[0] in SPOKEN and "{bot}" not in s[1]:
-                utterance(a.el_key, s[1], "other" if s[0] == "other" else CALLS[n].get("voice", "en"))
-    for i, n in enumerate(names):  # each call has a bot with a name of its own
-        for s in CALLS[n]["steps"]:
-            if s[0] in SPOKEN and "{bot}" in s[1]:
-                utterance(a.el_key, s[1].replace("{bot}", NAMES[i % len(NAMES)]), "other" if s[0] == "other" else CALLS[n].get("voice", "en"))
     started = time.time()
-    standin = StandIn()
-    if not a.real:
-        await standin.start(a.port + 2)
-    srv = await asyncio.to_thread(Server, a, a.talker, json.loads(a.tune))
-    print(f"server up after {time.time() - started:.0f} s; {len(names)} calls; results in {out}", flush=True)
-    calls, gate = [], asyncio.Semaphore(a.parallel)
 
-    async def one(i, n):
-        await asyncio.sleep(0.7 * (i % a.parallel))  # people do not call in the same instant
-        async with gate:
-            c = Call(n if a.repeat == 1 else f"{n}-{i}", CALLS[n], a.el_key, NAMES[i % len(NAMES)])
-            standin.calls[c.bot] = c
-            try:
-                await asyncio.wait_for(c.run(srv), max(150, 6 * len(CALLS[n]["steps"])))
-            except Exception as e:
-                print(f"!! {n}: {type(e).__name__} {e}", flush=True); return
-            c.measure(); c.save(out)
-        if not c.agent_starts:
-            c.grade = {}
-        else:
-            c.grade = {} if a.no_judge else await asyncio.to_thread(judge, c, a.or_key)
-        calls.append(c)
+    async def done(_, c):
+        c.measure()
+        if c.agent_starts and not a.no_judge:
+            c.grade = await asyncio.to_thread(judge, c, a.or_key)
+        return c
 
-    try:
-        await asyncio.gather(*(one(i, n) for i, n in enumerate(names)))
-    finally:
-        srv.stop()
-        for f in ("server.log", "data/voice/worker.log", "data/voice/livekit.log"):
-            if os.path.exists(os.path.join(srv.dir, f)): shutil.copy(os.path.join(srv.dir, f), out)
-        shutil.rmtree(srv.dir, ignore_errors=True)
+    jobs = [(n if a.repeat == 1 else f"{n}-{i}", CALLS[n]) for i, n in enumerate(names)]
+    results = await run_calls(jobs, a, out, done, a.talker, json.loads(a.tune))
+    broken = [(name, r) for (name, _), r in zip(jobs, results) if isinstance(r, BaseException)]
+    calls = [r for r in results if isinstance(r, Call)]
     calls.sort(key=lambda c: c.name)
     for c in calls:
         print(f"\n=== {c.name}  natural {c.grade.get('natural')}  correct {c.grade.get('correct')}  {json.dumps(c.m)}")
@@ -615,6 +658,8 @@ async def main():
         for x in c.problems: print("  PROBLEM:", x)
         if c.grade.get("false_claim"): print("  FALSE CLAIM")
         if c.grade: print("  worst:", c.grade.get("worst"), "\n  fix:", c.grade.get("fix"))
+    for name, e in broken:
+        print(f"\n=== {name}\n  BROKEN: {type(e).__name__} {e}")
     lat = sorted(x for c in calls for x in c.m["latency"])
     stop = [x for c in calls for x in c.m["stop"]]
     summary = {"calls": len(calls), "of": len(names), "latency_median": lat and statistics.median(lat), "latency_p90": lat and lat[int(len(lat) * 0.9) - (len(lat) >= 10 and len(lat) % 10 == 0)],
@@ -623,11 +668,17 @@ async def main():
                "correct": round(statistics.mean([c.grade.get("correct") or 0 for c in calls] or [0]), 2),
                "false_claims": sum(bool(c.grade.get("false_claim")) for c in calls),
                "spent": round(spent(a.or_key) - before, 4), "usage": round(spent(a.or_key), 3), "seconds": round(time.time() - started), "load": round(os.getloadavg()[0], 1)}
+    expected = [c.name for c in calls if c.problems and a.free and c.sc.get("free_fails")]
+    bad = [name for name, _ in broken] + [c.name for c in calls if c.grade.get("false_claim") or c.problems and c.name not in expected]
     if summary["load"] > (os.cpu_count() or 1) * 1.5:
         print("\nThe machine is busy: the times below say little.")
     print("\nSUMMARY", json.dumps(summary))
     json.dump({"summary": summary, "calls": [{"name": c.name, "m": c.m, "grade": c.grade, "problems": c.problems, "transcript": c.transcript(), "states": c.states} for c in calls]},
               open(os.path.join(out, "report.json"), "w"), indent=1)
+    if expected:
+        print("Problems as expected with --free:", ", ".join(expected))
+    print(f"WRONG: {', '.join(bad)}" if bad else "No unexpected problem")
+    sys.exit(1 if bad else 0)
 
 
 if __name__ == "__main__":

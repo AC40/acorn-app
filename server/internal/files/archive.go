@@ -14,12 +14,14 @@ func (m *Manager) archiveRoot() string { return filepath.Join(m.dataDir, "archiv
 
 // ArchiveName is the folder name in data/archive for a bot deleted at a
 // time. It is recorded before the folder moves.
-func (m *Manager) ArchiveName(handle string, at time.Time) string {
+func (m *Manager) ArchiveName(handle string, at time.Time) (string, error) {
 	base := handle + "-" + at.UTC().Format("20060102-150405")
 	name := base
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(filepath.Join(m.archiveRoot(), name)); errors.Is(err, fs.ErrNotExist) {
-			return name
+			return name, nil
+		} else if err != nil {
+			return "", err
 		}
 		name = fmt.Sprintf("%s-%d", base, i)
 	}
@@ -97,7 +99,7 @@ func (m *Manager) DropArchive(name string) error {
 	if err != nil {
 		return err
 	}
-	return removeTree(dir)
+	return RemoveTree(dir)
 }
 
 // DropUpload removes the folder of an upload.
@@ -108,17 +110,29 @@ func (m *Manager) DropUpload(id string) error {
 	return os.RemoveAll(filepath.Join(m.UploadsDir(), id))
 }
 
-// removeTree is RemoveAll that also gets rid of read-only folders (package
+// RemoveTree is os.RemoveAll that also gets rid of read-only folders (package
 // caches make them).
-func removeTree(dir string) error {
-	if err := os.RemoveAll(dir); err == nil {
+func RemoveTree(dir string) error {
+	in, err := os.OpenRoot(filepath.Dir(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defer in.Close()
+	return RemoveTreeIn(in, filepath.Base(dir))
+}
+
+// RemoveTreeIn is RemoveTree inside of an open folder.
+func RemoveTreeIn(in *os.Root, name string) error {
+	if in.RemoveAll(name) == nil {
 		return nil
 	}
-	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(in.FS(), name, func(p string, d fs.DirEntry, err error) error {
 		if d != nil && d.IsDir() {
-			_ = os.Chmod(p, 0o700)
+			_ = in.Chmod(p, 0o700)
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	return in.RemoveAll(name)
 }

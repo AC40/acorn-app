@@ -16,18 +16,10 @@ public struct NotificationPrefs: Hashable, Sendable {
     public var sound = true
     /// The open approvals and unread notes on the Dock icon (app icon on iPhone).
     public var badge = true
-    /// Bots whose "Notifications" switch is off (Bot Settings).
-    public var mutedBots: Set<String> = []
 
     public static let key = "notifications"
 
     public init() {}
-
-    public func isMuted(_ botId: String) -> Bool { mutedBots.contains(botId) }
-
-    public mutating func setNotifies(_ on: Bool, botId: String) {
-        if on { mutedBots.remove(botId) } else { mutedBots.insert(botId) }
-    }
 
     public func allows(_ kind: LocalAlert.Kind) -> Bool {
         guard enabled else { return false }
@@ -52,7 +44,6 @@ extension NotificationPrefs: RawRepresentable {
     /// RawRepresentable would encode itself through `rawValue` forever.
     private struct Stored: Codable {
         var enabled, approvals, answers, notes, errors, sound, badge: Bool?
-        var mutedBots: [String]?
     }
 
     public init?(rawValue: String) {
@@ -65,12 +56,10 @@ extension NotificationPrefs: RawRepresentable {
         errors = s.errors ?? errors
         sound = s.sound ?? sound
         badge = s.badge ?? badge
-        mutedBots = Set(s.mutedBots ?? [])
     }
 
     public var rawValue: String {
-        let s = Stored(enabled: enabled, approvals: approvals, answers: answers, notes: notes, errors: errors, sound: sound, badge: badge,
-                       mutedBots: mutedBots.sorted())
+        let s = Stored(enabled: enabled, approvals: approvals, answers: answers, notes: notes, errors: errors, sound: sound, badge: badge)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return (try? encoder.encode(s)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -94,6 +83,8 @@ public struct LocalAlert: Hashable, Sendable {
     public var link: DeepLink
     /// Set for approvals (not questions): the notification offers Allow once and Deny.
     public var approvalId: String?
+    /// The approval is of high risk (this device may ask for its owner first).
+    public var isHighRisk = false
 
     public init(id: String, kind: Kind, botId: String, title: String, subtitle: String? = nil, body: String, link: DeepLink, approvalId: String? = nil) {
         self.id = id
@@ -196,9 +187,6 @@ public struct NotificationPolicy: Sendable {
 
     public init() {}
 
-    /// Whether an alert with this id was already posted.
-    public func hasPosted(_ id: String) -> Bool { posted.contains(id) }
-
     public mutating func handle(_ event: ServerEvent, _ ctx: Context) -> [Action] {
         switch event {
         case .turnStarted(let t):
@@ -233,43 +221,44 @@ public struct NotificationPolicy: Sendable {
             let botId = t.botId.isEmpty ? turn.botId : t.botId
             if let group = ctx.groupForThread(t.threadId.isEmpty ? turn.threadId ?? "" : t.threadId) {
                 let alert = LocalAlert(id: "answer." + t.turnId, kind: .answer, botId: group.id,
-                                       title: "\(ctx.botName(botId) ?? "A bot") in \(group.name)", body: Self.clip(text),
+                                       title: Self.name(ctx.botName(botId), in: group.name), body: Self.clip(text),
                                        link: .group(group.id, item: turn.answerItemId))
                 return post(alert, createdAt: nil, ctx)
             }
             let alert = LocalAlert(id: "answer." + t.turnId, kind: .answer, botId: botId,
-                                   title: ctx.botName(botId) ?? "Your bot", body: Self.clip(text),
+                                   title: ctx.botName(botId) ?? String(localized: "Your bot"), body: Self.clip(text),
                                    link: .bot(botId, item: turn.answerItemId))
             return post(alert, createdAt: nil, ctx)
 
         case .approvalRequested(let a), .approvalResolved(let a):
             guard a.state == .pending else { return [.remove([LocalAlert.approvalId(a.id)])] }
             let group = ctx.groupForThread(a.threadId)
-            let name = (ctx.botName(a.botId) ?? "A bot") + (group.map { " in \($0.name)" } ?? "")
+            let name = Self.name(ctx.botName(a.botId), in: group?.name)
             let task = ctx.taskForThread(a.threadId)
             let chat = group?.id ?? a.botId
-            let alert: LocalAlert
+            var alert: LocalAlert
             if a.isQuestion {
-                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: "\(name) asks you", subtitle: task,
+                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: String(localized: "\(name) asks you"), subtitle: task,
                                    body: Self.clip(a.title), link: .approval(a.id))
             } else if a.isSecretRequest {
                 // No Allow button: it needs a value, on the card.
-                let what = a.secretRequest?.name ?? "a secret"
-                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: "\(name) needs a secret",
+                let what = a.secretRequest?.name ?? String(localized: "a secret")
+                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .question, botId: chat, title: String(localized: "\(name) needs a secret"),
                                    body: Self.clip([what, a.reason].compactMap { $0 }.joined(separator: "\n")), link: .approval(a.id))
             } else {
-                var body = a.hasDetails ? a.wish.prefix(1).uppercased() + a.wish.dropFirst()
-                    : ToolTitle.approvalTitle(a.title, server: a.server, tool: a.tool)
+                var body = a.wish.prefix(1).uppercased() + a.wish.dropFirst()
                 if let preview = a.preview?.trimmingCharacters(in: .whitespacesAndNewlines), !preview.isEmpty, !body.contains(preview) {
                     body += "\n" + preview
                 }
                 // The button in the notification says yes at once, so what
                 // cannot be taken back must be readable there.
                 if let warning = a.warnings.first(where: { $0.kind.isSerious }) { body = warning.text + ". " + body }
-                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .approval, botId: chat, title: "\(name) needs your OK", subtitle: task,
+                alert = LocalAlert(id: LocalAlert.approvalId(a.id), kind: .approval, botId: chat, title: String(localized: "\(name) needs your OK"), subtitle: task,
                                    body: Self.clip(body), link: .approval(a.id),
                                    // A mail or message goes out only after its whole text was on screen.
-                                   approvalId: a.sendsText ? nil : a.id)
+                                   // A website stays allowed, and the button says "Allow Once".
+                                   approvalId: a.sendsText || a.site != nil ? nil : a.id)
+                alert.isHighRisk = a.isHighRisk
             }
             return post(alert, createdAt: a.createdAt, ctx)
 
@@ -290,7 +279,7 @@ public struct NotificationPolicy: Sendable {
             let name = ctx.botName(botId)
             let title = n.title.trimmingCharacters(in: .whitespacesAndNewlines)
             let alert = LocalAlert(id: LocalAlert.noteId(n.id), kind: .note, botId: botId,
-                                   title: title.isEmpty ? (name ?? "Your bot") : title,
+                                   title: title.isEmpty ? (name ?? String(localized: "Your bot")) : title,
                                    subtitle: title.isEmpty ? nil : name,
                                    body: Self.clip(PlainText.fromMarkdown(n.body)),
                                    link: n.itemId.map { .bot(botId, item: $0) } ?? .bot(botId))
@@ -333,10 +322,10 @@ public struct NotificationPolicy: Sendable {
             guard ctx.taskForThread(item.threadId) == nil else { return [] }
             guard let botId = item.turnId.flatMap({ turns[$0]?.botId }) ?? ctx.botIdForThread(item.threadId) else { return [] }
             let group = ctx.groupForThread(item.threadId)
-            let name = (ctx.botName(botId) ?? "A bot") + (group.map { " in \($0.name)" } ?? "")
+            let name = Self.name(ctx.botName(botId), in: group?.name)
             let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let alert = LocalAlert(id: "error." + item.id, kind: .error, botId: group?.id ?? botId, title: "\(name) stopped with an error",
-                                   body: Self.clip(text.isEmpty ? "The turn failed." : text),
+            let alert = LocalAlert(id: "error." + item.id, kind: .error, botId: group?.id ?? botId, title: String(localized: "\(name) stopped with an error"),
+                                   body: Self.clip(text.isEmpty ? String(localized: "The turn failed.") : text),
                                    link: group.map { .group($0.id, item: item.id) } ?? .bot(botId, item: item.id))
             return post(alert, createdAt: item.createdAt, ctx)
 
@@ -351,7 +340,7 @@ public struct NotificationPolicy: Sendable {
         let key = alert.id + (again.map { "@\($0.timeIntervalSince1970)" } ?? "")
         guard !ctx.replayed,
               ctx.prefs.allows(alert.kind),
-              !ctx.prefs.isMuted(alert.botId), !ctx.isMuted(alert.botId),
+              !ctx.isMuted(alert.botId),
               ctx.focusedBotId != alert.botId,
               !posted.contains(key) else { return [] }
         if let createdAt, ctx.now.timeIntervalSince(createdAt) > Self.maxAge { return [] }
@@ -373,6 +362,12 @@ public struct NotificationPolicy: Sendable {
             turns[old] = nil
             answerItems = answerItems.filter { $0.value != old }
         }
+    }
+
+    /// "Ana" or "Ana in Launch team".
+    private static func name(_ bot: String?, in group: String?) -> String {
+        let bot = bot ?? String(localized: "A bot")
+        return group.map { String(localized: "\(bot) in \($0)") } ?? bot
     }
 
     /// Notification text: one paragraph, at most about four lines.

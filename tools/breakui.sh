@@ -26,7 +26,8 @@ seed() {
 stop_front() { [ ! -f "$front/pid" ] || { kill "$(cat "$front/pid")" 2>/dev/null || true; rm -f "$front/pid"; }; }
 start_front() {
   stop_front; mkdir -p "$front"
-  setsid nohup python3 tools/breakui/serve.py >"$front/log" 2>&1 </dev/null & echo $! >"$front/pid"
+  local n pairs=(); for n in "${names[@]}"; do pairs+=("$n:$(port "$n")"); done
+  setsid nohup python3 tools/breakui/serve.py "${pairs[@]}" >"$front/log" 2>&1 </dev/null & echo $! >"$front/pid"
   for _ in $(seq 50); do grep -q ready "$front/log" && break; sleep 0.1; done; cat "$front/log"
 }
 case "${1:-}" in

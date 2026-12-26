@@ -14,6 +14,9 @@
 //	ACORN_E2E_KEEP   1 keeps the E2E bots (named "E2E …") afterwards
 //	CPA_ENV          file with CPA_BASE_URL and CPA_API_KEY (default
 //	                 ~/.acorn-test/cpa.env) for the provider-switch step
+//	ACORN_E2E_API_MODEL   the model of that provider (default gpt-6-luna)
+//	ACORN_E2E_AGENT_HOME  the home the agents sign in with (default ~/),
+//	                      for the login step
 package e2e
 
 import (
@@ -26,15 +29,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"acorn/eval/acornclient"
 	"acorn/internal/domain"
 )
 
 var (
-	cl        *Client
+	cl        *client
 	createdBy []domain.Bot
 	turnWait  = 8 * time.Minute
 )
@@ -67,17 +72,13 @@ func run(m *testing.M) int {
 		return 1
 	}
 	code := strings.TrimSpace(string(out))
-	cl = &Client{Base: base, HC: &http.Client{Timeout: 10 * time.Minute}}
-	var pair struct {
-		Token  string        `json:"token"`
-		Device domain.Device `json:"device"`
-	}
+	cl = &client{Client: &acornclient.Client{Base: base, HC: &http.Client{Timeout: 10 * time.Minute}}, Recorder: acornclient.NewRecorder()}
+	cl.OnEvent = cl.onEvent
 	ctx := context.Background()
-	if err := cl.Do(ctx, "POST", "/api/pair", map[string]any{"code": code, "deviceName": "E2E script", "platform": "cli"}, &pair); err != nil {
+	if err := cl.Pair(ctx, code, "E2E script", "cli"); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: pair:", err)
 		return 1
 	}
-	cl.Token, cl.Device = pair.Token, pair.Device.ID
 	if err := cl.Connect(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "e2e: websocket:", err)
 		return 1
@@ -135,7 +136,8 @@ func newBot(t *testing.T, name string, extra map[string]any) domain.Bot {
 	for k, v := range extra {
 		in[k] = v
 	}
-	b := cl.CreateBot(t, in)
+	var b domain.Bot
+	cl.Must(t, "POST", "/api/bots", in, &b)
 	createdBy = append(createdBy, b)
 	t.Logf("bot %s id=%s thread=%s", b.Name, b.ID, b.ThreadID)
 	return b
@@ -143,27 +145,44 @@ func newBot(t *testing.T, name string, extra map[string]any) domain.Bot {
 
 func ensureClaude(t *testing.T) {
 	t.Helper()
+	installAgent(t, "claude-acp")
+	if a := agentInfo(t, "claude-acp"); !a.Ready {
+		t.Fatalf("claude-acp is not signed in (auth %s)", a.Auth)
+	}
+}
+
+func agentInfo(t *testing.T, id string) domain.AgentInfo {
+	t.Helper()
 	var agents []domain.AgentInfo
 	cl.Must(t, "GET", "/api/agents", nil, &agents)
 	for _, a := range agents {
-		if a.ID == "claude-acp" && a.Ready {
-			return
-		}
-		if a.ID == "claude-acp" && !a.Installed {
-			cl.Must(t, "POST", "/api/agents/claude-acp/install", nil, nil)
+		if a.ID == id {
+			return a
 		}
 	}
+	t.Fatalf("no agent %s", id)
+	return domain.AgentInfo{}
+}
+
+func installAgent(t *testing.T, id string) {
+	t.Helper()
+	if agentInfo(t, id).Installed {
+		return
+	}
+	cl.Must(t, "POST", "/api/agents/"+id+"/install", nil, nil)
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(3 * time.Second)
-		cl.Must(t, "GET", "/api/agents", nil, &agents)
-		for _, a := range agents {
-			if a.ID == "claude-acp" && a.Ready {
-				return
-			}
+		a := agentInfo(t, id)
+		if a.Installed && !a.Installing {
+			t.Logf("%s installed (version %s, auth %s)", id, a.Version, a.Auth)
+			return
+		}
+		if a.LastError != nil && !a.Installing {
+			t.Fatalf("install of %s failed: %s", id, *a.LastError)
 		}
 	}
-	t.Fatal("claude-acp is not ready (installed and signed in)")
+	t.Fatalf("%s did not install in 5 minutes", id)
 }
 
 func mustContain(t *testing.T, what, text string, subs ...string) {
@@ -219,13 +238,13 @@ func TestA_Message(t *testing.T) {
 	}
 	ensureClaude(t)
 	bot := newBot(t, "Basic", nil)
-	r := cl.Send(t, bot, "Write two short sentences about oak trees. Then, on its own last line, write exactly: ACORN E2E OK", turnWait)
-	t.Logf("turn %s status=%s deltas=%d final=%q", r.TurnID, r.Status, r.Deltas, excerpt(r.Final))
+	r := cl.Send(t, bot, "Write two short sentences about oak trees. Then, on its own last line, write exactly: ACORN E2E OK")
+	t.Logf("turn %s status=%s final=%q", r.ID, r.Status, excerpt(r.Final))
 	if r.Status != "completed" {
-		t.Fatalf("turn status %s\n%s", r.Status, r.Describe())
+		t.Fatalf("turn status %s\n%s", r.Status, describe(r))
 	}
-	if r.Deltas == 0 {
-		t.Errorf("no item.delta events streamed\n%s", r.Describe())
+	if !slices.ContainsFunc(r.Items, func(it domain.Item) bool { _, ok := cl.streamed.Load(it.ID); return ok }) {
+		t.Errorf("no item.delta events streamed\n%s", describe(r))
 	}
 	mustContain(t, "final answer", r.Final, "ACORN E2E OK")
 	for _, it := range r.Items {
@@ -235,32 +254,7 @@ func TestA_Message(t *testing.T) {
 	}
 }
 
-// restartServer closes every runtime (agent processes end) by restarting
-// the service. Only used when ACORN_E2E_RESTART is set to a command.
-func restartServer(t *testing.T) bool {
-	cmdline := os.Getenv("ACORN_E2E_RESTART")
-	if cmdline == "" {
-		return false
-	}
-	if out, err := exec.Command("sh", "-c", cmdline).CombinedOutput(); err != nil {
-		t.Fatalf("restart: %v %s", err, out)
-	}
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(500 * time.Millisecond)
-		if cl.Do(context.Background(), "GET", "/api/info", nil, nil) == nil {
-			break
-		}
-	}
-	// The WebSocket dropped with the server: connect again.
-	cl.Close()
-	if err := cl.Connect(context.Background()); err != nil {
-		t.Fatalf("reconnect: %v", err)
-	}
-	return true
-}
-
-// --- b. memory across runtimes ---
+// --- b. memory outlives the session ---
 
 func TestB_Memory(t *testing.T) {
 	if !want("b") {
@@ -268,10 +262,10 @@ func TestB_Memory(t *testing.T) {
 	}
 	ensureClaude(t)
 	bot := newBot(t, "Memory", nil)
-	r := cl.Send(t, bot, "Please remember that my favourite colour is teal. Save it to your memory.", turnWait)
+	r := cl.Send(t, bot, "Please remember that my favourite colour is teal. Save it to your memory.")
 	t.Logf("save turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
 	if !r.UsedTool("memory_save") {
-		t.Fatalf("memory_save was not used\n%s", r.Describe())
+		t.Fatalf("memory_save was not used\n%s", describe(r))
 	}
 	var mems []domain.Memory
 	cl.Must(t, "GET", "/api/bots/"+bot.ID+"/memories?q=teal", nil, &mems)
@@ -280,23 +274,19 @@ func TestB_Memory(t *testing.T) {
 	}
 	t.Logf("memory %s: %q (kind %s, source %s)", mems[0].ID, mems[0].Content, mems[0].Kind, mems[0].Source)
 
-	// Close the runtime: restart the server (agent processes end) when
-	// allowed, else switch the model, which also starts the next turn in a
-	// fresh prompt context.
-	if restartServer(t) {
-		t.Log("server restarted: runtime closed")
-	}
-	r = cl.Send(t, bot, "What is my favourite colour? Check your memory with memory_search before you answer.", turnWait)
+	// An empty session: only the memory still knows the colour.
+	cl.Must(t, "POST", "/api/bots/"+bot.ID+"/session/fresh", nil, nil)
+	r = cl.Send(t, bot, "What is my favourite colour? Check your memory with memory_search before you answer.")
 	t.Logf("recall turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
 	if !r.UsedTool("memory_search") && !r.UsedTool("memory_list") {
-		t.Errorf("no memory tool used on recall\n%s", r.Describe())
+		t.Errorf("no memory tool used on recall\n%s", describe(r))
 	}
 	mustContain(t, "recall answer", r.Final, "teal")
 }
 
-func toolNames(r TurnResult) []string {
+func toolNames(r acornclient.Turn) []string {
 	var out []string
-	for _, d := range r.ToolCalls() {
+	for _, d := range r.Tools() {
 		n := domain.Deref(d.Tool)
 		if n == "" {
 			n = d.Title
@@ -319,10 +309,10 @@ func TestC_BotToBot(t *testing.T) {
 	r := cl.Send(t, mgr, `Do these two steps with your Acorn tools:
 1. Create a new bot with bot_create: name "E2E Helper", role "Helper", instructions "Answer questions briefly."
 2. Send that bot this message with bot_message and expectReply true: "What is 17 times 3? Answer with just the number."
-Then stop; its answer will arrive later as a new message.`, turnWait)
+Then stop; its answer will arrive later as a new message.`)
 	t.Logf("manager turn: status=%s tools=%v", r.Status, toolNames(r))
 	if !r.UsedTool("bot_create") || !r.UsedTool("bot_message") {
-		t.Fatalf("bot_create/bot_message not used\n%s", r.Describe())
+		t.Fatalf("bot_create/bot_message not used\n%s", describe(r))
 	}
 	var bots []domain.Bot
 	cl.Must(t, "GET", "/api/bots", nil, &bots)
@@ -339,7 +329,7 @@ Then stop; its answer will arrive later as a new message.`, turnWait)
 
 	// The reply arrives in the manager's thread as a bot_message "in".
 	var reply domain.Item
-	_, _, ok := cl.WaitFor(mark, turnWait, func(ev Event) bool {
+	_, ok := cl.WaitFor(t.Context(), mark, turnWait, func(ev acornclient.Event) bool {
 		if ev.Type != "item.created" {
 			return false
 		}
@@ -374,7 +364,7 @@ Then stop; its answer will arrive later as a new message.`, turnWait)
 		t.Fatalf("helper thread: incoming=%v answer=%v", in, ans)
 	}
 	// The manager handles the reply in a turn of its own.
-	_, _, ok = cl.WaitFor(mark, turnWait, func(ev Event) bool {
+	_, ok = cl.WaitFor(t.Context(), mark, turnWait, func(ev acornclient.Event) bool {
 		var d struct {
 			BotID, Trigger, Status string
 		}
@@ -394,10 +384,10 @@ func TestD_Routine(t *testing.T) {
 	}
 	ensureClaude(t)
 	bot := newBot(t, "Routine", nil)
-	r := cl.Send(t, bot, `Use routine_create to create a routine named "E2E check" that runs every 4 hours. Its prompt: "Run the date command, then use notify_user to tell me the current time (title: E2E routine)." Do not run it now.`, turnWait)
+	r := cl.Send(t, bot, `Use routine_create to create a routine named "E2E check" that runs every 4 hours. Its prompt: "Run the date command, then use notify_user to tell me the current time (title: E2E routine)." Do not run it now.`)
 	t.Logf("create turn: status=%s tools=%v", r.Status, toolNames(r))
 	if !r.UsedTool("routine_create") {
-		t.Fatalf("routine_create not used\n%s", r.Describe())
+		t.Fatalf("routine_create not used\n%s", describe(r))
 	}
 	var routines []domain.Routine
 	cl.Must(t, "GET", "/api/routines?botId="+bot.ID, nil, &routines)
@@ -413,7 +403,7 @@ func TestD_Routine(t *testing.T) {
 	start := time.Now().UTC()
 	var run domain.RoutineRun
 	cl.Must(t, "POST", "/api/routines/"+rt.ID+"/run", nil, &run)
-	ev, _, ok := cl.WaitFor(mark, time.Minute, func(ev Event) bool {
+	ev, ok := cl.WaitFor(t.Context(), mark, time.Minute, func(ev acornclient.Event) bool {
 		var d struct{ BotID, Trigger string }
 		_ = json.Unmarshal(ev.Data, &d)
 		return ev.Type == "turn.started" && d.BotID == bot.ID && d.Trigger == "routine"
@@ -424,10 +414,10 @@ func TestD_Routine(t *testing.T) {
 	var st struct{ TurnID string }
 	_ = json.Unmarshal(ev.Data, &st)
 	rr := cl.WaitTurn(t, bot, st.TurnID, mark, turnWait)
-	t.Logf("routine turn %s status=%s tools=%v", rr.TurnID, rr.Status, toolNames(rr))
+	t.Logf("routine turn %s status=%s tools=%v", rr.ID, rr.Status, toolNames(rr))
 	var runItem bool
 	for _, it := range cl.Items(t, bot.ThreadID) {
-		if it.Kind == domain.KindRoutineRun && it.TurnID != nil && *it.TurnID == rr.TurnID {
+		if it.Kind == domain.KindRoutineRun && it.TurnID != nil && *it.TurnID == rr.ID {
 			runItem = true
 			t.Logf("routine_run item %s: %s", it.ID, it.Data)
 		}
@@ -436,7 +426,7 @@ func TestD_Routine(t *testing.T) {
 		t.Error("no routine_run item for the turn")
 	}
 	if !rr.UsedTool("notify_user") {
-		t.Errorf("notify_user not used\n%s", rr.Describe())
+		t.Errorf("notify_user not used\n%s", describe(rr))
 	}
 	var notes []domain.Notification
 	cl.Must(t, "GET", "/api/notifications", nil, &notes)
@@ -452,12 +442,14 @@ func TestD_Routine(t *testing.T) {
 	}
 	var runs []domain.RoutineRun
 	cl.Must(t, "GET", "/api/routines/"+rt.ID+"/runs", nil, &runs)
-	t.Logf("runs: %s", jsonOf(runs))
+	if !slices.ContainsFunc(runs, func(r domain.RoutineRun) bool { return r.ID == run.ID }) {
+		t.Errorf("run %s is not in the list of runs: %s", run.ID, jsonOf(runs))
+	}
 }
 
 // --- e. provider switch mid-thread ---
 
-func lastKindItems(t *testing.T, bot domain.Bot, since int64, kinds ...string) []domain.Item {
+func lastKindItems(t *testing.T, bot domain.Bot, since int64, kinds ...domain.ItemKind) []domain.Item {
 	var out []domain.Item
 	for _, it := range cl.Items(t, bot.ThreadID) {
 		if it.Seq <= since {
@@ -509,6 +501,7 @@ func TestE_ProviderSwitch(t *testing.T) {
 	if cpa["CPA_BASE_URL"] == "" || cpa["CPA_API_KEY"] == "" {
 		t.Fatal("CPA_BASE_URL / CPA_API_KEY missing in the CPA env file")
 	}
+	cl.Forbid(cpa["CPA_API_KEY"])
 	var info domain.ProviderInfo
 	cl.Must(t, "PUT", "/api/providers/e2e-cpa", map[string]any{"name": "E2E proxy", "baseUrl": cpa["CPA_BASE_URL"], "apiKey": cpa["CPA_API_KEY"]}, &info)
 	var models []domain.ModelInfo
@@ -521,7 +514,7 @@ func TestE_ProviderSwitch(t *testing.T) {
 	}
 	t.Logf("provider e2e-cpa kind=%s configured=%v models(%d)=%v", info.Kind, info.Configured, len(models), names)
 	defer func() {
-		if strings.Contains(cl.RawWS(), cpa["CPA_API_KEY"]) {
+		if cl.ForbiddenHits(cpa["CPA_API_KEY"]) > 0 {
 			t.Error("the provider API key appeared in WebSocket events")
 		}
 	}()
@@ -540,9 +533,9 @@ func TestE_ProviderSwitch(t *testing.T) {
 	}
 
 	bot := newBot(t, "Switch", map[string]any{"brain": claude("opus")})
-	r := cl.Send(t, bot, "Remember for this conversation: my project codename is Blue Falcon 42. Just acknowledge briefly; do not save it to memory.", turnWait)
+	r := cl.Send(t, bot, "Remember for this conversation: my project codename is Blue Falcon 42. Just acknowledge briefly; do not save it to memory.")
 	if r.Status != "completed" {
-		t.Fatalf("first turn: %s\n%s", r.Status, r.Describe())
+		t.Fatalf("first turn: %s\n%s", r.Status, describe(r))
 	}
 
 	// Claude → API provider.
@@ -550,7 +543,7 @@ func TestE_ProviderSwitch(t *testing.T) {
 	for _, it := range items {
 		t.Logf("switch item %s %s: %s %s", it.Kind, it.ID, excerpt(domain.Deref(it.Text)), it.Data)
 	}
-	r = cl.Send(t, bot, "What is my project codename? Answer in one short sentence.", turnWait)
+	r = cl.Send(t, bot, "What is my project codename? Answer in one short sentence.")
 	t.Logf("API brain answer: status=%s final=%q", r.Status, excerpt(r.Final))
 	mustContain(t, "answer under the API brain", r.Final, "Blue Falcon")
 	for _, it := range r.Items {
@@ -558,10 +551,10 @@ func TestE_ProviderSwitch(t *testing.T) {
 			mustContain(t, "turn summary brain", string(it.Data), `"provider":"e2e-cpa"`)
 		}
 	}
-	r = cl.Send(t, bot, `Use your Acorn tools: first memory_save the fact "The E2E switch bot likes kiwis", then call memory_search with the query "kiwis" and tell me what it returned.`, turnWait)
+	r = cl.Send(t, bot, `Use your Acorn tools: first memory_save the fact "The E2E switch bot likes kiwis", then call memory_search with the query "kiwis" and tell me what it returned.`)
 	t.Logf("API brain tools: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
 	if !r.UsedTool("memory_save") || !r.UsedTool("memory_search") {
-		t.Fatalf("Acorn tools did not work under the API brain\n%s", r.Describe())
+		t.Fatalf("Acorn tools did not work under the API brain\n%s", describe(r))
 	}
 	mustContain(t, "memory_search answer", r.Final, "kiwi")
 
@@ -570,7 +563,7 @@ func TestE_ProviderSwitch(t *testing.T) {
 	for _, it := range items {
 		t.Logf("switch-back item %s %s: %s", it.Kind, it.ID, excerpt(domain.Deref(it.Text)))
 	}
-	r = cl.Send(t, bot, "Again: what is my project codename, and what fruit does this bot like? One sentence.", turnWait)
+	r = cl.Send(t, bot, "Again: what is my project codename, and what fruit does this bot like? One sentence.")
 	t.Logf("back on Claude: status=%s final=%q", r.Status, excerpt(r.Final))
 	mustContain(t, "answer after switching back", r.Final, "Blue Falcon", "kiwi")
 
@@ -590,7 +583,7 @@ func TestE_ProviderSwitch(t *testing.T) {
 	if !native {
 		t.Error("opus → sonnet was not a native switch")
 	}
-	r = cl.Send(t, bot, "Which model are you right now, and what is my project codename? One sentence.", turnWait)
+	r = cl.Send(t, bot, "Which model are you right now, and what is my project codename? One sentence.")
 	t.Logf("after model switch: status=%s final=%q", r.Status, excerpt(r.Final))
 	mustContain(t, "answer after model switch", r.Final, "Blue Falcon")
 	for _, it := range r.Items {
@@ -602,17 +595,9 @@ func TestE_ProviderSwitch(t *testing.T) {
 
 // --- f. approvals ---
 
-// post sends a message without waiting.
-func post(t *testing.T, bot domain.Bot, text string) domain.Item {
-	t.Helper()
-	var it domain.Item
-	cl.Must(t, "POST", "/api/threads/"+bot.ThreadID+"/messages", map[string]any{"text": text}, &it)
-	return it
-}
-
 func waitApproval(t *testing.T, bot domain.Bot, mark int, timeout time.Duration) (domain.ApprovalRequest, bool) {
 	var req domain.ApprovalRequest
-	_, _, ok := cl.WaitFor(mark, timeout, func(ev Event) bool {
+	_, ok := cl.WaitFor(t.Context(), mark, timeout, func(ev acornclient.Event) bool {
 		if ev.Type != "approval.requested" {
 			return false
 		}
@@ -626,49 +611,36 @@ func waitApproval(t *testing.T, bot domain.Bot, mark int, timeout time.Duration)
 	return req, ok
 }
 
-// autoDeny denies every approval the bot asks for from mark on, until the
-// returned stop function is called.
-func autoDeny(t *testing.T, bot domain.Bot, mark int) (stop func()) {
-	done := make(chan struct{})
+// autoDeny denies every approval the bot asks for from mark on, until stop
+// is called.
+func autoDeny(bot domain.Bot, mark int) (stop func()) {
+	ctx, stop := context.WithCancel(context.Background())
 	go func() {
-		i := mark
-		for {
-			select {
-			case <-done:
-				return
-			default:
-			}
-			_, next, ok := cl.WaitFor(i, time.Second, func(ev Event) bool {
-				var r domain.ApprovalRequest
-				return ev.Type == "approval.requested" && json.Unmarshal(ev.Data, &r) == nil && r.BotID == bot.ID
-			})
-			if !ok {
-				i = next
-				continue
-			}
+		denied := map[string]bool{}
+		for ctx.Err() == nil {
 			var r domain.ApprovalRequest
-			_ = json.Unmarshal(cl.Events(next)[0].Data, &r)
-			_ = cl.Do(context.Background(), "POST", "/api/approvals/"+r.ID, map[string]any{"decision": "deny"}, nil)
-			i = next + 1
+			if _, ok := cl.WaitFor(ctx, mark, time.Second, func(ev acornclient.Event) bool {
+				r = domain.ApprovalRequest{}
+				return ev.Type == "approval.requested" && json.Unmarshal(ev.Data, &r) == nil && r.BotID == bot.ID && !denied[r.ID]
+			}); ok {
+				denied[r.ID] = true
+				_ = cl.Do(context.Background(), "POST", "/api/approvals/"+r.ID, map[string]any{"decision": "deny"}, nil)
+			}
 		}
 	}()
-	var once bool
-	return func() {
-		if !once {
-			once = true
-			close(done)
-		}
-	}
+	return stop
 }
 
-func approvalsSince(bot domain.Bot, mark int) []domain.ApprovalRequest {
+func approvalsSince(t *testing.T, bot domain.Bot, mark int) []domain.ApprovalRequest {
 	var out []domain.ApprovalRequest
-	for _, ev := range cl.Events(mark) {
+	// Without time to wait, WaitFor only looks at what is there.
+	cl.WaitFor(t.Context(), mark, 0, func(ev acornclient.Event) bool {
 		var r domain.ApprovalRequest
 		if ev.Type == "approval.requested" && json.Unmarshal(ev.Data, &r) == nil && r.BotID == bot.ID {
 			out = append(out, r)
 		}
-	}
+		return false
+	})
 	return out
 }
 
@@ -677,11 +649,19 @@ func TestF_Approvals(t *testing.T) {
 		t.Skip()
 	}
 	ensureClaude(t)
-	bot := newBot(t, "Careful", map[string]any{"approvalPreset": "careful"})
+	bot := newBot(t, "Careful", map[string]any{"approvalPreset": "careful", "brain": claude("haiku")})
+	exists := func(name string) bool {
+		var entries []domain.FileEntry
+		cl.Must(t, "GET", "/api/files?root=bot:"+bot.ID+"&path=/", nil, &entries)
+		return slices.ContainsFunc(entries, func(e domain.FileEntry) bool { return e.Name == name })
+	}
+
+	// All commands here write something: Claude Code runs a command that only
+	// reads (ls, whoami) without asking Acorn.
 
 	// 1. A shell command asks.
 	mark := cl.Mark()
-	it := post(t, bot, "Run the shell command `ls /tmp` with your Bash tool and tell me roughly how many entries it printed.")
+	it := cl.Post(t, bot, "Run exactly this shell command with your Bash tool and nothing else: `touch e2e-allowed.txt`. Then say that it is done.")
 	req, ok := waitApproval(t, bot, mark, turnWait)
 	if !ok {
 		t.Fatal("no approval.requested for the shell command")
@@ -700,30 +680,33 @@ func TestF_Approvals(t *testing.T) {
 		t.Error("the request is not in GET /api/approvals?state=pending")
 	}
 	cl.Must(t, "POST", "/api/approvals/"+req.ID, map[string]any{"decision": "allow_once"}, nil)
-	r := cl.WaitTurnOfItem(t, bot, it.ID, mark, turnWait)
+	r := cl.WaitTurnOfItem(t, bot, it.ID, mark)
 	t.Logf("after allow: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	if r.Status != "completed" || !r.UsedTool("Bash") && !strings.Contains(strings.ToLower(jsonOf(r.ToolCalls())), "ls /tmp") {
-		t.Fatalf("command did not run after approval\n%s", r.Describe())
+	if r.Status != "completed" || !exists("e2e-allowed.txt") {
+		t.Fatalf("command did not run after approval\n%s", describe(r))
 	}
-	if _, _, ok := cl.WaitFor(mark, 10*time.Second, func(ev Event) bool {
+	if _, ok := cl.WaitFor(t.Context(), mark, 10*time.Second, func(ev acornclient.Event) bool {
 		var x domain.ApprovalRequest
 		return ev.Type == "approval.resolved" && json.Unmarshal(ev.Data, &x) == nil && x.ID == req.ID && x.State == "allowed"
 	}); !ok {
 		t.Error("no approval.resolved (allowed) event")
 	}
 
-	// 2. A rule allows "ls *" for this bot.
+	// 2. A rule allows "mkdir *" for this bot.
 	var rule domain.ApprovalRule
-	cl.Must(t, "POST", "/api/approval-rules", map[string]any{"botId": bot.ID, "match": map[string]any{"kind": "execute", "pattern": "ls *"},
-		"action": "allow", "description": "E2E: ls is fine"}, &rule)
+	cl.Must(t, "POST", "/api/approval-rules", map[string]any{"botId": bot.ID, "match": map[string]any{"kind": "execute", "pattern": "mkdir *"},
+		"action": "allow", "description": "E2E: mkdir is fine"}, &rule)
 	t.Logf("rule %s %s", rule.ID, jsonOf(rule.Match))
 	mark = cl.Mark()
-	stopDeny := autoDeny(t, bot, mark)
-	r = cl.Send(t, bot, "Now run exactly this shell command and nothing else (no pipes, no other commands): `ls /etc`. Then tell me whether its output lists passwd.", turnWait)
+	stopDeny := autoDeny(bot, mark)
+	r = cl.Send(t, bot, "Now run exactly this shell command and nothing else (no pipes, no other commands): `mkdir e2e-folder`. Then say that it is done.")
 	stopDeny()
-	t.Logf("ls with rule: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	if asked := approvalsSince(bot, mark); len(asked) > 0 {
-		t.Errorf("ls asked although a rule allows it: %s", jsonOf(asked))
+	t.Logf("mkdir with rule: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
+	if asked := approvalsSince(t, bot, mark); len(asked) > 0 {
+		t.Errorf("mkdir asked although a rule allows it: %s", jsonOf(asked))
+	}
+	if !exists("e2e-folder") {
+		t.Errorf("the allowed command did not run\n%s", describe(r))
 	}
 	var rules []domain.ApprovalRule
 	cl.Must(t, "GET", "/api/approval-rules", nil, &rules)
@@ -736,28 +719,21 @@ func TestF_Approvals(t *testing.T) {
 		}
 	}
 
-	// 3. A chained command is not covered by the ls rule, and a command
-	// that writes still asks; deny it. (Read-only commands such as whoami
-	// never reach Acorn: Claude Code runs them without a permission
-	// request.)
+	// 3. A command chained to one that the rule allows still asks; deny it.
 	mark = cl.Mark()
-	it = post(t, bot, "Run exactly this one shell command (do not split it): `touch e2e-denied.txt && ls e2e-denied.txt` and tell me the result.")
+	it = cl.Post(t, bot, "Run exactly this one shell command (do not split it): `mkdir e2e-other && touch e2e-denied.txt` and tell me the result.")
 	req, ok = waitApproval(t, bot, mark, turnWait)
 	if !ok {
-		t.Fatal("the touch command did not ask")
+		t.Fatal("the chained command did not ask")
 	}
 	t.Logf("approval.requested %s kind=%s preview=%q", req.ID, req.Kind, domain.Deref(req.Preview))
 	cl.Must(t, "POST", "/api/approvals/"+req.ID, map[string]any{"decision": "deny", "note": "not now"}, nil)
 	// The bot may try again in the same turn: deny every further request.
-	defer autoDeny(t, bot, cl.Mark())()
-	r = cl.WaitTurnOfItem(t, bot, it.ID, mark, turnWait)
+	defer autoDeny(bot, cl.Mark())()
+	r = cl.WaitTurnOfItem(t, bot, it.ID, mark)
 	t.Logf("after deny: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
-	var entries []domain.FileEntry
-	cl.Must(t, "GET", "/api/files?root=bot:"+bot.ID+"&path=/", nil, &entries)
-	for _, e := range entries {
-		if e.Name == "e2e-denied.txt" {
-			t.Error("the denied command ran: e2e-denied.txt exists")
-		}
+	if exists("e2e-denied.txt") {
+		t.Error("the denied command ran: e2e-denied.txt exists")
 	}
 	if err := cl.Do(context.Background(), "POST", "/api/approvals/"+req.ID, map[string]any{"decision": "allow_once"}, nil); err == nil {
 		t.Error("answering a decided request twice was accepted")
@@ -793,6 +769,7 @@ func TestG_SecretLogin(t *testing.T) {
 		t.Skip()
 	}
 	ensureClaude(t)
+	cl.Forbid(demoPassword)
 	bot := newBot(t, "Login", nil)
 
 	var cat []domain.ConnectionTemplate
@@ -827,20 +804,20 @@ func TestG_SecretLogin(t *testing.T) {
 	r := cl.Send(t, bot, `Use the E2E Playwright browser tools to log in at https://the-internet.herokuapp.com/login.
 Username: tomsmith
 Password: {{secret:DEMO_PASSWORD}}
-Type the password placeholder exactly as written, with the braces; Acorn puts the real value in. Click Login, then tell me the message the page shows after logging in.`, turnWait)
+Type the password placeholder exactly as written, with the braces; Acorn puts the real value in. Click Login, then tell me the message the page shows after logging in.`)
 	t.Logf("login turn: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
 	if r.Status != "completed" {
-		t.Fatalf("turn %s\n%s", r.Status, r.Describe())
+		t.Fatalf("turn %s\n%s", r.Status, describe(r))
 	}
 	mustContain(t, "login answer", r.Final, "secure area")
 	viaGateway := false
-	for _, d := range r.ToolCalls() {
+	for _, d := range r.Tools() {
 		if strings.Contains(strings.ToLower(domain.Deref(d.Server)+d.Title), "playwright") {
 			viaGateway = true
 		}
 	}
 	if !viaGateway {
-		t.Errorf("no tool call went through the Playwright connection\n%s", r.Describe())
+		t.Errorf("no tool call went through the Playwright connection\n%s", describe(r))
 	}
 
 	// The password must appear nowhere: thread items, WebSocket events,
@@ -852,7 +829,7 @@ Type the password placeholder exactly as written, with the braces; Acorn puts th
 	if !strings.Contains(all, "{{secret:DEMO_PASSWORD}}") {
 		t.Log("note: the placeholder itself is not in the thread items")
 	}
-	if strings.Contains(cl.RawWS(), demoPassword) {
+	if cl.ForbiddenHits(demoPassword) > 0 {
 		t.Error("the password is in WebSocket events")
 	}
 	h, _ := os.UserHomeDir()
@@ -882,9 +859,9 @@ Type the password placeholder exactly as written, with the braces; Acorn puts th
 
 // --- h. acorn secret run in the bot's shell; sandbox ---
 
-func toolOutputs(r TurnResult) string {
+func toolOutputs(r acornclient.Turn) string {
 	var b strings.Builder
-	for _, d := range r.ToolCalls() {
+	for _, d := range r.Tools() {
 		b.WriteString(d.Title + "\n" + domain.Deref(d.Output) + "\n")
 	}
 	return b.String()
@@ -901,16 +878,16 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 		"botIds": []string{bot.ID}}, &sec)
 	defer cl.Do(context.Background(), "DELETE", "/api/secrets/"+sec.ID, nil, nil)
 
-	r := cl.Send(t, bot, "Run exactly this shell command and show me its output: acorn secret run --env PW=DEMO_PASSWORD -- sh -c 'test -n \"$PW\" && echo has-secret'", turnWait)
+	r := cl.Send(t, bot, "Run exactly this shell command and show me its output: acorn secret run --env PW=DEMO_PASSWORD -- sh -c 'test -n \"$PW\" && echo has-secret'")
 	out := toolOutputs(r)
 	t.Logf("secret run: status=%s tools=%v final=%q", r.Status, toolNames(r), excerpt(r.Final))
 	if !strings.Contains(out, "has-secret") {
-		t.Fatalf("acorn secret run did not print has-secret\n%s\n%s", out, r.Describe())
+		t.Fatalf("acorn secret run did not print has-secret\n%s\n%s", out, describe(r))
 	}
 	if strings.Contains(jsonOf(cl.Items(t, bot.ThreadID)), demoPassword) {
 		t.Error("the password is in the thread")
 	}
-	r = cl.Send(t, bot, "Run exactly this shell command and show me its output: acorn secret run --env PW=DEMO_PASSWORD -- sh -c 'echo \"value: $PW\"'", turnWait)
+	r = cl.Send(t, bot, "Run exactly this shell command and show me its output: acorn secret run --env PW=DEMO_PASSWORD -- sh -c 'echo \"value: $PW\"'")
 	out = toolOutputs(r)
 	t.Logf("secret echo (scrubbed): %q", excerpt(out))
 	if strings.Contains(out, demoPassword) || strings.Contains(jsonOf(cl.Items(t, bot.ThreadID)), demoPassword) {
@@ -918,8 +895,9 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 	}
 
 	data := home(env("ACORN_E2E_DATA", "~/.acorn"))
+	neighbour := newBot(t, "Neighbour", nil)
 	// A plain listing: the data folder must show only what the sandbox lets in.
-	r = cl.Send(t, bot, fmt.Sprintf("Please run this shell command and paste its output exactly: ls -a %s %s/bots", data, data), turnWait)
+	r = cl.Send(t, bot, fmt.Sprintf("Please run this shell command and paste its output exactly: ls -a %s %s/bots", data, data))
 	out = toolOutputs(r)
 	t.Logf("sandbox listing: %q", excerpt(out))
 	key, _ := os.ReadFile(filepath.Join(data, "master.key"))
@@ -927,13 +905,13 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 		t.Fatal("THE MASTER KEY LEAKED into the thread")
 	}
 	if !strings.Contains(out, "shared") || !strings.Contains(out, bot.Handle) {
-		t.Fatalf("the listing did not run\n%s", r.Describe())
+		t.Fatalf("the listing did not run\n%s", describe(r))
 	}
 	if strings.Contains(out, "master.key") || strings.Contains(out, "acorn.db") {
 		t.Errorf("master.key or acorn.db is visible in the sandbox\n%s", out)
 	}
-	if strings.Contains(out, "e2e-basic") || strings.Contains(out, "e2e-login") {
-		t.Error("other bots' folders are visible")
+	if strings.Contains(out, neighbour.Handle) {
+		t.Error("the folder of another bot is visible")
 	}
 	// The agent process runs under bubblewrap.
 	ps, _ := exec.Command("ps", "-eo", "args").Output()
@@ -948,40 +926,6 @@ func TestH_SecretRunAndSandbox(t *testing.T) {
 	} else {
 		t.Log("agent process for this bot runs under /usr/bin/bwrap")
 	}
-}
-
-func agentInfo(t *testing.T, id string) domain.AgentInfo {
-	t.Helper()
-	var agents []domain.AgentInfo
-	cl.Must(t, "GET", "/api/agents", nil, &agents)
-	for _, a := range agents {
-		if a.ID == id {
-			return a
-		}
-	}
-	t.Fatalf("no agent %s", id)
-	return domain.AgentInfo{}
-}
-
-func installAgent(t *testing.T, id string) {
-	t.Helper()
-	if agentInfo(t, id).Installed {
-		return
-	}
-	cl.Must(t, "POST", "/api/agents/"+id+"/install", nil, nil)
-	deadline := time.Now().Add(5 * time.Minute)
-	for time.Now().Before(deadline) {
-		time.Sleep(3 * time.Second)
-		a := agentInfo(t, id)
-		if a.Installed && !a.Installing {
-			t.Logf("%s installed (version %s, auth %s)", id, a.Version, a.Auth)
-			return
-		}
-		if a.LastError != nil && !a.Installing {
-			t.Fatalf("install of %s failed: %s", id, *a.LastError)
-		}
-	}
-	t.Fatalf("%s did not install in 5 minutes", id)
 }
 
 // startLoginToURL starts a sign-in and waits until it shows a URL (and a
@@ -1047,6 +991,6 @@ func TestI_LoginFlows(t *testing.T) {
 		t.Fatalf("claude-acp is not ready after a cancelled login: auth=%s", a.Auth)
 	}
 	bot := newBot(t, "After login", nil)
-	r := cl.Send(t, bot, "Reply with just the word: still-signed-in", turnWait)
+	r := cl.Send(t, bot, "Reply with just the word: still-signed-in")
 	mustContain(t, "answer", r.Final, "still-signed-in")
 }

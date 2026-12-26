@@ -7,8 +7,6 @@ struct Manifest: Codable, Equatable {
     var startedAt: Date
     var parts: [RecordingPart]
     var priming: Int
-    var info: [String: String]
-    var pauses: [RecordedPause] = []
     /// Set when it was stopped in order: the length in samples (48 kHz).
     var samples: Int?
     var endedAt: Date?
@@ -62,7 +60,7 @@ public struct RecordingStore: Sendable {
             v.isExcludedFromBackup = true
             try? d.setResourceValues(v)
             // Never over an older recording with the same id.
-            if FileManager.default.fileExists(atPath: f.path) { throw RecorderProblem.diskFailed("There is a recording with this id already.") }
+            if FileManager.default.fileExists(atPath: f.path) { throw RecorderProblem.diskFailed(String(localized: "There is a recording with this id already.")) }
             try FileManager.default.createDirectory(at: f, withIntermediateDirectories: false)
             FileCare.protect(f)
         } catch { throw RecorderProblem.disk(error) }
@@ -78,7 +76,7 @@ public struct RecordingStore: Sendable {
                 let d = (try? Data(contentsOf: f.appending(path: "mix.aac"), options: .alwaysMapped)) ?? Data()
                 return max(0, ADTS.packets(d).count * AACEncoder.packetSamples - m.priming)
             }()
-            return StoredRecording(id: m.id, startedAt: m.startedAt, isRoom: m.parts == [.mix], durationMs: Self.ms(samples), isFinished: m.finished, info: m.info)
+            return StoredRecording(id: m.id, startedAt: m.startedAt, isRoom: m.parts == [.mix], durationMs: Self.ms(samples), isFinished: m.finished)
         }
         .sorted { $0.startedAt < $1.startedAt }
     }
@@ -102,8 +100,11 @@ public struct RecordingStore: Sendable {
             let left = m.parts.filter { !FileManager.default.fileExists(atPath: f.appending(path: "\($0.rawValue).m4a").path) }
             var sound: [RecordingPart: (data: Data, packets: [Range<Int>])] = [:]
             for p in left {
-                let d = (try? Data(contentsOf: f.appending(path: "\(p.rawValue).aac"), options: .alwaysMapped)) ?? Data()
-                sound[p] = (d, ADTS.packets(d))
+                // Never silence in place of sound that is there and cannot be read now.
+                do {
+                    let d = try Data(contentsOf: f.appending(path: "\(p.rawValue).aac"), options: .alwaysMapped)
+                    sound[p] = (d, ADTS.packets(d))
+                } catch { throw RecorderProblem.disk(error) }
             }
             if m.samples == nil {
                 // Cut off: the longest part counts, the others get silence.
@@ -118,8 +119,7 @@ public struct RecordingStore: Sendable {
             guard samples > 0 else { throw RecorderProblem.empty }
             let count = (samples + m.priming + AACEncoder.packetSamples - 1) / AACEncoder.packetSamples
             let silence = sound.values.contains { $0.packets.count < count } ? try AACEncoder.silence() : Data()
-            for p in left {
-                guard let s = sound[p] else { continue }
+            for (p, s) in sound {
                 let to = f.appending(path: "\(p.rawValue).m4a")
                 try M4AFile.write(packets: s.packets, of: s.data, padding: silence, count: count, samples: samples, priming: m.priming, to: to)
                 try? FileManager.default.removeItem(at: f.appending(path: "\(p.rawValue).aac"))
@@ -133,36 +133,8 @@ public struct RecordingStore: Sendable {
             guard let n = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int else { throw RecorderProblem.missing }
             files[p] = .init(url: url, bytes: n)
         }
-        return FinishedRecording(id: m.id, startedAt: m.startedAt, endedAt: m.endedAt ?? m.startedAt, durationMs: Self.ms(m.samples ?? 0), parts: files, pauses: m.pauses, segments: TranscriptLog.read(f), info: m.info)
+        return FinishedRecording(id: m.id, startedAt: m.startedAt, endedAt: m.endedAt ?? m.startedAt, durationMs: Self.ms(m.samples ?? 0), parts: files)
     }
 
     static func ms(_ samples: Int) -> Int { Int((Double(samples) / Track.rate * 1000).rounded()) }
-}
-
-/// The final lines of the live transcript, one JSON a line. They survive a crash.
-struct TranscriptLog {
-    static let name = "transcript.jsonl"
-    private let file: FileHandle?
-
-    init(folder: URL) {
-        let url = folder.appending(path: Self.name)
-        FileManager.default.createFile(atPath: url.path, contents: nil)
-        FileCare.protect(url)
-        file = try? FileHandle(forWritingTo: url)
-    }
-
-    func add(_ segments: [TranscriptSegment]) {
-        for s in segments where s.final && !s.text.isEmpty {
-            guard var d = try? JSONEncoder().encode(s) else { continue }
-            d.append(10)
-            // The sound matters more: a full disk is noticed there.
-            try? file?.write(contentsOf: d)
-        }
-    }
-
-    static func read(_ folder: URL) -> [TranscriptSegment] {
-        let d = (try? Data(contentsOf: folder.appending(path: name))) ?? Data()
-        return d.split(separator: 10).compactMap { try? JSONDecoder().decode(TranscriptSegment.self, from: $0) }
-            .sorted { ($0.startMs, $0.key) < ($1.startMs, $1.key) }
-    }
 }

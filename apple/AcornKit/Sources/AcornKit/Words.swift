@@ -18,6 +18,8 @@ extension String {
         return "\u{200E}" + ns.deletingPathExtension.isolated + (ending.isEmpty ? "" : "." + ending)
     }
 
+    public var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+
     /// What a program answered, not a sentence for people: an address, JSON, a path of a stack.
     public var isRawError: Bool { contains("://") || contains("{\"") || hasPrefix("{") || hasPrefix("[") || hasPrefix("<") }
 }
@@ -31,22 +33,21 @@ extension Unicode.Scalar {
     }
 }
 
-extension Int {
-    /// "1 step", "1,284 steps".
-    public func counted(_ one: String, _ many: String? = nil) -> String { "\(formatted()) \(self == 1 ? one : many ?? one + "s")" }
-}
 
 /// How long something took: "3.2s", "42s", "3m", "3m 5s", "2h 5m", "53d 12h".
 public enum DurationWords {
     public static func short(_ seconds: Double) -> String {
         let s = Int(seconds)
-        if s < 60 { return seconds < 10 && seconds != seconds.rounded() ? String(format: "%.1fs", seconds) : "\(s)s" }
-        if s < 3600 { return pair(s / 60, "m", s % 60, "s") }
-        if s < 86400 { return pair(s / 3600, "h", s % 3600 / 60, "m") }
-        return pair(s / 86400, "d", s % 86400 / 3600, "h")
+        if s < 60 { return seconds < 10 && seconds != seconds.rounded() ? String(localized: "\(seconds, specifier: "%.1f")s", locale: .appNumbers) : self.seconds(s) }
+        if s < 3600 { return pair(minutes(s / 60), s % 60, self.seconds) }
+        if s < 86400 { return pair(hours(s / 3600), s % 3600 / 60, minutes) }
+        return pair(days(s / 86400), s % 86400 / 3600, hours)
     }
 
-    private static func pair(_ big: Int, _ a: String, _ small: Int, _ b: String) -> String {
-        small == 0 ? "\(big)\(a)" : "\(big)\(a) \(small)\(b)"
-    }
+    public static func seconds(_ n: Int) -> String { String(localized: "\(n)s") }
+    public static func minutes(_ n: Int) -> String { String(localized: "\(n)m") }
+    public static func hours(_ n: Int) -> String { String(localized: "\(n)h") }
+    public static func days(_ n: Int) -> String { String(localized: "\(n)d") }
+
+    private static func pair(_ big: String, _ small: Int, _ unit: (Int) -> String) -> String { small == 0 ? big : big + " " + unit(small) }
 }

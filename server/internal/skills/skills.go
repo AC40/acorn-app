@@ -10,10 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,9 +19,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/offers"
 )
 
 // FileName is the instructions file of a skill.
@@ -44,14 +44,13 @@ const (
 	SourceBot  = "bot"
 )
 
-// EventChanged tells clients the library changed: {name, action}.
-const EventChanged = events.TypeSkillsChanged
-
 // Errors. ErrInvalid wraps the reason a SKILL.md is refused.
 var (
 	ErrInvalid  = errors.New("invalid skill")
 	ErrNotFound = errors.New("there is no such skill")
 	ErrExists   = errors.New("a skill with this name already exists")
+	// ErrNoImport: it was installed, or it lay there for too long.
+	ErrNoImport = errors.New("this import is no longer open")
 )
 
 // Skill is the protocol type.
@@ -62,6 +61,7 @@ type Skill struct {
 	Source      string    `json:"source"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	Origin      *Origin   `json:"origin,omitempty"` // nil: written here
 }
 
 // WithContent is a skill and its SKILL.md text.
@@ -103,7 +103,7 @@ func Parse(content string) (Meta, error) {
 		return m, invalid("the name %q is not valid: use lowercase letters, digits and hyphens, at most %d characters", m.Name, MaxNameLen)
 	case m.Description == "":
 		return m, invalid("the frontmatter has no description")
-	case len(m.Description) > MaxDescriptionLen:
+	case utf8.RuneCountInString(m.Description) > MaxDescriptionLen:
 		return m, invalid("the description is longer than %d characters", MaxDescriptionLen)
 	}
 	return m, nil
@@ -238,15 +238,18 @@ func stripComment(v string) string {
 type Library struct {
 	dir string
 	bus events.Publisher
-	// HTTPClient fetches skills by URL (tests replace it).
-	HTTPClient *http.Client
+	web *http.Client // fetches skills by URL
 
 	mu sync.Mutex
+
+	open *offers.Shelf[*Import]
+	held heldImports
 }
 
-// New returns the library in dir (created on first write).
-func New(dir string, bus events.Publisher) *Library {
-	return &Library{dir: dir, bus: bus, HTTPClient: &http.Client{Timeout: 20 * time.Second}}
+// New returns the library in dir (created on first write). web fetches the
+// skills that the user names by an address.
+func New(dir string, bus events.Publisher, web *http.Client) *Library {
+	return &Library{dir: dir, bus: bus, web: web, open: offers.New(func(*Import) {}), held: heldImports{by: map[string]*Import{}}}
 }
 
 // Dir is the folder that holds every skill.
@@ -257,16 +260,24 @@ type indexEntry struct {
 	Source    string    `json:"source"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Origin    *Origin   `json:"origin,omitempty"`
 }
 
 const indexFile = ".acorn-skills.json"
 
-func (l *Library) readIndex() map[string]indexEntry {
+func (l *Library) readIndex() (map[string]indexEntry, error) {
 	m := map[string]indexEntry{}
-	if b, err := os.ReadFile(filepath.Join(l.dir, indexFile)); err == nil {
-		_ = json.Unmarshal(b, &m)
+	b, err := os.ReadFile(filepath.Join(l.dir, indexFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return m, nil
 	}
-	return m
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("the list of skills %s is damaged: %w", indexFile, err)
+	}
+	return m, nil
 }
 
 func (l *Library) writeIndex(m map[string]indexEntry) error {
@@ -311,7 +322,7 @@ func (l *Library) List(ctx context.Context) ([]Skill, error) {
 	if err != nil {
 		return nil, err
 	}
-	idx := l.readIndex()
+	idx, _ := l.readIndex() // without it only the source and the dates are missing
 	out := []Skill{}
 	for _, de := range des {
 		if !ValidName(de.Name()) {
@@ -332,7 +343,8 @@ func (l *Library) Get(ctx context.Context, name string) (WithContent, error) {
 	if !ValidName(name) {
 		return WithContent{}, ErrNotFound
 	}
-	s, content, err := l.load(name, l.readIndex())
+	idx, _ := l.readIndex() // see List
+	s, content, err := l.load(name, idx)
 	if err != nil {
 		return WithContent{}, err
 	}
@@ -364,6 +376,7 @@ func (l *Library) load(name string, idx map[string]indexEntry) (Skill, string, e
 	s := Skill{Name: name, Description: m.Description, Path: folder, Source: SourceUser,
 		CreatedAt: st.ModTime().UTC(), UpdatedAt: st.ModTime().UTC()}
 	if e, ok := idx[name]; ok {
+		s.Origin = e.Origin
 		if e.Source != "" {
 			s.Source = e.Source
 		}
@@ -384,67 +397,66 @@ func (l *Library) load(name string, idx map[string]indexEntry) (Skill, string, e
 // Create adds a new skill from a full SKILL.md. The name comes from the
 // frontmatter; ErrExists when it is taken.
 func (l *Library) Create(ctx context.Context, content, source string) (Skill, error) {
-	return l.put(ctx, "", content, source, false)
+	m, err := Parse(content)
+	if err != nil {
+		return Skill{}, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.exists(m.Name) {
+		return Skill{}, ErrExists
+	}
+	return l.write(m.Name, content, "created", func(e *indexEntry, now time.Time) { *e = indexEntry{Source: source, CreatedAt: now} })
 }
 
 // Replace overwrites the SKILL.md of an existing skill. The name in the
 // frontmatter must stay the same.
 func (l *Library) Replace(ctx context.Context, name, content string) (Skill, error) {
-	return l.put(ctx, name, content, "", true)
-}
-
-func (l *Library) put(ctx context.Context, name, content, source string, replace bool) (Skill, error) {
 	m, err := Parse(content)
 	if err != nil {
 		return Skill{}, err
 	}
-	if replace && m.Name != name {
+	if m.Name != name {
 		return Skill{}, invalid("the name in the frontmatter (%q) must stay %q; to rename a skill, add it under the new name and delete the old one", m.Name, name)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	folder := filepath.Join(l.dir, m.Name)
-	file := filepath.Join(folder, FileName)
-	_, statErr := os.Stat(file)
-	exists := statErr == nil
-	switch {
-	case replace && !exists:
+	if !l.exists(name) {
 		return Skill{}, ErrNotFound
-	case !replace && exists:
-		return Skill{}, ErrExists
 	}
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		return Skill{}, err
-	}
-	if err := writeAtomic(file, []byte(content)); err != nil {
-		return Skill{}, err
-	}
-	idx := l.readIndex()
-	now := domain.Now()
-	e := idx[m.Name]
-	if !replace || e.CreatedAt.IsZero() {
-		e.CreatedAt = now
-	}
-	if !replace {
-		e.Source = source
-	}
-	if e.Source == "" {
-		e.Source = SourceUser
-	}
-	e.UpdatedAt = now
-	idx[m.Name] = e
-	if err := l.writeIndex(idx); err != nil {
-		return Skill{}, err
-	}
-	s, _, err := l.load(m.Name, idx)
+	return l.write(name, content, "updated", func(e *indexEntry, now time.Time) {
+		if e.CreatedAt.IsZero() { // a folder that was put there by hand
+			*e = indexEntry{Source: SourceUser, CreatedAt: now}
+		}
+	})
+}
+
+func (l *Library) exists(name string) bool {
+	_, err := os.Stat(filepath.Join(l.dir, name, FileName))
+	return err == nil
+}
+
+// write stores a SKILL.md and its place in the index. Callers hold mu.
+func (l *Library) write(name, content, action string, entry func(e *indexEntry, now time.Time)) (Skill, error) {
+	idx, err := l.readIndex()
 	if err != nil {
 		return Skill{}, err
 	}
-	action := "created"
-	if replace {
-		action = "updated"
+	if err := writeAtomic(filepath.Join(l.dir, name, FileName), []byte(content)); err != nil {
+		return Skill{}, err
 	}
-	l.publish(m.Name, action)
+	e, now := idx[name], domain.Now()
+	entry(&e, now)
+	e.UpdatedAt = now
+	idx[name] = e
+	if err := l.writeIndex(idx); err != nil {
+		return Skill{}, err
+	}
+	s, _, err := l.load(name, idx)
+	if err != nil {
+		return Skill{}, err
+	}
+	l.publish(name, action)
 	return s, nil
 }
 
@@ -459,78 +471,20 @@ func (l *Library) Delete(ctx context.Context, name string) error {
 	if fi, err := os.Lstat(folder); err != nil || !fi.IsDir() {
 		return ErrNotFound
 	}
+	idx, err := l.readIndex()
+	if err != nil {
+		return err
+	}
 	if err := os.RemoveAll(folder); err != nil {
 		return err
 	}
-	idx := l.readIndex()
-	if _, ok := idx[name]; ok {
-		delete(idx, name)
-		_ = l.writeIndex(idx)
-	}
 	l.publish(name, "deleted")
-	return nil
+	delete(idx, name)
+	return l.writeIndex(idx)
 }
 
 func (l *Library) publish(name, action string) {
-	if l.bus != nil {
-		l.bus.Publish(EventChanged, map[string]string{"name": name, "action": action})
-	}
-}
-
-// RawURL turns a GitHub file page (github.com/<owner>/<repo>/blob/<ref>/<path>)
-// into its raw address; other URLs come back unchanged. The URL must be https.
-func RawURL(raw string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return "", invalid("the URL is not valid")
-	}
-	if u.Scheme != "https" {
-		return "", invalid("the URL must start with https://")
-	}
-	if strings.EqualFold(u.Host, "github.com") || strings.EqualFold(u.Host, "www.github.com") {
-		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-		if len(parts) >= 5 && (parts[2] == "blob" || parts[2] == "raw") {
-			return "https://raw.githubusercontent.com/" + parts[0] + "/" + parts[1] + "/" + strings.Join(parts[3:], "/"), nil
-		}
-		if len(parts) >= 4 && parts[2] == "tree" {
-			// A folder: its SKILL.md.
-			return "https://raw.githubusercontent.com/" + parts[0] + "/" + parts[1] + "/" + strings.Join(parts[3:], "/") + "/" + FileName, nil
-		}
-	}
-	return u.String(), nil
-}
-
-// Fetch downloads a SKILL.md over https (see RawURL).
-func (l *Library) Fetch(ctx context.Context, rawURL string) (string, error) {
-	u, err := RawURL(rawURL)
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return "", invalid("the URL is not valid")
-	}
-	req.Header.Set("Accept", "text/plain, text/markdown, */*")
-	c := l.HTTPClient
-	if c == nil {
-		c = http.DefaultClient
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("%w: could not download %s: %v", ErrInvalid, u, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", invalid("downloading %s gave HTTP %d", u, resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxSize+1))
-	if err != nil {
-		return "", fmt.Errorf("%w: could not download %s: %v", ErrInvalid, u, err)
-	}
-	if len(b) > MaxSize {
-		return "", invalid("the file at %s is larger than %d KB", u, MaxSize>>10)
-	}
-	return string(b), nil
+	l.bus.Publish(events.TypeSkillsChanged, map[string]string{"name": name, "action": action})
 }
 
 // tokenRE finds $name tokens: a $ at the start or after a character that

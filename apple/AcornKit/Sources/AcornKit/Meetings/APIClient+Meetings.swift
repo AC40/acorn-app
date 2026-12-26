@@ -36,13 +36,11 @@ public struct MeetingJoinRequest: Codable, Hashable, Sendable {
     public var botId: String?
     public var title: String?
     public var joinAt: Date?
-    public var eventId: String?
-    public init(url: String, botId: String? = nil, title: String? = nil, joinAt: Date? = nil, eventId: String? = nil) {
+    public init(url: String, botId: String? = nil, title: String? = nil, joinAt: Date? = nil) {
         self.url = url
         self.botId = botId
         self.title = title
         self.joinAt = joinAt
-        self.eventId = eventId
     }
 }
 
@@ -59,12 +57,10 @@ public struct MeetingPatch: Encodable, Hashable, Sendable {
     public var title: String?
     public var botId: String?
     public var notes: Notes?
-    public var joinAt: Date?
-    public init(title: String? = nil, botId: String? = nil, notes: Notes? = nil, joinAt: Date? = nil) {
+    public init(title: String? = nil, botId: String? = nil, notes: Notes? = nil) {
         self.title = title
         self.botId = botId
         self.notes = notes
-        self.joinAt = joinAt
     }
 }
 
@@ -83,13 +79,9 @@ public struct MeetingSpeakerPatch: Encodable, Hashable, Sendable {
 public struct MeetingActionPatch: Encodable, Hashable, Sendable {
     public var done: Bool?
     public var text: String?
-    public var owner: String?
-    public var due: String?
-    public init(done: Bool? = nil, text: String? = nil, owner: String? = nil, due: String? = nil) {
+    public init(done: Bool? = nil, text: String? = nil) {
         self.done = done
         self.text = text
-        self.owner = owner
-        self.due = due
     }
 }
 
@@ -131,10 +123,10 @@ public enum MeetingExport: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .md: "Notes and transcript (Markdown)"
-        case .txt: "Transcript (text)"
-        case .srt: "Subtitles (SRT)"
-        case .vtt: "Subtitles (WebVTT)"
+        case .md: String(localized: "Notes and transcript (Markdown)")
+        case .txt: String(localized: "Transcript (text)")
+        case .srt: String(localized: "Subtitles (SRT)")
+        case .vtt: String(localized: "Subtitles (WebVTT)")
         }
     }
 }
@@ -143,9 +135,8 @@ extension APIClient {
     private func path(_ id: String, _ rest: String = "") -> String { "/api/meetings/\(Self.esc(id))\(rest)" }
 
     // The list
-    public func meetings(botId: String? = nil, state: String? = nil, before: Date? = nil, limit: Int = 50) async throws -> MeetingPage {
-        var q = [URLQueryItem(name: "limit", value: String(limit))]
-        if let botId { q.append(URLQueryItem(name: "botId", value: botId)) }
+    public func meetings(state: String? = nil, before: Date? = nil) async throws -> MeetingPage {
+        var q = [URLQueryItem(name: "limit", value: "50")]
         if let state { q.append(URLQueryItem(name: "state", value: state)) }
         if let before { q.append(URLQueryItem(name: "before", value: RFC3339.format(before))) }
         return try await request(.get, "/api/meetings", query: q)
@@ -208,6 +199,7 @@ extension APIClient {
     public func finishMeeting(_ id: String, _ body: MeetingFinish) async throws -> Meeting { try await request(.post, path(id, "/finish"), body: body) }
     /// The sound to play. The player adds the headers and asks for ranges.
     public func meetingAudioRequest(_ id: String, download: Bool = false) throws -> URLRequest {
+        try needsServer()
         var r = try makeRequest(.get, path(id, "/audio"), query: download ? [URLQueryItem(name: "download", value: "1")] : [])
         r.setValue("*/*", forHTTPHeaderField: "Accept")
         return r
@@ -217,7 +209,7 @@ extension APIClient {
         do {
             var r = try meetingAudioRequest(id)
             r.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-            let (data, response) = try await URLSession.shared.data(for: r)
+            let (data, response) = try await URLSession.shared.data(for: addressed(r))
             try Self.check(response, data: { data })
             return nil
         } catch { return AcornError.from(error) }
@@ -227,7 +219,7 @@ extension APIClient {
         var r = try meetingAudioRequest(id, download: true)
         r.timeoutInterval = 3600
         do {
-            let (temp, response) = try await URLSession.shared.download(for: r)
+            let (temp, response) = try await URLSession.shared.download(for: addressed(r))
             defer { try? FileManager.default.removeItem(at: temp) }
             try Self.check(response, data: { (try? Data(contentsOf: temp)) ?? Data() })
             let type = response.mimeType ?? contentType ?? ""
@@ -238,6 +230,10 @@ extension APIClient {
             try FileManager.default.moveItem(at: temp, to: out)
             return out
         } catch { throw AcornError.from(error) }
+    }
+    static func check(_ response: URLResponse, data: () -> Data) throws {
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else { throw AcornError.answer(status: http.statusCode, body: data()) }
     }
     public func exportMeeting(_ id: String, _ format: MeetingExport) async throws -> Data {
         var r = try makeRequest(.get, path(id, "/export"), query: [URLQueryItem(name: "format", value: format.rawValue)])
@@ -305,7 +301,7 @@ extension APIClient {
                                   body: bytes, contentType: contentType)
         req.timeoutInterval = 120
         let data: Data, response: HTTPURLResponse
-        do { (data, response) = try await transport.send(req) } catch { throw AcornError.from(error) }
+        do { (data, response) = try await noting(addressed(req)) { try await transport.send($0) } } catch { throw AcornError.from(error) }
         if (200..<300).contains(response.statusCode) {
             return (try? AcornJSON.decoder.decode(Received.self, from: data))?.received ?? offset + bytes.count
         }
@@ -322,15 +318,15 @@ extension APIClient {
     /// - Returns: the size of the file.
     @discardableResult
     public func uploadAudio(_ id: String, part: MeetingAudioPart, file: URL, contentType: String,
-                            pause: @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .seconds(min(30, 1 << min($0, 5)))) },
+                            pause: @Sendable (Int) async throws -> Void,
                             progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Int {
         let handle: FileHandle
         do { handle = try FileHandle(forReadingFrom: file) } catch {
-            throw AcornError(code: "audio_gone", message: "The recording isn't on this device anymore.")
+            throw AcornError(code: "audio_gone", message: String(localized: "The recording isn't on this device anymore."))
         }
         defer { try? handle.close() }
         let total = Int(try handle.seekToEnd())
-        guard total > 0 else { throw AcornError(code: "audio_empty", message: "The recording is empty.") }
+        guard total > 0 else { throw AcornError(code: "audio_empty", message: String(localized: "The recording is empty.")) }
         var offset = 0, failures = 0, stuck = 0, knowsOffset = false
         while !knowsOffset || offset < total {
             try Task.checkCancellation()
@@ -345,17 +341,17 @@ extension APIClient {
                 }
                 try handle.seek(toOffset: UInt64(offset))
                 let bytes = try handle.read(upToCount: min(Self.audioPiece, total - offset)) ?? Data()
-                guard !bytes.isEmpty else { throw AcornError(code: "audio_gone", message: "The recording changed while it was sent.") }
+                guard !bytes.isEmpty else { throw AcornError(code: "audio_gone", message: String(localized: "The recording changed while it was sent.")) }
                 let next = try await putAudio(id, part: part, bytes, offset: offset, total: total, contentType: contentType)
                 // The server keeps asking for the same place: do not go round for ever.
                 stuck = next == offset ? stuck + 1 : 0
-                guard stuck < 4, next >= 0, next <= total else { throw AcornError(code: "wrong_offset", message: "The server could not take the recording.", hint: "Try again.") }
+                guard stuck < 4, next >= 0, next <= total else { throw AcornError(code: "wrong_offset", message: String(localized: "The server could not take the recording."), hint: String(localized: "Try again.")) }
                 offset = next
                 failures = 0
                 progress(Double(offset) / Double(total))
             } catch {
                 let e = AcornError.from(error)
-                guard e.isConnectivity || [502, 503, 504].contains(e.status) else { throw e }
+                guard e.canWait else { throw e }
                 failures += 1
                 knowsOffset = false
                 try await pause(failures)

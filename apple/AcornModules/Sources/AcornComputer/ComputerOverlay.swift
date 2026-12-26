@@ -28,7 +28,7 @@ final class ComputerIndicator {
         guard let safety else { return }
         if panel == nil { makePanel(safety) }
         if glowWindows.isEmpty { makeGlowWindows(safety) }
-        positionPanel()
+        if panel?.isVisible == true { fit() } else { place() }
         panel?.orderFrontRegardless()
         for w in glowWindows { w.orderFrontRegardless() }
         if screenObserver == nil {
@@ -44,8 +44,21 @@ final class ComputerIndicator {
         for w in glowWindows { w.orderOut(nil) }
     }
 
-    func refreshLayout() {
-        positionPanel()
+    /// Follows the size of the card. The panel stays where it is: the user may have moved it.
+    func fit() {
+        guard let panel else { return }
+        layOut(top: NSPoint(x: panel.frame.midX, y: panel.frame.maxY))
+    }
+
+    /// At the top of the main screen.
+    private func place() {
+        guard let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
+        layOut(top: NSPoint(x: visible.midX, y: visible.maxY - 10))
+    }
+
+    private func layOut(top: NSPoint) {
+        guard let panel, let size = panel.contentView?.fittingSize else { return }
+        panel.setFrame(NSRect(x: top.x - size.width / 2, y: top.y - size.height, width: size.width, height: size.height), display: true)
     }
 
     private func makePanel(_ safety: ComputerSafety) {
@@ -67,14 +80,6 @@ final class ComputerIndicator {
         panel.contentView = host
         self.panel = panel
         OverlayWindows.ids.insert(CGWindowID(panel.windowNumber))
-    }
-
-    private func positionPanel() {
-        guard let panel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let size = panel.contentView?.fittingSize ?? NSSize(width: 420, height: 84)
-        let visible = screen.visibleFrame
-        let origin = NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - 10)
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
     }
 
     private func makeGlowWindows(_ safety: ComputerSafety) {
@@ -105,7 +110,7 @@ final class ComputerIndicator {
         if visible {
             makeGlowWindows(safety)
             for w in glowWindows { w.orderFrontRegardless() }
-            positionPanel()
+            place()
         }
     }
 }
@@ -118,33 +123,24 @@ private final class IndicatorPanel: NSPanel {
 // MARK: - Views
 
 /// The floating "<bot> is using your Mac" card.
-public struct ComputerOverlayView: View {
+struct ComputerOverlayView: View {
     let safety: ComputerSafety
+    /// Nothing moves: for pictures.
+    var isStill = false
     let onStop: () -> Void
-    let frozenTime: Double?
-
-    public init(safety: ComputerSafety, onStop: @escaping () -> Void) {
-        self.init(safety: safety, frozenTime: nil, onStop: onStop)
-    }
-
-    init(safety: ComputerSafety, frozenTime: Double?, onStop: @escaping () -> Void) {
-        self.safety = safety
-        self.frozenTime = frozenTime
-        self.onStop = onStop
-    }
 
     private var bot: ComputerBotAppearance {
-        safety.activeBot ?? ComputerBotAppearance(name: "A bot", colors: [], seed: 1)
+        safety.activeBot ?? ComputerBotAppearance(name: String(localized: "A bot"), colors: [], seed: 1)
     }
 
     private var colors: [Color] { OverlayPalette.colors(bot.colors) }
 
-    public var body: some View {
+    var body: some View {
         let stopped = safety.isStopped
         HStack(spacing: 14) {
             TangramView(look: TangramLook(shape: bot.shape, colors: colors, seed: bot.seed),
                         state: stopped ? .asleep : (safety.runningCount > 0 ? .computer : .idle),
-                        motion: frozenTime == nil ? .calm : .still)
+                        motion: isStill ? .still : .calm)
                 .frame(width: 50, height: 50)
                 .saturation(stopped ? 0.2 : 1)
 
@@ -250,21 +246,12 @@ private struct EscHint: View {
 }
 
 /// A soft glowing border around a whole screen in the bot's colors.
-public struct ScreenGlowView: View {
+struct ScreenGlowView: View {
     let safety: ComputerSafety
-    let frozenTime: Double?
+    /// One moment of the animation: for pictures.
+    var frozenTime: Double?
 
-    public init(safety: ComputerSafety) {
-        self.safety = safety
-        self.frozenTime = nil
-    }
-
-    init(safety: ComputerSafety, frozenTime: Double?) {
-        self.safety = safety
-        self.frozenTime = frozenTime
-    }
-
-    public var body: some View {
+    var body: some View {
         let colors = OverlayPalette.colors(safety.activeBot?.colors ?? [])
         let stopped = safety.isStopped
         Group {
@@ -303,34 +290,8 @@ private struct GlowBorder: View {
 
 enum OverlayPalette {
     static func colors(_ input: [Color]) -> [Color] {
-        let base = input.isEmpty ? [Color(hex: "#7C5CFF")!, Color(hex: "#FF6FB5")!, Color(hex: "#FFB347")!] : input
+        let base = input.isEmpty ? TangramColor.standard.map(\.color) : input
         return (0..<3).map { base[$0 % base.count] }
     }
 }
-
-// MARK: - Snapshots
-
-public extension ComputerSafety {
-    /// A safety object showing a bot mid-action, for previews and snapshots. Never acts.
-    static func preview(bot: ComputerBotAppearance, lastAction: ComputerAction, params: [String: JSONValue],
-                        running: Bool = false, stopped: Bool = false, escapeProgress: Double = 0) -> ComputerSafety {
-        let s = ComputerSafety(isEnabled: true)
-        s.showsIndicator = false
-        s.applyPreview(bot: bot, lastAction: lastAction, params: params, running: running, stopped: stopped, escapeProgress: escapeProgress)
-        return s
-    }
-}
-
-public extension ComputerOverlayView {
-    static func snapshot(safety: ComputerSafety, time: Double = 4.2) -> ComputerOverlayView {
-        ComputerOverlayView(safety: safety, frozenTime: time, onStop: {})
-    }
-}
-
-public extension ScreenGlowView {
-    static func snapshot(safety: ComputerSafety, time: Double = 4.2) -> ScreenGlowView {
-        ScreenGlowView(safety: safety, frozenTime: time)
-    }
-}
-
 #endif

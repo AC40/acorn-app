@@ -7,86 +7,257 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func TestHomeAndSafePaths(t *testing.T) {
-	data := t.TempDir()
-	m := New(data)
+// ada makes a home and returns its root, its folder and a folder that the bot
+// must not reach, with a file in it.
+func ada(t *testing.T) (m *Manager, root Root, home, outside string) {
+	t.Helper()
+	m = New(t.TempDir())
 	home, err := m.EnsureHome("ada")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.EnsureHome("ada"); err != nil {
-		t.Fatal("second EnsureHome:", err)
+	outside = t.TempDir()
+	put(t, filepath.Join(outside, "secret"), "secret")
+	return m, m.BotRoot("ada"), home, outside
+}
+
+func link(t *testing.T, to, at string) {
+	t.Helper()
+	if err := os.Symlink(to, at); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := m.EnsureHome("../x"); err == nil {
+}
+
+func write(t *testing.T, root Root, p, text string) {
+	t.Helper()
+	if _, err := root.Write(p, strings.NewReader(text)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEnsureHomeRefusesABadHandle(t *testing.T) {
+	if _, err := New(t.TempDir()).EnsureHome("../x"); err == nil {
 		t.Fatal("bad handle accepted")
 	}
-	root := m.BotRoot("ada")
-	if _, err := root.Write("/notes/today.md", strings.NewReader("hi")); err != nil {
-		t.Fatal(err)
-	}
-	// Writing through the shared link lands in data/shared.
-	if _, err := root.Write("shared/report.txt", strings.NewReader("r")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(data, "shared", "report.txt")); err != nil {
-		t.Fatal("shared write:", err)
-	}
-	for _, p := range []string{"../../../etc/passwd", "/../x", "notes/../../.."} {
-		full, err := root.Resolve(p)
-		if err == nil && !strings.HasPrefix(full, home) {
-			t.Fatalf("%s resolved outside: %s", p, full)
-		}
-	}
-	// A symlink pointing outside is refused.
-	os.Symlink("/etc", filepath.Join(home, "evil"))
-	if _, err := root.Resolve("evil/passwd"); !errors.Is(err, ErrOutside) {
-		t.Fatalf("symlink escape: %v", err)
-	}
-	list, err := root.List("/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := []string{}
-	for _, e := range list {
-		names = append(names, e.Name)
-	}
-	if !strings.Contains(strings.Join(names, ","), "notes") || !strings.Contains(strings.Join(names, ","), "shared") {
-		t.Fatalf("list %v", names)
-	}
+}
+
+func TestWriteAndOpen(t *testing.T) {
+	m, root, home, _ := ada(t)
+	write(t, root, "/notes/today.md", "hi")
 	f, _, err := root.Open("notes/today.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := io.ReadAll(f)
-	f.Close()
-	if string(b) != "hi" {
-		t.Fatal("content")
+	defer f.Close()
+	if b, _ := io.ReadAll(f); string(b) != "hi" {
+		t.Errorf("read %q", b)
 	}
-	if err := root.Delete("/"); !errors.Is(err, ErrOutside) {
-		t.Fatal("deleted root")
+	// Through the shared link it lands in the folder of all bots.
+	write(t, root, "shared/report.txt", "r")
+	if got(t, filepath.Join(m.SharedDir(), "report.txt")) != "r" {
+		t.Error("not in the shared folder")
 	}
-	if err := root.Delete("shared"); !errors.Is(err, ErrOutside) {
-		t.Fatal("deleted shared link")
+	if des, _ := os.ReadDir(filepath.Join(home, "notes")); len(des) != 1 {
+		t.Errorf("a half-written file stayed: %v", des)
 	}
-	if err := root.Delete("evil"); err != nil {
-		t.Fatal("delete link:", err)
+}
+
+func TestWriteKeepsTheMode(t *testing.T) {
+	_, root, home, _ := ada(t)
+	for name, mode := range map[string]os.FileMode{"run.sh": 0o755, "key": 0o600, "team": 0o664} {
+		p := filepath.Join(home, name)
+		put(t, p, "old")
+		if err := os.Chmod(p, mode); err != nil {
+			t.Fatal(err)
+		}
+		write(t, root, name, "new")
+		if fi, _ := os.Stat(p); fi.Mode().Perm() != mode || got(t, p) != "new" {
+			t.Errorf("%s: %v %q", name, fi.Mode(), got(t, p))
+		}
 	}
-	if _, err := os.Stat("/etc/passwd"); err != nil {
-		t.Fatal("link target touched")
+	write(t, root, "fresh.txt", "x")
+	if fi, _ := os.Stat(filepath.Join(home, "fresh.txt")); fi.Mode().Perm()&0o600 != 0o600 || fi.Mode().Perm()&0o111 != 0 {
+		t.Errorf("a new file: %v", fi.Mode())
+	}
+}
+
+func TestPathsStayInTheHome(t *testing.T) {
+	_, root, home, outside := ada(t)
+	for _, p := range []string{"../../../etc/passwd", "/../x", "notes/../../.."} {
+		if full, err := root.Resolve(p); err != nil || !strings.HasPrefix(full, home) {
+			t.Errorf("%s: %s %v", p, full, err)
+		}
+	}
+	link(t, outside, filepath.Join(home, "evil"))
+	if _, err := root.Resolve("evil/secret"); !errors.Is(err, ErrOutside) {
+		t.Errorf("resolve: %v", err)
+	}
+	if _, _, err := root.Open("evil/secret"); !errors.Is(err, ErrOutside) {
+		t.Errorf("open: %v", err)
+	}
+	if _, err := root.Write("evil/new", strings.NewReader("x")); !errors.Is(err, ErrOutside) {
+		t.Errorf("write: %v", err)
+	}
+	if _, err := root.List("evil"); !errors.Is(err, ErrOutside) {
+		t.Errorf("list: %v", err)
+	}
+	// An absolute link inside the home is a link like any other.
+	write(t, root, "a/b.txt", "b")
+	link(t, filepath.Join(home, "a"), filepath.Join(home, "to-a"))
+	if f, _, err := root.Open("to-a/b.txt"); err != nil {
+		t.Error(err)
+	} else {
+		f.Close()
+	}
+}
+
+// A bot can swap a file or a folder for a link while the server works on it:
+// after the path was checked and before it is used.
+func TestSwappedLinkLeadsNowhere(t *testing.T) {
+	_, root, home, outside := ada(t)
+	put(t, filepath.Join(home, "x", "secret"), "mine")
+	in, err := root.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	file, err := in.find("x/secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := in.find("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(home, "x"), filepath.Join(home, "y")); err != nil {
+		t.Fatal(err)
+	}
+	link(t, outside, filepath.Join(home, "x"))
+
+	if f, _, err := file.open(); err == nil {
+		f.Close()
+		t.Error("opened a file outside")
+	}
+	if _, err := file.stat(); err == nil {
+		t.Error("looked at a file outside")
+	}
+	if des, err := dir.readDir(); err == nil {
+		t.Errorf("listed a folder outside: %v", des)
+	}
+	if err := file.save(strings.NewReader("new")); err == nil {
+		t.Error("saved a file outside")
+	}
+	if err := RemoveTreeIn(file.in, file.rel); err == nil {
+		t.Error("deleted a file outside")
+	}
+	if des, _ := os.ReadDir(outside); len(des) != 1 || got(t, filepath.Join(outside, "secret")) != "secret" {
+		t.Errorf("the folder outside was changed: %v", des)
+	}
+}
+
+func TestOpenDoesNotWaitForAPipe(t *testing.T) {
+	_, root, home, _ := ada(t)
+	if err := syscall.Mkfifo(filepath.Join(home, "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		if f, _, err := root.Open("pipe"); err == nil {
+			f.Close()
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still waiting")
+	}
+}
+
+func TestList(t *testing.T) {
+	_, root, home, outside := ada(t)
+	write(t, root, "notes/today.md", "hi")
+	write(t, root, "B.txt", "b")
+	write(t, root, "a.txt", "a")
+	link(t, filepath.Join(outside, "secret"), filepath.Join(home, "z-out"))
+	link(t, filepath.Join(home, "gone"), filepath.Join(home, "broken"))
+	list, err := root.List("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range list {
+		names = append(names, e.Name)
+		if e.Path != "/"+e.Name || e.IsDir != (e.Name == "notes" || e.Name == "shared") {
+			t.Errorf("%+v", e)
+		}
+		if e.Name == "z-out" && e.Size == int64(len("secret")) {
+			t.Error("shows the size of a file outside")
+		}
+	}
+	if fmt.Sprint(names) != "[notes shared a.txt B.txt z-out]" {
+		t.Errorf("%v", names)
+	}
+}
+
+func TestBackslashIsPartOfAName(t *testing.T) {
+	_, root, home, _ := ada(t)
+	write(t, root, "a/b", "keep")
+	write(t, root, `a\b`, "odd")
+	if f, _, err := root.Open(`a\b`); err != nil {
+		t.Error(err)
+	} else {
+		f.Close()
+	}
+	if err := root.Delete(`a\b`); err != nil {
+		t.Error(err)
+	}
+	if got(t, filepath.Join(home, "a", "b")) != "keep" {
+		t.Error("another file is gone")
+	}
+	if _, err := os.Lstat(filepath.Join(home, `a\b`)); err == nil {
+		t.Error("it is still there")
+	}
+}
+
+func TestDelete(t *testing.T) {
+	_, root, home, outside := ada(t)
+	write(t, root, "notes/today.md", "hi")
+	for _, p := range []string{"/", "shared", ".."} {
+		if err := root.Delete(p); !errors.Is(err, ErrOutside) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	link(t, outside, filepath.Join(home, "ext"))
+	link(t, filepath.Join(outside, "secret"), filepath.Join(outside, "alias"))
+	for _, p := range []string{"ext/secret", "ext/alias"} {
+		if err := root.Delete(p); !errors.Is(err, ErrOutside) {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	// A link goes, what it leads to stays.
+	if err := root.Delete("ext"); err != nil {
+		t.Error(err)
+	}
+	if des, _ := os.ReadDir(outside); len(des) != 2 {
+		t.Errorf("outside: %v", des)
+	}
+	// Package caches have folders that cannot be written to.
+	cache := filepath.Join(home, "notes", "cache")
+	put(t, filepath.Join(cache, "x"), "x")
+	if err := os.Chmod(cache, 0o555); err != nil {
+		t.Fatal(err)
 	}
 	if err := root.Delete("notes"); err != nil {
-		t.Fatal(err)
+		t.Error(err)
 	}
-	name := m.ArchiveName("ada", time.Now())
-	if err := m.Archive("ada", name); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(m.BotDir("ada")); !os.IsNotExist(err) {
-		t.Fatal("not archived")
+	if _, err := os.Lstat(filepath.Join(home, "notes")); !os.IsNotExist(err) {
+		t.Error("the folder is still there")
 	}
 }
 
@@ -174,6 +345,9 @@ func TestSaveUploadLimit(t *testing.T) {
 	if _, err := m.SaveUpload("big.bin", strings.NewReader(strings.Repeat("x", 11)), 10); err == nil {
 		t.Fatal("over the limit accepted")
 	}
+	if _, err := m.SaveUpload(strings.Repeat("x", 300), strings.NewReader("hello"), 10); err == nil {
+		t.Fatal("a name no disk can hold accepted")
+	}
 	des, _ := os.ReadDir(m.UploadsDir())
 	if len(des) != 1 {
 		t.Fatalf("left %d upload folders", len(des))
@@ -194,11 +368,17 @@ func TestArchiveComesBackOrGoes(t *testing.T) {
 		}
 	}
 	at := time.Now()
-	name := m.ArchiveName("ada", at)
+	name, err := m.ArchiveName("ada", at)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Archive("ada", name); err != nil {
 		t.Fatal(err)
 	}
-	if again := m.ArchiveName("ada", at); again == name {
+	if _, err := os.Stat(m.BotDir("ada")); !os.IsNotExist(err) {
+		t.Fatal("not archived")
+	}
+	if again, _ := m.ArchiveName("ada", at); again == name {
 		t.Fatal("a second archive in the same second would hit the first")
 	}
 	if got := m.FindArchive("ada", at); got != name {
@@ -233,5 +413,13 @@ func TestArchiveComesBackOrGoes(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(shared); string(b) != "shared" {
 		t.Fatal("purge followed the shared link")
+	}
+}
+
+func TestArchiveNameWhenTheFolderCannotBeRead(t *testing.T) {
+	m := New(t.TempDir())
+	put(t, m.archiveRoot(), "not a folder")
+	if name, err := m.ArchiveName("ada", time.Now()); err == nil {
+		t.Fatalf("got %q", name)
 	}
 }

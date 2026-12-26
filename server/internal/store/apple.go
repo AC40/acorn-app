@@ -44,42 +44,22 @@ func (s *Store) SetAppleReport(ctx context.Context, deviceID string, report json
 
 // AppleReports returns the reports of all devices.
 func (s *Store) AppleReports(ctx context.Context) ([]AppleReport, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT device_id, report, updated_at FROM apple_devices ORDER BY device_id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []AppleReport
-	for rows.Next() {
-		var r AppleReport
-		var rep string
-		var at int64
-		if err := rows.Scan(&r.DeviceID, &rep, &at); err != nil {
-			return nil, err
-		}
-		r.Report, r.UpdatedAt = json.RawMessage(rep), fromMs(at)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, func(row scanner) (r AppleReport, err error) {
+		err = row.Scan(&r.DeviceID, (*[]byte)(&r.Report), asTime(&r.UpdatedAt))
+		return r, err
+	}, `SELECT device_id, report, updated_at FROM apple_devices ORDER BY device_id`)
 }
 
 // AppleGrants returns the kinds of data each bot may use, by bot id.
 func (s *Store) AppleGrants(ctx context.Context) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.bot_id, g.kind FROM apple_grants g JOIN bots b ON b.id = g.bot_id
-		WHERE b.deleted_at IS NULL ORDER BY g.bot_id, g.kind`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string][]string{}
-	for rows.Next() {
+	return out, each(ctx, s.db, func(row scanner) error {
 		var bot, kind string
-		if err := rows.Scan(&bot, &kind); err != nil {
-			return nil, err
-		}
+		err := row.Scan(&bot, &kind)
 		out[bot] = append(out[bot], kind)
-	}
-	return out, rows.Err()
+		return err
+	}, `SELECT g.bot_id, g.kind FROM apple_grants g JOIN bots b ON b.id = g.bot_id
+		WHERE b.deleted_at IS NULL ORDER BY g.bot_id, g.kind`)
 }
 
 // SetAppleGrants replaces the kinds a bot may use.

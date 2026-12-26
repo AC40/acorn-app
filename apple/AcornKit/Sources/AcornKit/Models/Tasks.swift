@@ -14,12 +14,12 @@ public enum TaskState: String, OpenEnum {
     /// One word for a row.
     public var label: String {
         switch self {
-        case .queued: return "Waiting for a free place"
-        case .running: return "Working"
-        case .waiting: return "Needs you"
-        case .done: return "Done"
-        case .failed: return "Failed"
-        case .stopped: return "Stopped"
+        case .queued: return String(localized: "Waiting for a free place")
+        case .running: return String(localized: "Working")
+        case .waiting: return String(localized: "Needs you")
+        case .done: return String(localized: "Done")
+        case .failed: return String(localized: "Failed")
+        case .stopped: return String(localized: "Stopped")
         }
     }
 }
@@ -73,12 +73,12 @@ public struct BotTask: Codable, Hashable, Identifiable, Sendable {
     public var line: String {
         switch state {
         case .queued: return state.label
-        case .waiting: return "Needs your answer"
-        case .running: return Self.firstLine(activity) ?? "Starting…"
+        case .waiting: return String(localized: "Needs your answer")
+        case .running: return Self.firstLine(activity) ?? String(localized: "Starting…")
         // A command says how it went in its last line, an answer in its first.
-        case .done: return (kind == .command ? Self.lastLine(result) : Self.firstLine(result)?.replacingOccurrences(of: "`", with: "")) ?? "Done"
-        case .failed: return Self.firstLine(error) ?? (exitCode.map { "Ended with code \($0)" } ?? "Failed")
-        case .stopped: return stoppedBy == "bot" ? "Stopped by the bot" : "Stopped by you"
+        case .done: return (kind == .command ? Self.lastLine(result) : Self.firstLine(result)?.replacingOccurrences(of: "`", with: "")) ?? String(localized: "Done")
+        case .failed: return Self.firstLine(error) ?? (exitCode.map { String(localized: "Ended with code \($0)") } ?? String(localized: "Failed"))
+        case .stopped: return stoppedBy == "bot" ? String(localized: "Stopped by the bot") : String(localized: "Stopped by you")
         }
     }
 
@@ -113,7 +113,6 @@ public struct TaskUsage: Codable, Hashable, Sendable {
 public struct TasksCardData: Codable, Hashable, Sendable {
     public var batchId: String
     @Lenient public var taskIds: [String]
-    @Lenient public var startedBy: String
 }
 
 /// `data` of a `task_results` item: the bot reads the results.

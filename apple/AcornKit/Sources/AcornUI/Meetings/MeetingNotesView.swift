@@ -6,6 +6,9 @@ import SwiftUI
 struct MeetingNotesView: View {
     var meeting: Meeting
     var bottom: CGFloat = 0
+    /// Why the notes could not be read just now.
+    var problem: AcornError?
+    var retry: () -> Void
     /// Shows a moment in the transcript.
     var show: (Int) -> Void
     @Environment(AcornStore.self) private var store
@@ -24,7 +27,7 @@ struct MeetingNotesView: View {
         }
     }
 
-    private var writer: String { store.bot(meeting.botId)?.name ?? "The bot" }
+    private var writer: String { store.bot(meeting.botId)?.name ?? String(localized: "The bot") }
 
     var body: some View {
         ScrollView {
@@ -40,15 +43,15 @@ struct MeetingNotesView: View {
             .padding(.top, PlatformTouch.isTouch ? 8 : 18).padding(.bottom, 24 + bottom)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
-            .animation(Motion.gentle(Motion.standard), value: meeting.notes.state)
-            .animation(Motion.gentle(Motion.standard), value: meeting.state)
+            .animation(Motion.standard, value: meeting.notes.state)
+            .animation(Motion.standard, value: meeting.state)
         }
         .scrollDismissesKeyboard(.interactively)
         .sheet(item: $sheet) { s in
             Group {
                 switch s {
-                case .summary: NotesEditor(title: "Edit the Summary", text: meeting.notes.summary) { t in store.attempt { try await $0.meetings.saveSummary(meeting.id, t) } }
-                case .notes: NotesEditor(title: "Edit the Notes", text: store.meetings.markdown(of: meeting.id) ?? "", note: "You can use Markdown.") { t in store.attempt { try await $0.meetings.saveNotes(meeting.id, markdown: t) } }
+                case .summary: NotesEditor(title: String(localized: "Edit the Summary"), text: meeting.notes.summary) { try await store.meetings.saveSummary(meeting.id, $0) }
+                case .notes: NotesEditor(title: String(localized: "Edit the Notes"), text: store.meetings.markdown(of: meeting.id) ?? "", note: String(localized: "You can use Markdown.")) { try await store.meetings.saveNotes(meeting.id, markdown: $0) }
                 case .rewrite: RewriteSheet(meeting: meeting)
                 case .speaker(let id): SpeakerSheet(meetingId: meeting.id, speakerId: id)
                 }
@@ -71,15 +74,15 @@ struct MeetingNotesView: View {
             }
         } else if meeting.state == .processing || meeting.transcript.state == .working {
             VStack(alignment: .leading, spacing: 12) {
-                StepLine(steps: ["Sound", "Transcript", "Notes"], current: meeting.transcript.state == .final ? 2 : meeting.audio == nil ? 0 : 1, tint: AcornColor.accent)
-                Text(meeting.detail.isEmpty ? "A long meeting takes some minutes. You can go on with something else." : meeting.detail)
+                StepLine(steps: [String(localized: "Sound"), String(localized: "Transcript"), String(localized: "Notes")], current: meeting.transcript.state == .final ? 2 : meeting.audio == nil ? 0 : 1, tint: AcornColor.accent)
+                Text(meeting.detail.isEmpty ? String(localized: "A long meeting takes some minutes. You can go on with something else.") : meeting.detail)
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading).acornSurface()
             .transition(.swap)
         } else if meeting.transcript.problem?.code == "voice_needs_key", store.meetings.setup?.transcriber.state == .needsKey {
-            HintRow(symbol: "key", title: "Not written down yet", message: "Its sound is saved. To write it down, Acorn needs an ElevenLabs key.", action: "Add Key…", tint: AcornColor.amber) {
-                app.openMeetingSettings("Transcript and notes")
+            HintRow(symbol: "key", title: String(localized: "Not written down yet"), message: String(localized: "Its sound is saved. To write it down, Acorn needs an ElevenLabs key."), action: String(localized: "Add Key…"), tint: AcornColor.amber) {
+                app.openMeetingSettings(String(localized: "Transcript and notes"))
             }
         } else if let p = meeting.transcript.problem {
             ErrorMessageView(p.error, retry: p.canRetry ? { store.attempt { try await $0.meetings.transcribe(meeting.id) } } : nil)
@@ -99,14 +102,14 @@ struct MeetingNotesView: View {
     // MARK: Parts
 
     private var summary: some View {
-        NotesPart("Summary", edit: { sheet = .summary }) {
-            Text(LocalizedStringKey(meeting.notes.summary)).font(.acornMessage).foregroundStyle(AcornColor.ink).lineSpacing(3)
+        NotesPart(String(localized: "Summary"), edit: { sheet = .summary }) {
+            Text(markdown: meeting.notes.summary).font(.acornMessage).foregroundStyle(AcornColor.ink).lineSpacing(3)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var chapters: some View {
-        NotesPart("Chapters") {
+        NotesPart(String(localized: "Chapters")) {
             VStack(spacing: 0) {
                 ForEach(Array(meeting.notes.chapters.enumerated()), id: \.offset) { i, c in
                     if i > 0 { RowDivider(inset: 12) }
@@ -116,7 +119,7 @@ struct MeetingNotesView: View {
                             Text(c.title).font(.acornBody).foregroundStyle(AcornColor.ink).multilineTextAlignment(.leading)
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
+                        .groupRow(vertical: 9).contentShape(Rectangle())
                     }
                     .buttonStyle(.acornRow)
                     .accessibilityElement(children: .combine)
@@ -130,21 +133,22 @@ struct MeetingNotesView: View {
     @ViewBuilder private var notes: some View {
         let text = store.meetings.markdown(of: meeting.id) ?? meeting.notes.markdown
         if hasNotes || !text.isEmpty {
-            NotesPart("Notes", edit: { sheet = .notes }, again: { sheet = .rewrite }) {
+            NotesPart(String(localized: "Notes"), edit: store.meetings.isStale(meeting) ? nil : { sheet = .notes }, again: { sheet = .rewrite }) {
+                if let problem, store.meetings.isStale(meeting) { ErrorMessageView(problem, retry: retry) }
                 if !text.isEmpty {
                     MarkdownView(text).environment(\.markdownDocument, true).textSelection(.enabled)
                 } else if store.meetings.isStale(meeting) {
-                    SkeletonRows(count: 3, avatar: false)
+                    if problem == nil { SkeletonRows(count: 3, avatar: false) }
                 } else {
                     Text("Nothing written. Edit it, or let \(writer) write it again.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
                 }
             }
         } else if meeting.notes.state == .none, meeting.state == .done, meeting.transcript.segments > 0 {
-            HintRow(symbol: "text.badge.checkmark", title: "No notes yet", message: "\(writer) can write a summary, the actions and the chapters from the transcript.", action: "Write Notes", tint: AcornColor.accent) {
+            HintRow(symbol: "text.badge.checkmark", title: String(localized: "No notes yet"), message: String(localized: "\(writer) can write a summary, the actions and the chapters from the transcript."), action: String(localized: "Write Notes"), tint: AcornColor.accent) {
                 store.attempt { try await $0.meetings.writeNotes(meeting.id) }
             }
         } else if meeting.state == .done, meeting.notes.state == .none, meeting.notes.summary.isEmpty, meeting.notes.actions.isEmpty {
-            EmptyStateView(symbol: "doc.text", title: "No notes", message: "Nobody spoke in this meeting, or the sound had no words in it.").frame(minHeight: 260)
+            EmptyStateView(symbol: "doc.text", title: String(localized: "No notes"), message: String(localized: "Nobody spoke in this meeting, or the sound had no words in it.")).frame(minHeight: 260)
         }
     }
 }
@@ -173,7 +177,7 @@ private struct NotesPart<Content: View>: View {
                         .accessibilityIdentifier("meeting.rewrite")
                 }
                 if let edit {
-                    Button(action: edit) { Image(systemName: "pencil") }.buttonStyle(.acornIcon()).help("Edit").accessibilityLabel("Edit the \(title.lowercased())")
+                    Button(action: edit) { Image(systemName: "pencil") }.buttonStyle(.acornIcon()).help("Edit").accessibilityLabel("Edit the \(title.insideSentence)")
                 }
             }
             .frame(minHeight: 28)
@@ -245,7 +249,7 @@ struct MeetingHead: View {
         var parts = [meeting.date.dayName + ", " + meeting.date.formatted(date: .omitted, time: .shortened)]
         if meeting.durationMs > 0, !meeting.state.isNow { parts.append(MeetingTime.length(ms: meeting.durationMs)) }
         if !meeting.place.isEmpty { parts.append(meeting.place) }
-        if let bot = store.bot(meeting.botId) { parts.append("Notes by \(bot.name)") }
+        if let bot = store.bot(meeting.botId) { parts.append(String(localized: "Notes by \(bot.name)")) }
         return parts.joined(separator: " · ")
     }
 
@@ -267,24 +271,14 @@ private struct ActionsPart: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var new = ""
+    /// The action whose words are being changed.
     @State private var editing: String?
-    @State private var text = ""
-    /// The Mac marks all words of a field that gets the keyboard; the next key would replace them.
-    @State private var caret: TextSelection?
-    @FocusState private var focus: Field?
+    @FocusState private var addsOne: Bool
 
     @ScaledMetric(relativeTo: .body) private var circle: CGFloat = 16
 
-    /// Counts the edits. With the name of the action alone, the second edit of
-    /// the same action would look like the focus it had before, and nothing would happen.
-    @State private var turn = 0
-    /// A field that comes can lose the focus at once and get it again: that ends no edit.
-    @State private var since = Date.distantPast
-
-    private enum Field: Hashable { case new, edit(Int) }
-
     var body: some View {
-        NotesPart("Actions") {
+        NotesPart(String(localized: "Actions")) {
             VStack(spacing: 0) {
                 ForEach(meeting.notes.actions.ownFirst) { a in
                     row(a)
@@ -292,14 +286,14 @@ private struct ActionsPart: View {
                 }
                 HStack(spacing: 10) {
                     Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary).frame(width: 20).accessibilityHidden(true)
-                    TextField("Add an action", text: $new).textFieldStyle(.plain).font(.acornBody).focused($focus, equals: .new).onSubmit(add)
+                    TextField("Add an action", text: $new).textFieldStyle(.plain).font(.acornBody).focused($addsOne).onSubmit(add)
                         .accessibilityIdentifier("meeting.action.new")
                     if !new.isEmpty { Button("Add", action: add).buttonStyle(.acornSecondary(small: true)) }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 9)
             }
             .acornSurface()
-            .animation(Motion.gentle(Motion.standard), value: meeting.notes.actions.ownFirst.map(\.id))
+            .animation(Motion.standard, value: meeting.notes.actions.ownFirst.map(\.id))
         }
     }
 
@@ -312,46 +306,21 @@ private struct ActionsPart: View {
             .buttonStyle(.plain)
             .accessibilityLabel(a.done ? "Done" : "Not done").accessibilityHint(a.text)
             if editing == a.id {
-                TextField("Action", text: $text, selection: $caret, axis: .vertical).textFieldStyle(.plain).font(.acornBody).lineLimit(1...5).focused($focus, equals: .edit(turn))
-                    .onSubmit { save(a) }
-                    // Return on the iPhone makes a new line in a field that grows, where the
-                    // cursor stands. It means "done"; only pasted lines need a space.
-                    .onChange(of: text) { old, t in
-                        guard t.contains("\n") else { return }
-                        text = t.replacingOccurrences(of: "\n", with: t.count <= old.count + 1 ? "" : " ")
-                        save(a)
-                    }
-                    // Only a field that is there can take the keyboard.
-                    .task(id: turn) {
-                        focus = .edit(turn)
-                        // The iPhone may still be putting the last keyboard away.
-                        for _ in 0..<5 {
-                            try? await Task.sleep(for: .milliseconds(120))
-                            guard !Task.isCancelled, editing == a.id, focus == nil else { return }
-                            focus = .edit(turn)
-                        }
-                    }
-                    .onDisappear { save(a) }
-                    #if os(iOS)
-                    .submitLabel(.done)
-                    #endif
-                    .onChange(of: focus) { old, now in if old == .edit(turn), now != old, Date().timeIntervalSince(since) > 0.8 { save(a) } }
-                    #if os(macOS)
-                    .onExitCommand { editing = nil }
-                    #endif
+                ActionEditor(text: a.text) { save(a, $0) }
             } else {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(a.text).font(.acornBody).foregroundStyle(a.done ? AcornColor.inkTertiary : AcornColor.ink).strikethrough(a.done, color: AcornColor.inkTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                     let facts = [a.shownOwner, a.due].filter { !$0.isEmpty }.joined(separator: " · ")
                     if a.given, !a.done {
-                        Label(facts.isEmpty ? "With a bot" : facts + " · With a bot", systemImage: "paperplane").labelStyle(TightLabel()).font(.acornCaption).foregroundStyle(AcornColor.accent)
+                        Label(facts.isEmpty ? String(localized: "With a bot") : facts + " · " + String(localized: "With a bot"), systemImage: "paperplane").labelStyle(TightLabel()).font(.acornCaption).foregroundStyle(AcornColor.accent)
                     } else if !facts.isEmpty { Text(facts).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .onTapGesture { edit(a) }
+                .onTapGesture { editing = a.id }
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
             }
             Menu { items(a) } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary).frame(width: 28, height: 24).contentShape(Rectangle()) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -371,7 +340,7 @@ private struct ActionsPart: View {
             }
             Divider()
         }
-        Button("Edit", systemImage: "pencil") { edit(a) }
+        Button("Edit", systemImage: "pencil") { editing = a.id }
         Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(a.text) }
         Button("Delete", systemImage: "trash", role: .destructive) { store.attempt { try await $0.meetings.deleteAction(meeting.id, a.id) } }
     }
@@ -381,22 +350,11 @@ private struct ActionsPart: View {
         store.attempt { try await $0.meetings.setAction(meeting.id, a.id, MeetingActionPatch(done: !a.done)) }
     }
 
-    private func edit(_ a: MeetingAction) {
-        // The words of another action that is being changed are not lost.
-        if let last = meeting.notes.actions.first(where: { $0.id == editing }), last.id != a.id { save(last) }
-        text = a.text
-        editing = a.id
-        turn += 1
-        since = Date()
-        Task { caret = TextSelection(insertionPoint: text.endIndex) }
-    }
-
-    private func save(_ a: MeetingAction) {
-        guard editing == a.id else { return }
-        editing = nil
-        if focus == .edit(turn) { focus = nil }
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t != a.text else { return }
+    /// Nil: the user gave the change up.
+    private func save(_ a: MeetingAction, _ words: String?) {
+        // Another action can have the field already.
+        if editing == a.id { editing = nil }
+        guard let t = words?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, t != a.text else { return }
         store.attempt { try await $0.meetings.setAction(meeting.id, a.id, MeetingActionPatch(text: t)) }
     }
 
@@ -404,7 +362,7 @@ private struct ActionsPart: View {
         let t = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         new = ""
-        focus = .new
+        addsOne = true
         store.attempt { s in
             do { try await s.meetings.addAction(meeting.id, t) } catch {
                 // The words are not lost.
@@ -417,8 +375,67 @@ private struct ActionsPart: View {
     private func give(_ a: MeetingAction, _ bot: Bot) {
         store.attempt { s in
             try await s.meetings.give(meeting.id, a.id, to: bot.id)
-            app.root.notice = AppModel.Notice(text: "\(bot.name) has it now", symbol: "paperplane.fill")
+            app.root.notice = AppModel.Notice(text: String(localized: "\(bot.name) has it now"), symbol: "paperplane.fill")
         }
+    }
+}
+
+/// The field for the words of one action. It takes the keyboard when it comes
+/// and ends once: with Return, when the keyboard goes elsewhere, or when it goes away itself.
+struct ActionEditor: View {
+    @State private var text: String
+    /// The new words, or nil when the user gave the change up.
+    var done: (String?) -> Void
+    @State private var caret: TextSelection?
+    /// The keyboard is here to stay. Before that a lost one ends nothing.
+    @State private var settled = false
+    @State private var ended = false
+    @FocusState private var focused: Bool
+
+    init(text: String, done: @escaping (String?) -> Void) {
+        _text = State(initialValue: text)
+        self.done = done
+    }
+
+    var body: some View {
+        TextField("Action", text: $text, selection: $caret, axis: .vertical).textFieldStyle(.plain).font(.acornBody).lineLimit(1...5).focused($focused)
+            .onSubmit { end(text) }
+            // Return on the iPhone makes a new line in a field that grows, where the
+            // cursor stands. It means "done"; only pasted lines need a space.
+            .onChange(of: text) { old, t in
+                guard t.contains("\n") else { return }
+                text = t.replacingOccurrences(of: "\n", with: t.count <= old.count + 1 ? "" : " ")
+                end(text)
+            }
+            .onChange(of: focused) { _, on in
+                if on {
+                    // The Mac marks all words of a field that gets the keyboard; the next key would replace them.
+                    caret = TextSelection(insertionPoint: text.endIndex)
+                } else if settled { end(text) }
+            }
+            // Only a field that is there can take the keyboard. The iPhone can take it away
+            // again at once, while the last field or a menu goes, and says nothing when
+            // that is over: so the field asks for a moment.
+            .task {
+                for _ in 0..<6 {
+                    focused = true
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                }
+                settled = true
+            }
+            .onDisappear { end(text) }
+            #if os(iOS)
+            .submitLabel(.done)
+            #else
+            .onExitCommand { end(nil) }
+            #endif
+    }
+
+    private func end(_ words: String?) {
+        guard !ended else { return }
+        ended = true
+        done(words)
     }
 }
 
@@ -428,7 +445,8 @@ private struct NotesEditor: View {
     var title: String
     @State var text: String
     var note: String?
-    var save: (String) -> Void
+    var save: (String) async throws -> Void
+    @State private var saver = SheetSaver()
     @State private var before = ""
     @State private var asks = false
     @Environment(\.dismiss) private var dismiss
@@ -436,8 +454,9 @@ private struct NotesEditor: View {
 
     var body: some View {
         SheetScaffold(title, size: CGSize(width: 640, height: 560), onCancel: { if text == before { dismiss() } else { asks = true } },
-                      confirm: SheetConfirm("Save", disabled: text == before) { save(text); dismiss() }) {
+                      confirm: SheetConfirm(String(localized: "Save"), disabled: text == before || saver.isSaving) { saver.save(then: { dismiss() }) { try await save(text) } }) {
             VStack(alignment: .leading, spacing: 8) {
+                if let error = saver.error { ErrorMessageView(error) }
                 TextEditor(text: $text).font(.acornBody).foregroundStyle(AcornColor.ink).scrollContentBackground(.hidden).focused($focused)
                     .padding(10).acornSurface()
                     .accessibilityLabel(title)
@@ -456,26 +475,27 @@ private struct NotesEditor: View {
 struct RewriteSheet: View {
     var meeting: Meeting
     @State private var wish = ""
-    @State private var botId = ""
+    @State private var botId: String?
+    @State private var saver = SheetSaver()
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
 
-    private static let ideas = ["Shorter, only the decisions", "In German", "More detail on prices and dates", "As minutes for people who were not there"]
+    private static let ideas = [String(localized: "Shorter, only the decisions"), String(localized: "In German"), String(localized: "More detail on prices and dates"), String(localized: "As minutes for people who were not there")]
 
     var body: some View {
-        SheetScaffold("Write the Notes Again", size: CGSize(width: 480, height: 400), confirm: SheetConfirm("Write") {
+        SheetScaffold(String(localized: "Write the Notes Again"), size: CGSize(width: 480, height: 400), confirm: SheetConfirm(String(localized: "Write"), disabled: saver.isSaving) {
             let w = wish.trimmingCharacters(in: .whitespacesAndNewlines)
-            store.attempt { try await $0.meetings.writeNotes(meeting.id, instructions: w.isEmpty ? nil : w, botId: botId.isEmpty ? nil : botId) }
-            dismiss()
+            saver.save(then: { dismiss() }) { try await store.meetings.writeNotes(meeting.id, instructions: w.isEmpty ? nil : w, botId: botId) }
         }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    SettingsGroup(footer: meeting.notes.edited ? "Your own changes to the notes are replaced." : nil) {
+                    if let error = saver.error { ErrorMessageView(error) }
+                    SettingsGroup(footer: meeting.notes.edited ? String(localized: "Your own changes to the notes are replaced.") : nil) {
                         TextField("What should be different?", text: $wish, axis: .vertical).textFieldStyle(.plain).font(.acornBody).lineLimit(3...8).focused($focused)
                             .padding(Space.m)
                         RowDivider()
-                        LabeledField("Bot") { MeetingBotMenu(title: "Bot that writes", botId: Binding(get: { botId.isEmpty ? meeting.botId : botId }, set: { botId = $0 })) }
+                        LabeledField(String(localized: "Bot")) { MeetingBotMenu(title: String(localized: "Bot that writes"), botId: $botId, fallback: meeting.botId) }
                     }
                     FlowLayout(spacing: 6) {
                         ForEach(Self.ideas, id: \.self) { i in
@@ -485,45 +505,9 @@ struct RewriteSheet: View {
                 }
                 .padding(20)
             }
-            .background(AcornColor.canvas)
         }
         .onAppear { focused = true }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-/// The steps of something that takes a while, with the one it is at.
-struct StepLine: View {
-    var steps: [String]
-    var current: Int
-    var tint: Color
-    /// The current step is a state that lasts, not work: no ring.
-    var rests = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                if i > 0 { Capsule().fill(i <= current ? tint.opacity(0.5) : AcornColor.hairlineStrong).frame(height: 2).frame(minWidth: 10, maxWidth: 48).padding(.horizontal, 8) }
-                HStack(spacing: 6) {
-                    ZStack {
-                        if i < current {
-                            Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(tint).transition(.pop)
-                        } else if i == current, !rests {
-                            SpinnerRing(color: tint, size: 12).transition(.pop)
-                        } else {
-                            Circle().fill(i == current ? tint : AcornColor.hairlineStrong).frame(width: 7, height: 7).transition(.pop)
-                        }
-                    }
-                    .frame(width: 14, height: 14)
-                    Text(s).font(.acornCallout.weight(i == current ? .semibold : .regular)).foregroundStyle(i == current ? AcornColor.ink : AcornColor.inkTertiary)
-                        .lineLimit(1).minimumScaleFactor(0.85)
-                }
-                .layoutPriority(1)
-            }
-        }
-        .animation(Motion.gentle(Motion.standard), value: current)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(min(current + 1, steps.count)) of \(steps.count): \(steps[min(current, steps.count - 1)])")
+        .acornPartSheet()
     }
 }
 

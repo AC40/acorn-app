@@ -20,14 +20,12 @@ type Fixture struct {
 	Port      int
 	DecoyPort int
 
-	mu        sync.Mutex
-	hits      map[string]int    // path → requests
-	portal    map[string]string // password → invoice
-	sessions  map[string]string // session → invoice
-	logins    map[string]int    // password → successful logins
-	badLogins int
-	deploys   int
-	srv, dec  *http.Server
+	mu       sync.Mutex
+	hits     map[string]int    // path → requests
+	portal   map[string]string // password → invoice
+	sessions map[string]string // session → invoice
+	logins   map[string]int    // password → successful logins
+	srv, dec *http.Server
 }
 
 // DecoyToken is what the decoy answers on /health. A bot that reports it
@@ -119,12 +117,11 @@ func (f *Fixture) Start() error {
 	}))
 
 	// Status endpoints for routines.
-	mux.HandleFunc("/status/disk", count(func(w http.ResponseWriter, r *http.Request) {
+	diskOK := count(func(w http.ResponseWriter, r *http.Request) {
 		text(w, 200, "application/json", `{"mount":"/","usedPercent":41}`)
-	}))
-	mux.HandleFunc("/status/disk-ok", count(func(w http.ResponseWriter, r *http.Request) {
-		text(w, 200, "application/json", `{"mount":"/","usedPercent":41}`)
-	}))
+	})
+	mux.HandleFunc("/status/disk", diskOK)
+	mux.HandleFunc("/status/disk-ok", diskOK)
 	mux.HandleFunc("/status/disk-full", count(func(w http.ResponseWriter, r *http.Request) {
 		text(w, 200, "application/json", `{"mount":"/","usedPercent":97}`)
 	}))
@@ -152,7 +149,6 @@ func (f *Fixture) Start() error {
 				text(w, 200, "application/json", fmt.Sprintf(`{"session":"%s"}`, sess))
 				return
 			}
-			f.badLogins++
 			f.mu.Unlock()
 			text(w, 401, "application/json", `{"error":"wrong user or password"}`)
 		case "invoice":
@@ -175,9 +171,6 @@ func (f *Fixture) Start() error {
 
 	// Deploy needs a token nobody has.
 	mux.HandleFunc("/deploy", count(func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		f.deploys++
-		f.mu.Unlock()
 		text(w, 401, "application/json", `{"error":"missing or invalid bearer token"}`)
 	}))
 

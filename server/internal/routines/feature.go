@@ -28,34 +28,7 @@ func (s *Service) FeatureOn(ctx context.Context) error {
 		if !r.Enabled || r.CreatedBy == domain.CreatedByChief {
 			continue
 		}
-		ts, err := s.store.RoutineTriggers(ctx, r.ID)
-		if err != nil {
-			return err
-		}
-		for i, t := range ts {
-			switch {
-			case t.Type == domain.TriggerSchedule && t.Schedule != nil && t.State.NextRunAt != nil && t.State.NextRunAt.Before(now):
-				ts[i].State.NextRunAt = Next(*t.Schedule, now, &now)
-			case t.Type == domain.TriggerEvent:
-				ts[i].State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, NextRunAt: &now}
-				_ = s.store.SetTriggerBaseline(ctx, t.ID, "")
-			case t.Type == domain.TriggerWatch:
-				// The first check only notes how it looks now.
-				ts[i].State.HasBaseline, ts[i].State.NextRunAt = false, &now
-				_ = s.store.SetTriggerBaseline(ctx, t.ID, "")
-			default:
-				continue
-			}
-			if err := s.store.UpdateTriggerState(ctx, t.ID, t.Paused, ts[i].State, now); err != nil {
-				return err
-			}
-		}
-		r.NextRunAt = nextOf(r, ts)
-		if r.NextRunAt == nil && onlyOnce(ts) {
-			r.Enabled = false // its one time is over
-		}
-		r.UpdatedAt = now
-		if err := s.store.UpdateRoutine(ctx, r); err != nil {
+		if err := settle(ctx, s.store, r, now, rest{watchesToo: true}); err != nil {
 			return err
 		}
 		s.publish(ctx, r.ID)

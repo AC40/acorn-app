@@ -17,7 +17,7 @@ typealias TangramRepresentable = NSViewRepresentable
 /// their new places; then a working bot plays a film that was drawn once
 /// (Core Animation plays it, the app does nothing per frame), and a bot at
 /// rest is a still picture again. All of it is drawn into a layer of its own,
-/// so SwiftUI never measures the window again for a frame (STATUS.md, D36).
+/// so SwiftUI never measures the window again for a frame (docs/DECISIONS.md, D36).
 public struct TangramView: View {
     public enum Motion: Sendable {
         /// Never moves. The only one that works in widgets.
@@ -143,10 +143,20 @@ private struct TangramLayer: TangramRepresentable {
 /// Draws one figure into a layer: live while something changes, then as a
 /// film or as a still picture.
 public final class TangramHost: TangramPlatformView {
+    /// How the picture moves.
+    private enum Mode {
+        case still
+        case live(CADisplayLink)
+        /// What the film shows. The host's `state` can already be the next one.
+        case film(TangramState)
+    }
+
     private var figure: TangramFigure
     private let picture = CALayer()
     private var canvas: TangramCanvas?
-    private var link: CADisplayLink?
+    private var mode = Mode.still
+    /// Draws the film that follows, while the tiles still move live.
+    private var filming: Task<Void, Never>?
     private var last = 0.0
     private var rate: Float = 0
 
@@ -159,10 +169,6 @@ public final class TangramHost: TangramPlatformView {
     private var lively = false
     private var touch = false
     private var hovers = false
-    private var playing: String?
-    /// What the film shows (`state` can already be the next one).
-    private var filmState = TangramState.thinking
-    private var filming: Task<Void, Never>?
 
     init(look: TangramLook, state: TangramState) {
         figure = TangramFigure(look: look, state: state, time: CACurrentMediaTime())
@@ -280,7 +286,7 @@ public final class TangramHost: TangramPlatformView {
             draw()
         }
         // Core Animation drops the film of a layer that left the screen.
-        if playing != nil, picture.animation(forKey: "film") == nil { stopFilm() }
+        if case .film = mode, picture.animation(forKey: "film") == nil { stopFilm() }
         start()
     }
 
@@ -291,8 +297,22 @@ public final class TangramHost: TangramPlatformView {
         CATransaction.commit()
     }
 
+    /// Ends what moved until now and begins the next.
+    private func go(to next: Mode) {
+        switch mode {
+        case .still: break
+        case .live(let link): link.invalidate()
+        case .film(let shown):
+            // The live tiles go on where the film is.
+            figure.warmUp(shown, until: CACurrentMediaTime())
+            draw()
+            picture.removeAnimation(forKey: "film")
+        }
+        mode = next
+    }
+
     private func start() {
-        guard link == nil, playing == nil, window != nil, canvas != nil else { return }
+        guard case .still = mode, window != nil, canvas != nil else { return }
         #if canImport(UIKit)
         let l = CADisplayLink(target: self, selector: #selector(frame(_:)))
         #else
@@ -304,13 +324,12 @@ public final class TangramHost: TangramPlatformView {
         rate = 0
         last = 0
         l.add(to: .main, forMode: .common)
-        link = l
+        go(to: .live(l))
     }
 
     private func stop() {
-        link?.invalidate()
-        link = nil
         stopFilm()
+        go(to: .still)
     }
 
     @objc private func frame(_ l: CADisplayLink) {
@@ -325,9 +344,7 @@ public final class TangramHost: TangramPlatformView {
         let quiet = figure.held == nil && !hovers
         if quiet, settled, inBackground, state != .speaking, state != .listening, !(state.isFilm && filmFits) {
             // Nobody works in this window: a large avatar waits.
-            link?.invalidate()
-            link = nil
-            return
+            return go(to: .still)
         }
         if quiet, settled, state.isFilm, filmFits { film() }
         if quiet, figure.isSettled, state.isCalm, !lively {
@@ -335,9 +352,7 @@ public final class TangramHost: TangramPlatformView {
             figure.pointer = .zero
             figure.snap(to: state, time: now)
             draw()
-            link?.invalidate()
-            link = nil
-            return
+            return go(to: .still)
         }
         // Full speed for what flies and for a voice; half of it is enough for calm motion.
         let fast = !settled || !quiet || state == .speaking || state == .listening
@@ -360,25 +375,22 @@ public final class TangramHost: TangramPlatformView {
     }
 
     private func film() {
-        guard let canvas, filming == nil, playing == nil else { return }
+        guard let canvas, filming == nil else { return }
         let look = figure.look, state = state, side = side, scale = drawScale
-        let key = "\(look.hashValue)|\(state.rawValue)|\(canvas.pixels)"
-        if let frames = Self.films[key] { return play(frames, key) }
-        filming = Task { [weak self] in
-            let film = await Task.detached(priority: .utility) { TangramFilm.draw(look: look, state: state, side: side, scale: scale) }.value
-            guard !Task.isCancelled, let self else { return }
+        let key = TangramFilm.Key(look: look, state: state, pixels: canvas.pixels)
+        if let film = Self.films[key] { return play(film) }
+        filming = Task(priority: .utility) { [weak self] in
+            let film = await TangramFilm.draw(look: look, state: state, side: side, scale: scale)
+            guard let film, !Task.isCancelled, let self else { return }
             Self.films[key] = film
             self.filming = nil
-            self.play(film, key)
+            self.play(film)
         }
     }
 
-    private func play(_ film: TangramFilm, _ key: String) {
+    private func play(_ film: TangramFilm) {
         guard film.frames.count > 1, window != nil else { return }
-        link?.invalidate()
-        link = nil
-        playing = key
-        filmState = state
+        go(to: .film(state))
         let a = CAKeyframeAnimation(keyPath: "contents")
         a.values = film.frames
         a.calculationMode = .discrete
@@ -390,15 +402,11 @@ public final class TangramHost: TangramPlatformView {
         picture.add(a, forKey: "film")
     }
 
+    /// The film is not wanted any more, also one that is still being drawn.
     private func stopFilm() {
         filming?.cancel()
         filming = nil
-        guard playing != nil else { return }
-        playing = nil
-        // The live tiles go on where the film is.
-        figure.warmUp(filmState, until: CACurrentMediaTime())
-        draw()
-        picture.removeAnimation(forKey: "film")
+        if case .film = mode { go(to: .still) }
     }
 
     // MARK: Touch
@@ -432,7 +440,7 @@ public final class TangramHost: TangramPlatformView {
         pressed = q
         let p = figure.place(q)
         guard let i = figure.tile(at: p) else { return }
-        grab = SIMD2(figure.pieces[i].x, figure.pieces[i].y) - p
+        grab = SIMD2(figure.pieces[i].at.x, figure.pieces[i].at.y) - p
         figure.held = (i, p + grab)
     }
 
@@ -491,50 +499,4 @@ public final class TangramHost: TangramPlatformView {
         if q.x < 0 || q.y < 0 || q.x > 1 || q.y > 1 { look(at: nil) }
     }
     #endif
-}
-
-/// One round of the motion of a working bot, drawn ahead.
-struct TangramFilm: @unchecked Sendable {
-    static func rate(pixels: Int) -> Double { pixels > 110 ? 20 : 24 }
-    static func bytes(_ state: TangramState, pixels: Int) -> Int { Int(TangramFigure.loop(state) * rate(pixels: pixels)) * pixels * pixels * 4 }
-
-    var frames: [CGImage]
-    var seconds: Double
-    var bytes: Int { frames.reduce(0) { $0 + $1.bytesPerRow * $1.height } }
-
-    static func draw(look: TangramLook, state: TangramState, side: Double, scale: Double) -> TangramFilm {
-        let seconds = TangramFigure.loop(state)
-        guard let canvas = TangramCanvas(side: side, scale: scale) else { return TangramFilm(frames: [], seconds: seconds) }
-        var figure = TangramFigure(look: look, state: state)
-        let rate = rate(pixels: canvas.pixels), n = Int(seconds * rate)
-        figure.warmUp(state, until: seconds)
-        var frames: [CGImage] = []
-        for i in 0..<n {
-            // Two steps for each frame: the springs are the same as in the live tiles.
-            for j in 1...2 { figure.step(to: state, time: seconds + (Double(i) + Double(j) / 2) / rate, dt: 0.5 / rate) }
-            if let image = canvas.image(figure) { frames.append(image) }
-        }
-        return TangramFilm(frames: frames, seconds: seconds)
-    }
-}
-
-/// The last films, so a bot that works again starts at once.
-@MainActor
-final class TangramFilms {
-    static let limit = 32 << 20
-    private var films: [String: TangramFilm] = [:]
-    private var order: [String] = []
-
-    subscript(key: String) -> TangramFilm? {
-        get {
-            if let i = order.firstIndex(of: key) { order.append(order.remove(at: i)) }
-            return films[key]
-        }
-        set {
-            films[key] = newValue
-            order.removeAll { $0 == key }
-            order.append(key)
-            while order.count > 1, films.values.reduce(0, { $0 + $1.bytes }) > Self.limit { films[order.removeFirst()] = nil }
-        }
-    }
 }

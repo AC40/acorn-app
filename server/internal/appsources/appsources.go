@@ -22,9 +22,10 @@ import (
 
 // Calendars reads the user's calendars (package apple).
 type Calendars interface {
-	Appointments(ctx context.Context, botID string, until time.Time) (device string, list []appevents.Appointment, err error)
-	// Grants lists the kinds of Apple data a bot may use.
-	Grants(ctx context.Context, botID string) []string
+	// Appointments gives the dates of each place that answered.
+	Appointments(ctx context.Context, botID string, until time.Time) ([]appevents.PlaceDates, error)
+	// MayReadCalendar reports whether the user gave a bot the calendar.
+	MayReadCalendar(ctx context.Context, botID string) bool
 }
 
 // Mail reads the user's mail accounts (package mailaccounts).
@@ -32,11 +33,8 @@ type Mail interface {
 	NewMail(ctx context.Context, account, folder string, cur mailbox.Cursor) ([]appevents.Mail, mailbox.Cursor, error)
 	RecentMail(ctx context.Context, account, folder string, n int) ([]appevents.Mail, error)
 	MailFolders(ctx context.Context, account string) ([]string, error)
-	ConnectMail(ctx context.Context, address, user, password, host string, port int) (domain.EventAccount, error)
-	DeleteMail(ctx context.Context, account string) error
+	Delete(ctx context.Context, account string) error
 }
-
-var errNoMail = errors.New("mail is not available on this server")
 
 // Service reads event sources.
 type Service struct {
@@ -48,8 +46,8 @@ type Service struct {
 }
 
 // New returns a service.
-func New(st *store.Store, cal Calendars) *Service {
-	return &Service{Store: st, Calendars: cal, Now: func() time.Time { return time.Now().UTC() },
+func New(st *store.Store, cal Calendars, mail Mail) *Service {
+	return &Service{Store: st, Calendars: cal, Mail: mail, Now: func() time.Time { return time.Now().UTC() },
 		Client: &appevents.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}}
 }
 
@@ -63,61 +61,60 @@ func (e InvalidError) Error() string { return e.Msg }
 
 func invalid(format string, a ...any) error { return InvalidError{fmt.Sprintf(format, a...)} }
 
+// app is what a trigger needs from one app.
+type app interface {
+	// check copies the choices for this app from c to keep, with defaults, and
+	// names the first mistake.
+	check(c domain.EventConfig, keep *domain.EventConfig) error
+	// read asks for what can be new. old is what the trigger remembers; next is
+	// when to look again (0: the usual time).
+	read(ctx context.Context, botID string, c domain.EventConfig, old *memory, now time.Time) (take takeFunc, next time.Duration, err error)
+	// sample reads recent events in the order to show them, and says what it
+	// looked at.
+	sample(ctx context.Context, botID string, c domain.EventConfig, now time.Time) (list []appevents.Event, span string, err error)
+}
+
+// takeFunc compares what an app gave with the memory of a trigger, and returns
+// what is new.
+type takeFunc func(m *memory, now time.Time) []appevents.Event
+
+func (s *Service) app(source string) (app, error) {
+	switch source {
+	case appevents.GitHub:
+		return github{s}, nil
+	case appevents.Linear:
+		return linear{s}, nil
+	case appevents.Email:
+		return email{s}, nil
+	case appevents.Calendar:
+		return calendar{s}, nil
+	}
+	return nil, invalid("unknown app %q", source)
+}
+
 // Normalize checks a trigger and fills defaults. It does not ask the app.
 func (s *Service) Normalize(ctx context.Context, c *domain.EventConfig) error {
 	c.Source = strings.TrimSpace(c.Source)
 	c.URL, c.Signed = "", false
 	if err := appevents.Check(c.Source, c.Events, c.Filters); err != nil {
+		return InvalidError{err.Error()}
+	}
+	src, err := s.app(c.Source)
+	if err != nil {
 		return err
 	}
 	c.Events = slices.Compact(slices.Sorted(slices.Values(c.Events)))
-	keep := domain.EventConfig{Source: c.Source, Events: c.Events, Filters: c.Filters}
-	if c.Source != appevents.Calendar {
-		keep.AccountID = strings.TrimSpace(c.AccountID)
+	keep := domain.EventConfig{Source: c.Source, Events: c.Events, Filters: c.Filters, AccountID: strings.TrimSpace(c.AccountID)}
+	if err := src.check(*c, &keep); err != nil {
+		return err
 	}
 	if keep.AccountID != "" {
 		a, err := s.Store.EventAccount(ctx, keep.AccountID)
-		if err != nil || a.Source != c.Source {
-			return fmt.Errorf("the account of this trigger is not there any more; pick another one")
+		if errors.Is(err, store.ErrNotFound) || err == nil && a.Source != c.Source {
+			return invalid("the account of this trigger is not there any more; pick another one")
 		}
-	}
-	switch c.Source {
-	case appevents.GitHub:
-		for _, r := range c.Repos {
-			if strings.TrimSpace(r) == "" {
-				continue
-			}
-			r, err := appevents.ParseRepo(r)
-			if err != nil {
-				return err
-			}
-			if !slices.ContainsFunc(keep.Repos, func(x string) bool { return strings.EqualFold(x, r) }) {
-				keep.Repos = append(keep.Repos, r)
-			}
-		}
-		if len(keep.Repos) == 0 {
-			return errors.New("pick a repository, written as owner/name")
-		}
-		if len(keep.Repos) > MaxRepos {
-			return fmt.Errorf("a trigger can look at %d repositories at most", MaxRepos)
-		}
-	case appevents.Linear:
-		if keep.AccountID == "" {
-			return errors.New("connect Linear first")
-		}
-	case appevents.Email:
-		if keep.AccountID == "" {
-			return errors.New("connect a mailbox first")
-		}
-		if keep.Folder = strings.TrimSpace(c.Folder); keep.Folder == "" {
-			keep.Folder = "INBOX"
-		}
-	case appevents.Calendar:
-		if slices.Contains(c.Events, "event.starts_soon") {
-			keep.LeadMinutes = cmp.Or(c.LeadMinutes, 15)
-			if keep.LeadMinutes < 5 || keep.LeadMinutes > 24*60 {
-				return errors.New("\"starts soon\" can be 5 minutes to 24 hours before the start")
-			}
+		if err != nil {
+			return err
 		}
 	}
 	*c = keep
@@ -200,109 +197,28 @@ func Polls(c domain.EventConfig) bool {
 	return !(c.Signed && c.AccountID == "" && c.Source == appevents.GitHub)
 }
 
+// matching leaves the events that a trigger waits for.
+func matching(list []appevents.Event, c domain.EventConfig) []appevents.Event {
+	return slices.DeleteFunc(list, func(e appevents.Event) bool { return !e.Matches(c.Events, c.Filters) })
+}
+
 // Read asks the app. mem is the memory of the last check.
 func (s *Service) Read(ctx context.Context, botID string, c domain.EventConfig, mem json.RawMessage) (Reading, error) {
-	r := Reading{Next: Every(c)}
-	pick := func(list []appevents.Event) []appevents.Event {
-		return slices.DeleteFunc(list, func(e appevents.Event) bool { return !e.Matches(c.Events, c.Filters) })
+	src, err := s.app(c.Source)
+	if err != nil {
+		return Reading{}, err
 	}
-	take := func(f func(m *memory, now time.Time) []appevents.Event) {
-		r.Take = func(raw json.RawMessage, now time.Time) ([]appevents.Event, json.RawMessage) {
-			m := load(raw)
-			out := pick(f(m, now))
-			m.Checked = now
-			raw, _ = json.Marshal(m)
-			return out, raw
-		}
+	take, next, err := src.read(ctx, botID, c, load(mem), s.Now())
+	if err != nil {
+		return Reading{}, err
 	}
-	old, now := load(mem), s.Now()
-	switch c.Source {
-	case appevents.GitHub:
-		token, err := s.secret(ctx, c.AccountID)
-		if err != nil {
-			return r, err
-		}
-		lists := make([][]appevents.Event, len(c.Repos))
-		for i, repo := range c.Repos {
-			if lists[i], err = s.Client.GitHub(ctx, token, repo, c.Events); err != nil {
-				return r, err
-			}
-		}
-		take(func(m *memory, now time.Time) (out []appevents.Event) {
-			for i, repo := range c.Repos {
-				out = append(out, m.list(repo).Take(lists[i], now)...)
-			}
-			return out
-		})
-	case appevents.Linear:
-		key, err := s.secret(ctx, c.AccountID)
-		if err != nil {
-			return r, err
-		}
-		// Some minutes twice: a change can show up late in the API.
-		since := now.Add(-10 * time.Minute)
-		if !old.Checked.IsZero() && old.Checked.Add(-10*time.Minute).Before(since) {
-			since = old.Checked.Add(-10 * time.Minute)
-		}
-		list, err := s.Client.Linear(ctx, key, since)
-		if err != nil {
-			return r, err
-		}
-		take(func(m *memory, now time.Time) []appevents.Event { return m.list("").Take(list, now) })
-	case appevents.Email:
-		if s.Mail == nil {
-			return r, errNoMail
-		}
-		mails, cur, err := s.Mail.NewMail(ctx, c.AccountID, cmp.Or(c.Folder, "INBOX"), old.Mail)
-		if err != nil {
-			return r, err
-		}
-		if cur.LastUID > 0 && len(mails) >= 50 {
-			r.Next = 10 * time.Second // there is more
-		}
-		take(func(m *memory, now time.Time) []appevents.Event {
-			l := m.list("")
-			if l.Since.IsZero() { // the cursor already leaves out old mail
-				l.Since = now
-			}
-			var list []appevents.Event
-			for _, x := range mails {
-				e := x.Event()
-				e.At = time.Time{} // the date in a mail can be anything
-				list = append(list, e)
-			}
-			m.Mail = cur
-			out := l.Take(list, now)
-			for i := range out {
-				j := slices.IndexFunc(mails, func(x appevents.Mail) bool { return "mail:"+x.ID == out[i].Key })
-				out[i].At = mails[j].At
-			}
-			return out
-		})
-	case appevents.Calendar:
-		if s.Calendars == nil {
-			return r, errors.New("calendars are not available on this server")
-		}
-		until := now.Add(appevents.CalendarWindow)
-		device, list, err := s.Calendars.Appointments(ctx, botID, until)
-		if err != nil {
-			return r, err
-		}
-		lead := time.Duration(c.LeadMinutes) * time.Minute
-		if lead > 0 {
-			for _, a := range list { // be there when the next one is due
-				if d := a.Start.Add(-lead).Sub(now); !a.AllDay && d > 0 && d < r.Next {
-					r.Next = d + time.Second
-				}
-			}
-		}
-		take(func(m *memory, now time.Time) []appevents.Event {
-			return m.Calendar.Take(device, list, now, until, lead)
-		})
-	default:
-		return r, fmt.Errorf("unknown app %q", c.Source)
-	}
-	return r, nil
+	return Reading{Next: cmp.Or(next, Every(c)), Take: func(raw json.RawMessage, now time.Time) ([]appevents.Event, json.RawMessage) {
+		m := load(raw)
+		out := matching(take(m, now), c)
+		m.Checked = now
+		raw, _ = json.Marshal(m)
+		return out, raw
+	}}, nil
 }
 
 // ErrUnsigned: a webhook call without a valid signature.
@@ -356,7 +272,7 @@ func (s *Service) Webhook(c domain.EventConfig, secret string, h http.Header, bo
 	for i := range list {
 		list[i].After = "" // the app itself says that it is new
 	}
-	out := slices.DeleteFunc(l.Take(list, now), func(e appevents.Event) bool { return !e.Matches(c.Events, c.Filters) })
+	out := matching(l.Take(list, now), c)
 	raw, _ := json.Marshal(m)
 	return out, raw, nil
 }
@@ -371,65 +287,27 @@ type Sample struct {
 	Span string `json:"span"`
 }
 
+func newestFirst(list []appevents.Event) []appevents.Event {
+	slices.SortStableFunc(list, func(a, b appevents.Event) int { return a.At.Compare(b.At) })
+	slices.Reverse(list) // of two at the same time, the later one in the list is newer
+	return list
+}
+
 // Sample reads recent events that the trigger would have met.
 func (s *Service) Sample(ctx context.Context, botID string, c domain.EventConfig) (Sample, error) {
 	out := Sample{Events: []appevents.Event{}}
 	if err := s.Normalize(ctx, &c); err != nil {
-		return out, InvalidError{err.Error()}
+		return out, err
 	}
-	var list []appevents.Event
-	now := s.Now()
-	switch c.Source {
-	case appevents.GitHub:
-		token, err := s.secret(ctx, c.AccountID)
-		if err != nil {
-			return out, err
-		}
-		for _, repo := range c.Repos {
-			es, err := s.Client.GitHub(ctx, token, repo, c.Events)
-			if err != nil {
-				return out, err
-			}
-			list = append(list, es...)
-		}
-		out.Span = "the latest activity"
-	case appevents.Linear:
-		key, err := s.secret(ctx, c.AccountID)
-		if err != nil {
-			return out, err
-		}
-		if list, err = s.Client.Linear(ctx, key, now.Add(-14*24*time.Hour)); err != nil {
-			return out, err
-		}
-		out.Span = "the last 14 days"
-	case appevents.Email:
-		if s.Mail == nil {
-			return out, errNoMail
-		}
-		ms, err := s.Mail.RecentMail(ctx, c.AccountID, cmp.Or(c.Folder, "INBOX"), 30)
-		if err != nil {
-			return out, err
-		}
-		for _, m := range ms {
-			list = append(list, m.Event())
-		}
-		out.Span = "the newest 30 mails"
-	case appevents.Calendar:
-		if s.Calendars == nil {
-			return out, errors.New("calendars are not available on this server")
-		}
-		_, dates, err := s.Calendars.Appointments(ctx, botID, now.Add(14*24*time.Hour))
-		if err != nil {
-			return out, err
-		}
-		list = appevents.Preview(dates, c.Events[0])
-		slices.Reverse(list) // the next one first
-		out.Span = "the next 14 days"
+	src, err := s.app(c.Source)
+	if err != nil {
+		return out, err
 	}
-	if c.Source != appevents.Calendar {
-		slices.SortStableFunc(list, func(a, b appevents.Event) int { return a.At.Compare(b.At) })
+	list, span, err := src.sample(ctx, botID, c, s.Now())
+	if err != nil {
+		return out, err
 	}
-	slices.Reverse(list)
+	out.Span = span
 	for _, e := range list {
 		if !e.Matches(c.Events, nil) {
 			continue

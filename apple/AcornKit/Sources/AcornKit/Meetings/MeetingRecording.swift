@@ -116,6 +116,8 @@ public enum RecordingOutput: Sendable {
     case segments(meetingId: String, [RecordedSegment])
     /// The files are closed and can be sent.
     case finished(FinishedRecording)
+    /// It stopped by itself, with words for the user. What it has is in `stored`.
+    case failed(meetingId: String, String)
 }
 
 /// The recorder. Make the class `@Observable`, so that the views follow it.

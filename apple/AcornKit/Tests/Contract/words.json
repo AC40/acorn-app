@@ -1,0 +1,489 @@
+{
+ "ActionAllow": [
+  "allow",
+  "deny",
+  "ask"
+ ],
+ "ActionRunning": [
+  "running",
+  "done",
+  "failed"
+ ],
+ "Always": [
+  "always"
+ ],
+ "ApprovalPending": [
+  "pending",
+  "allowed",
+  "denied",
+  "expired",
+  "cancelled"
+ ],
+ "AuthorUser": [
+  "user",
+  "bot",
+  "system",
+  "routine"
+ ],
+ "BecauseRule": [
+  "rule",
+  "preset",
+  "tool",
+  "outside"
+ ],
+ "ByRule": [
+  "rule",
+  "preset",
+  "review"
+ ],
+ "CauseSignedOut": [
+  "signed_out",
+  "key",
+  "limit",
+  "spending",
+  "model",
+  "not_installed",
+  "down",
+  "interrupted",
+  "unknown"
+ ],
+ "ChangeCreate": [
+  "create",
+  "add",
+  "update",
+  "delete",
+  "columns",
+  "drop",
+  "undo"
+ ],
+ "ChangedByChat": [
+  "chat",
+  "user",
+  "run"
+ ],
+ "ClaimAsked": [
+  "asked"
+ ],
+ "ClaimedDone": [
+  "done"
+ ],
+ "ColText": [
+  "text",
+  "number",
+  "date",
+  "choice",
+  "checkbox",
+  "person",
+  "link"
+ ],
+ "Controls": [
+  "controls"
+ ],
+ "CreatedByUser": [
+  "user",
+  "bot",
+  "chief"
+ ],
+ "DecidedByReviewer": [
+  "Safety check"
+ ],
+ "DecisionAllowOnce": [
+  "allow_once",
+  "allow_always",
+  "deny",
+  "deny_always"
+ ],
+ "DeletedBot": [
+  "bot",
+  "group",
+  "routine",
+  "memory",
+  "rule",
+  "notification",
+  "secret",
+  "meeting"
+ ],
+ "Deletes": [
+  "deletes"
+ ],
+ "DoingReading": [
+  "reading",
+  "writing",
+  "computer"
+ ],
+ "EndHour": [
+  "hour",
+  "today",
+  "task",
+  "always"
+ ],
+ "EndedDate": [
+  "date",
+  "runs"
+ ],
+ "FallbackDefault": [
+  "default",
+  "off",
+  "own"
+ ],
+ "FeedbackNotUseful": [
+  "not_useful",
+  "sooner",
+  "always",
+  "note"
+ ],
+ "HandoffNative": [
+  "native",
+  "summary",
+  "transcript",
+  "fallback",
+  "fallback_end"
+ ],
+ "Hides": [
+  "hides"
+ ],
+ "InternetAll": [
+  "all",
+  "sites",
+  "off"
+ ],
+ "ItemQueued": [
+  "queued",
+  "streaming",
+  "done",
+  "error",
+  "cancelled"
+ ],
+ "KindUserMessage": [
+  "user_message",
+  "assistant_message",
+  "thinking",
+  "tool_call",
+  "approval",
+  "plan",
+  "bot_message",
+  "routine_run",
+  "handoff",
+  "compaction",
+  "system",
+  "error",
+  "turn_summary",
+  "files",
+  "page",
+  "sign_in",
+  "routine_notice",
+  "routine_suggestion",
+  "tasks",
+  "task_results",
+  "meeting"
+ ],
+ "LoginStarting": [
+  "starting",
+  "waiting_user",
+  "verifying",
+  "succeeded",
+  "failed",
+  "cancelled"
+ ],
+ "MailAuthPassword": [
+  "password",
+  "microsoft"
+ ],
+ "MailSendingNow": [
+  "sending",
+  "sent",
+  "failed",
+  "unknown"
+ ],
+ "MailSendingUnknown": [
+  "",
+  "on",
+  "off",
+  "blocked"
+ ],
+ "MailTLS": [
+  "tls",
+  "starttls",
+  "none"
+ ],
+ "MeetingBot": [
+  "bot",
+  "mac",
+  "room",
+  "file",
+  "cal"
+ ],
+ "MeetingScheduled": [
+  "scheduled",
+  "joining",
+  "waiting",
+  "live",
+  "paused",
+  "processing",
+  "done",
+  "failed",
+  "cancelled"
+ ],
+ "MemoryCore": [
+  "core",
+  "fact",
+  "episode"
+ ],
+ "MentionBot": [
+  "bot",
+  "file",
+  "routine",
+  "skill",
+  "connection"
+ ],
+ "MissedRunOnce": [
+  "run_once",
+  "skip",
+  "tell"
+ ],
+ "Moves": [
+  "moves"
+ ],
+ "NoticeMissed": [
+  "missed",
+  "paused",
+  "ended"
+ ],
+ "NotifyAlways": [
+  "always",
+  "on_findings",
+  "never"
+ ],
+ "OpAdd": [
+  "add",
+  "cells",
+  "delete",
+  "restore",
+  "columns",
+  "drop",
+  "undrop"
+ ],
+ "OpIs": [
+  "is",
+  "contains",
+  "not"
+ ],
+ "PageMarkdown": [
+  "markdown",
+  "html"
+ ],
+ "PartNone": [
+  "none",
+  "live",
+  "working",
+  "final",
+  "failed",
+  "writing",
+  "ready"
+ ],
+ "Person": [
+  "person"
+ ],
+ "PlatformMacOS": [
+  "macos",
+  "ios",
+  "cli"
+ ],
+ "PlatformMeet": [
+  "meet",
+  "teams",
+  "zoom",
+  "webex",
+  "cal",
+  "other"
+ ],
+ "PresetAutonomous": [
+  "autonomous",
+  "balanced",
+  "careful"
+ ],
+ "ProviderAnthropic": [
+  "anthropic",
+  "openai",
+  "openrouter",
+  "google",
+  "openai_compatible",
+  "elevenlabs",
+  "voice_server"
+ ],
+ "PurposeBrain": [
+  "brain",
+  "voice"
+ ],
+ "Reads": [
+  "reads"
+ ],
+ "RecoveryOpen": [
+  "open",
+  "waiting",
+  "queued",
+  "resumed"
+ ],
+ "Remembers": [
+  "remembers"
+ ],
+ "ReportAll": [
+  "all",
+  "each",
+  "user"
+ ],
+ "ReviewAllow": [
+  "allow",
+  "ask",
+  "deny"
+ ],
+ "ReviewOff": [
+  "off",
+  "suggest",
+  "decide"
+ ],
+ "RightsAll": [
+  "all",
+  "approve",
+  "chat"
+ ],
+ "RiskLow": [
+  "low",
+  "medium",
+  "high"
+ ],
+ "RunRunning": [
+  "running",
+  "ok",
+  "error",
+  "skipped"
+ ],
+ "RunsShell": [
+  "command",
+  "script"
+ ],
+ "ScheduleCron": [
+  "cron",
+  "interval",
+  "once"
+ ],
+ "Sends": [
+  "sends"
+ ],
+ "SignInWaiting": [
+  "waiting",
+  "done",
+  "dismissed"
+ ],
+ "SourceBot": [
+  "bot",
+  "outside",
+  "user",
+  "imported"
+ ],
+ "SourceTelegram": [
+  "telegram",
+  "email",
+  "slack"
+ ],
+ "SpeakerPerson": [
+  "person",
+  "voice",
+  "me",
+  "others"
+ ],
+ "StateIdle": [
+  "idle",
+  "thinking",
+  "working",
+  "waiting_approval",
+  "offline",
+  "error"
+ ],
+ "Steers": [
+  "steers"
+ ],
+ "SuggestionOpen": [
+  "open",
+  "added",
+  "dismissed"
+ ],
+ "TaskAgent": [
+  "agent",
+  "command"
+ ],
+ "TaskQueued": [
+  "queued",
+  "running",
+  "waiting",
+  "done",
+  "failed",
+  "stopped"
+ ],
+ "ToldSent": [
+  "sent",
+  "held",
+  "brief"
+ ],
+ "TranscriptScribe": [
+  "scribe",
+  "captions",
+  "device",
+  "cal"
+ ],
+ "TriggerSchedule": [
+  "schedule",
+  "webhook",
+  "watch",
+  "event",
+  "manual"
+ ],
+ "TurnByUser": [
+  "user",
+  "bot",
+  "routine",
+  "system",
+  "group",
+  "task",
+  "task_results"
+ ],
+ "TurnRunning": [
+  "running",
+  "completed",
+  "cancelled",
+  "error"
+ ],
+ "WarnIrreversible": [
+  "irreversible",
+  "sends",
+  "costs",
+  "leaves",
+  "secret",
+  "admin"
+ ],
+ "WatchURL": [
+  "url",
+  "command",
+  "file",
+  "mcp"
+ ],
+ "WorkByChat": [
+  "chat",
+  "user",
+  "chat_facts",
+  "others"
+ ],
+ "WorkOfUser": [
+  "user",
+  "other",
+  "bot"
+ ],
+ "WorkOpen": [
+  "open",
+  "done",
+  "dropped"
+ ],
+ "Works": [
+  "works"
+ ]
+}

@@ -14,22 +14,23 @@ struct TurnErrorCard: View {
     var recovery: Recovery
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-    @Environment(\.threadGroup) private var group
-    @Environment(\.threadSide) private var side
+    @Environment(\.threadKind) private var kind
     @Environment(\.threadLastUserSeq) private var lastUserSeq
     @State private var working = false
     @State private var error: AcornError?
     @State private var signingIn: AgentInfo?
-    @State private var addingKey: AgentsAndKeysView.ProviderEditRequest?
+    @State private var addingKey: ProviderSlot?
 
-    private var bot: Bot? { store.bot(recovery.botId ?? side?.botId) }
-    private var name: String { bot?.name ?? "The bot" }
-    /// Inside a sentence.
-    private var midName: String { bot?.name.isolated ?? "the bot" }
+    private var bot: Bot? { store.bot(recovery.botId ?? kind.side?.botId) }
     /// The user has written something since: nothing here is urgent.
     private var isPast: Bool { recovery.state == .open && lastUserSeq > item.seq }
-    /// The bot has another brain now than the one that failed.
-    private var hasNewBrain: Bool { bot.map { $0.brain != recovery.brain } ?? false }
+
+    private var plan: RecoveryPlan {
+        RecoveryPlan(recovery: recovery, message: item.text ?? String(localized: "Something went wrong."), hint: data.hint, botName: bot?.name,
+                     newBrain: bot.flatMap { $0.brain == recovery.brain ? nil : store.brainName($0.brain) }, agent: agent, provider: provider,
+                     fallback: recovery.spending?.fallback.map(store.brainName), maySpend: bot.flatMap { bot in store.spending.map { !$0.stops(bot.id) } } ?? false,
+                     maySetUp: store.maySetUp)
+    }
 
     var body: some View {
         Group {
@@ -37,12 +38,13 @@ struct TurnErrorCard: View {
         }
         .contextMenu { menu }
         .sheet(item: $signingIn) { AgentSignInSheet(agent: $0) }
-        .sheet(item: $addingKey) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.existing) }
+        .sheet(item: $addingKey) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.provider) }
         // Agents and keys are only loaded where they are shown.
         .task {
             if recovery.state == .open, [.signedOut, .key, .notInstalled].contains(recovery.cause), store.agents.isEmpty || store.providers.isEmpty {
                 await store.refreshAgents()
             }
+            if recovery.state == .open, recovery.cause == .spending { await store.loadSpending() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("turn.error")
@@ -52,9 +54,10 @@ struct TurnErrorCard: View {
 
     /// Taken up later: one quiet line.
     private var resumed: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        let plan = plan, headline = plan.headline
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "arrow.turn.down.right").foregroundStyle(AcornColor.inkTertiary).accessibilityHidden(true)
-            Text("\(headline)\(headline.last.map { ".!?…".contains($0) } == true ? "" : ".") \(name) went on after that.").foregroundStyle(AcornColor.inkSecondary)
+            Text("\(headline)\(headline.last.map { ".!?…".contains($0) } == true ? "" : ".") \(plan.name) went on after that.").foregroundStyle(AcornColor.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .font(.acornCaption)
@@ -63,22 +66,23 @@ struct TurnErrorCard: View {
     }
 
     private var card: some View {
-        HStack(alignment: .top, spacing: Space.s) {
+        let plan = plan
+        return HStack(alignment: .top, spacing: Space.s) {
             Image(systemName: look.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(look.tint)
                 .frame(width: textScaled(18)).padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(headline).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+                    Text(plan.headline).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("error.message")
-                    if headline != message {
-                        Text(message).font(.acornMono).foregroundStyle(AcornColor.inkSecondary).lineLimit(6)
+                    if plan.headline != plan.message {
+                        Text(plan.message).font(.acornMono).foregroundStyle(AcornColor.inkSecondary).lineLimit(6)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if recovery.cause == .limit { LimitLine(recovery: recovery) }
-                    if let advice {
-                        Text(LocalizedStringKey(advice)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                    if let advice = plan.advice {
+                        Text(markdown: advice).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let note = recovery.note, !note.isEmpty {
@@ -87,9 +91,9 @@ struct TurnErrorCard: View {
                 }
                 .textSelection(.enabled)
                 if !isPast {
-                    if recovery.ran > 0 || !recovery.unclear.isEmpty { WorkSoFar(recovery: recovery, name: name) }
+                    if recovery.ran > 0 || !recovery.unclear.isEmpty { WorkSoFar(recovery: recovery, name: plan.name) }
                     if let error { ErrorMessageView(error) }
-                    controls
+                    controls(plan)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -98,16 +102,16 @@ struct TurnErrorCard: View {
         .acornSurface(look.tint.opacity(0.08), radius: Radius.m, stroke: look.tint.opacity(0.22))
     }
 
-    @ViewBuilder private var controls: some View {
+    @ViewBuilder private func controls(_ plan: RecoveryPlan) -> some View {
         if recovery.state == .queued {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Goes on as soon as \(midName) is free.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Text("Goes on as soon as \(plan.midName) is free.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 Spacer(minLength: 0)
                 Button("Don’t Go On") { run { try await $0.setAutoResume(item, false) } }.buttonStyle(.acornSecondary(small: true))
             }
         } else {
-            if recovery.cause == .limit, recovery.canRetry, recovery.resetsAt != nil, !hasNewBrain {
+            if plan.canWaitForLimit {
                 Toggle(isOn: Binding(get: { recovery.state == .waiting }, set: { on in run { try await $0.setAutoResume(item, on) } })) {
                     Text("Go on by itself when the limit resets").font(.acornCallout).foregroundStyle(AcornColor.ink)
                 }
@@ -115,48 +119,29 @@ struct TurnErrorCard: View {
                 #if os(macOS)
                 .controlSize(.small)
                 #endif
+                .spokenAsOneSwitch()
                 .disabled(working)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("turn.auto")
             }
-            FlowLayout(spacing: 8) { buttons }
+            FlowLayout(spacing: 8) { buttons(plan) }
+            if !store.maySetUp, recovery.cause != .interrupted { LimitedLine(String(localized: "Fix this on a device that may do everything.")) }
         }
     }
 
     // MARK: Buttons
 
-    /// What helps first, then the rest.
-    private enum Step: Hashable { case signIn, key, install, brain, goOn }
-
-    private var steps: [Step] {
-        var list: [Step] = []
-        if hasNewBrain || isFixed {
-            list = [.goOn, .brain]
-        } else {
-            switch recovery.cause {
-            case .signedOut: list = [recovery.source.isAgent ? .signIn : .key, .brain, .goOn]
-            case .key: list = [.key, .brain, .goOn]
-            case .notInstalled: list = [.install, .brain]
-            case .model: list = [.brain, .goOn]
-            case .limit: list = [.brain, .goOn]
-            case .down, .unknown: list = [.goOn, .brain]
-            case .interrupted: list = [.goOn]
-            }
-        }
-        return list.filter { $0 != .goOn || recovery.canRetry }
-    }
-
-    @ViewBuilder private var buttons: some View {
-        ForEach(Array(steps.enumerated()), id: \.element) { i, step in
+    @ViewBuilder private func buttons(_ plan: RecoveryPlan) -> some View {
+        ForEach(Array(plan.steps.enumerated()), id: \.element) { i, step in
             Button { act(step) } label: {
                 HStack(spacing: 5) {
-                    if working, step == .goOn || step == .install { ProgressView().controlSize(.mini) }
-                    Text(title(step))
+                    if working, step == .goOn || step == .install || step == .fallback { ProgressView().controlSize(.mini) }
+                    Text(plan.title(step))
                 }
             }
             .modifier(StepStyle(primary: i == 0))
             .disabled(working || (step == .install && agent?.installing == true))
-            .help(help(step))
+            .help(plan.help(step))
             .accessibilityIdentifier("turn.\(step)")
         }
     }
@@ -168,31 +153,7 @@ struct TurnErrorCard: View {
         }
     }
 
-    private func title(_ step: Step) -> String {
-        switch step {
-        case .signIn: "Sign In…"
-        case .key: provider?.configured == false ? "Add Key…" : "Change Key…"
-        case .install: agent?.installing == true ? "Installing…" : "Install \(recovery.source.name)"
-        case .brain: recovery.cause == .model ? "Choose Another Model…" : "Change Brain…"
-        case .goOn: tooEarly ? "Try Now" : goesOn ? "Continue" : "Try Again"
-        }
-    }
-
-    private func help(_ step: Step) -> String {
-        switch step {
-        case .goOn where goesOn: "\(name) goes on where it stopped. What is done is not done again."
-        case .goOn: "\(name) answers your message now"
-        default: ""
-        }
-    }
-
-    /// The limit has not started again yet.
-    private var tooEarly: Bool { recovery.cause == .limit && !hasNewBrain && (recovery.resetsAt.map { $0 > Date() } ?? false) }
-
-    /// Part of the work is there: it goes on, it does not start again.
-    private var goesOn: Bool { recovery.cause == .interrupted || recovery.ran > 0 || !recovery.unclear.isEmpty }
-
-    private func act(_ step: Step) {
+    private func act(_ step: RecoveryPlan.Step) {
         Haptics.tap()
         switch step {
         case .signIn:
@@ -200,14 +161,22 @@ struct TurnErrorCard: View {
                 run { store in
                     await store.refreshAgents()
                     guard let a = store.agents.first(where: { $0.id == recovery.source.id }) else {
-                        throw AcornError(code: "agent", message: "\(recovery.source.name) is not on the server any more.", hint: "Choose another brain.")
+                        throw AcornError(code: "agent", message: String(localized: "\(recovery.source.name) is not on the server any more."), hint: String(localized: "Choose another brain."))
                     }
                     signingIn = a
                 }
             }
         case .key:
-            addingKey = .init(id: recovery.source.id, kind: provider?.kind ?? ProviderKind(rawValue: recovery.source.id) ?? .openaiCompatible, existing: provider)
+            addingKey = .init(id: recovery.source.id, name: provider?.name ?? recovery.source.id, kind: provider?.kind ?? ProviderKind(rawValue: recovery.source.id) ?? .openaiCompatible, provider: provider)
         case .install: run { try await $0.installAgent(recovery.source.id) }
+        case .raise:
+            if recovery.spending?.forAll == true { app.openLibrary(.usage) } else if let bot { app.openBotSettings(bot.id, .brain) }
+        case .fallback:
+            guard let bot else { return }
+            run { store in
+                try await store.useFallbackAtLimit(bot: bot.id)
+                if recovery.canRetry { try await store.retry(item) }
+            }
         case .brain: changeBrain()
         case .goOn: run { try await $0.retry(item) }
         }
@@ -217,7 +186,10 @@ struct TurnErrorCard: View {
     /// field has none (a group, a side question).
     private func changeBrain() {
         guard let bot else { return }
-        if group == nil, side == nil { app.showsBrainPickerFor = bot.id } else { app.botSettings = .init(botId: bot.id, section: .brain) }
+        switch kind {
+        case .chat, .task: app.showsBrainPickerFor = bot.id
+        case .group, .side: app.botSettings = .init(botId: bot.id, section: .brain)
+        }
     }
 
     private func run(_ call: @escaping @MainActor (AcornStore) async throws -> Void) {
@@ -235,69 +207,19 @@ struct TurnErrorCard: View {
 
     @ViewBuilder private var menu: some View {
         if recovery.state != .resumed, recovery.canRetry, recovery.state != .queued {
-            Button(goesOn ? "Continue" : "Try Again", systemImage: "arrow.clockwise") { act(.goOn) }
+            Button(plan.goesOn ? "Continue" : "Try Again", systemImage: "arrow.clockwise") { act(.goOn) }
         }
         if bot != nil { Button("Change Brain…", systemImage: "brain") { changeBrain() } }
-        Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy([message, data.hint].compactMap { $0 }.joined(separator: "\n")) }
+        Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy([plan.message, data.hint].compactMap { $0 }.joined(separator: "\n")) }
     }
-
-    // MARK: Words
 
     private var agent: AgentInfo? { recovery.source.isAgent ? store.agents.first { $0.id == recovery.source.id } : nil }
     private var provider: ProviderInfo? { recovery.source.isAgent ? nil : store.providers.first { $0.id == recovery.source.id } }
 
-    /// The cause is gone: signed in or installed since.
-    private var isFixed: Bool {
-        switch recovery.cause {
-        case .signedOut: agent?.auth == .ok
-        case .notInstalled: agent?.ready == true
-        default: false
-        }
-    }
-
-    private var message: String { item.text ?? "Something went wrong." }
-
-    /// Plain words over what a program answered.
-    private var headline: String {
-        guard message.isRawError else { return message }
-        let source = recovery.source.name.isEmpty ? "The brain" : recovery.source.name
-        return switch recovery.cause {
-        case .signedOut: "\(source) is signed out."
-        case .key: "\(source) did not accept the key."
-        case .limit: "\(source) has reached its limit."
-        case .notInstalled: "\(source) is not installed."
-        case .interrupted: "This was interrupted."
-        default: "\(source) answered with an error."
-        }
-    }
-
-    /// What to do, or what the brain said about it.
-    private var advice: String? {
-        if hasNewBrain, let brain = bot?.brain {
-            return "\(name) now runs on \([store.sourceName(for: brain), store.modelName(for: brain)].compactMap { $0 }.joined(separator: " "))."
-        }
-        switch recovery.cause {
-        case .signedOut: return isFixed ? "\(recovery.source.name) is signed in again." : "Sign in, then \(midName) can go on with this."
-        case .key: return "\(provider?.configured == false ? "Add a key" : "Check the key"), then \(midName) can go on with this."
-        case .notInstalled: return isFixed ? "\(recovery.source.name) is ready." : nil
-        case .limit: 
-            guard recovery.resetsAt == nil else { return nil }
-            return recovery.source.isAgent ? "\(recovery.source.name) does not say when it starts again. Try later, or change the brain." : hint
-        case .interrupted: return nil
-        default: return hint
-        }
-    }
-
-    /// The server's hint, without the note that has its own line here.
-    private var hint: String? {
-        guard var text = data.hint else { return nil }
-        if let note = recovery.note, text.hasPrefix(note) { text = text.dropFirst(note.count).trimmingCharacters(in: .whitespaces) }
-        return text.isEmpty ? nil : text
-    }
-
     private var look: (symbol: String, tint: Color) {
         switch recovery.cause {
         case .limit: ("hourglass", AcornColor.amber)
+        case .spending: ("dollarsign.circle", AcornColor.amber)
         case .interrupted: ("exclamationmark.arrow.circlepath", AcornColor.amber)
         case .signedOut: ("person.crop.circle.badge.exclamationmark", AcornColor.rust)
         case .key: ("key.slash", AcornColor.rust)
@@ -322,9 +244,9 @@ private struct LimitLine: View {
 
     static func words(resets: Date, resumes: Date?, now: Date) -> String {
         if let resumes {
-            return resumes <= now ? "The limit started again. It goes on in a moment." : "Goes on by itself \(LimitTime.at(resumes, now: now))."
+            return resumes <= now ? String(localized: "The limit started again. It goes on in a moment.") : String(localized: "Goes on by itself \(LimitTime.at(resumes, now: now)).")
         }
-        return resets <= now ? "The limit has started again." : "Starts again \(LimitTime.at(resets, now: now)) (\(LimitTime.left(until: resets, now: now)))."
+        return resets <= now ? String(localized: "The limit has started again.") : String(localized: "Starts again \(LimitTime.at(resets, now: now)) (\(LimitTime.left(until: resets, now: now))).")
     }
 }
 
@@ -333,18 +255,26 @@ enum LimitTime {
     /// "at 14:36", "tomorrow at 09:00", "on Thu 24 Dec at 09:00".
     static func at(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return "at \(time)" }
-        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return "tomorrow at \(time)" }
-        return "on \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) at \(time)"
+        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "at \(time)") }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return String(localized: "tomorrow at \(time)") }
+        return String(localized: "on \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) at \(time)")
+    }
+
+    /// "until 14:36", "until tomorrow at 09:00", "until Thu 24 Dec at 09:00".
+    static func until(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if calendar.isDate(date, inSameDayAs: now) { return String(localized: "until \(time)") }
+        if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: next) { return String(localized: "until tomorrow at \(time)") }
+        return String(localized: "until \(date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) at \(time)")
     }
 
     /// "in 12 min", "in 2 h 5 min", "in 3 days".
     static func left(until date: Date, now: Date = Date()) -> String {
         let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
-        if minutes < 60 { return "in \(minutes) min" }
-        if minutes < 24 * 60 { return minutes % 60 == 0 ? "in \(minutes / 60) h" : "in \(minutes / 60) h \(minutes % 60) min" }
+        if minutes < 60 { return String(localized: "in \(minutes) min") }
+        if minutes < 24 * 60 { return minutes % 60 == 0 ? String(localized: "in \(minutes / 60) h") : String(localized: "in \(minutes / 60) h \(minutes % 60) min") }
         let days = Int((Double(minutes) / 1440).rounded())
-        return days == 1 ? "in 1 day" : "in \(days) days"
+        return days == 1 ? String(localized: "in 1 day") : String(localized: "in \(days) days")
     }
 }
 
@@ -356,10 +286,10 @@ private struct WorkSoFar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if recovery.ran > 0 {
-                row("checkmark.circle.fill", AcornColor.moss, recovery.ran == 1 ? "Already done" : "\(recovery.ran.counted("action")) already done", lines(recovery.actions, of: recovery.ran))
+                row("checkmark.circle.fill", AcornColor.moss, recovery.ran == 1 ? String(localized: "Already done") : String(localized: "\(recovery.ran) actions already done"), lines(recovery.actions, of: recovery.ran))
             }
             if !recovery.unclear.isEmpty {
-                row("questionmark.circle.fill", AcornColor.amber, "May have taken effect", recovery.unclear)
+                row("questionmark.circle.fill", AcornColor.amber, String(localized: "May have taken effect"), recovery.unclear)
             }
             if recovery.canRetry {
                 Text(recovery.unclear.isEmpty ? "\(name) does not do this again when it goes on." : "\(name) checks this first when it goes on.")
@@ -372,7 +302,7 @@ private struct WorkSoFar: View {
     /// The last few, newest last, with a word for those left out.
     private func lines(_ actions: [String], of count: Int) -> [String] {
         let last = Array(actions.suffix(3))
-        return count > last.count && !last.isEmpty ? ["… and \((count - last.count).formatted()) before"] + last : last
+        return count > last.count && !last.isEmpty ? [String(localized: "… and \((count - last.count).formatted()) before")] + last : last
     }
 
     private func row(_ symbol: String, _ tint: Color, _ title: String, _ lines: [String]) -> some View {

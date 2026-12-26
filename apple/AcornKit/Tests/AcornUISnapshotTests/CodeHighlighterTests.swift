@@ -15,4 +15,15 @@ import Testing
         #expect(comments("ls # all files", "sh") == ["# all files"])
         #expect(comments("let a = 1 // one", "swift") == ["// one"])
     }
+
+    @Test func sqlCommentsInAnyCase() {
+        #expect(comments("select 1 -- one", "SQL") == ["-- one"])
+    }
+
+    /// An apostrophe in a log is no string, and a word of a sentence no keyword.
+    @Test(arguments: ["text", "log", "diff", "", "no-such-language"])
+    func wordsAreNotColored(_ language: String) {
+        let words = "Don't do it in 3 // steps"
+        #expect(CodeHighlighter.highlight(words, language: language) == AttributedString(words))
+    }
 }

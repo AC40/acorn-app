@@ -1,0 +1,120 @@
+import AppKit
+import AcornKit
+
+/// The texts of our own windows, by the interface VoiceOver uses. For the own
+/// process it needs no permission, and is answered on the calling thread: only
+/// the main one will do, on another SwiftUI waits forever.
+@MainActor enum Reader {
+    static func words(_ e: AXUIElement, inBar: Bool = false, depth: Int = 0) -> (all: [String], bars: [String]) {
+        func get(_ key: String) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, key as CFString, &v) == .success ? v : nil
+        }
+        let role = get("AXRole") as? String ?? ""
+        guard depth < 60, role != "AXMenuBar" else { return ([], []) }
+        let bar = inBar || role == "AXToolbar"
+        var all = ["AXTitle", "AXValue", "AXDescription"].compactMap { get($0) as? String }.filter { !$0.isEmpty }
+        var bars = bar ? all : []
+        for c in get("AXChildren") as? [AXUIElement] ?? [] {
+            let inside = words(c, inBar: bar, depth: depth + 1)
+            all += inside.all
+            bars += inside.bars
+        }
+        return (all, bars)
+    }
+}
+
+/// The server as our requests see it: there, away, or refusing messages.
+final class SwitchTransport: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _mode = Mode.up
+    enum Mode: String, CaseIterable { case up, offline, refuse, hang, slow }
+    var mode: Mode {
+        get { lock.withLock { _mode } }
+        set { lock.withLock { _mode = newValue } }
+    }
+    let real = URLSessionTransport()
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        switch mode {
+        case .offline: throw URLError(.cannotConnectToHost)
+        case .hang where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
+            // Stays at "Sending…"; the message never leaves this device.
+            try await Task.sleep(for: .seconds(600))
+            throw URLError(.timedOut)
+        case .slow where request.url?.path == "/api/uploads":
+            try await Task.sleep(for: .seconds(4))
+            return try await real.send(request)
+        case .refuse where request.httpMethod == "POST" && request.url?.path.hasSuffix("/messages") == true:
+            let body = #"{"error":{"code":"bot_paused","message":"The bot is paused.","hint":"Resume it in its settings, then send the message again."}}"#
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
+        default: return try await real.send(request)
+        }
+    }
+}
+
+/// Files held over the window, without the real pointer.
+final class FakeDrag: NSObject, NSDraggingInfo {
+    let board: NSPasteboard
+    let window: NSWindow
+    let point: NSPoint
+    init(files: [URL], window: NSWindow, point: NSPoint) {
+        board = NSPasteboard(name: NSPasteboard.Name("acorn-shots-drag"))
+        board.clearContents()
+        let wrote = board.writeObjects(files.map { url in
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            return item
+        })
+        if !wrote { print("NOTE the drag board took nothing") }
+        self.window = window
+        self.point = point
+    }
+    var draggingDestinationWindow: NSWindow? { window }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggingLocation: NSPoint { point }
+    var draggedImageLocation: NSPoint { point }
+    var draggedImage: NSImage? { nil }
+    var draggingPasteboard: NSPasteboard { board }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 7 }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    lazy var numberOfValidItemsForDrop = board.pasteboardItems?.count ?? 0
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        var stop = ObjCBool(false)
+        for (n, item) in (board.readObjects(forClasses: classes, options: searchOptions) ?? []).enumerated() where !stop.boolValue {
+            guard let writer = item as? any NSPasteboardWriting else { continue }
+            block(NSDraggingItem(pasteboardWriter: writer), n, &stop)
+        }
+    }
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
+}
+
+/// An app that is not active gives taps to nobody (only buttons get them).
+/// {"active":true} lets this process believe it is active; it never is.
+final class ShotApp: NSApplication {
+    nonisolated(unsafe) static var pretends = false
+    // Not checked for the main actor: AppKit asks while a click of a command is
+    // still under way, and the Swift runtime crashed in that check.
+    nonisolated override var isActive: Bool { Self.pretends || super.isActive }
+    /// What the system says, for the check at the end.
+    var isReallyActive: Bool { super.isActive }
+    /// Set when the system really made this process the active one.
+    nonisolated(unsafe) static var tookFocus = false
+    // Nothing here may come forward: a person works on this Mac.
+    override func activate(ignoringOtherApps flag: Bool) { print("NOTE blocked: the app wanted to come forward") }
+    override func activate() { print("NOTE blocked: the app wanted to come forward") }
+}
+
+/// {"active":true} makes a window behave as the key window for its own views,
+/// so taps and keyboard focus work. The system's focus does not change.
+final class ShotWindow: NSWindow {
+    var active = false
+    override var isKeyWindow: Bool { active || super.isKeyWindow }
+    override var isMainWindow: Bool { active || super.isMainWindow }
+    /// No beep on the user's Mac for a key that nothing takes.
+    override func noResponder(for event: Selector) {}
+}

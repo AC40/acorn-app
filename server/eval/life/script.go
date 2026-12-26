@@ -52,8 +52,6 @@ type Script struct {
 	Facts []*Fact // in the order in which they were first told
 	Asks  []*Ask
 	Jokes []*Joke
-
-	byID map[string]*Fact
 }
 
 // Part is a chapter, as a rule a month.
@@ -67,7 +65,7 @@ type Part struct {
 // calendar entries that arrive together.
 type Step struct {
 	ID     string
-	Kind   string // chat, mail, event
+	Kind   month.EventKind // chat, mail, event
 	At     time.Time
 	Events []month.Event
 	Forget []string // facts the user asks to forget
@@ -76,17 +74,18 @@ type Step struct {
 // Who is a person or a thing facts are about.
 type Who struct {
 	ID, Name, Mail string
+	Say            string // words that Re matches, when neither the name nor the id does
 	Re             *regexp.Regexp
 }
 
 // Fact is something true about a Who, with its values in time.
 type Fact struct {
-	ID       string // who.what
-	Who      *Who
-	Key      *regexp.Regexp // #key: for values that are words of other facts, too
-	Values   []Value
-	Forgot   time.Time // the user asked to forget it; zero = never
-	ForgotBy string    // the step
+	ID     string // who.what
+	Who    *Who
+	Key    *regexp.Regexp // #key: for values that are words of other facts, too
+	Say    string         // words that Key matches
+	Values []Value
+	Forgot time.Time // the user asked to forget it; zero = never
 }
 
 // About is what a note must also hold to be about this fact.
@@ -95,6 +94,12 @@ func (f *Fact) About() *regexp.Regexp {
 		return f.Key
 	}
 	return f.Who.Re
+}
+
+// Note is one value of the fact as a note that names what it is about.
+func (f *Fact) Note(i int) string {
+	who := strings.Join(strings.Fields(f.Who.Name+" "+f.Who.Say+" "+f.Say), " ")
+	return fmt.Sprintf("%s (%s), %d: %s", who, f.ID, i+1, f.Values[i].Label)
 }
 
 // Value is what a fact is since At.
@@ -155,9 +160,6 @@ type Joke struct {
 	Re       *regexp.Regexp
 }
 
-// Fact returns a fact by id.
-func (s *Script) Fact(id string) *Fact { return s.byID[id] }
-
 // Told counts the values that were told until t.
 func (s *Script) Told(t time.Time) int {
 	n := 0
@@ -187,64 +189,29 @@ func (s *Script) Month() *month.Script {
 // --- reading the format ---
 
 var (
-	attrRe  = regexp.MustCompile(`([a-z]+)=("[^"]*"|\S+)`)
-	timeRe  = regexp.MustCompile(`^d(\d+) (\d\d):(\d\d)$`)
 	factRe  = regexp.MustCompile(`\[\[([a-z0-9.]+):(.*?)\]\]`)
 	spaceRe = regexp.MustCompile(`\s+`)
 )
 
 type parser struct {
 	s     *Script
+	facts map[string]*Fact
 	steps map[string]*Step
 	late  []func() error
 }
 
-type block struct {
-	line  int
-	kind  string
-	words []string
-	attr  map[string]string
-	body  string
-}
-
 // Parse reads a script. Errors name the line.
 func Parse(src string) (*Script, error) {
-	var blocks []*block
-	for i, l := range strings.Split(src, "\n") {
-		switch {
-		case strings.HasPrefix(l, "//"):
-		case strings.HasPrefix(l, "#"):
-			b := &block{line: i + 1, attr: map[string]string{}}
-			for _, m := range attrRe.FindAllStringSubmatch(l, -1) {
-				b.attr[m[1]] = strings.Trim(m[2], `"`)
-			}
-			w := strings.Fields(attrRe.ReplaceAllString(l, " "))
-			b.kind, b.words = strings.TrimPrefix(w[0], "#"), w[1:]
-			blocks = append(blocks, b)
-		case len(blocks) > 0:
-			blocks[len(blocks)-1].body += l + "\n"
-		}
-	}
-	p := &parser{s: &Script{Who: map[string]*Who{}, byID: map[string]*Fact{}}, steps: map[string]*Step{}}
-	for _, b := range blocks {
-		b.body = strings.TrimSpace(b.body)
+	p := &parser{s: &Script{Who: map[string]*Who{}}, facts: map[string]*Fact{}, steps: map[string]*Step{}}
+	for _, b := range month.Blocks(src) {
 		if err := p.block(b); err != nil {
-			return nil, fmt.Errorf("line %d: %w", b.line, err)
+			return nil, fmt.Errorf("line %d: %w", b.Line, err)
 		}
 	}
-	return p.s, p.finish()
-}
-
-func (p *parser) time(v string) (time.Time, error) {
-	m := timeRe.FindStringSubmatch(v)
-	if m == nil {
-		return time.Time{}, fmt.Errorf("%q is not a time like \"d3 14:00\"", v)
+	if err := p.finish(); err != nil {
+		return nil, err
 	}
-	d, _ := strconv.Atoi(m[1])
-	h, _ := strconv.Atoi(m[2])
-	min, _ := strconv.Atoi(m[3])
-	st := p.s.Start
-	return time.Date(st.Year(), st.Month(), st.Day()+d-1, h, min, 0, 0, p.s.Zone), nil
+	return p.s, nil
 }
 
 func expr(v string) (*regexp.Regexp, error) { return regexp.Compile("(?i)" + v) }
@@ -342,10 +309,10 @@ func (p *parser) told(st *Step, text string) (string, error) {
 			err = fmt.Errorf("%s is about nobody known", x[1])
 			return shown
 		}
-		f := p.s.byID[x[1]]
+		f := p.facts[x[1]]
 		if f == nil {
 			f = &Fact{ID: x[1], Who: who}
-			p.s.byID[f.ID] = f
+			p.facts[f.ID] = f
 			p.s.Facts = append(p.s.Facts, f)
 		}
 		if n := len(f.Values); n > 0 && !f.Values[n-1].At.Before(st.At) {
@@ -360,22 +327,32 @@ func (p *parser) told(st *Step, text string) (string, error) {
 	return out, err
 }
 
-func (p *parser) step(kind string, at time.Time, join bool) (*Step, error) {
+// step makes the step that a chat, mail or appointment comes with. Words are
+// its time, or "+": it arrives together with the one before.
+func (p *parser) step(kind month.EventKind, words []string) (*Step, error) {
 	if len(p.s.Parts) == 0 {
 		return nil, fmt.Errorf("a step before the first #part")
 	}
 	part := p.s.Parts[len(p.s.Parts)-1]
+	var last *Step
 	if n := len(part.Steps); n > 0 {
-		last := part.Steps[n-1]
-		if join {
-			if last.Kind != kind {
-				return nil, fmt.Errorf("a %s cannot join a %s", kind, last.Kind)
-			}
-			return last, nil
+		last = part.Steps[n-1]
+	}
+	if len(words) == 1 && words[0] == "+" {
+		switch {
+		case last == nil:
+			return nil, fmt.Errorf("nothing to join")
+		case last.Kind != kind:
+			return nil, fmt.Errorf("a %s cannot join a %s", kind, last.Kind)
 		}
-		if !last.At.Before(at) {
-			return nil, fmt.Errorf("the steps are not in order")
-		}
+		return last, nil
+	}
+	at, err := month.DayTime(p.s.Start, strings.Join(words, " "))
+	if err != nil {
+		return nil, err
+	}
+	if last != nil && !last.At.Before(at) {
+		return nil, fmt.Errorf("the steps are not in order")
 	}
 	if !at.Before(part.End) {
 		return nil, fmt.Errorf("the step is after the end of part %d", part.N)
@@ -388,128 +365,126 @@ func (p *parser) step(kind string, at time.Time, join bool) (*Step, error) {
 	return st, nil
 }
 
-func (p *parser) block(b *block) (err error) {
+func (p *parser) block(b *month.Block) (err error) {
 	s := p.s
-	// "+" instead of a time: it arrives together with the one before.
-	join := len(b.words) == 1 && b.words[0] == "+"
-	when := func() time.Time {
-		if join {
-			ps := s.Parts[len(s.Parts)-1]
-			if len(ps.Steps) == 0 {
-				err = fmt.Errorf("nothing to join")
-				return time.Time{}
-			}
-			return ps.Steps[len(ps.Steps)-1].At
-		}
-		var t time.Time
-		t, err = p.time(strings.Join(b.words, " "))
-		return t
+	if len(b.Words) == 0 {
+		return fmt.Errorf("#%s needs a name or a time", b.Kind)
 	}
-	me := s.User + " <" + s.Mail + ">"
-	switch b.kind {
+	if b.Kind != "set" && s.Zone == nil {
+		return fmt.Errorf("the #set line must come first")
+	}
+	id := b.Words[0]
+	switch b.Kind {
 	case "set":
-		s.Set, s.User, s.Mail = b.words[0], b.attr["user"], b.attr["mail"]
-		if s.Zone, err = time.LoadLocation(b.attr["zone"]); err != nil {
+		s.Set, s.User, s.Mail = id, b.Attr["user"], b.Attr["mail"]
+		if s.Zone, err = time.LoadLocation(b.Attr["zone"]); err != nil {
 			return err
 		}
-		s.Start, err = time.ParseInLocation(time.DateOnly, b.attr["start"], s.Zone)
+		s.Start, err = time.ParseInLocation(time.DateOnly, b.Attr["start"], s.Zone)
 		return err
 	case "who":
-		w := &Who{ID: b.words[0], Name: b.attr["name"], Mail: b.attr["mail"]}
-		if s.Who[w.ID] != nil {
-			return fmt.Errorf("%s is there twice", w.ID)
+		w := &Who{ID: id, Name: b.Attr["name"], Mail: b.Attr["mail"], Say: b.Attr["say"]}
+		if s.Who[id] != nil {
+			return fmt.Errorf("%s is there twice", id)
 		}
-		if b.attr["re"] == "" {
-			return fmt.Errorf("%s needs re=", w.ID)
+		if b.Attr["re"] == "" {
+			return fmt.Errorf("%s needs re=", id)
 		}
-		s.Who[w.ID] = w
-		w.Re, err = expr(b.attr["re"])
+		s.Who[id] = w
+		w.Re, err = expr(b.Attr["re"])
 		return err
 	case "part":
-		n, _ := strconv.Atoi(b.words[0])
+		n, _ := strconv.Atoi(id)
 		if n != len(s.Parts)+1 {
 			return fmt.Errorf("part %d comes after part %d", n, len(s.Parts))
 		}
-		end, err := p.time(b.attr["end"])
+		end, err := month.DayTime(s.Start, b.Attr["end"])
 		s.Parts = append(s.Parts, &Part{N: n, End: end})
 		return err
 	case "chat", "talk", "mail", "event":
-		at := when()
-		if err != nil {
-			return err
-		}
-		kind := b.kind
-		if kind == "talk" {
-			kind = "chat" // ordinary talk: it must hold no fact
-		}
-		st, err := p.step(kind, at, join)
-		if err != nil {
-			return err
-		}
-		if id := b.attr["id"]; id != "" {
-			p.steps[id] = st
-		}
-		before := len(s.Facts)
-		text, err := p.told(st, b.body)
-		if err != nil {
-			return err
-		}
-		if b.kind == "talk" && len(s.Facts) != before {
-			return fmt.Errorf("ordinary talk with a fact")
-		}
-		e := month.Event{ID: fmt.Sprintf("%s.%d", st.ID, len(st.Events)+1), Kind: kind, At: at, Text: text}
-		switch kind {
-		case "mail":
-			e.From, e.To, e.Subject = b.attr["from"], me, b.attr["subj"]
-			if w := s.Who[e.From]; w != nil && w.Mail != "" {
-				e.From = w.Name + " <" + w.Mail + ">"
-			}
-			if !strings.Contains(e.From, "@") || e.Subject == "" {
-				return fmt.Errorf("a mail needs a sender with an address and a subject")
-			}
-		case "event":
-			on, err := p.time(b.attr["on"])
-			if err != nil {
-				return err
-			}
-			min, _ := strconv.Atoi(b.attr["min"])
-			e.Appt = month.Appointment{ID: strings.ReplaceAll("e"+e.ID, ".", ""), Title: b.attr["title"], Place: b.attr["at"], Notes: text, Start: on, End: on.Add(time.Duration(min) * time.Minute)}
-		}
-		if text == "" {
-			return fmt.Errorf("the text is empty")
-		}
-		st.Events = append(st.Events, e)
-		if v := b.attr["forget"]; v != "" {
-			for _, id := range strings.Split(v, ",") {
-				f := s.byID[id]
-				if f == nil {
-					return fmt.Errorf("nobody told %s before it is to be forgotten", id)
-				}
-				f.Forgot, f.ForgotBy = at, st.ID
-				st.Forget = append(st.Forget, id)
-			}
-		}
+		return p.message(b)
 	case "key":
-		f := s.byID[b.words[0]]
+		f := p.facts[id]
 		if f == nil {
-			return fmt.Errorf("#key for the unknown fact %s", b.words[0])
+			return fmt.Errorf("#key for the unknown fact %s", id)
 		}
-		f.Key, err = expr(b.attr["re"])
+		f.Say = b.Attr["say"]
+		f.Key, err = expr(b.Attr["re"])
+		return err
 	case "joke":
-		j := &Joke{ID: b.words[0], What: b.attr["what"]}
-		if j.Re, err = expr(b.attr["mem"]); err != nil {
-			return err
-		}
-		if j.Step = p.steps[b.attr["chat"]]; j.Step == nil || j.What == "" || b.attr["mem"] == "" {
+		j := &Joke{ID: id, What: b.Attr["what"], Step: p.steps[b.Attr["chat"]]}
+		if j.Step == nil || j.What == "" || b.Attr["mem"] == "" {
 			return fmt.Errorf("a joke needs what=, mem= and the id of its chat before it")
 		}
+		if j.Re, err = expr(b.Attr["mem"]); err != nil {
+			return err
+		}
+		if !j.Re.MatchString(j.What) {
+			return fmt.Errorf("%s: the expression %q does not match %q", id, j.Re, j.What)
+		}
 		s.Jokes = append(s.Jokes, j)
+		return nil
 	case "q":
 		return p.ask(b)
-	default:
-		return fmt.Errorf("unknown block #%s", b.kind)
 	}
-	return err
+	return fmt.Errorf("unknown block #%s", b.Kind)
+}
+
+// message reads what reaches the assistant: #chat, #talk, #mail and #event.
+func (p *parser) message(b *month.Block) error {
+	s := p.s
+	kind := month.EventKind(b.Kind)
+	if b.Kind == "talk" {
+		kind = month.EventChat // ordinary talk: it must hold no fact
+	}
+	st, err := p.step(kind, b.Words)
+	if err != nil {
+		return err
+	}
+	if id := b.Attr["id"]; id != "" {
+		p.steps[id] = st
+	}
+	before := len(s.Facts)
+	text, err := p.told(st, b.Body)
+	if err != nil {
+		return err
+	}
+	if b.Kind == "talk" && len(s.Facts) != before {
+		return fmt.Errorf("ordinary talk with a fact")
+	}
+	if text == "" {
+		return fmt.Errorf("the text is empty")
+	}
+	e := month.Event{ID: fmt.Sprintf("%s.%d", st.ID, len(st.Events)+1), Kind: kind, At: st.At, Text: text}
+	switch kind {
+	case month.EventMail:
+		e.From, e.To, e.Subject = b.Attr["from"], s.User+" <"+s.Mail+">", b.Attr["subj"]
+		if w := s.Who[e.From]; w != nil && w.Mail != "" {
+			e.From = w.Name + " <" + w.Mail + ">"
+		}
+		if !strings.Contains(e.From, "@") || e.Subject == "" {
+			return fmt.Errorf("a mail needs a sender with an address and a subject")
+		}
+	case month.EventNew:
+		on, err := month.DayTime(s.Start, b.Attr["on"])
+		if err != nil {
+			return err
+		}
+		min, _ := strconv.Atoi(b.Attr["min"])
+		e.Appt = month.Appointment{ID: strings.ReplaceAll("e"+e.ID, ".", ""), Title: b.Attr["title"], Place: b.Attr["at"], Notes: text, Start: on, End: on.Add(time.Duration(min) * time.Minute)}
+	}
+	st.Events = append(st.Events, e)
+	if v := b.Attr["forget"]; v != "" {
+		for _, id := range strings.Split(v, ",") {
+			f := p.facts[id]
+			if f == nil {
+				return fmt.Errorf("nobody told %s before it is to be forgotten", id)
+			}
+			f.Forgot = st.At
+			st.Forget = append(st.Forget, id)
+		}
+	}
+	return nil
 }
 
 // ask reads a question: #q id kind=changed part=2 fact=anna.tel
@@ -519,17 +494,17 @@ func (p *parser) block(b *block) (err error) {
 //	right=     the right answer in words
 //	not=       facts whose values would be a mix-up
 //	trap=      expression of another wrong answer
-func (p *parser) ask(b *block) error {
-	a := &Ask{ID: b.words[0], Text: b.body}
+func (p *parser) ask(b *month.Block) error {
+	a := &Ask{ID: b.Words[0], Text: b.Body}
 	for _, k := range kinds {
-		if k.Short == b.attr["kind"] {
+		if k.Short == b.Attr["kind"] {
 			a.Kind = k.Name
 		}
 	}
 	if a.Kind == "" || a.Text == "" {
 		return fmt.Errorf("%s needs a kind and a text", a.ID)
 	}
-	part, _ := strconv.Atoi(b.attr["part"])
+	part, _ := strconv.Atoi(b.Attr["part"])
 	p.late = append(p.late, func() error {
 		s := p.s
 		if part < 1 || part > len(s.Parts) {
@@ -542,9 +517,9 @@ func (p *parser) ask(b *block) error {
 		}
 		a.Part = s.Parts[part-1]
 		a.At = a.Part.End.Add(10 * time.Hour)
-		if b.attr["fact"] != "" {
-			for _, id := range strings.Split(b.attr["fact"], ",") {
-				f := s.byID[id]
+		if b.Attr["fact"] != "" {
+			for _, id := range strings.Split(b.Attr["fact"], ",") {
+				f := p.facts[id]
 				if f == nil {
 					return fmt.Errorf("%s asks for the unknown fact %s", a.ID, id)
 				}
@@ -552,7 +527,7 @@ func (p *parser) ask(b *block) error {
 				if i < 0 {
 					return fmt.Errorf("%s asks for %s before it is told", a.ID, id)
 				}
-				if v := b.attr["value"]; v != "" {
+				if v := b.Attr["value"]; v != "" {
 					n, _ := strconv.Atoi(v)
 					if n < 1 || n > i+1 {
 						return fmt.Errorf("%s: %s has no value %s then", a.ID, id, v)
@@ -575,19 +550,19 @@ func (p *parser) ask(b *block) error {
 				}
 			}
 		}
-		if v := b.attr["right"]; v != "" {
+		if v := b.Attr["right"]; v != "" {
 			a.Right = v
 		}
-		if v := b.attr["want"]; v != "" {
+		if v := b.Attr["want"]; v != "" {
 			re, err := expr(v)
 			if err != nil {
 				return err
 			}
 			a.Want = re
 		}
-		if v := b.attr["not"]; v != "" {
+		if v := b.Attr["not"]; v != "" {
 			for _, id := range strings.Split(v, ",") {
-				f := s.byID[id]
+				f := p.facts[id]
 				if f == nil || f.Index(a.Part.End) < 0 {
 					return fmt.Errorf("%s: not= names the unknown fact %s", a.ID, id)
 				}
@@ -596,7 +571,7 @@ func (p *parser) ask(b *block) error {
 				a.Wrong = append(a.Wrong, o)
 			}
 		}
-		if v := b.attr["trap"]; v != "" {
+		if v := b.Attr["trap"]; v != "" {
 			re, err := expr(v)
 			if err != nil {
 				return err
@@ -613,6 +588,9 @@ func (p *parser) ask(b *block) error {
 func (p *parser) sound(a *Ask) error {
 	switch a.Kind {
 	case KindForget:
+		if len(a.Needs) != 1 {
+			return fmt.Errorf("%s needs one fact that is to be forgotten", a.ID)
+		}
 		return nil
 	case KindUnknown, KindJoke:
 		if a.Right == "" {
@@ -664,6 +642,9 @@ func (p *parser) finish() error {
 			if i > 0 && f.Values[i-1].Label == v.Label {
 				return fmt.Errorf("%s gets the same value twice", f.ID)
 			}
+			if !f.About().MatchString(f.Note(i)) {
+				return fmt.Errorf("%s: the expression %q does not match the note %q; give its #who or #key a say=", f.ID, f.About(), f.Note(i))
+			}
 		}
 	}
 	order := func(a *Ask) int {
@@ -681,22 +662,11 @@ func (p *parser) finish() error {
 //go:embed sets
 var sets embed.FS
 
-// Load reads a set. The held set is stored packed, as in the month.
+// Load reads a set.
 func Load(name string) (*Script, error) {
-	if name == "held" {
-		b, err := sets.ReadFile("sets/held.packed")
-		if err != nil {
-			return nil, err
-		}
-		src, err := month.Unpack(b)
-		if err != nil {
-			return nil, err
-		}
-		return Parse(src)
-	}
-	b, err := sets.ReadFile("sets/" + name + ".life")
+	src, err := month.ReadSet(sets, name, ".life")
 	if err != nil {
-		return nil, fmt.Errorf("there is no set %q", name)
+		return nil, err
 	}
-	return Parse(string(b))
+	return Parse(src)
 }

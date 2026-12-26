@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
-	"strings"
 	"time"
+
+	"acorn/internal/acp"
 )
 
 // profile holds what Acorn knows about a specific agent beyond the registry.
@@ -21,8 +23,8 @@ type profile struct {
 	SessionMeta map[string]any
 	// BareMeta: see acp.Options.BareMeta.
 	BareMeta map[string]any
-	// Env is set for the agent process of a bot.
-	Env map[string]string
+	// Env is set for the agent process of a bot (nil for none).
+	Env func(Config) map[string]string
 	// CredFiles (relative to HOME) mean "signed in" when present.
 	CredFiles []string
 	// EnvKeys mean "signed in" when set in the agent environment.
@@ -31,30 +33,25 @@ type profile struct {
 	// session/new ("" for none).
 	AuthMethod func(home string, env map[string]string) string
 	// Login builds the sign-in command when the agent offers no ACP
-	// terminal method (or the caller picked a non-terminal method).
-	Login func(in *Install, home string) *LoginSpec
-	// Logout signs out ("" methods use ACP logout).
-	Logout func(in *Install, home string) *LoginSpec
-	// PreferArgs ranks ACP terminal methods: the first whose args contain
-	// one of these wins.
-	PreferArgs []string
+	// terminal method (or the caller picked a non-terminal method). It
+	// returns nil when this install has no such command.
+	Login func(in *install, home string) (*loginSpec, error)
+	// LogoutFiles (relative to HOME) are removed to sign out.
+	LogoutFiles []string
+	// Logout builds the command that signs out. Without one, and without
+	// LogoutFiles, the agent is asked over ACP.
+	Logout func(in *install) *loginSpec
+	// PreferArg: among the ACP terminal methods, the one with this argument
+	// wins, else the first.
+	PreferArg string
 }
 
-func siblingBin(in *Install, name string) string {
+func siblingBin(in *install, name string) string {
 	p := filepath.Join(filepath.Dir(in.Command), name)
 	if _, err := os.Stat(p); err == nil {
 		return p
 	}
 	return ""
-}
-
-// claudeAIConnections is "true" only when the server was started with
-// ENABLE_CLAUDEAI_MCP_SERVERS=true.
-func claudeAIConnections() string {
-	if on, _ := strconv.ParseBool(os.Getenv("ENABLE_CLAUDEAI_MCP_SERVERS")); on {
-		return "true"
-	}
-	return "false"
 }
 
 // claudeTools are the tools of Claude Code itself that a bot gets; those of
@@ -105,26 +102,27 @@ var profiles = map[string]profile{
 	"claude-acp": {
 		DefaultMode:      "default",
 		MetaSystemPrompt: true,
-		// Bot homes link ~/.claude so all bots share one sign-in (and its
-		// refresh locks). Loading no setting sources keeps the operator's
-		// own CLAUDE.md, hooks, plugins and permissions out of every bot;
-		// Acorn sends the bot's instructions as the system prompt.
+		// Loading no setting sources keeps the operator's own CLAUDE.md, hooks,
+		// plugins and permissions out of every bot; Acorn sends the bot's
+		// instructions as the system prompt.
 		SessionMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settingSources": []string{},
 			"tools": claudeTools, "disallowedTools": claudeAccountTools}}},
 		BareMeta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"settingSources": []string{}, "tools": []string{}}}},
 		// Its own background shells, subagents and timers live only as long as
 		// the session and cannot wake the bot, so "I will tell you when it is
 		// done" would be an empty promise. Acorn has task_start and routines.
-		Env: map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_CRON": "1",
-			// Bots share the operator's sign-in, and with it would come all
-			// connections of their claude.ai account (mail, files, notes),
-			// past the connections and switches of Acorn.
-			"ENABLE_CLAUDEAI_MCP_SERVERS": claudeAIConnections()},
-		CredFiles:  []string{".claude/.credentials.json"},
-		EnvKeys:    []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
-		PreferArgs: []string{"--claudeai"},
-		Logout: func(in *Install, home string) *LoginSpec {
-			return &LoginSpec{Command: in.Command, Args: append(append([]string(nil), in.Args...), "--cli", "auth", "logout")}
+		Env: func(c Config) map[string]string {
+			return map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_CRON": "1",
+				// Bots share the operator's sign-in, and with it would come all
+				// connections of their claude.ai account (mail, files, notes),
+				// past the connections and switches of Acorn.
+				"ENABLE_CLAUDEAI_MCP_SERVERS": strconv.FormatBool(c.ClaudeAIConnections)}
+		},
+		CredFiles: []string{".claude/.credentials.json"},
+		EnvKeys:   []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
+		PreferArg: "--claudeai",
+		Logout: func(in *install) *loginSpec {
+			return &loginSpec{Command: in.Command, Args: append(append([]string(nil), in.Args...), "--cli", "auth", "logout")}
 		},
 	},
 	"codex-acp": {
@@ -133,22 +131,22 @@ var profiles = map[string]profile{
 		HookList:    codexHookList,
 		SafeMode:    "read-only",
 		// The same for the apps connected to the operator's ChatGPT account.
-		Env:       map[string]string{"CODEX_CONFIG": codexConfig(os.Getenv("CODEX_CONFIG"))},
+		Env:       func(c Config) map[string]string { return map[string]string{"CODEX_CONFIG": codexConfig(c.CodexConfig)} },
 		CredFiles: []string{".codex/auth.json"},
 		EnvKeys:   []string{"OPENAI_API_KEY", "CODEX_API_KEY"},
-		Login: func(in *Install, home string) *LoginSpec {
+		Login: func(in *install, home string) (*loginSpec, error) {
 			bin := siblingBin(in, "codex")
 			if bin == "" {
-				return nil
+				return nil, nil
 			}
-			return &LoginSpec{Command: bin, Args: []string{"login", "--device-auth"}}
+			return &loginSpec{Command: bin, Args: []string{"login", "--device-auth"}}, nil
 		},
-		Logout: func(in *Install, home string) *LoginSpec {
+		Logout: func(in *install) *loginSpec {
 			bin := siblingBin(in, "codex")
 			if bin == "" {
 				return nil
 			}
-			return &LoginSpec{Command: bin, Args: []string{"logout"}}
+			return &loginSpec{Command: bin, Args: []string{"logout"}}
 		},
 	},
 	"gemini": {
@@ -163,30 +161,33 @@ var profiles = map[string]profile{
 			}
 			return ""
 		},
-		Login: func(in *Install, home string) *LoginSpec {
-			_ = ensureGeminiAuthType(home)
+		Login: func(in *install, home string) (*loginSpec, error) {
+			if err := ensureGeminiAuthType(home); err != nil {
+				return nil, err
+			}
 			// The interactive CLI (without --acp) prints the URL and asks
 			// for the code when NO_BROWSER is set.
-			return &LoginSpec{Command: in.Command, Env: []string{"NO_BROWSER=true"}}
+			return &loginSpec{Command: in.Command, Env: []string{"NO_BROWSER=true"}}, nil
 		},
+		LogoutFiles: []string{".gemini/oauth_creds.json", ".gemini/google_accounts.json"},
 	},
 	"github-copilot-cli": {
 		CredFiles: []string{".copilot/config.json", ".config/github-copilot/apps.json", ".config/github-copilot/hosts.json"},
 		EnvKeys:   []string{"COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"},
-		Login: func(in *Install, home string) *LoginSpec {
-			return &LoginSpec{Command: in.Command, Args: []string{"login"}}
+		Login: func(in *install, home string) (*loginSpec, error) {
+			return &loginSpec{Command: in.Command, Args: []string{"login"}}, nil
 		},
-		Logout: func(in *Install, home string) *LoginSpec {
-			return &LoginSpec{Command: in.Command, Args: []string{"logout"}}
+		Logout: func(in *install) *loginSpec {
+			return &loginSpec{Command: in.Command, Args: []string{"logout"}}
 		},
 	},
 	"cursor": {
 		EnvKeys: []string{"CURSOR_API_KEY"},
-		Login: func(in *Install, home string) *LoginSpec {
-			return &LoginSpec{Command: in.Command, Args: []string{"login"}, Env: []string{"NO_OPEN_BROWSER=1"}}
+		Login: func(in *install, home string) (*loginSpec, error) {
+			return &loginSpec{Command: in.Command, Args: []string{"login"}, Env: []string{"NO_OPEN_BROWSER=1"}}, nil
 		},
-		Logout: func(in *Install, home string) *LoginSpec {
-			return &LoginSpec{Command: in.Command, Args: []string{"logout"}}
+		Logout: func(in *install) *loginSpec {
+			return &loginSpec{Command: in.Command, Args: []string{"logout"}}
 		},
 	},
 }
@@ -222,20 +223,12 @@ func ensureGeminiAuthType(home string) error {
 	return os.WriteFile(p, b, 0o600)
 }
 
-// credCheck returns a function that reports whether any credential file of
-// the profile exists in home.
-func (p profile) credCheck(home string) func() bool {
-	if len(p.CredFiles) == 0 {
-		return nil
-	}
-	return func() bool {
-		for _, f := range p.CredFiles {
-			if st, err := os.Stat(filepath.Join(home, f)); err == nil && st.Size() > 0 {
-				return true
-			}
-		}
-		return false
-	}
+// hasCredentials reports whether a credential file of the profile is in home.
+func (p profile) hasCredentials(home string) bool {
+	return slices.ContainsFunc(p.CredFiles, func(f string) bool {
+		st, err := os.Stat(filepath.Join(home, f))
+		return err == nil && st.Size() > 0
+	})
 }
 
 // credChanged returns a function that reports whether a credential file
@@ -270,11 +263,21 @@ func (p profile) credChanged(home string) func() bool {
 	}
 }
 
-func envHasAny(keys []string, extra map[string]string) bool {
-	for _, k := range keys {
-		if strings.TrimSpace(extra[k]) != "" || strings.TrimSpace(os.Getenv(k)) != "" {
-			return true
+// bestTerminal picks the ACP terminal method to sign in with (nil for none).
+func (p profile) bestTerminal(methods []acp.AuthMethod) *acp.AuthMethod {
+	var first *acp.AuthMethod
+	for i := range methods {
+		m := &methods[i]
+		if !m.IsTerminal() {
+			continue
+		}
+		_, args, _ := m.TerminalCommand()
+		if p.PreferArg != "" && slices.Contains(args, p.PreferArg) {
+			return m
+		}
+		if first == nil {
+			first = m
 		}
 	}
-	return false
+	return first
 }

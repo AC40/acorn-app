@@ -10,6 +10,7 @@ import (
 )
 
 func TestGroupsAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		r.Say("Lisbon sounds good")
 		return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
@@ -30,12 +31,12 @@ func TestGroupsAPI(t *testing.T) {
 		t.Fatalf("list %+v", list)
 	}
 	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"name": "Team"}, 200, &g)
-	h.do("POST", "/api/groups/"+g.ID+"/members", map[string]any{"botId": c.ID}, 200, &g)
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID, b.ID, "@" + c.Handle}}, 200, &g)
 	if g.Name != "Team" || len(g.MemberIDs) != 3 || g.MemberIDs[2] != c.ID {
 		t.Fatalf("after edits %+v", g)
 	}
-	h.do("DELETE", "/api/groups/"+g.ID+"/members/"+c.ID, nil, 200, &g)
-	h.do("DELETE", "/api/groups/"+g.ID+"/members/"+b.ID, nil, 400, nil) // a group keeps two
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID, b.ID}}, 200, &g)
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{a.ID}}, 400, nil) // a group keeps two
 
 	// Messages, items, search and read work on the group's thread.
 	h.do("POST", "/api/threads/"+g.ThreadID+"/messages", map[string]any{"text": "@everyone plan the trip to Lisbon",
@@ -74,6 +75,7 @@ func TestGroupsAPI(t *testing.T) {
 }
 
 func TestGroupQueueOnlyRemoves(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.WaitForCancel)
 	a := h.createBot("Ada", nil)
 	b := h.createBot("Bob", nil)

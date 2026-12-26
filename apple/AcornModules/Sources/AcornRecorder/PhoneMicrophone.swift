@@ -7,15 +7,12 @@ import UIKit
 /// has the background mode `audio`).
 @MainActor
 final class PhoneMicrophone: SoundSource {
-    private let wanted: String?
     private var engine: AVAudioEngine?
     private var tokens: [any NSObjectProtocol] = []
     private var sound: (@Sendable (Sound) -> Void)?
     private var news: (@Sendable (SourceNews) -> Void)?
     private var name: String?
     private var interrupted = false
-
-    init(id: String?) { wanted = id }
 
     var health: SoundHealth { SoundHealth(playing: engine?.isRunning == true, heard: true, waiting: false) }
 
@@ -52,8 +49,7 @@ final class PhoneMicrophone: SoundSource {
         } catch { throw RecorderProblem.microphoneFailed(error.localizedDescription) }
         // People in a room are heard best by the phone itself, not by the
         // headset in somebody's ear.
-        let inputs = session.availableInputs ?? []
-        try? session.setPreferredInput(inputs.first { $0.uid == wanted } ?? inputs.first { $0.portType == .builtInMic })
+        try? session.setPreferredInput(session.availableInputs?.first { $0.portType == .builtInMic })
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
@@ -67,7 +63,6 @@ final class PhoneMicrophone: SoundSource {
         let label = session.currentRoute.inputs.first?.portName ?? ""
         if let name, name != label { news?(.device(label)) }
         name = label
-        news?(.muted(AVAudioApplication.shared.isInputMuted))
     }
 
     /// Outside the main actor: the tap is called on another thread.
@@ -120,9 +115,6 @@ final class PhoneMicrophone: SoundSource {
         on(.AVAudioEngineConfigurationChange) { [weak self] _, _ in
             guard let self, !interrupted, engine?.isRunning == false else { return }
             again()
-        }
-        on(AVAudioApplication.inputMuteStateChangeNotification) { [weak self] _, _ in
-            self?.news?(.muted(AVAudioApplication.shared.isInputMuted))
         }
     }
 

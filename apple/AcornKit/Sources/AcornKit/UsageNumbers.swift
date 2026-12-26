@@ -36,16 +36,18 @@ public final class UsageNumbers {
     @ObservationIgnored private let transport: any HTTPTransport
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let quiet: @MainActor () -> Bool
     @ObservationIgnored private let session = UUID().uuidString
     @ObservationIgnored private var clock: Task<Void, Never>?
     @ObservationIgnored private var underway: Set<String> = []
 
     public init(project: Project?, transport: any HTTPTransport = URLSessionTransport(session: .private), defaults: UserDefaults = .standard,
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() }, quiet: @escaping @MainActor () -> Bool = { Demo.isOn }) {
         self.project = project
         self.transport = transport
         self.defaults = defaults
         self.now = now
+        self.quiet = quiet
         shares = defaults.object(forKey: Self.choiceKey) as? Bool
     }
 
@@ -80,7 +82,7 @@ public final class UsageNumbers {
 
     /// Sends one number, unless it went out today.
     func count(_ what: String, feature: String? = nil) async {
-        guard let project, shares == true else { return }
+        guard let project, shares == true, !quiet() else { return }
         let key = [what, feature].compactMap { $0 }.joined(separator: ".")
         let today = now().formatted(.iso8601.year().month().day())
         var sent = defaults.dictionary(forKey: Self.sentKey) as? [String: String] ?? [:]

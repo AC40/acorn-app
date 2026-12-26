@@ -3,13 +3,12 @@ package files
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,6 +22,8 @@ const (
 	searchMaxVisited = 200_000
 	searchTextMax    = 2 << 20 // larger files are not read
 	snippetMax       = 160
+	// SearchTime is how long a search may take.
+	SearchTime = 4 * time.Second
 )
 
 // SearchQuery says what to look for below a folder.
@@ -33,6 +34,8 @@ type SearchQuery struct {
 	// Path is the folder to start in ("/" = the whole root).
 	Path  string
 	Limit int
+	// NoHidden leaves out names that start with a dot.
+	NoHidden bool
 }
 
 // SearchHit is a file or folder whose name or text matches.
@@ -50,12 +53,11 @@ type SearchResult struct {
 	Truncated bool `json:"truncated"`
 }
 
-// skipSearch are folders full of files nobody looks for by name.
-var skipSearch = map[string]bool{"node_modules": true, ".git": true, ".cache": true, "__pycache__": true, ".venv": true, ".npm": true}
+// programDirs hold programs and copies, not what a person or a bot wrote.
+var programDirs = []string{"node_modules", ".git", ".cache", ".npm", ".venv", "venv", "__pycache__"}
 
-// Search looks for q below a folder: every word must be in the path. Links
-// are not followed, except the bot's link to the shared folder. It stops
-// when ctx ends and returns what it has.
+// Search looks for q below a folder: every word must be in the path. It
+// stops when ctx ends and returns what it has.
 func (r Root) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	res := SearchResult{Hits: []SearchHit{}}
 	words := strings.Fields(strings.ToLower(q.Text))
@@ -65,85 +67,47 @@ func (r Root) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	if q.Limit <= 0 || q.Limit > searchMaxHits {
 		q.Limit = searchMaxHits
 	}
-	base := path.Clean("/" + q.Path)
-	start, err := r.Resolve(base)
+	in, err := r.open()
 	if err != nil {
 		return res, err
 	}
-	if fi, err := os.Stat(start); err != nil {
+	defer in.Close()
+	base := path.Clean("/" + q.Path)
+	start, err := in.find(base)
+	if err != nil {
+		return res, err
+	}
+	if fi, err := start.stat(); err != nil {
 		return res, err
 	} else if !fi.IsDir() {
 		return res, fs.ErrNotExist
 	}
-	type dir struct{ full, rel string }
-	seen := map[string]bool{start: true}
-	queue := []dir{{start, base}}
-	visited := 0
 	var byName, byText []SearchHit
-	for len(queue) > 0 && !res.Truncated {
-		d := queue[0]
-		queue = queue[1:]
-		des, err := os.ReadDir(d.full)
+	res.Truncated = !in.walk(ctx, start, base, q.NoHidden, func(at place, p string, isDir bool) bool {
+		var hit SearchHit
+		named := matchesName(p, words)
+		if !named {
+			if !q.Contents || isDir {
+				return true
+			}
+			var ok bool
+			if hit.Line, hit.Snippet, ok = findText(at, q.Text); !ok {
+				return true
+			}
+		}
+		fi, err := at.stat()
 		if err != nil {
-			continue
+			return true
 		}
-		for _, de := range des {
-			if visited++; visited > searchMaxVisited || ctx.Err() != nil {
-				res.Truncated = true
-				break
-			}
-			full, rel := filepath.Join(d.full, de.Name()), path.Join(d.rel, de.Name())
-			var fi fs.FileInfo
-			isDir := de.IsDir()
-			if de.Type()&fs.ModeSymlink != 0 {
-				// Only links to a folder this root may show are followed.
-				real, err := filepath.EvalSymlinks(full)
-				if err != nil || !r.allowed(real) {
-					continue
-				}
-				if fi, err = os.Stat(real); err != nil {
-					continue
-				}
-				if isDir = fi.IsDir(); isDir {
-					full = real
-				}
-			}
-			if isDir && !skipSearch[de.Name()] && !seen[full] {
-				seen[full] = true
-				queue = append(queue, dir{full, rel})
-			}
-			named := matchesName(rel, de.Name(), words)
-			if !named && (!q.Contents || isDir) {
-				continue
-			}
-			if fi == nil {
-				if fi, err = de.Info(); err != nil {
-					continue
-				}
-			}
-			hit := SearchHit{FileEntry: entry(rel, fi)}
-			hit.Name = de.Name()
-			if named {
-				byName = append(byName, hit)
-			} else if line, snippet, ok := findText(full, fi, q.Text); ok {
-				hit.Line, hit.Snippet = line, snippet
-				byText = append(byText, hit)
-			}
-			if len(byName)+len(byText) > q.Limit*4 {
-				res.Truncated = true
-				break
-			}
+		hit.FileEntry = entry(p, fi)
+		if named {
+			byName = append(byName, hit)
+		} else {
+			byText = append(byText, hit)
 		}
-	}
-	// Names first, the closest match on top.
-	sort.SliceStable(byName, func(i, j int) bool {
-		a, b := nameRank(byName[i], words), nameRank(byName[j], words)
-		if a != b {
-			return a < b
-		}
-		return byName[i].ModifiedAt.After(byName[j].ModifiedAt)
+		return len(byName)+len(byText) <= q.Limit*4
 	})
-	sort.SliceStable(byText, func(i, j int) bool { return byText[i].ModifiedAt.After(byText[j].ModifiedAt) })
+	rank(byName, byText, words)
 	res.Hits = append(append(res.Hits, byName...), byText...)
 	if len(res.Hits) > q.Limit {
 		res.Hits, res.Truncated = res.Hits[:q.Limit], true
@@ -151,12 +115,72 @@ func (r Root) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	return res, nil
 }
 
+// walk shows visit everything below a folder, what is near first, with its
+// slash path. Links are followed when they stay in the folders; program
+// folders are shown and not entered; noHidden leaves out names that start
+// with a dot. It returns false when it ended early:
+// visit said so, ctx ended, or there was too much.
+func (in folders) walk(ctx context.Context, start place, base string, noHidden bool, visit func(at place, p string, isDir bool) bool) bool {
+	type dir struct {
+		at place
+		p  string
+	}
+	seen := map[string]bool{start.path(): true}
+	visited := 0
+	for queue := []dir{{start, base}}; len(queue) > 0; queue = queue[1:] {
+		d := queue[0]
+		des, err := d.at.readDir()
+		if err != nil {
+			continue
+		}
+		for _, de := range des {
+			if visited++; visited > searchMaxVisited || ctx.Err() != nil {
+				return false
+			}
+			if noHidden && strings.HasPrefix(de.Name(), ".") {
+				continue
+			}
+			p := path.Join(d.p, de.Name())
+			at, err := in.child(d.at, de, p)
+			if err != nil {
+				continue
+			}
+			isDir := de.IsDir()
+			if de.Type()&fs.ModeSymlink != 0 {
+				fi, err := at.stat()
+				if err != nil {
+					continue
+				}
+				isDir = fi.IsDir()
+			}
+			if full := at.path(); isDir && !slices.Contains(programDirs, de.Name()) && !seen[full] {
+				seen[full] = true
+				queue = append(queue, dir{at, p})
+			}
+			if !visit(at, p, isDir) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// rank puts the closest name on top, and what is newer before what is older.
+func rank(byName, byText []SearchHit, words []string) {
+	newer := func(a, b SearchHit) int { return b.ModifiedAt.Compare(a.ModifiedAt) }
+	slices.SortStableFunc(byName, func(a, b SearchHit) int {
+		return cmp.Or(cmp.Compare(nameRank(a, words), nameRank(b, words)), newer(a, b))
+	})
+	slices.SortStableFunc(byText, newer)
+}
+
 // matchesName: every word is in the path, and at least one in the name.
-func matchesName(rel, name string, words []string) bool {
-	rel, name = strings.ToLower(rel), strings.ToLower(name)
+func matchesName(p string, words []string) bool {
+	p = strings.ToLower(p)
+	name := path.Base(p)
 	inName := false
 	for _, w := range words {
-		if !strings.Contains(rel, w) {
+		if !strings.Contains(p, w) {
 			return false
 		}
 		inName = inName || strings.Contains(name, w)
@@ -176,15 +200,15 @@ func nameRank(h SearchHit, words []string) int {
 }
 
 // findText looks for text in a file and returns the first line with it.
-func findText(full string, fi fs.FileInfo, text string) (int, string, bool) {
-	if !fi.Mode().IsRegular() || fi.Size() == 0 || fi.Size() > searchTextMax {
-		return 0, "", false
-	}
-	f, err := os.Open(full)
+func findText(at place, text string) (int, string, bool) {
+	f, fi, err := at.open()
 	if err != nil {
 		return 0, "", false
 	}
 	defer f.Close()
+	if !fi.Mode().IsRegular() || fi.Size() > searchTextMax {
+		return 0, "", false
+	}
 	head := make([]byte, 1024)
 	n, _ := io.ReadFull(f, head)
 	if bytes.IndexByte(head[:n], 0) >= 0 {
@@ -217,6 +241,3 @@ func snippet(l string, at int) string {
 	}
 	return out
 }
-
-// SearchTime is how long a search may take.
-const SearchTime = 4 * time.Second

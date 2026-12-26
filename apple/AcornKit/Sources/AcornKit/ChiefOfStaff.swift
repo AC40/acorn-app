@@ -16,10 +16,10 @@ public struct ChiefLesson: Codable, Hashable, Identifiable, Sendable {
 
     public var title: String {
         switch kind {
-        case .notUseful: "Not useful"
-        case .sooner: "Tell me sooner"
-        case .always: "Always tell me"
-        case .note: "Good to know"
+        case .notUseful: String(localized: "Not useful")
+        case .sooner: String(localized: "Tell me sooner")
+        case .always: String(localized: "Always tell me")
+        case .note: String(localized: "Good to know")
         }
     }
 }
@@ -94,7 +94,6 @@ public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
     @Lenient public var source: String
     @Lenient public var state: OpenWorkState
     public var closed: String?
-    public var closedAt: Date?
 
     /// It is past its time; a day counts until it is over.
     public func isLate(now: Date = Date(), calendar: Calendar = .current) -> Bool {
@@ -109,9 +108,9 @@ public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         let time = dayOnly ? "" : " " + due.formatted(style.hour().minute())
         switch days {
-        case 0: return "Today" + time
-        case 1: return "Tomorrow" + time
-        case -1: return "Yesterday" + time
+        case 0: return String(localized: "Today") + time
+        case 1: return String(localized: "Tomorrow") + time
+        case -1: return String(localized: "Yesterday") + time
         default:
             style = style.weekday(.abbreviated).day().month(.abbreviated)
             return due.formatted(style) + time
@@ -120,7 +119,7 @@ public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
 
     /// "Anna Berg · Tomorrow 17:00"
     public func detail(now: Date = Date()) -> String {
-        [who.flatMap { $0.isEmpty ? nil : $0 }.map { owner == .other ? "\($0) has to do it" : $0 }, dueText(now: now)].compactMap(\.self).joined(separator: " · ")
+        [who.flatMap { $0.isEmpty ? nil : $0 }.map { owner == .other ? String(localized: "\($0) has to do it") : $0 }, dueText(now: now)].compactMap(\.self).joined(separator: " · ")
     }
 }
 
@@ -220,16 +219,12 @@ public struct ChiefPage: Hashable, Sendable {
 }
 
 extension AcornStore {
-    /// Reads all about a bot as chief of staff. An older server has none.
+    /// Reads all about a bot as chief of staff.
     public func refreshChief(_ bot: String) async throws {
-        do {
-            async let settings = api.chief(bot)
-            async let work = api.work(bot)
-            async let told = api.told(bot)
-            chiefs[bot] = try await ChiefPage(settings: settings, work: work, told: told)
-        } catch let e as AcornError where e.status == 404 {
-            throw AcornError(code: "old_server", message: "This server does not know the chief of staff yet.", hint: "Update the server to use it.", status: 404)
-        }
+        async let settings = api.chief(bot)
+        async let work = api.work(bot)
+        async let told = api.told(bot)
+        chiefs[bot] = try await ChiefPage(settings: settings, work: work, told: told)
     }
 
     func chiefChanged(_ bot: String) {

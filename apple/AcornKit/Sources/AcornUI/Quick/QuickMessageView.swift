@@ -4,6 +4,10 @@ import SwiftUI
 /// The field of the quick message, and under it what came of it.
 struct QuickMessageView: View {
     var message: QuickMessage
+    /// The user sees it now: an answer that is complete counts as read.
+    var isVisible: () -> Bool
+    /// The keyboard back, after the question of the app lock.
+    var takeKeys: () -> Void
     var close: () -> Void
     /// The content has another shape: the window's shadow follows it.
     var reshaped: () -> Void
@@ -16,7 +20,7 @@ struct QuickMessageView: View {
                 if let lock = app.system?.lock, lock.isLocked {
                     AppLockScreen(lock: lock, isSmall: true).frame(height: 180)
                 } else if let store = app.store, !app.isOnboarding {
-                    QuickMessageBody(message: message, close: close).environment(store)
+                    QuickMessageBody(message: message, isVisible: isVisible, close: close).environment(store)
                 } else {
                     HStack(spacing: 10) {
                         AcornMark().frame(width: 22, height: 22)
@@ -33,7 +37,7 @@ struct QuickMessageView: View {
             Spacer(minLength: 0)
         }
         .onExitCommand(perform: close)
-        .onChange(of: app.system?.lock.isAsking == true) { _, asks in if !asks { QuickMessageCenter.shared.takeKeys() } }
+        .onChange(of: app.system?.lock.isAsking == true) { _, asks in if !asks { takeKeys() } }
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
     }
@@ -41,6 +45,7 @@ struct QuickMessageView: View {
 
 struct QuickMessageBody: View {
     @Bindable var message: QuickMessage
+    var isVisible: () -> Bool
     var close: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -56,7 +61,8 @@ struct QuickMessageBody: View {
                 RowDivider(inset: 0)
                 ErrorMessageView(error).padding(14)
             }
-            if message.sent != nil || message.isSending {
+            // A message deleted here or in the chat leaves nothing to show.
+            if phase != .writing {
                 RowDivider(inset: 0)
                 outcome
             }
@@ -66,13 +72,13 @@ struct QuickMessageBody: View {
         .onAppear {
             focused = true
             // It comes back after an unlock with the answer already there.
-            if QuickMessageCenter.shared.visibleBotId != nil { message.markSeen(in: store) }
+            if isVisible() { message.markSeen(in: store) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
             if note.object is QuickPanel { focused = true; message.markSeen(in: store) }
         }
         .onChange(of: phase) { _, now in
-            if now == .answered, QuickMessageCenter.shared.visibleBotId != nil { message.markSeen(in: store) }
+            if now == .answered, isVisible() { message.markSeen(in: store) }
         }
     }
 
@@ -81,7 +87,7 @@ struct QuickMessageBody: View {
     private var field: some View {
         HStack(alignment: .top, spacing: 12) {
             botMenu
-            TextField("Message \(message.bot(in: store)?.name ?? "a bot")…", text: $message.text, axis: .vertical)
+            TextField(message.bot(in: store).map { String(localized: "Message \($0.name)…") } ?? String(localized: "Message a bot…"), text: $message.text, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 16))
                 .foregroundStyle(AcornColor.ink)
@@ -109,7 +115,7 @@ struct QuickMessageBody: View {
         .padding(14)
     }
 
-    private var canSend: Bool { !message.isSending && !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.bots.isEmpty }
+    private var canSend: Bool { !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.bots.isEmpty }
 
     private var botMenu: some View {
         Menu {
@@ -132,7 +138,7 @@ struct QuickMessageBody: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("Choose the bot (⇥)")
         .accessibilityLabel("Bot")
-        .accessibilityValue(message.bot(in: store)?.name ?? "None")
+        .accessibilityValue(message.bot(in: store)?.name ?? String(localized: "None"))
     }
 
     // MARK: What came of it
@@ -142,15 +148,15 @@ struct QuickMessageBody: View {
         let approvals = message.approvals(in: store)
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                if let text = message.sent?.text {
+                if let text = message.sent?.draft.text {
                     Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
                         .accessibilityLabel("You wrote: \(text)")
                 }
                 ForEach(answers) { item in
                     if case .error(let data) = item.payload {
-                        ErrorMessageView(AcornError(code: data.code ?? "error", message: item.text ?? "Something went wrong.", hint: data.hint))
+                        ErrorMessageView(AcornError(code: data.code ?? "error", message: item.text ?? String(localized: "Something went wrong."), hint: data.hint))
                     } else {
-                        MarkdownView(item.text ?? "", font: .acornBody)
+                        MarkdownView(item.text ?? "", size: .body)
                     }
                 }
                 if !approvals.isEmpty { ApprovalList(approvals: approvals) }
@@ -162,22 +168,25 @@ struct QuickMessageBody: View {
         }
         .defaultScrollAnchor(.top)
         .frame(height: min(max(answerHeight, 44), 400))
+        .approvalKeys(for: approvals)
     }
 
     @ViewBuilder private var status: some View {
-        let bot = store.bot(message.sentBotId ?? message.botId)
-        let name = bot?.name ?? "The bot"
+        let bot = store.bot(message.sent?.ownerId ?? message.botId)
+        let name = bot?.name ?? String(localized: "The bot")
         switch phase {
         case .writing, .answered: EmptyView()
-        case .sending: working("Sending")
-        case .waiting: working("\(name) finishes something else first")
+        case .sending: working(String(localized: "Sending"))
+        case .offline, .refused:
+            if let item = message.item(in: store), let send = item.localSend { UnsentFooter(item: item, send: send).font(.acornCallout) }
+        case .waiting: working(String(localized: "\(name) finishes something else first"))
         case .working:
             if bot?.status.state == .waitingApproval {
                 if message.approvals(in: store).isEmpty {
                     Text("\(name) asks you something. Open the chat to answer.").font(.acornCallout).foregroundStyle(AcornColor.ink)
                 }
             } else {
-                working(bot?.status.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "\(name) is working")
+                working(bot?.status.detail.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "\(name) is working"))
             }
         case .stopped: Text("\(name) stopped without an answer. The chat shows what it did.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
         }
@@ -195,9 +204,9 @@ struct QuickMessageBody: View {
 
     private var footer: some View {
         HStack(spacing: 14) {
-            hint("↩", "Send")
-            hint("⇥", "Next bot")
-            hint("esc", "Close")
+            hint("↩", String(localized: "Send"))
+            hint("⇥", String(localized: "Next bot"))
+            hint("esc", String(localized: "Close"))
             Spacer(minLength: 8)
             if message.sent != nil {
                 if phase == .answered {
@@ -228,7 +237,7 @@ struct QuickMessageBody: View {
     }
 
     private func openChat() {
-        guard let id = message.sentBotId ?? message.bot(in: store)?.id else { return }
+        guard let id = message.sent?.ownerId ?? message.bot(in: store)?.id else { return }
         close()
         message.clear()
         Self.showAcorn(app)
@@ -250,15 +259,15 @@ struct QuickMessageSettings: View {
     @State private var recorder = KeyRecorder()
 
     var body: some View {
-        SettingsGroup("Quick message", footer: "Opens a small field over the app you are in. Type, press ↩, and read the answer there. It needs no permission from macOS.") {
-            SettingsRow(title: "Quick message from any app", subtitle: "A key that works everywhere on this Mac") {
+        SettingsGroup(String(localized: "Quick message"), footer: String(localized: "Opens a small field over the app you are in. Type, press ↩, and read the answer there. It needs no permission from macOS.")) {
+            SettingsRow(title: String(localized: "Quick message from any app"), subtitle: String(localized: "A key that works everywhere on this Mac")) {
                 Toggle("Quick message from any app", isOn: Binding(get: { key.setting.isOn }, set: { stop(); note = nil; key.turn(on: $0) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("quick.on")
             }
             if key.setting.isOn {
                 RowDivider()
-                SettingsRow(title: "Key", subtitle: recording ? "Press the new keys, esc stops" : nil) {
+                SettingsRow(title: String(localized: "Key"), subtitle: recording ? String(localized: "Press the new keys, esc stops") : nil) {
                     HStack(spacing: 8) {
                         if key.setting.combo != QuickKeySetting.standard.combo, !recording {
                             Button { note = nil; key.reset() } label: { Image(systemName: "arrow.uturn.backward") }
@@ -266,7 +275,7 @@ struct QuickMessageSettings: View {
                                 .help("Back to \(QuickKeySetting.standard.combo.display)").accessibilityLabel("Restore the default key")
                         }
                         Button { recording ? stop() : record() } label: {
-                            KeyCap(recording ? "Type keys…" : key.setting.combo.display, prominent: true)
+                            KeyCap(recording ? String(localized: "Type keys…") : key.setting.combo.display, prominent: true)
                         }
                             .buttonStyle(.plain)
                             .help(recording ? "Press the new keys" : "Change the key")
@@ -284,7 +293,7 @@ struct QuickMessageSettings: View {
                 }
             }
             RowDivider()
-            SettingsRow(title: "Try it", subtitle: "Also in the command palette: Quick Message") {
+            SettingsRow(title: String(localized: "Try it"), subtitle: String(localized: "Also in the command palette: Quick Message")) {
                 Button("Open") { QuickMessageCenter.shared.open(app) }.buttonStyle(.acornSecondary(small: true))
             }
         }
@@ -303,7 +312,6 @@ struct QuickMessageSettings: View {
                 // One that cannot work: say why and keep listening.
                 if let text = key.set(combo, keyCode: recorder.keyCode) {
                     note = text
-                    if key.setting.combo == combo { stop(); note = nil } else { key.pause() }
                 } else {
                     stop()
                 }

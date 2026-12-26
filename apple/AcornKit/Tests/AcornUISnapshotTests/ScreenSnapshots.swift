@@ -4,8 +4,6 @@ import Testing
 import AcornFixtures
 import AcornKit
 
-/// Whole screens rendered from fixtures, light and dark, at Mac and iPhone sizes.
-/// Output goes to /tmp/acorn-snapshots/<platform>/ for visual review.
 @MainActor
 enum Stage {
     static func app(fresh: Bool = false) async -> AppModel {
@@ -29,8 +27,9 @@ enum Stage {
     #endif
 }
 
+/// Whole screens rendered from fixtures, light and dark, at Mac and iPhone sizes.
 @MainActor
-@Suite("Screens", .serialized)
+@Suite("Screens", .serialized, .pictures)
 struct ScreenSnapshots {
     let p = Snapshot.platform
 
@@ -56,29 +55,26 @@ struct ScreenSnapshots {
 
     @Test func inbox() async {
         let app = await Stage.app()
-        app.selection = .inbox
-        app.phoneTab = .inbox
+        app.performFromMenu(.inbox)
         await Snapshot.record("\(p)-inbox", size: Stage.main, settle: 1.0) { root(app) }
     }
 
     @Test func routines() async {
         let app = await Stage.app()
-        app.selection = .routines
-        app.phoneTab = .library
+        app.performFromMenu(.routines)
         await Snapshot.record("\(p)-routines", size: Stage.main, settle: 1.0) { root(app) }
     }
 
     @Test func files() async {
         let app = await Stage.app()
-        app.selection = .files
-        app.phoneTab = .library
+        app.performFromMenu(.files)
         await Snapshot.record("\(p)-files", size: Stage.main, settle: 1.0) { root(app) }
     }
 
     @Test func usage() async {
         let app = await Stage.app()
         #if os(macOS)
-        app.selection = .usage
+        app.selection = .library(.usage)
         await Snapshot.record("\(p)-usage", size: Stage.main, schemes: .both, settle: 1.4) { root(app) }
         #else
         await Snapshot.record("\(p)-usage", size: Stage.main, schemes: .both, settle: 1.4) {
@@ -150,36 +146,32 @@ struct ScreenSnapshots {
         let app = await Stage.app()
         let size = CGSize(width: 560, height: 620)
         await Snapshot.record("\(p)-connection-add-empty", size: size, schemes: .light, settle: 0.8) {
-            ConnectionEditor(template: nil, connection: nil).environment(app).environment(app.store!)
+            ConnectionEditor(.own()).environment(app).environment(app.store!)
         }
         await Snapshot.record("\(p)-connection-add-url", size: size, settle: 0.8) {
-            ConnectionEditor(template: nil, connection: nil, pasted: "https://mcp.executor.sh/mcp").environment(app).environment(app.store!)
+            ConnectionEditor(.own(pasted: "https://mcp.executor.sh/mcp")).environment(app).environment(app.store!)
         }
         await Snapshot.record("\(p)-connection-add-json", size: size, schemes: .light, settle: 0.8) {
-            ConnectionEditor(template: nil, connection: nil, pasted: #"{"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_TOKEN": "ghp_example"}}}}"#)
+            ConnectionEditor(.own(pasted: #"{"mcpServers": {"github": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_TOKEN": "ghp_example"}}}}"#))
                 .environment(app).environment(app.store!)
         }
     }
 
     /// The thread with tool calls as one line, and with all extras hidden.
     @Test func threadDisplay() async {
-        let key = ThreadDisplay.key
-        let before = UserDefaults.standard.string(forKey: key)
-        defer { UserDefaults.standard.set(before, forKey: key) }
         var display = ThreadDisplay()
         display.toolCalls = .line
-        UserDefaults.standard.set(display.rawValue, forKey: key)
         let app = await Stage.app()
         app.open(bot: "bot_scout")
         app.showsInspector = false
-        await Snapshot.record("\(p)-thread-tools-line", size: Stage.main, schemes: .dark, settle: 1.2) { root(app) }
+        await Snapshot.record("\(p)-thread-tools-line", size: Stage.main, schemes: .dark, settle: 1.2, settings: [ThreadDisplay.key: display.rawValue]) { root(app) }
 
         display.toolCalls = .hidden
         display.showsThinking = false
         display.summaryTime = false; display.summaryTools = false; display.summaryModel = false; display.summaryTokens = false
-        UserDefaults.standard.set(display.rawValue, forKey: key)
-        await Snapshot.record("\(p)-thread-tools-hidden", size: Stage.main, schemes: .dark, settle: 1.2) { root(app) }
-        await Snapshot.record("\(p)-settings-appearance-minimal", size: Stage.sheet, schemes: .light, settle: 0.8) {
+        let bare = [ThreadDisplay.key: display.rawValue]
+        await Snapshot.record("\(p)-thread-tools-hidden", size: Stage.main, schemes: .dark, settle: 1.2, settings: bare) { root(app) }
+        await Snapshot.record("\(p)-settings-appearance-minimal", size: Stage.sheet, schemes: .light, settle: 0.8, settings: bare) {
             NavigationStack { SettingsSectionView(.appearance) }.environment(app).environment(app.store!)
         }
     }
@@ -187,26 +179,20 @@ struct ScreenSnapshots {
     /// The Quiet and Glass themes: a thread, a page, the theme picker.
     /// Glass is drawn over a stand-in for the desktop that shows through on screen.
     @Test func themes() async {
-        let before = UserDefaults.standard.string(forKey: AcornTheme.key)
-        defer {
-            UserDefaults.standard.set(before, forKey: AcornTheme.key)
-            AcornTheme.current = .acorn
-        }
         for theme in [AcornTheme.quiet, .glass] {
-            UserDefaults.standard.set(theme.rawValue, forKey: AcornTheme.key)
-            AcornTheme.current = theme
+            let look = Look(theme: theme)
             let app = await Stage.app()
             app.open(bot: "bot_pip")
-            await Snapshot.record("\(p)-theme-\(theme.rawValue)-thread", size: Stage.main, settle: 1.2) { root(app) }
-            app.selection = .skills
-            await Snapshot.record("\(p)-theme-\(theme.rawValue)-skills", size: Stage.main, settle: 1.0) { root(app) }
+            await Snapshot.record("\(p)-theme-\(theme.rawValue)-thread", size: Stage.main, settle: 1.2, look: look) { root(app) }
+            app.performFromMenu(.skills)
+            await Snapshot.record("\(p)-theme-\(theme.rawValue)-skills", size: Stage.main, settle: 1.0, look: look) { root(app) }
             #if os(macOS)
             app.open(bot: "bot_scout")
             app.showsCommandPalette = true
-            await Snapshot.record("\(p)-theme-\(theme.rawValue)-palette", size: Stage.main, schemes: .dark, settle: 1.2) { root(app) }
+            await Snapshot.record("\(p)-theme-\(theme.rawValue)-palette", size: Stage.main, schemes: .dark, settle: 1.2, look: look) { root(app) }
             app.showsCommandPalette = false
             #endif
-            await Snapshot.record("\(p)-theme-\(theme.rawValue)-settings", size: Stage.sheet, settle: 0.8) {
+            await Snapshot.record("\(p)-theme-\(theme.rawValue)-settings", size: Stage.sheet, settle: 0.8, look: look) {
                 NavigationStack { SettingsSectionView(.appearance) }.environment(app).environment(app.store!)
             }
         }
@@ -240,7 +226,7 @@ struct ScreenSnapshots {
 
     @Test func settingsSections() async {
         let app = await Stage.app()
-        for section in [SettingsSection.overview, .access, .server, .agents, .connections, .secrets, .rules, .appearance] {
+        for section in [SettingsSection.overview, .access, .server, .limits, .agents, .connections, .secrets, .rules, .appearance] {
             await Snapshot.record("\(p)-settings-\(section.rawValue)", size: Stage.sheet, schemes: section == .agents ? .both : .light, settle: 1.0) {
                 NavigationStack { SettingsSectionView(section) }
                     .environment(app).environment(app.store!)
@@ -274,8 +260,8 @@ struct ScreenSnapshots {
     @Test func channelMessages() async {
         let app = await Stage.app()
         let now = Date(timeIntervalSince1970: 1_797_500_000)
-        let d1 = UserMessageData(source: MessageSource(kind: .telegram, channelId: "chn_tg", from: "Sam"))
-        let d2 = UserMessageData(source: MessageSource(kind: .email, channelId: "chn_mail", from: "Alice Example <alice@example.org>",
+        let d1 = UserMessageData(source: MessageSource(kind: .telegram, from: "Sam"))
+        let d2 = UserMessageData(source: MessageSource(kind: .email, from: "Alice Example <alice@example.org>",
                                                        fromAddress: "alice@example.org", to: "bot@example.com", subject: "Invoice for November"))
         let tg = Item(id: "itm_tg", threadId: "thr_pip", seq: 1, kind: .userMessage, author: Author(type: .user), createdAt: now, status: .done,
                       text: "Can you check if the garage door is closed?", data: try? JSONValue(encoding: d1))
@@ -327,6 +313,11 @@ struct ScreenSnapshots {
             .padding(20)
             .environment(app).environment(app.store!)
         }
+    }
+
+    @Test func signInProblem() async {
+        let app = AppModel(credentials: SignInTests.Closed([Fixtures.account]), transport: FixtureTransport())
+        await Snapshot.record("\(p)-sign-in-problem", size: Stage.sheet) { AcornRootView().environment(app) }
     }
 
     @Test func onboarding() async {
@@ -381,9 +372,8 @@ struct ScreenSnapshots {
 
     // MARK: -
 
-    @ViewBuilder
     func root(_ app: AppModel) -> some View {
-        AcornRootView().environment(app).acornFlatChrome()
+        FlatRoot().environment(app)
     }
 
     @ViewBuilder

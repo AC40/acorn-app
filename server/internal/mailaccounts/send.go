@@ -32,7 +32,6 @@ const (
 // letter is a mail that a bot wants to send.
 type letter struct {
 	account domain.MailAccount
-	tool    string
 	title   string
 	mail    approvals.Email
 	reason  string
@@ -43,7 +42,7 @@ type letter struct {
 	draft   *storedMail
 }
 
-// words is what makes two mails the same mail.
+// hash is the same for two mails that are the same mail.
 func (l letter) hash(m approvals.Email) string {
 	to, cc := slices.Clone(m.To), slices.Clone(m.Cc)
 	slices.Sort(to)
@@ -52,8 +51,17 @@ func (l letter) hash(m approvals.Email) string {
 	if l.answers != nil {
 		thread = l.answers.MessageID
 	}
+	parts := []string{l.account.ID, strings.Join(to, ","), strings.Join(cc, ","), m.Subject, strings.TrimSpace(m.Text), thread}
+	if len(m.Bcc)+len(m.Files) > 0 {
+		bcc := slices.Clone(m.Bcc)
+		slices.Sort(bcc)
+		parts = append(parts, strings.Join(bcc, ","))
+		for _, f := range m.Files {
+			parts = append(parts, f.Name, f.SHA256)
+		}
+	}
 	h := sha256.New()
-	for _, p := range []string{l.account.ID, strings.Join(to, ","), strings.Join(cc, ","), m.Subject, strings.TrimSpace(m.Text), thread} {
+	for _, p := range parts {
 		fmt.Fprintf(h, "%d:%s", len(p), p)
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -65,11 +73,17 @@ func complete(m approvals.Email) string {
 	if len(m.Cc) > 0 {
 		lines = append(lines, "Cc: "+strings.Join(m.Cc, ", "))
 	}
+	if len(m.Bcc) > 0 {
+		lines = append(lines, "Bcc (hidden from the others): "+strings.Join(m.Bcc, ", "))
+	}
+	if len(m.Files) > 0 {
+		lines = append(lines, "Files: "+approvals.FilesText(m.Files))
+	}
 	return strings.Join(append(lines, "Subject: "+m.Subject, "", m.Text), "\n")
 }
 
 func checkMail(m approvals.Email) error {
-	n := len(m.To) + len(m.Cc)
+	n := len(m.Everybody())
 	switch {
 	case len(m.To) == 0:
 		return errorf("to is empty: a mail needs a recipient.")
@@ -82,7 +96,7 @@ func checkMail(m approvals.Email) error {
 	case len([]rune(m.Text)) > maxOutText:
 		return errorf("The text is too long: %d characters at most.", maxOutText)
 	}
-	for _, a := range slices.Concat(m.To, m.Cc) {
+	for _, a := range m.Everybody() {
 		if _, err := mailbox.EnvelopeAddress(a); err != nil {
 			return errorf("%s", plainError(err))
 		}
@@ -119,95 +133,158 @@ func (s *Service) beforeText(ctx context.Context, m domain.OutgoingMail) string 
 // same mail twice without a new yes, and never says "sent" without the word
 // of the server.
 func (s *Service) send(ctx context.Context, call tools.Call, l letter) (tools.Result, error) {
-	if s.Approvals == nil {
-		return tools.Result{}, errorf("Nobody can be asked, so nothing was sent.")
-	}
+	defer func() { s.dropCopies(l.mail.Files) }()
 	begin := s.Now()
-	if l.account.Sending == domain.MailSendingBlocked {
-		return tools.Result{}, errorf("Nothing was sent. %s You can keep the text as a draft with mailbox_draft.", switchedOff(l.account.Address))
-	}
-	if l.account.Sending != domain.MailSendingOn {
-		return tools.Result{}, errorf("%s is set up for reading only, so nothing was sent. The user can set up sending in Settings › Connections. You can keep the text as a draft with mailbox_draft.", l.account.Address)
-	}
-	l.mail.From = l.account.Address
-	l.mail.Subject = oneLine(l.mail.Subject)
-	if err := checkMail(l.mail); err != nil {
+	if err := s.maySend(ctx, &l, begin); err != nil {
 		return tools.Result{}, err
 	}
-	asked := l.hash(l.mail)
-	old, was, err := s.before(ctx, l.account.ID, begin.Add(-sameMail), asked)
+	m, changed, err := s.askToSend(ctx, call, l)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	if was {
-		text := s.beforeText(ctx, old)
-		if !l.again || old.State == domain.MailSendingNow {
-			return tools.Result{}, errorf("%s Nothing was sent now. Tell the user. Only when they want it a second time, call this again with again: true.", text)
-		}
-		l.notes = append(l.notes, domain.ApprovalWarning{Kind: domain.WarnIrreversible, Text: text})
-	}
-
-	d := s.Approvals.Check(ctx, approvals.Request{BotID: call.BotID, TurnID: s.turnOf(ctx, call), Kind: approvals.KindMail, Server: "acorn", Tool: l.tool,
-		Title: l.title, Preview: complete(l.mail), Input: domain.MustJSON(l.mail), Reason: l.reason, Editable: "email", Notes: l.notes,
-		ReadOnly: &no, Destructive: &no})
-	if !d.Allowed {
-		return tools.Result{}, denied(d, "sent")
-	}
-	m, changed := l.mail, ""
-	if len(d.Input) > 0 {
-		var e approvals.Email
-		if err := json.Unmarshal(d.Input, &e); err != nil {
-			return tools.Result{}, errorf("The changed mail could not be read, so nothing was sent.")
-		}
-		e.From = m.From
-		if err := checkMail(e); err != nil {
-			return tools.Result{}, errorf("Nothing was sent. %s", err)
-		}
-		m, changed = e, "\n\nThe user changed the mail before it went out. "+approvals.EditsText(d.Edits)
-	}
-
-	// The answer of the user can take hours. What it was about must still be
-	// as it was.
 	ctx = context.WithoutCancel(ctx)
-	allowed, _, err := s.circle(ctx, call)
+	acc, err := s.asBefore(ctx, call, l)
 	if err != nil {
 		return tools.Result{}, err
 	}
-	i := slices.IndexFunc(allowed, func(a domain.MailAccount) bool { return a.ID == l.account.ID })
-	if i < 0 {
-		return tools.Result{}, errorf("You may not use %s any more, so nothing was sent.", l.account.Address)
+	text, err := s.sendAllowed(ctx, call.BotID, acc, l, m, begin)
+	if err != nil {
+		return tools.Result{}, err
 	}
-	acc := allowed[i]
-	if acc.Address != l.account.Address || acc.Sending != domain.MailSendingOn {
-		return tools.Result{}, errorf("The settings of %s changed while the user was asked, so nothing was sent. Try again.", l.account.Address)
+	return tools.Text(text + changed), nil
+}
+
+// sendAllowed sends a mail that the user has allowed, and says how it went.
+func (s *Service) sendAllowed(ctx context.Context, botID string, acc domain.MailAccount, l letter, m approvals.Email, begin time.Time) (string, error) {
+	files, err := s.attachments(ctx, m.Files)
+	if err != nil {
+		return "", errorf("%s Nothing was sent.", err)
+	}
+	out, err := s.reserve(ctx, botID, acc, l, m, begin)
+	if err != nil {
+		return "", err
+	}
+	raw, err := s.handOver(ctx, acc, l, m, files, out)
+	if err != nil {
+		return "", err
+	}
+	s.Log.Info("mail: sent", "account", acc.ID)
+	return fmt.Sprintf("Sent from %s to %s%s.%s", acc.Address, got(m), withFiles(m.Files), s.afterwards(ctx, acc, out, raw, l)), nil
+}
+
+// maySend checks a mail before the user is asked, and completes it. When the
+// same mail went out before, the card says so.
+func (s *Service) maySend(ctx context.Context, l *letter, begin time.Time) error {
+	if err := cannotSend(l.account); err != nil {
+		return errorf("%s You can keep the text as a draft with mailbox_draft.", err)
+	}
+	old, was, err := s.ready(ctx, l, begin)
+	if err != nil || !was {
+		return err
+	}
+	if !l.again || old.State == domain.MailSendingNow {
+		return errorf("%s Nothing was sent now. Tell the user. Only when they want it a second time, call this again with again: true.", s.beforeText(ctx, old))
+	}
+	l.notes = append(l.notes, s.secondTime(ctx, old))
+	return nil
+}
+
+// cannotSend says why nothing goes out from an account, or nil.
+func cannotSend(a domain.MailAccount) error {
+	switch a.Sending {
+	case domain.MailSendingOn:
+		return nil
+	case domain.MailSendingBlocked:
+		return errorf("Nothing was sent. %s", switchedOff(a.Address))
+	}
+	return errorf("%s is set up for reading only, so nothing was sent. The user can set up sending in Settings › Connections.", a.Address)
+}
+
+// ready completes a mail, checks it, and finds the same mail when that went out
+// within the last day.
+func (s *Service) ready(ctx context.Context, l *letter, begin time.Time) (old domain.OutgoingMail, was bool, err error) {
+	l.mail.From, l.mail.Subject = l.account.Address, oneLine(l.mail.Subject)
+	if err := checkMail(l.mail); err != nil {
+		return old, false, err
+	}
+	return s.before(ctx, l.account.ID, begin.Add(-sameMail), l.hash(l.mail))
+}
+
+// secondTime tells the user on the card that the mail went out before.
+func (s *Service) secondTime(ctx context.Context, old domain.OutgoingMail) domain.ApprovalWarning {
+	return domain.ApprovalWarning{Kind: domain.WarnIrreversible, Text: s.beforeText(ctx, old)}
+}
+
+// askToSend shows the mail to the user and returns it as they left it.
+// changed tells the bot what they changed.
+func (s *Service) askToSend(ctx context.Context, call tools.Call, l letter) (m approvals.Email, changed string, err error) {
+	r := s.request(ctx, call)
+	r.Title, r.Preview, r.Input, r.Reason = l.title, complete(l.mail), domain.MustJSON(l.mail), l.reason
+	r.Editable, r.Notes = "email", l.notes
+	d := s.Approvals.Check(ctx, r)
+	if !d.Allowed {
+		return m, "", modelError{d.Refused("nothing was sent")}
+	}
+	if len(d.Input) == 0 {
+		return l.mail, "", nil
+	}
+	if err := json.Unmarshal(d.Input, &m); err != nil {
+		return m, "", errorf("The changed mail could not be read, so nothing was sent.")
+	}
+	if err := checkMail(m); err != nil {
+		return m, "", errorf("Nothing was sent. %s", err)
+	}
+	return m, "\n\nThe user changed the mail before it went out. " + approvals.EditsText(d.Edits), nil
+}
+
+// asBefore makes sure that what the user was asked about is still as it was,
+// and returns the account.
+func (s *Service) asBefore(ctx context.Context, call tools.Call, l letter) (domain.MailAccount, error) {
+	open, err := s.stillOpen(ctx, call, "sent", l.account)
+	if err != nil {
+		return domain.MailAccount{}, err
+	}
+	acc := open[0]
+	if acc.Sending != domain.MailSendingOn {
+		return acc, errorf("The settings of %s changed while the user was asked, so nothing was sent. Try again.", acc.Address)
 	}
 	if l.draft != nil {
-		if err := s.sameDraft(ctx, acc.ID, *l.draft); err != nil {
-			return tools.Result{}, err
-		}
+		return acc, s.sameDraft(ctx, acc.ID, *l.draft)
 	}
+	return acc, nil
+}
 
-	out := domain.OutgoingMail{ID: domain.NewID(), AccountID: acc.ID, BotID: call.BotID, MessageID: mailbox.NewMessageID(acc.Address), AskHash: asked, SentHash: l.hash(m),
-		Recipients: slices.Concat(m.To, m.Cc), Subject: m.Subject, State: domain.MailSendingNow, CreatedAt: s.Now(), UpdatedAt: s.Now()}
+// reserve notes the mail in the outbox before it goes out, unless the same
+// mail got there first.
+func (s *Service) reserve(ctx context.Context, botID string, acc domain.MailAccount, l letter, m approvals.Email, begin time.Time) (domain.OutgoingMail, error) {
+	now := s.Now()
+	out := domain.OutgoingMail{ID: domain.NewID(), AccountID: acc.ID, BotID: botID, MessageID: mailbox.NewMessageID(acc.Address), AskHash: l.hash(l.mail), SentHash: l.hash(m),
+		Recipients: m.Everybody(), Subject: m.Subject, State: domain.MailSendingNow, CreatedAt: now, UpdatedAt: now}
 	since := begin
 	if !l.again {
 		since = begin.Add(-sameMail)
 	}
 	s.outMu.Lock()
-	old, was, err = s.before(ctx, acc.ID, since, asked, out.SentHash)
-	if err == nil && !was {
+	defer s.outMu.Unlock()
+	old, was, err := s.before(ctx, acc.ID, since, out.AskHash, out.SentHash)
+	if was {
+		return out, errorf("%s Nothing was sent now.", s.beforeText(ctx, old))
+	}
+	if err == nil {
 		err = s.Store.SaveOutgoingMail(ctx, out)
 	}
-	s.outMu.Unlock()
 	if err != nil {
-		return tools.Result{}, errorf("The outbox could not be written, so nothing was sent.")
+		s.Log.Error("mail: the outbox could not be written", "account", acc.ID, "err", err)
+		return out, errorf("The outbox could not be written, so nothing was sent.")
 	}
-	if was {
-		return tools.Result{}, errorf("%s Nothing was sent now.", s.beforeText(ctx, old))
-	}
+	return out, nil
+}
 
-	o := mailbox.Outgoing{From: mail.Address{Name: acc.FromName, Address: acc.Address}, To: m.To, Cc: m.Cc, Subject: m.Subject, Text: m.Text,
-		MessageID: out.MessageID, Date: s.Now().In(s.location(ctx))}
+// handOver gives the mail to the server and notes in the outbox how that
+// ended. It returns the copy for the sent folder.
+func (s *Service) handOver(ctx context.Context, acc domain.MailAccount, l letter, m approvals.Email, files []mailbox.Attachment, out domain.OutgoingMail) ([]byte, error) {
+	o := mailbox.Outgoing{From: mail.Address{Name: acc.FromName, Address: acc.Address}, To: m.To, Cc: m.Cc, ReplyTo: m.ReplyTo, Subject: m.Subject, Text: m.Text,
+		MessageID: out.MessageID, Date: s.Now().In(s.location(ctx)), Files: files}
 	if l.answers != nil {
 		o.InReplyTo, o.Refs = answering(*l.answers)
 	}
@@ -215,27 +292,30 @@ func (s *Service) send(ctx context.Context, call tools.Call, l letter) (tools.Re
 	if err == nil {
 		err = s.deliver(ctx, acc, out.Recipients, raw)
 	}
-	who := strings.Join(out.Recipients, ", ")
+	who := got(m)
 	switch {
+	case err == nil:
 	case errors.Is(err, mailbox.ErrMaybeSent):
 		// The line broke after the whole mail was there. Only the folder with
 		// the sent mail can tell.
-		if s.inSent(ctx, acc.ID, out.MessageID, s.timing.sent) {
-			s.ended(ctx, out, domain.MailSent, "")
-			break
+		if !s.inSent(ctx, acc.ID, out.MessageID, s.timing.sent, nil) {
+			s.ended(ctx, out, domain.MailSendUnknown, "The connection broke at the end.")
+			return nil, errorf("It is not certain whether the mail to %s went out: the connection broke before the server confirmed it. Do not send it again by yourself. Tell the user to look into the sent folder, or to ask the recipient.", who)
 		}
-		s.ended(ctx, out, domain.MailSendUnknown, "The connection broke at the end.")
-		return tools.Result{}, errorf("It is not certain whether the mail to %s went out: the connection broke before the server confirmed it. Do not send it again by yourself. Tell the user to look into the sent folder, or to ask the recipient.", who)
-	case err != nil:
+	default:
 		s.ended(ctx, out, domain.MailSendFailed, plainError(err))
 		s.Log.Info("mail: not sent", "account", acc.ID, "err", kindOf(err))
-		return tools.Result{}, errorf("The mail to %s was not sent: %s", who, notSent(acc, err))
-	default:
-		s.ended(ctx, out, domain.MailSent, "")
+		return nil, errorf("The mail to %s was not sent: %s", who, notSent(acc, err))
 	}
-	s.Log.Info("mail: sent", "account", acc.ID)
-	after := s.afterwards(ctx, acc, out, raw, l)
-	return tools.Text(fmt.Sprintf("Sent from %s to %s.%s%s", acc.Address, who, after, changed)), nil
+	s.ended(ctx, out, domain.MailSent, "")
+	if len(m.Bcc) > 0 {
+		// The copy of the user names everybody, as in a mail program.
+		o.Bcc = m.Bcc
+		if own, err := mailbox.Compose(o); err == nil {
+			raw = own
+		}
+	}
+	return raw, nil
 }
 
 func answering(m storedMail) (inReplyTo string, refs []string) {
@@ -269,7 +349,7 @@ func (s *Service) deliver(ctx context.Context, a domain.MailAccount, to []string
 			return err
 		}
 		for _, x := range senders(out) {
-			if err = transportOf(a).Send(ctx, x, a.Address, to, raw); !errors.Is(err, mailbox.ErrSignIn) {
+			if err = mailbox.Send(ctx, x, a.Address, to, raw); !errors.Is(err, mailbox.ErrSignIn) {
 				return err
 			}
 		}
@@ -301,18 +381,21 @@ func notSent(a domain.MailAccount, err error) string {
 	return plainError(err)
 }
 
-// inSent looks for a mail in the folder with the sent mail.
-func (s *Service) inSent(ctx context.Context, account, messageID string, waits []time.Duration) bool {
+// inSent looks for a mail in the folder with the sent mail. When it is there,
+// read may look at it.
+func (s *Service) inSent(ctx context.Context, account, messageID string, waits []time.Duration, read func(c *mailbox.Conn, uid uint32) error) bool {
 	for i := 0; ; i++ {
 		found := false
 		look, cancel := context.WithTimeout(ctx, time.Minute)
-		err := s.with(look, account, func(c box) error {
+		err := s.with(look, account, func(c *mailbox.Conn) error {
 			f, ok, err := roleFolder(c, mailbox.RoleSent)
 			if err != nil || !ok {
 				return err
 			}
 			uid, err := findIn(c, f, messageID)
-			found = uid != 0
+			if found = uid != 0; found && read != nil {
+				err = read(c, uid)
+			}
 			return err
 		})
 		cancel()
@@ -330,7 +413,7 @@ func (s *Service) inSent(ctx context.Context, account, messageID string, waits [
 	}
 }
 
-func roleFolder(c box, role string) (string, bool, error) {
+func roleFolder(c *mailbox.Conn, role string) (string, bool, error) {
 	l, err := c.Folders()
 	if err != nil {
 		return "", false, err
@@ -344,7 +427,7 @@ func roleFolder(c box, role string) (string, bool, error) {
 }
 
 // findIn opens a folder and looks for a Message-ID, 0 = not there.
-func findIn(c box, folder, messageID string) (uint32, error) {
+func findIn(c *mailbox.Conn, folder, messageID string) (uint32, error) {
 	if messageID == "" {
 		return 0, nil
 	}
@@ -373,25 +456,19 @@ func keepsSent(a domain.MailAccount) bool {
 // sent folder, the mark at the answered mail, and the draft that is done.
 // The mail is out; what goes wrong here is only told.
 func (s *Service) afterwards(ctx context.Context, a domain.MailAccount, out domain.OutgoingMail, raw []byte, l letter) string {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute+moreTime(raw))
 	defer cancel()
 	var notes []string
 	if !keepsSent(a) {
-		err := s.with(ctx, a.ID, func(c box) error {
-			f, ok, err := roleFolder(c, mailbox.RoleSent)
+		err := s.with(ctx, a.ID, func(c *mailbox.Conn) error {
+			f, err := s.ensureRole(ctx, c, a.ID, mailbox.RoleSent, "Sent")
 			if err != nil {
 				return err
 			}
-			if !ok {
-				f = "Sent"
-				if err := c.Create(f); err != nil {
-					return err
-				}
-			}
-			if uid, err := findIn(c, f, out.MessageID); err != nil || uid != 0 {
+			if uid, err := findIn(c, f.Name, out.MessageID); err != nil || uid != 0 {
 				return err
 			}
-			_, err = c.Append(f, []string{imap.SeenFlag}, s.Now(), raw)
+			_, err = c.Append(f.Name, []string{imap.SeenFlag}, s.Now(), raw)
 			return err
 		})
 		if err != nil {
@@ -399,7 +476,7 @@ func (s *Service) afterwards(ctx context.Context, a domain.MailAccount, out doma
 		}
 	}
 	if l.answers != nil {
-		_ = s.flag(ctx, a.ID, *l.answers, imap.AnsweredFlag, true)
+		_ = s.flag(ctx, a.ID, []storedMail{*l.answers}, map[string]bool{imap.AnsweredFlag: true})
 	}
 	if l.draft != nil {
 		if _, err := s.moveMails(ctx, a.ID, []storedMail{*l.draft}, mailbox.RoleTrash); err != nil {
@@ -421,12 +498,12 @@ func (s *Service) sameDraft(ctx context.Context, account string, m storedMail) e
 	look, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	there := false
-	err := s.with(look, account, func(c box) error {
+	err := s.with(look, account, func(c *mailbox.Conn) error {
 		for _, p := range m.Places {
 			if p.Role != mailbox.RoleDrafts {
 				continue
 			}
-			uids, err := s.present(look, c, account, p.Folder, []uint32{p.UID})
+			uids, err := s.present(look, c, account, p.Folder, []uint32{p.UID}, false)
 			if err != nil {
 				return err
 			}
@@ -434,7 +511,7 @@ func (s *Service) sameDraft(ctx context.Context, account string, m storedMail) e
 		}
 		return nil
 	})
-	if err != nil && !errors.Is(err, errMoved) {
+	if err != nil && !errors.Is(err, ErrMoved) {
 		return errorf("It could not be checked whether the draft is still the same, so nothing was sent: %s", plainError(err))
 	}
 	if !there {
@@ -451,9 +528,6 @@ func (s *Service) settleOutbox(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for i := range open {
-		s.ended(ctx, open[i], domain.MailSendUnknown, "Acorn stopped while it was sending.")
-	}
 	if len(open) == 0 {
 		return nil
 	}
@@ -461,15 +535,20 @@ func (s *Service) settleOutbox(ctx context.Context) error {
 	go func() {
 		defer s.wg.Done()
 		for _, m := range open {
-			if s.inSent(ctx, m.AccountID, m.MessageID, s.timing.sent) {
+			found := s.inSent(ctx, m.AccountID, m.MessageID, s.timing.sent, nil)
+			if ctx.Err() != nil {
+				return // the mail stays open for the next start
+			}
+			if found {
 				s.ended(ctx, m, domain.MailSent, "")
 				continue
 			}
-			if ctx.Err() != nil || s.Notify == nil {
-				return
+			if _, err := s.Notify.Notify(ctx, m.BotID, "Check a mail", fmt.Sprintf("Acorn stopped while it was sending “%s” to %s. It may not have gone out. Look into your sent folder.",
+				domain.Truncate(m.Subject, 80), domain.Truncate(strings.Join(m.Recipients, ", "), 120)), nil); err != nil {
+				s.Log.Error("mail: tell the user about a mail that was cut off", "err", err)
+				continue
 			}
-			_, _ = s.Notify.Notify(ctx, m.BotID, "Check a mail", fmt.Sprintf("Acorn stopped while it was sending “%s” to %s. It may not have gone out. Look into your sent folder.",
-				domain.Truncate(m.Subject, 80), domain.Truncate(strings.Join(m.Recipients, ", "), 120)), nil)
+			s.ended(ctx, m, domain.MailSendUnknown, "Acorn stopped while it was sending.")
 		}
 	}()
 	return nil

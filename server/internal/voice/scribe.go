@@ -6,10 +6,8 @@ import (
 	"errors"
 	"io"
 	"mime/multipart"
-	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"acorn/internal/store"
 )
@@ -20,15 +18,19 @@ const ScribeModel = "scribe_v3"
 // Scribe writes speech down with ElevenLabs. It needs only the key of the
 // voice settings, not voice mode.
 type Scribe struct {
-	Store *store.Store
-	terms *Glossary
+	eleven *elevenLabs
+	terms  *Glossary
 }
 
 // NewScribe returns a Scribe.
-func NewScribe(st *store.Store) *Scribe { return &Scribe{Store: st, terms: NewGlossary(st)} }
+func NewScribe(st *store.Store) *Scribe {
+	return &Scribe{eleven: newElevenLabs(st, ""), terms: NewGlossary(st)}
+}
 
 // ScribeRequest is a recording.
 type ScribeRequest struct {
+	// Bare leaves the glossary out: what the model hears by itself.
+	Bare  bool
 	Name  string
 	Audio io.Reader
 	// Diarize tells the speakers apart; Speakers is the most there can be
@@ -56,38 +58,21 @@ type ScribeResult struct {
 	Words    []ScribeWord `json:"words"`
 }
 
-var scribeClient = &http.Client{Timeout: 45 * time.Minute}
-
-func (s *Scribe) key(ctx context.Context) (string, error) {
-	p, err := s.Store.Provider(ctx, ProviderID)
-	if errors.Is(err, store.ErrNotFound) {
-		return "", nil
-	}
-	if err != nil || !p.Enabled {
-		return "", err
-	}
-	return s.Store.ProviderKey(ctx, ProviderID)
-}
-
 // Ready reports whether there is a key.
 func (s *Scribe) Ready(ctx context.Context) bool {
-	k, err := s.key(ctx)
+	k, err := s.eleven.key(ctx)
 	return err == nil && k != ""
 }
 
 // Write writes a recording down. The audio is streamed, never held.
 func (s *Scribe) Write(ctx context.Context, r ScribeRequest) (ScribeResult, error) {
 	var out ScribeResult
-	key, err := s.key(ctx)
-	if err != nil {
-		return out, err
-	}
-	if key == "" {
-		return out, &Error{409, "voice_needs_key", "There is no ElevenLabs key.", "Add it in Settings › Voice."}
-	}
-	terms, err := s.terms.Terms(ctx)
-	if err != nil {
-		return out, err
+	var terms []Term
+	if !r.Bare {
+		var err error
+		if terms, err = s.terms.Terms(ctx); err != nil {
+			return out, err
+		}
 	}
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
@@ -130,7 +115,7 @@ func (s *Scribe) Write(ctx context.Context, r ScribeRequest) (ScribeResult, erro
 		}()
 		pw.CloseWithError(err)
 	}()
-	raw, err := askElevenLabs(ctx, scribeClient, key, "POST", "/v1/speech-to-text", pr, mw.FormDataContentType())
+	raw, err := s.eleven.ask(ctx, longCall, "POST", "/v1/speech-to-text", pr, mw.FormDataContentType())
 	pr.CloseWithError(errors.New("the request is over"))
 	if err != nil {
 		return out, err
@@ -140,4 +125,38 @@ func (s *Scribe) Write(ctx context.Context, r ScribeRequest) (ScribeResult, erro
 	}
 	out.Text = Correct(strings.TrimSpace(out.Text), terms)
 	return out, nil
+}
+
+// Transcribe writes a voice memo down, in the language of the voice settings
+// and with the provider that listens.
+func (s *Service) Transcribe(ctx context.Context, name string, audio io.Reader) (string, error) {
+	set, err := s.Settings(ctx)
+	if err != nil {
+		return "", err
+	}
+	return s.writeDown(ctx, set, name, audio, false)
+}
+
+// writeDown is what a recording says. bare leaves the glossary out.
+func (s *Service) writeDown(ctx context.Context, set Settings, name string, audio io.Reader, bare bool) (string, error) {
+	if set.ListenWith == ByElevenLabs {
+		res, err := s.scribe.Write(ctx, ScribeRequest{Name: name, Audio: audio, Language: set.only(), Bare: bare})
+		return res.Text, err
+	}
+	var terms []Term
+	if !bare {
+		var err error
+		if terms, err = s.Terms(ctx); err != nil {
+			return "", err
+		}
+	}
+	e, err := reach(ctx, s.d.Store, set.ListenWith)
+	if err != nil {
+		return "", err
+	}
+	if set, err = s.withServerDefaults(ctx, set); err != nil {
+		return "", err
+	}
+	text, err := e.writeDown(ctx, set, terms, name, audio)
+	return Correct(text, terms), err
 }

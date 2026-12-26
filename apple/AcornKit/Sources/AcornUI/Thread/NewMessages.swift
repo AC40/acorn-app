@@ -3,10 +3,8 @@ import SwiftUI
 /// "New messages", between what the reader has seen and what is new.
 struct NewMessagesLine: View {
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(AcornColor.accent.opacity(0.45)).frame(height: 1)
+        LabeledRule(tint: AcornColor.accent.opacity(0.45)) {
             Text("New messages").font(.acornMicro.weight(.semibold)).foregroundStyle(AcornColor.accent).fixedSize()
-            Rectangle().fill(AcornColor.accent.opacity(0.45)).frame(height: 1)
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
@@ -20,12 +18,13 @@ struct SeenEnd: ViewModifier {
     var seq: Int
     var seen: Int?
     var thread: ThreadStore
+    @Environment(\.pageVisit) private var visit
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if let seen, seq > seen {
                 Color.clear.frame(height: 1)
-                    .onScrollVisibilityChange(threshold: 0.5) { if $0 { thread.markRead(upTo: min(seq, max(thread.endSeq, seen))) } }
+                    .onScrollVisibilityChange(threshold: 0.5) { if $0, visit?.isOn ?? true { thread.markRead(upTo: min(seq, max(thread.endSeq, seen))) } }
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
             }
@@ -47,7 +46,7 @@ struct JumpButton: View {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down").font(.system(size: 13, weight: .bold))
                         if new > 0 {
-                            Text((new > 99 ? "99+" : String(new)) + (ThreadMetrics.contentInset > 0 ? " new" : "")).font(.acornCallout.weight(.semibold)).monospacedDigit()
+                            Text(ThreadMetrics.contentInset > 0 ? String(localized: "\(new > 99 ? "99+" : String(new)) new") : new > 99 ? "99+" : String(new)).font(.acornCallout.weight(.semibold)).monospacedDigit()
                                 .contentTransition(.numericText(value: Double(new)))
                         }
                     }
@@ -71,8 +70,8 @@ struct JumpButton: View {
         }
         // The scroll offset changes without an animation, so the button
         // would pop in and out without this.
-        .animation(Motion.gentle(Motion.quick), value: shows)
-        .animation(Motion.gentle(Motion.quick), value: new)
+        .animation(Motion.quick, value: shows)
+        .animation(Motion.quick, value: new)
         // Without a margin (iPhone) it covers what is under it, so it is only
         // as wide as the number.
         // In the right margin when the window has room, so it does not cover
@@ -84,9 +83,9 @@ struct JumpButton: View {
 
     private var label: String {
         switch new {
-        case 0: "Jump to latest"
-        case 1: "Jump to 1 new message"
-        default: "Jump to \(new) new messages"
+        case 0: String(localized: "Jump to latest")
+        case 1: String(localized: "Jump to 1 new message")
+        default: String(localized: "Jump to \(new) new messages")
         }
     }
 }

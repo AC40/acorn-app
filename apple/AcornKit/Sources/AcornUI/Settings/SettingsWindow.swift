@@ -10,10 +10,7 @@ public struct MacSettingsView: View {
     @AppStorage("settings.section") private var stored: SettingsSection = .overview
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
 
-    /// `initial`: open there instead of on the last page.
-    public init(initial: SettingsSection? = nil) {
-        if let initial { UserDefaults.standard.set(initial.rawValue, forKey: "settings.section") }
-    }
+    public init() {}
 
     static let minSize = CGSize(width: 640, height: 420)
 
@@ -22,13 +19,13 @@ public struct MacSettingsView: View {
             if let store = app.store {
                 SettingsWindowContent(section: $stored).environment(store)
             } else {
-                EmptyStateView(symbol: "server.rack", title: "Not connected", message: "Connect to an Acorn server first.")
+                EmptyStateView(symbol: "server.rack", title: String(localized: "Not connected"), message: String(localized: "Connect to an Acorn server first."))
             }
         }
         .frame(minWidth: Self.minSize.width, idealWidth: 860, maxWidth: .infinity, minHeight: Self.minSize.height, idealHeight: 640, maxHeight: .infinity)
         .background(ResizableWindow(minSize: Self.minSize))
         .overlay(alignment: .top) { if let store = app.store { SettingsErrorToast(store: store) } }
-        .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: app.notice) }
+        .overlay(alignment: .bottom) { NoticeToast() }
         .undoToasts()
         // The sidebar and the page go up to the window's top edge.
         .ignoresSafeArea(.container, edges: .top)
@@ -40,8 +37,8 @@ public struct MacSettingsView: View {
 
 /// What went wrong with a switch in this window.
 private struct SettingsErrorToast: View {
-    @Bindable var store: AcornStore
-    var body: some View { ErrorToast(error: $store.lastError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
+    var store: AcornStore
+    var body: some View { ErrorToast(store.lastError, clear: store.clearError).padding(.top, 44).animation(Motion.enter, value: store.lastError) }
 }
 
 /// The Settings scene makes a window of one size; this one can be resized.
@@ -112,6 +109,7 @@ private struct SettingsWindowContent: View {
             if focus == nil { focus = .list }
         }
         .onChange(of: app.settingsToken) { take() }
+        .onChange(of: app.store?.deviceRights, initial: true) { if app.store?.shows(section) == false { section = .server } }
         // ⌘F: the search field, as in System Settings.
         .background { Button("Search Settings") { focus = .search }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
     }
@@ -132,7 +130,7 @@ private struct SettingsWindowContent: View {
 
     // MARK: Sidebar
 
-    private var results: [SettingsEntry] { SettingsCatalog.search(query) }
+    private var results: [SettingsEntry] { app.searchSettings(query) }
     /// The row that is marked: a page under another one marks that.
     private var current: SettingsSection { section.parent ?? section }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -140,7 +138,7 @@ private struct SettingsWindowContent: View {
     private var sidebar: some View {
         let hits = results
         return VStack(spacing: 0) {
-            SearchField("Search", text: $query)
+            SearchField(String(localized: "Search"), text: $query)
                 .focused($focus, equals: .search)
                 .accessibilityLabel("Search settings")
                 .accessibilityIdentifier("settings.search")
@@ -184,7 +182,7 @@ private struct SettingsWindowContent: View {
             } else {
                 ForEach(SettingsCategory.allCases) { category in
                     Section {
-                        ForEach(category.sections) { s in pageRow(s) }
+                        ForEach(app.pages(category)) { s in pageRow(s) }
                     } header: {
                         if let title = category.title { Text(title).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
                     }
@@ -282,7 +280,7 @@ private struct SettingsWindowContent: View {
                 // Below the title bar, level with the search field.
                 .padding(.top, 36).padding(.bottom, 14)
             Divider()
-            SettingsPageScroll(target: target?.section == section ? target : nil, token: token) {
+            SettingsPageScroll(target: target?.section == section ? target?.spot : nil, token: token) {
                 SettingsSectionView(section).padding(24).frame(maxWidth: pageWidth, alignment: .leading).frame(maxWidth: .infinity)
             }
             // Each page starts at its top.

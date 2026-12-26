@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,9 @@ import (
 	"acorn/internal/computer"
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/outside"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/tools"
 	"acorn/internal/usertz"
 )
@@ -45,15 +48,33 @@ func (b *bridge) Do(_ context.Context, device, _, _, action string, params any, 
 type asker struct {
 	reqs   []approvals.Request
 	answer approvals.Decision
+	marks  []outside.Source
+	// before runs while a card waits.
+	before func()
 }
 
 func (a *asker) Check(_ context.Context, r approvals.Request) approvals.Decision {
 	a.reqs = append(a.reqs, r)
-	if r.ReadOnly != nil && *r.ReadOnly {
+	if r.Class.Effect == domain.Reads {
 		return approvals.Decision{Allowed: true}
+	}
+	if a.before != nil {
+		a.before()
 	}
 	return a.answer
 }
+
+func (a *asker) MarkOutside(ctx context.Context, src outside.Source) {
+	a.marks = append(a.marks, src)
+}
+
+// TurnOf: the calls of these tests name their turn themselves.
+func (a *asker) TurnOf(_ context.Context, call tools.Call) string { return call.TurnID }
+
+// noAccounts: the user has no calendar account.
+type noAccounts struct{ apple.Accounts }
+
+func (noAccounts) ForBot(context.Context, string) ([]apple.Account, error) { return nil, nil }
 
 type world struct {
 	t   *testing.T
@@ -71,7 +92,7 @@ const phoneOn = `{"kinds":{"calendar":{"on":true,"permission":"granted"},"locati
 func newWorld(t *testing.T, zone string, kinds ...string) *world {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, t.TempDir()+"/a.db", store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, t.TempDir()+"/a.db"), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +109,7 @@ func newWorld(t *testing.T, zone string, kinds ...string) *world {
 	}
 	w := &world{t: t, ctx: ctx, st: st, b: &bridge{online: map[string]bool{"mac": true, "phone": true}}, a: &asker{answer: approvals.Decision{Allowed: true}}}
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) { return nil, fmt.Errorf("unexpected %s", action) }
-	w.s = apple.New(&apple.Service{Store: st, Sender: w.b, Presence: w.b, Bus: events.NewBus(16), Approvals: w.a, Now: func() time.Time { return now }})
+	w.s = apple.New(apple.Deps{Store: st, Engine: w.a, Sender: w.b, Presence: w.b, Accounts: noAccounts{}, Bus: events.NewBus(16), Approvals: w.a, Now: func() time.Time { return now }})
 	w.bot = domain.Bot{ID: "bot1", Handle: "pip", Name: "Pip", ThreadID: "t1", CreatedAt: now, UpdatedAt: now, LastActivityAt: now}
 	if err := st.CreateBot(ctx, w.bot); err != nil {
 		t.Fatal(err)
@@ -119,7 +140,7 @@ func (w *world) call(name string, args any) (string, bool) {
 	for _, t := range ts {
 		if t.Name == name {
 			raw, _ := json.Marshal(args)
-			r, err := t.Handler(w.ctx, tools.Call{BotID: w.bot.ID, TurnID: "turn", Args: raw})
+			r, err := t.Handler(w.ctx, tools.Call{Session: domain.ChatSession(w.bot.ID), TurnID: "turn", Args: raw})
 			if err != nil {
 				w.t.Fatal(err)
 			}
@@ -144,6 +165,34 @@ func (w *world) want(name string, args any, isErr bool, parts ...string) string 
 	return text
 }
 
+// field cuts the last value of a key out of a result.
+func (w *world) field(text, key string) string {
+	w.t.Helper()
+	found := regexp.MustCompile(`"`+key+`": ?"([^"]*)"`).FindAllStringSubmatch(text, -1)
+	if found == nil {
+		w.t.Fatalf("no %q in\n%s", key, text)
+	}
+	return found[len(found)-1][1]
+}
+
+// outside reads the row inside an <outside-data> block.
+func (w *world) outside(text string) m {
+	w.t.Helper()
+	var row m
+	if err := json.Unmarshal([]byte(text[strings.Index(text, "{"):strings.LastIndex(text, "}")+1]), &row); err != nil {
+		w.t.Fatalf("%v in\n%s", err, text)
+	}
+	return row
+}
+
+func (w *world) http(method, path, body string) (int, string) {
+	rec := httptest.NewRecorder()
+	w.s.Handler().ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return rec.Code, rec.Body.String()
+}
+
+var allKinds = []string{"calendar", "reminders", "contacts", "notes", "mail", "messages", "location", "health"}
+
 type m = map[string]any
 
 func TestToolsFollowTheGrants(t *testing.T) {
@@ -166,7 +215,12 @@ func TestToolsFollowTheGrants(t *testing.T) {
 	if p := w.s.Prompt(w.ctx, w.bot.ID); !strings.Contains(p, "Calendar, Mail") || !strings.Contains(p, "may not use Reminders, Contacts, Notes, Messages, Location, Health:") {
 		t.Fatal(p)
 	}
-	all := newWorld(t, "Europe/Berlin", apple.Kinds...)
+	for _, kind := range allKinds {
+		if n := len(newWorld(t, "Europe/Berlin", kind).names()); n < 2 {
+			t.Errorf("%s gives no tools", kind)
+		}
+	}
+	all := newWorld(t, "Europe/Berlin", allKinds...)
 	ts, _ := all.s.ToolsFor(all.ctx, all.bot.ID)
 	for _, tl := range ts {
 		var s struct {
@@ -174,7 +228,7 @@ func TestToolsFollowTheGrants(t *testing.T) {
 			Properties map[string]map[string]any `json:"properties"`
 			Required   []string                  `json:"required"`
 		}
-		if json.Unmarshal(tl.InputSchema, &s) != nil || s.Type != "object" || tl.Description == "" || tl.Annotations.Title == "" {
+		if json.Unmarshal(tl.InputSchema, &s) != nil || s.Type != "object" || tl.Description == "" || tl.Title == "" {
 			t.Errorf("%s: bad definition", tl.Name)
 		}
 		for _, r := range s.Required {
@@ -186,7 +240,7 @@ func TestToolsFollowTheGrants(t *testing.T) {
 }
 
 func TestErrorsSayWhatToDo(t *testing.T) {
-	w := newWorld(t, "Europe/Berlin", apple.Kinds...)
+	w := newWorld(t, "Europe/Berlin", allKinds...)
 	set := func(dev, rep string) { w.s.HandleStatus(w.ctx, dev, json.RawMessage(rep)) }
 	// The phone went to the background: still connected, cannot answer.
 	set("phone", `{"awake":false,"kinds":{"location":{"on":true,"permission":"granted"}}}`)
@@ -271,9 +325,7 @@ func TestEventsInOddTimeZones(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin", "calendar")
 	w.b.answer = func(dev, _ string, p map[string]any) (any, error) { return ev, nil }
 	text := w.want("calendar_events", m{"device": "iphone"}, false, `"next": "`)
-	next := text[strings.LastIndex(text, `"next": "`)+9:]
-	next = next[:strings.Index(next, `"`)]
-	w.want("calendar_events", m{"cursor": next}, false)
+	w.want("calendar_events", m{"cursor": w.field(text, "next")}, false)
 	if w.b.calls[1] != "phone apple_calendar_events" || w.b.last["cursor"] != "k1" {
 		t.Fatalf("the cursor did not go back to its device: %v %v", w.b.calls, w.b.last)
 	}
@@ -310,15 +362,13 @@ func TestChangesShowACompleteCard(t *testing.T) {
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) { return cur, nil }
 	w.want("calendar_event_create", m{"title": "Trip", "start": "2026-03-06", "end": "2026-03-08", "location": "Rome", "repeat": m{"every": "year"}}, false, "Added.")
 	c := w.a.reqs[0]
-	if c.Title != "Add to the calendar: Trip" || c.Preview != "Fri 6 Mar 2026 to Sun 8 Mar 2026, all day\nRepeats: every year\nPlace: Rome" || c.Kind != approvals.KindApple || c.TurnID != "turn" {
+	if c.Title != "Add to the calendar: Trip" || c.Preview != "Trip\nFri 6 Mar 2026 to Sun 8 Mar 2026, all day\nRepeats: every year\nPlace: Rome" || c.Kind != approvals.KindApple || c.TurnID != "turn" {
 		t.Fatalf("%q %q", c.Title, c.Preview)
 	}
 	if w.b.last["firstDay"] != "2026-03-06" || w.b.last["lastDay"] != "2026-03-08" || w.b.last["start"] != nil {
 		t.Fatalf("%v", w.b.last)
 	}
-	list := w.want("calendar_event_create", m{"title": "Call", "start": "2026-03-06T10:00"}, false)
-	id := list[strings.Index(list, `"id":"`)+6:]
-	id = id[:strings.Index(id, `"`)]
+	id := w.field(w.want("calendar_event_create", m{"title": "Call", "start": "2026-03-06T10:00"}, false), "id")
 	// Only the start changes: the length (45 minutes) stays.
 	w.want("calendar_event_update", m{"id": id, "start": "2026-03-10T15:00"}, false)
 	c = w.a.reqs[len(w.a.reqs)-1]
@@ -333,7 +383,7 @@ func TestChangesShowACompleteCard(t *testing.T) {
 	n := len(w.b.calls)
 	w.want("calendar_event_delete", m{"id": id, "scope": "future"}, true, "nothing was done", "ask Anna first")
 	c = w.a.reqs[len(w.a.reqs)-1]
-	if !*c.Destructive || !strings.Contains(c.Preview, "Deletes: this and all following dates") || len(w.b.calls) != n+1 {
+	if !c.Class.Effect.Destroys() || !strings.Contains(c.Preview, "Deletes: this and all following dates") || len(w.b.calls) != n+1 {
 		t.Fatalf("%q %v", c.Preview, w.b.calls[n:])
 	}
 	w.want("reminder_create", m{"title": "x", "repeat": m{"every": "day"}}, true, "needs a due date")
@@ -402,8 +452,8 @@ func TestFreeTime(t *testing.T) {
 	}
 	text := w.want("calendar_free", m{"from": "2026-03-05", "to": "2026-03-08", "minutes": 60}, false,
 		`{"day":"Thu","start":"2026-03-05T09:00","end":"2026-03-05T10:00","minutes":60}`, `{"day":"Thu","start":"2026-03-05T15:00","end":"2026-03-05T18:00","minutes":180}`)
-	if strings.Count(text, `"day"`) != 2 || pages != 2 {
-		t.Fatalf("%d pages: %s", pages, text)
+	if strings.Count(text, `"day"`) != 2 || pages != 2 || w.b.last["cursor"] != "2" {
+		t.Fatalf("%d pages, the last from %v: %s", pages, w.b.last["cursor"], text)
 	}
 }
 
@@ -411,7 +461,7 @@ func TestHugeCalendarStops(t *testing.T) {
 	w := newWorld(t, "UTC", "calendar")
 	w.b.answer = func(string, string, map[string]any) (any, error) { return m{"next": "again", "items": []m{}}, nil }
 	w.want("calendar_free", m{}, true, "too many events")
-	if len(w.b.calls) > 60 {
+	if len(w.b.calls) != 50 {
 		t.Fatalf("%d calls", len(w.b.calls))
 	}
 	w.b.answer = func(string, string, map[string]any) (any, error) { return m{"items": []m{}}, nil }
@@ -435,29 +485,27 @@ func TestHealthSaysWhenItCannotTell(t *testing.T) {
 
 func TestHTTPAndRemovedDevices(t *testing.T) {
 	w := newWorld(t, "Europe/Berlin")
-	h := w.s.Handler()
-	do := func(method, path, body string) (int, apple.Overview, string) {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+	do := func(method, path, body string) (int, apple.Overview) {
+		code, answer := w.http(method, path, body)
 		var ov apple.Overview
-		_ = json.Unmarshal(rec.Body.Bytes(), &ov)
-		return rec.Code, ov, rec.Body.String()
+		_ = json.Unmarshal([]byte(answer), &ov)
+		return code, ov
 	}
-	if code, ov, _ := do("PUT", "/api/apple/bots/bot1", `{"kinds":["health","calendar"]}`); code != http.StatusOK || strings.Join(ov.Bots["bot1"], ",") != "calendar,health" {
+	if code, ov := do("PUT", "/api/apple/bots/bot1", `{"kinds":["health","calendar"]}`); code != http.StatusOK || strings.Join(ov.Bots["bot1"], ",") != "calendar,health" {
 		t.Fatalf("%d %+v", code, ov)
 	}
 	for body, want := range map[string]int{`{"kinds":["photos"]}`: 400, `{}`: 400, `nope`: 400} {
-		if code, _, _ := do("PUT", "/api/apple/bots/bot1", body); code != want {
+		if code, _ := do("PUT", "/api/apple/bots/bot1", body); code != want {
 			t.Errorf("%s: %d", body, code)
 		}
 	}
-	if code, _, _ := do("PUT", "/api/apple/bots/gone", `{"kinds":[]}`); code != 404 {
+	if code, _ := do("PUT", "/api/apple/bots/gone", `{"kinds":[]}`); code != 404 {
 		t.Errorf("unknown bot: %d", code)
 	}
 	if err := w.st.DeleteDevice(w.ctx, "phone"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ov, _ := do("GET", "/api/apple", ""); len(ov.Devices) != 1 || !ov.Devices[0].Kinds["mail"].On {
+	if _, ov := do("GET", "/api/apple", ""); len(ov.Devices) != 1 || !ov.Devices[0].Kinds["mail"].On {
 		t.Fatalf("%+v", ov.Devices)
 	}
 	if reps, _ := w.st.AppleReports(w.ctx); len(reps) != 1 {
@@ -470,9 +518,7 @@ func TestCardsForRemindersAndNotes(t *testing.T) {
 	w.b.answer = func(_, action string, _ map[string]any) (any, error) {
 		return m{"id": "R", "title": "Tax", "due": "2026-03-05T09:00:00Z", "list": "Home"}, nil
 	}
-	made := w.want("reminder_create", m{"title": "Tax"}, false)
-	id := made[strings.Index(made, `"id":"`)+6:]
-	id = id[:strings.Index(id, `"`)]
+	id := w.field(w.want("reminder_create", m{"title": "Tax"}, false), "id")
 	w.want("reminder_delete", m{"id": id}, false)
 	if c := w.a.reqs[len(w.a.reqs)-1]; c.Preview != "Tax\nList: Home\nDue: Thu 5 Mar 2026, 10:00 (Europe/Berlin)" {
 		t.Fatalf("%q", c.Preview)
@@ -498,16 +544,20 @@ func TestAppointmentsForTriggers(t *testing.T) {
 		return map[string]any{"items": []any{map[string]any{"id": "b@17", "title": "Holiday", "allDay": true, "firstDay": "2026-03-06", "lastDay": "2026-03-07"}}}, nil
 	}
 	until := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
-	device, list, err := w.s.Appointments(w.ctx, w.bot.ID, until)
-	if err != nil || device == "" || len(list) != 2 || len(list[0].Attendees) != 2 || !strings.Contains(list[0].When, "11:00") ||
+	places, err := w.s.Appointments(w.ctx, w.bot.ID, until)
+	if err != nil || len(places) != 1 || places[0].Place != "mac" {
+		t.Fatalf("%+v %v", places, err)
+	}
+	list := places[0].Dates
+	if len(list) != 2 || len(list[0].Attendees) != 2 || !strings.Contains(list[0].When, "11:00") ||
 		!list[1].AllDay || list[1].Start.UTC().Format(time.RFC3339) != "2026-03-05T23:00:00Z" {
-		t.Fatalf("%s %+v %v", device, list, err)
+		t.Fatalf("%+v", list)
 	}
 	if len(w.a.reqs) != 0 {
 		t.Fatal("a trigger asked for approval")
 	}
 	_ = w.s.SetGrants(w.ctx, w.bot.ID, nil)
-	if _, _, err := w.s.Appointments(w.ctx, w.bot.ID, until); err == nil || !strings.Contains(err.Error(), "may not use the calendar") {
+	if _, err := w.s.Appointments(w.ctx, w.bot.ID, until); err == nil || !strings.Contains(err.Error(), "may not use the calendar") {
 		t.Fatalf("without the grant: %v", err)
 	}
 }

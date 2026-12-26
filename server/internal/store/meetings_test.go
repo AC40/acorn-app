@@ -81,6 +81,42 @@ func TestMeetingLines(t *testing.T) {
 	}
 }
 
+// A client that was away hears that a line went, and that it is there again.
+func TestRemovedLineComesBack(t *testing.T) {
+	s, ctx := openTest(t), context.Background()
+	newMeeting(t, s, "m1", "Budget round", domain.Now())
+	put := func(rev int64, text string) SegmentChange {
+		t.Helper()
+		c, err := s.PutSegments(ctx, "m1", []domain.MeetingSegment{{Key: "1", SpeakerID: "a", EndMs: 900, Text: text, Final: true}}, false)
+		if err != nil || c.Rev != rev {
+			t.Fatalf("%q: %+v %v", text, c, err)
+		}
+		return c
+	}
+	found := func(want int) {
+		t.Helper()
+		if hits, _, err := s.SearchMeetings(ctx, "plumber", "", 10); err != nil || len(hits) != want {
+			t.Fatalf("%d hits, want %d: %v", len(hits), want, err)
+		}
+	}
+	id := put(1, "The plumber").Segments[0].ID
+	if c := put(2, " "); len(c.Segments) != 0 || len(c.Removed) != 1 || c.Removed[0] != id || c.Count != 0 {
+		t.Fatalf("%+v", c)
+	}
+	found(0)
+	put(2, "") // Gone already: no new revision.
+	if segs, removed, _, err := s.Segments(ctx, "m1", 1); err != nil || len(segs) != 0 || len(removed) != 1 {
+		t.Fatalf("%+v %v %v", segs, removed, err)
+	}
+	if c := put(3, "The plumber"); len(c.Segments) != 1 || c.Segments[0].ID != id || len(c.Removed) != 0 || c.Count != 1 {
+		t.Fatalf("%+v", c)
+	}
+	found(1)
+	if segs, removed, _, err := s.Segments(ctx, "m1", 2); err != nil || len(segs) != 1 || segs[0].ID != id || len(removed) != 0 {
+		t.Fatalf("%+v %v %v", segs, removed, err)
+	}
+}
+
 func TestMeetingListAndTrash(t *testing.T) {
 	s, ctx := openTest(t), context.Background()
 	now := domain.Now()
@@ -91,10 +127,10 @@ func TestMeetingListAndTrash(t *testing.T) {
 	if l, _ := s.Meetings(ctx, MeetingFilter{}); len(l) != 2 || l[0].ID != "new" {
 		t.Fatalf("%+v", l)
 	}
-	if l, _ := s.Meetings(ctx, MeetingFilter{Open: true}); len(l) != 1 || l[0].ID != "old" {
+	if l, _ := s.Meetings(ctx, MeetingFilter{Phase: OpenMeetings}); len(l) != 1 || l[0].ID != "old" {
 		t.Fatalf("%+v", l)
 	}
-	if l, _ := s.Meetings(ctx, MeetingFilter{Ended: true, Before: now}); len(l) != 0 {
+	if l, _ := s.Meetings(ctx, MeetingFilter{Phase: EndedMeetings, Before: now}); len(l) != 0 {
 		t.Fatalf("%+v", l)
 	}
 	_, _ = s.PutSegments(ctx, "new", []domain.MeetingSegment{{Key: "1", SpeakerID: "a", Text: "secret plan", Final: true}}, false)

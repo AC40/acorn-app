@@ -17,7 +17,7 @@ import (
 // closed; the chat answers at once.
 func besideScript(release chan struct{}) fakeruntime.Script {
 	return func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
-		if r.Config().Env["ACORN_ROUTINE_ID"] != "" {
+		if fakeruntime.SessionOf(r.Config()).RoutineID() != "" {
 			select {
 			case <-release:
 			case <-r.CancelCh():
@@ -59,7 +59,7 @@ func (e *env) status(b domain.Bot) domain.BotStatus {
 func (e *env) chatPrompts() []string {
 	var out []string
 	for _, r := range e.fake.Runtimes() {
-		if r.Config().Env["ACORN_ROUTINE_ID"] == "" {
+		if at := fakeruntime.SessionOf(r.Config()); at.RoutineID() == "" && at.TaskID() == "" {
 			for _, p := range r.Prompts() {
 				out = append(out, fakeruntime.PromptText(p))
 			}
@@ -69,6 +69,7 @@ func (e *env) chatPrompts() []string {
 }
 
 func TestBesideRunLeavesTheChatFree(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	sk := &sink{}
 	e := newEnvWith(t, besideScript(release), sk)
@@ -86,18 +87,17 @@ func TestBesideRunLeavesTheChatFree(t *testing.T) {
 		t.Fatalf("beside %+v", x)
 	}
 	// Tool calls of the run's session belong to its turn, not to the chat.
-	ctx := tools.WithRoutine(e.ctx, r.ID)
-	key := engine.CallerKey(ctx, b.ID, "", "")
-	if e.eng.CurrentTurn(key) != st.Beside[0].TurnID || e.eng.CurrentTrigger(key) != "routine" || e.eng.CurrentTrigger(b.ID) != "" {
+	session := domain.RoutineSession(b.ID, r.ID)
+	if e.eng.CurrentTurn(session) != st.Beside[0].TurnID || e.eng.CurrentTrigger(session) != "routine" || e.eng.CurrentTrigger(domain.ChatSession(b.ID)) != "" {
 		t.Fatal("the session of the call is not found")
 	}
 	// The status shows the run before its session has started.
 	e.waitFor("session of the run", func() bool {
-		return len(e.fake.Last().Config().MCPServers) > 0 && e.fake.Last().Config().Env["ACORN_ROUTINE_ID"] != ""
+		return len(e.fake.Last().Config().MCPServers) > 0 && fakeruntime.SessionOf(e.fake.Last().Config()).RoutineID() != ""
 	})
 	cfg := e.fake.Last().Config()
-	if cfg.ResumeID != "" || cfg.MCPServers[0].Headers[tools.RoutineHeader] != r.ID || !strings.Contains(cfg.SystemPrompt, "beside your chat") {
-		t.Fatalf("session config: resume %q headers %v", cfg.ResumeID, cfg.MCPServers[0].Headers)
+	if cfg.ResumeID != "" || fakeruntime.SessionOf(cfg) != session || !strings.Contains(cfg.SystemPrompt, "beside your chat") {
+		t.Fatalf("session config: resume %q session %s", cfg.ResumeID, fakeruntime.SessionOf(cfg))
 	}
 
 	// The user can talk meanwhile, and stopping the chat leaves the run alone.
@@ -140,6 +140,7 @@ func TestBesideRunLeavesTheChatFree(t *testing.T) {
 }
 
 func TestBesideRunsAreStoppedAndLimited(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	sk := &sink{}
 	e := newEnvWith(t, besideScript(release), sk)
@@ -184,6 +185,7 @@ func TestBesideRunsAreStoppedAndLimited(t *testing.T) {
 // An approval that a run beside the chat asks for shows on that run and
 // does not make the chat wait.
 func TestBesideApproval(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		r.Host().RequestPermission(ctx, runtime.PermissionRequest{ToolCall: runtime.ToolCall{ID: "t1", Title: "Delete all", Kind: "delete"},
 			Options: []runtime.PermissionOption{{ID: "y", Kind: "allow_once"}, {ID: "n", Kind: "reject_once"}}})
@@ -206,6 +208,7 @@ func TestBesideApproval(t *testing.T) {
 // A model of the same agent runs in the chat's session, which goes back to
 // the bot's own model after; a model of another agent runs beside it.
 func TestRoutineModel(t *testing.T) {
+	t.Parallel()
 	sk := &sink{}
 	e := newEnvWith(t, say("ok"), sk)
 	e.fake.SetModelOK, e.fake.Resume = true, true
@@ -242,13 +245,14 @@ told:
 	foreign := domain.Brain{Kind: "api", AgentID: "other", Model: "x"}
 	e.start(b, domain.RoutineOptions{Brain: &foreign})
 	e.waitFor("run of the other agent", func() bool { _, n := sk.last(); return n == 2 })
-	if cfg := e.other.Last().Config(); cfg.Env["ACORN_ROUTINE_ID"] == "" {
+	if cfg := e.other.Last().Config(); fakeruntime.SessionOf(cfg).RoutineID() == "" {
 		t.Fatal("a model of another agent did not run beside the chat")
 	}
 }
 
 // Runs are told what was reported before and which runs they stand for.
 func TestRoutineMemoryInPrompt(t *testing.T) {
+	t.Parallel()
 	sk := &sink{}
 	e := newEnvWith(t, say("ok"), sk)
 	b := e.bot("ria", domain.BotPermissions{})
@@ -280,6 +284,7 @@ func TestRoutineMemoryInPrompt(t *testing.T) {
 // a session of its own too: the chat never waits for it, and the run ends
 // once, with the answer of that turn.
 func TestBesideRunWithTasks(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	var eng *engine.Engine
 	var results string
@@ -291,20 +296,20 @@ func TestBesideRunWithTasks(t *testing.T) {
 			return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: s}, nil
 		}
 		switch {
-		case cfg.Env["ACORN_TASK_ID"] != "":
+		case fakeruntime.SessionOf(cfg).TaskID() != "":
 			select {
 			case <-gate:
 			case <-ctx.Done():
 				return runtime.TurnResult{}, ctx.Err()
 			}
 			return say("disk 93%")
-		case cfg.Env["ACORN_ROUTINE_ID"] == "":
+		case fakeruntime.SessionOf(cfg).RoutineID() == "":
 			return say("Hello from the chat.")
 		case strings.Contains(text, "tasks have ended"):
 			results = text
 			return say("The disk is nearly full.")
 		}
-		_, err := eng.StartTasks(tools.WithRoutine(ctx, cfg.Env["ACORN_ROUTINE_ID"]),
+		_, err := eng.StartTasks(tools.WithCall(ctx, tools.Call{Session: domain.RoutineSession(cfg.BotID, fakeruntime.SessionOf(cfg).RoutineID())}),
 			engine.TaskStart{OwnerID: cfg.BotID, Specs: []domain.TaskSpec{{Title: "Measure", Prompt: "measure the disk"}}})
 		if err != nil {
 			return say("failed: " + err.Error())
@@ -313,6 +318,7 @@ func TestBesideRunWithTasks(t *testing.T) {
 	}, sk)
 	eng = e.eng
 	b := e.bot("ria", domain.BotPermissions{})
+	e.send(b, engine.MessageInput{Text: "hello"})
 	r, run := e.start(b, domain.RoutineOptions{Beside: true})
 	e.waitFor("the run waits for its task", func() bool {
 		return e.lastAssistant(b) == "I started a check." && len(e.status(b).Beside) == 0
@@ -341,5 +347,28 @@ func TestBesideRunWithTasks(t *testing.T) {
 	}
 	// The chat hears the outcome, not the remark in between.
 	e.send(b, engine.MessageInput{Text: "hi"})
-	e.waitFor("chat", func() bool { return e.lastAssistant(b) == "Hello from the chat." && e.idle(b) })
+	ps := e.chatPrompts()
+	if p := ps[len(ps)-1]; !strings.Contains(p, "The disk is nearly full.") || strings.Contains(p, "told the user: I started a check.") {
+		t.Fatalf("the chat was told:\n%s", p)
+	}
+}
+
+// The next message in the chat brings the news from beside it. A message the
+// user writes to a running task must not use them up.
+func TestATaskLeavesTheNewsToTheChat(t *testing.T) {
+	t.Parallel()
+	te := newTaskEnv(t, map[string]engine.TaskStart{"split": {Specs: prompts("WAIT")}}, nil)
+	b := te.bot("ada", taskPerms)
+	te.say(b, "split")
+	te.waitFor("the task", func() bool { return te.crew.busy() == 1 && te.idle(b) })
+	te.eng.TellLater(te.ctx, b.ID, "The disk is nearly full.")
+	if _, err := te.eng.MessageTask(te.ctx, "", te.all(b)[0].ID, engine.MessageInput{Text: "HURRY"}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitFor("the end of the task", func() bool { return te.states(b) == "done" && te.idle(b) })
+	te.say(b, "hello")
+	te.waitFor("the chat", func() bool { return strings.Contains(strings.Join(te.crew.mains(), ""), "hello") })
+	if all := strings.Join(te.crew.mains(), "\n"); !strings.Contains(all, "The disk is nearly full.") {
+		t.Fatalf("the chat was not told:\n%s", all)
+	}
 }

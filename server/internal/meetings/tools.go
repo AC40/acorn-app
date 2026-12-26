@@ -1,6 +1,7 @@
 package meetings
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,38 +37,22 @@ func (s *Service) Prompt(ctx context.Context, botID string) string {
 
 // --- tools ---
 
-type props = map[string]any
+var (
+	reads   = domain.ToolClass{Effect: domain.Reads}
+	changes = domain.ToolClass{Effect: domain.Works}
+	joins   = domain.ToolClass{Effect: domain.Sends} // the notetaker sits among other people
+)
 
-func str(d string) props { return props{"type": "string", "description": d} }
-func num(d string) props { return props{"type": "integer", "description": d} }
-
-func schema(p props, required ...string) json.RawMessage {
-	m := props{"type": "object", "properties": p, "additionalProperties": false}
-	if len(required) > 0 {
-		m["required"] = required
-	}
-	return domain.MustJSON(m)
+func tool[T any](name, title, desc string, c domain.ToolClass, ans tools.Answer, sch json.RawMessage, fn func(ctx context.Context, call tools.Call, a T) (tools.Result, error)) tools.Tool {
+	return tools.Bind(tools.Tool{Name: name, Description: desc, InputSchema: sch, Title: title, Class: c, Answer: ans,
+		Handler: tools.Handle(sayError, fn)})
 }
 
-func tool[T any](name, title, desc string, reads bool, sch json.RawMessage, fn func(ctx context.Context, call tools.Call, a T) (tools.Result, error)) tools.Tool {
-	no := false
-	return tools.Tool{Name: name, Kind: "acorn", Description: desc, InputSchema: sch, Annotations: tools.Annotations{Title: title, ReadOnlyHint: &reads, DestructiveHint: &no},
-		Handler: func(ctx context.Context, call tools.Call) (tools.Result, error) {
-			var a T
-			if len(call.Args) > 0 {
-				if err := json.Unmarshal(call.Args, &a); err != nil {
-					return tools.Error("The arguments are not valid: " + err.Error()), nil
-				}
-			}
-			res, err := fn(ctx, call, a)
-			if errors.Is(err, store.ErrNotFound) {
-				return tools.Error("There is no such meeting. meeting_list shows the ids."), nil
-			}
-			if err != nil {
-				return tools.Error(err.Error()), nil
-			}
-			return res, nil
-		}}
+func sayError(err error) string {
+	if errors.Is(err, store.ErrNotFound) {
+		return "There is no such meeting. meeting_list shows the ids."
+	}
+	return full(err)
 }
 
 const idHelp = `The id from meeting_list, "live" for the call that runs now, or "last" for the newest one that is over.`
@@ -78,34 +63,34 @@ func (s *Service) ToolsFor(ctx context.Context, botID string) ([]tools.Tool, err
 		return nil, nil
 	}
 	return []tools.Tool{
-		tool("meeting_list", "List calls", "List the calls that Acorn recorded for the user, with date, people and summary, newest first, and the ones that come up in the calendar.", true, schema(props{
-			"state": props{"type": "string", "enum": []string{"past", "live", "upcoming"}, "description": "Only these (default: all)."},
-			"from":  str("First day, YYYY-MM-DD."), "to": str("Last day, YYYY-MM-DD."),
-			"limit": num("At most this many past calls (default 20, at most 100)."),
+		tool("meeting_list", "List calls", "List the calls that Acorn recorded for the user, with date, people and summary, newest first, and the ones that come up in the calendar.", reads, tools.Others, tools.Schema(tools.Props{
+			"state": tools.Enum("Only these (default: all).", "past", "live", "upcoming"),
+			"from":  tools.Str("First day, YYYY-MM-DD."), "to": tools.Str("Last day, YYYY-MM-DD."),
+			"limit": tools.Int("At most this many past calls (default 20, at most 100)."),
 		}), private(s, s.toolList)),
-		tool("meeting_read", "Read a call", "Read the notes or the transcript of a call. A transcript line is \"[12:04] Anna: …\". A long transcript comes in pages.", true, schema(props{
-			"id":     str(idHelp),
-			"part":   props{"type": "string", "enum": []string{"notes", "transcript"}, "description": "notes (default when the call is over) has summary, notes and actions; transcript is every word."},
-			"from":   str("Transcript only: start here (mm:ss or h:mm:ss)."),
-			"to":     str("Transcript only: stop here."),
-			"cursor": str("The \"next\" value of the last page."),
+		tool("meeting_read", "Read a call", "Read the notes or the transcript of a call. A transcript line is \"[12:04] Anna: …\". A long transcript comes in pages.", reads, tools.Others, tools.Schema(tools.Props{
+			"id":     tools.Str(idHelp),
+			"part":   tools.Enum("notes (default when the call is over) has summary, notes and actions; transcript is every word.", "notes", "transcript"),
+			"from":   tools.Str("Transcript only: start here (mm:ss or h:mm:ss)."),
+			"to":     tools.Str("Transcript only: stop here."),
+			"cursor": tools.Str("The \"next\" value of the last page."),
 		}, "id"), private(s, s.toolRead)),
-		tool("meeting_search", "Search calls", "Find where something was said in any call, or stands in its notes. Gives the call, the time and the words around.", true, schema(props{
-			"query": str("Words to look for."), "limit": num("At most this many places (default 20)."),
+		tool("meeting_search", "Search calls", "Find where something was said in any call, or stands in its notes. Gives the call, the time and the words around.", reads, tools.Others, tools.Schema(tools.Props{
+			"query": tools.Str("Words to look for."), "limit": tools.Int("At most this many places (default 20)."),
 		}, "query"), private(s, s.toolSearch)),
-		tool("meeting_join", "Join a call", "Send a notetaker into a call in Google Meet, Microsoft Teams, Zoom or Webex. It records the call and writes down who said what; it does not speak. It comes in as a guest, so the host may have to let it in. The notes come by themselves when the call is over.", false, schema(props{
-			"url": str("The link of the call."), "title": str("What the call is about, when you know it."),
-			"joinAt": str("When to join, as a time with zone (2026-05-04T10:00:00+02:00). Leave it out to join now."),
+		tool("meeting_join", "Join a call", "Send a notetaker into a call in Google Meet, Microsoft Teams, Zoom or Webex. It records the call and writes down who said what; it does not speak. It comes in as a guest, so the host may have to let it in. The notes come by themselves when the call is over.", joins, tools.Clean, tools.Schema(tools.Props{
+			"url": tools.Str("The link of the call."), "title": tools.Str("What the call is about, when you know it."),
+			"joinAt": tools.Str("When to join, as a time with zone (2026-05-04T10:00:00+02:00). Leave it out to join now."),
 		}, "url"), s.toolJoin),
-		tool("meeting_leave", "Leave a call", "Take the notetaker out of a call, or cancel one that is planned. What was recorded stays.", false, schema(props{"id": str(idHelp)}, "id"), s.toolLeave),
-		tool("meeting_notes_save", "Change the notes of a call", "Change title, summary, notes, actions or the names of speakers of a call. Only what you give is changed; actions replace the whole list.", false, schema(props{
-			"id": str(idHelp), "title": str("New title."), "summary": str("New summary, two or three sentences."), "markdown": str("New notes in Markdown."),
-			"speakers": props{"type": "object", "additionalProperties": props{"type": "string"}, "description": "Old name → right name, for example {\"Speaker 1\": \"Anna\"}."},
-			"actions": props{"type": "array", "description": "All actions of the call.", "items": props{"type": "object", "additionalProperties": false, "required": []string{"text"},
-				"properties": props{"text": str("What is to be done."), "owner": str("Who does it."), "due": str("Until when.")}}},
+		tool("meeting_leave", "Leave a call", "Take the notetaker out of a call, or cancel one that is planned. What was recorded stays.", changes, tools.Clean, tools.Schema(tools.Props{"id": tools.Str(idHelp)}, "id"), s.toolLeave),
+		tool("meeting_notes_save", "Change the notes of a call", "Change title, summary, notes, actions or the names of speakers of a call. Only what you give is changed; actions replace the whole list.", changes, tools.Clean, tools.Schema(tools.Props{
+			"id": tools.Str(idHelp), "title": tools.Str("New title."), "summary": tools.Str("New summary, two or three sentences."), "markdown": tools.Str("New notes in Markdown."),
+			"speakers": tools.Props{"type": "object", "additionalProperties": tools.Props{"type": "string"}, "description": "Old name → right name, for example {\"Speaker 1\": \"Anna\"}."},
+			"actions": tools.Props{"type": "array", "description": "All actions of the call.", "items": tools.Props{"type": "object", "additionalProperties": false, "required": []string{"text"},
+				"properties": tools.Props{"text": tools.Str("What is to be done."), "owner": tools.Str("Who does it."), "due": tools.Str("Until when.")}}},
 		}, "id"), s.toolSave),
-		tool("meeting_action", "Tick off an action", "Mark an action from a call as done, or as open again.", false, schema(props{
-			"id": str(idHelp), "actionId": str("The id of the action, from meeting_read."), "done": props{"type": "boolean", "description": "true = done."},
+		tool("meeting_action", "Tick off an action", "Mark an action from a call as done, or as open again.", changes, tools.Clean, tools.Schema(tools.Props{
+			"id": tools.Str(idHelp), "actionId": tools.Str("The id of the action, from meeting_read."), "done": tools.Flag("true = done."),
 		}, "id", "actionId", "done"), s.toolAction),
 	}, nil
 }
@@ -117,8 +102,8 @@ var errReadAlong = errors.New("Another bot reads along here, and calls are only 
 // unless the user lets all bots read them.
 func private[A any](s *Service, run func(context.Context, tools.Call, A) (tools.Result, error)) func(context.Context, tools.Call, A) (tools.Result, error) {
 	return func(ctx context.Context, call tools.Call, a A) (tools.Result, error) {
-		if s.Readers != nil && !s.Settings(ctx).AllBotsRead {
-			readers, err := s.Readers(ctx, call)
+		if !s.Settings(ctx).AllBotsRead {
+			readers, err := s.Engine.Readers(ctx, call)
 			if err != nil {
 				return tools.Result{}, errors.New("It could not be checked who reads along in this conversation, so calls stay closed here.")
 			}
@@ -139,7 +124,10 @@ func (s *Service) mayRead(ctx context.Context, botID string, m domain.Meeting) b
 // find resolves an id of a tool call.
 func (s *Service) find(ctx context.Context, botID, id string) (store.MeetingRecord, error) {
 	id = strings.TrimSpace(id)
-	f := store.MeetingFilter{BotID: botID, Open: id == "live", Ended: id == "last"}
+	f := store.MeetingFilter{BotID: botID, Phase: store.OpenMeetings}
+	if id == "last" {
+		f.Phase = store.EndedMeetings
+	}
 	switch id {
 	case "":
 		return store.MeetingRecord{}, errors.New("id is missing.")
@@ -172,11 +160,7 @@ func (s *Service) find(ctx context.Context, botID, id string) (store.MeetingReco
 }
 
 func (s *Service) wrap(ctx context.Context, call tools.Call, text string) tools.Result {
-	turn := call.TurnID
-	if turn == "" && s.Turn != nil {
-		turn = s.Turn(ctx, call)
-	}
-	return tools.Text(outside.Wrap(ctx, outside.Source{Kind: "meeting", Label: "What was said in calls", BotID: call.BotID, TurnID: turn}, text))
+	return tools.Text(outside.Read(ctx, s.Approvals, outside.Source{Kind: "meeting", Label: "What was said in calls", BotID: call.BotID, TurnID: s.Engine.TurnOf(ctx, call)}, text))
 }
 
 func peopleOf(m domain.Meeting) string {
@@ -203,6 +187,12 @@ func (s *Service) toolList(ctx context.Context, call tools.Call, a struct {
 	if a.Limit > 0 {
 		f.Limit = min(a.Limit, 100)
 	}
+	switch a.State {
+	case "live":
+		f.Phase = store.OpenMeetings
+	case "past":
+		f.Phase = store.EndedMeetings
+	}
 	if s.Settings(ctx).AllBotsRead {
 		f.BotID = ""
 	}
@@ -225,13 +215,9 @@ func (s *Service) toolList(ctx context.Context, call tools.Call, a struct {
 			return tools.Result{}, err
 		}
 		for _, r := range list {
-			open := !domain.MeetingEnded(r.State)
-			if a.State == "live" && !open || a.State == "past" && open {
-				continue
-			}
 			fmt.Fprintf(&b, "- %s | %s | %s", r.ID, r.Begin().In(loc).Format("Mon 2006-01-02 15:04"), oneLine(r.Title))
 			if r.State != domain.MeetingDone {
-				b.WriteString(" | " + r.State + ": " + oneLine(r.Detail))
+				b.WriteString(" | " + string(r.State) + ": " + oneLine(r.Detail))
 			} else {
 				b.WriteString(" | " + clock(r.DurationMs))
 			}
@@ -251,20 +237,20 @@ func (s *Service) toolList(ctx context.Context, call tools.Call, a struct {
 	}
 	if a.State == "" || a.State == "upcoming" {
 		switch {
-		case s.CalendarFor != nil && s.CalendarFor(ctx, call.BotID):
+		case s.CalendarFor(ctx, call.BotID):
 			b.WriteString("\nIn the calendar for the next days:\n")
-			n := 0
-			for _, u := range s.Upcoming(ctx) {
-				if n++; n > 40 {
-					break
-				}
+			list, err := s.Upcoming(ctx)
+			if err != nil {
+				return tools.Result{}, err
+			}
+			for _, u := range list[:min(len(list), 40)] {
 				plan := "no bot is sent"
 				if u.Plan == PlanSend || u.Plan == "" && u.Auto {
 					plan = "a bot goes there"
 				}
 				fmt.Fprintf(&b, "- %s | %s | %s | %s | %s\n", u.Start.In(loc).Format("Mon 2006-01-02 15:04"), oneLine(u.Title), PlatformName(u.Platform), u.URL, plan)
 			}
-			if n == 0 {
+			if len(list) == 0 {
 				b.WriteString("No calls.\n")
 			}
 		case a.State == "upcoming":
@@ -294,9 +280,42 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct{ ID, P
 	if err != nil {
 		return tools.Result{}, err
 	}
-	loc := usertz.Location(ctx, s.Store)
+	head := s.readHead(ctx, r)
+	if a.Part == "notes" || a.Part == "" && r.Notes.State == domain.PartReady && a.From == "" && a.To == "" && a.Cursor == "" {
+		return s.wrap(ctx, call, head+readNotes(r.Meeting)), nil
+	}
+	from, err := timeOr(cmp.Or(a.Cursor, a.From), 0)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	to, err := timeOr(a.To, 1<<60)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	segs, _, _, err := s.Store.Segments(ctx, r.ID, 0)
+	if err != nil {
+		return tools.Result{}, err
+	}
+	segs = slices.DeleteFunc(segs, func(g domain.MeetingSegment) bool { return g.StartMs/1000*1000 < from || g.StartMs > to })
+	return s.wrap(ctx, call, head+readTranscript(r.Meeting, segs)), nil
+}
+
+// timeOr reads a time of a call like 12:04 in milliseconds.
+func timeOr(v string, none int64) (int64, error) {
+	if v == "" {
+		return none, nil
+	}
+	ms, ok := clockMs(v)
+	if !ok {
+		return 0, fmt.Errorf("%q is not a time like 12:04 or 1:02:03.", v)
+	}
+	return ms, nil
+}
+
+// readHead says which call it is and how it stands.
+func (s *Service) readHead(ctx context.Context, r store.MeetingRecord) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "id: %s\ntitle: %s\nwhen: %s", r.ID, oneLine(r.Title), r.Begin().In(loc).Format("Monday 2006-01-02 15:04"))
+	fmt.Fprintf(&b, "id: %s\ntitle: %s\nwhen: %s", r.ID, oneLine(r.Title), r.Begin().In(usertz.Location(ctx, s.Store)).Format("Monday 2006-01-02 15:04"))
 	if r.DurationMs > 0 {
 		b.WriteString(", " + clock(r.DurationMs))
 	}
@@ -304,86 +323,61 @@ func (s *Service) toolRead(ctx context.Context, call tools.Call, a struct{ ID, P
 	if r.Problem != nil {
 		b.WriteString(" (" + r.Problem.Message + ")")
 	}
-	b.WriteString("\n\n")
-	if a.Part == "" {
-		a.Part = "notes"
-		if r.Notes.State != domain.PartReady || a.From != "" || a.To != "" || a.Cursor != "" {
-			a.Part = "transcript"
-		}
+	return b.String() + "\n\n"
+}
+
+func readNotes(m domain.Meeting) string {
+	switch m.Notes.State {
+	case domain.PartReady:
+	case domain.PartWriting:
+		return "The notes are being written now. " + transcriptWords(m)
+	case domain.PartFailed:
+		return "The notes could not be written. " + transcriptWords(m)
+	default:
+		return "There are no notes. " + transcriptWords(m)
 	}
-	if a.Part == "notes" {
-		if r.Notes.State != domain.PartReady {
-			b.WriteString(map[string]string{domain.PartWriting: "The notes are being written now.", domain.PartFailed: "The notes could not be written."}[r.Notes.State])
-			b.WriteString(" " + transcriptWords(r.Meeting))
-			return s.wrap(ctx, call, b.String()), nil
-		}
-		b.WriteString(r.Notes.Summary + "\n\n" + r.Notes.Markdown + "\n")
-		if len(r.Notes.Actions) > 0 {
-			b.WriteString("\nActions:\n")
-			for _, x := range r.Notes.Actions {
-				tick := " "
-				if x.Done {
-					tick = "x"
-				}
-				fmt.Fprintf(&b, "- [%s] %s (id %s", tick, oneLine(x.Text), x.ID)
-				if x.Mine {
-					b.WriteString(", the user does it")
-				} else if x.Owner != "" {
-					b.WriteString(", " + oneLine(x.Owner))
-				}
-				if x.Due != "" {
-					b.WriteString(", due " + oneLine(x.Due))
-				}
-				b.WriteString(")\n")
-			}
-		}
-		return s.wrap(ctx, call, b.String()), nil
+	var b strings.Builder
+	b.WriteString(m.Notes.Summary + "\n\n" + m.Notes.Markdown + "\n")
+	if len(m.Notes.Actions) > 0 {
+		b.WriteString("\nActions:\n")
 	}
-	segs, _, _, err := s.Store.Segments(ctx, r.ID, 0)
-	if err != nil {
-		return tools.Result{}, err
-	}
-	var from, to int64 = 0, 1 << 60
-	for _, x := range []struct {
-		v  string
-		at *int64
-	}{{a.From, &from}, {a.To, &to}, {a.Cursor, &from}} {
-		if x.v == "" {
-			continue
+	for _, a := range m.Notes.Actions {
+		fmt.Fprintf(&b, "- [%s] %s (id %s", tick(a), oneLine(a.Text), a.ID)
+		if a.Mine {
+			b.WriteString(", the user does it")
+		} else if a.Owner != "" {
+			b.WriteString(", " + oneLine(a.Owner))
 		}
-		ms, ok := clockMs(x.v)
-		if !ok {
-			return tools.Result{}, fmt.Errorf("%q is not a time like 12:04 or 1:02:03.", x.v)
+		if a.Due != "" {
+			b.WriteString(", due " + oneLine(a.Due))
 		}
-		*x.at = ms
+		b.WriteString(")\n")
 	}
-	segs = slices.DeleteFunc(segs, func(g domain.MeetingSegment) bool { return g.StartMs/1000*1000 < from || g.StartMs > to })
-	if len(segs) == 0 {
-		switch {
-		case r.State == domain.MeetingLive:
-			b.WriteString("Nothing was written down yet. A line comes some seconds after it was said.")
-		case r.Transcript.Problem != nil:
-			b.WriteString("There is no transcript: " + r.Transcript.Problem.Message)
-		default:
-			b.WriteString("Nothing was said here.")
-		}
-		return s.wrap(ctx, call, b.String()), nil
+	return b.String()
+}
+
+// readTranscript writes one page of lines, and where the next one begins.
+func readTranscript(m domain.Meeting, segs []domain.MeetingSegment) string {
+	switch {
+	case len(segs) > 0:
+	case m.State == domain.MeetingLive:
+		return "Nothing was written down yet. A line comes some seconds after it was said."
+	case m.Transcript.Problem != nil:
+		return "There is no transcript: " + m.Transcript.Problem.Message
+	default:
+		return "Nothing was said here."
 	}
-	lines := strings.SplitAfter(transcriptText(r.Meeting, segs), "\n")
-	next := ""
-	for _, l := range lines {
+	var b strings.Builder
+	for _, t := range turnsOf(segs, func(id string) string { return speakerName(m, id) }) {
 		if b.Len() > pageBytes {
-			next = strings.TrimPrefix(l[:strings.IndexByte(l, ']')], "[")
-			break
+			return b.String() + "\nnext: " + clock(t.AtMs)
 		}
-		b.WriteString(l)
+		b.WriteString(t.String() + "\n")
 	}
-	if next != "" {
-		fmt.Fprintf(&b, "\nnext: %s", next)
-	} else if r.State == domain.MeetingLive {
+	if m.State == domain.MeetingLive {
 		b.WriteString("\n(The call goes on.)")
 	}
-	return s.wrap(ctx, call, b.String()), nil
+	return b.String()
 }
 
 func (s *Service) toolSearch(ctx context.Context, call tools.Call, a struct {
@@ -434,28 +428,18 @@ func (s *Service) toolJoin(ctx context.Context, call tools.Call, a struct{ URL, 
 		}
 		req.JoinAt = &t
 	}
-	l, ok := FindLink(a.URL)
-	if !ok {
-		l, ok = ParseLink(a.URL)
-	}
+	l, ok := linkOf(a.URL)
 	if ok { // before the user is asked for something that cannot be done
 		if err := s.canJoin(ctx, l.Platform); err != nil {
 			return tools.Result{}, err
 		}
 	}
-	if ok && !s.userGave(ctx, call, l) && s.Approvals != nil {
-		no := false
-		turn := call.TurnID
-		if turn == "" && s.Turn != nil {
-			turn = s.Turn(ctx, call)
-		}
-		title := "Send a notetaker into a call in " + PlatformName(l.Platform)
-		d := s.Approvals.Check(ctx, approvals.Request{BotID: call.BotID, TurnID: turn, Kind: "acorn", Server: "acorn", Tool: "meeting_join", Title: title, Preview: l.URL, Input: call.Args, ReadOnly: &no, Destructive: &no})
+	if ok && !s.userGave(ctx, call, l) {
+		r := approvals.RequestFor(call, s.Engine.TurnOf(ctx, call))
+		r.Title, r.Preview = "Send a notetaker into a call in "+PlatformName(l.Platform), l.URL
+		d := s.Approvals.Check(ctx, r)
 		if !d.Allowed {
-			if t := d.DenialText(); t != "" {
-				return tools.Result{}, errors.New(t)
-			}
-			return tools.Result{}, errors.New("The user did not allow this, so no one was sent.")
+			return tools.Result{}, errors.New(d.Refused("no one was sent"))
 		}
 	}
 	m, made, err := s.Join(ctx, req)
@@ -473,14 +457,9 @@ func (s *Service) toolJoin(ctx context.Context, call tools.Call, a struct{ URL, 
 
 // userGave reports whether the user wrote this link to the bot.
 func (s *Service) userGave(ctx context.Context, call tools.Call, l Link) bool {
-	if s.UserSaid == nil {
-		return false
-	}
-	for _, t := range s.UserSaid(ctx, call) {
-		for _, raw := range linkInText.FindAllString(strings.ReplaceAll(t, "&amp;", "&"), 60) {
-			if x, ok := ParseLink(unwrap(raw)); ok && x.URL == l.URL {
-				return true
-			}
+	for _, t := range s.Engine.TurnInfo(ctx, call.BotID, s.Engine.TurnOf(ctx, call), "").UserSaid {
+		if slices.Contains(linksIn(t), l) {
+			return true
 		}
 		if l.Platform == domain.PlatformMeet {
 			u, err := url.Parse(l.URL)
@@ -498,7 +477,7 @@ func (s *Service) userGave(ctx context.Context, call tools.Call, l Link) bool {
 func (s *Service) toolLeave(ctx context.Context, call tools.Call, a struct{ ID string }) (tools.Result, error) {
 	id := strings.TrimSpace(a.ID)
 	if id == "live" { // also one that waits in the lobby
-		list, err := s.Store.Meetings(ctx, store.MeetingFilter{BotID: call.BotID, Open: true})
+		list, err := s.Store.Meetings(ctx, store.MeetingFilter{BotID: call.BotID, Phase: store.OpenMeetings})
 		if err != nil {
 			return tools.Result{}, err
 		}

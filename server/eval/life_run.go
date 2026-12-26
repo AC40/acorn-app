@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,8 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/emersion/go-imap/backend/memory"
-
 	"acorn/eval/life"
 	"acorn/eval/month"
 	"acorn/internal/appevents"
@@ -25,25 +23,21 @@ import (
 )
 
 // lifeRun is one simulated half year of one assistant. The parts are lived in
-// one chat, one after the other, by the driver of the month (month_run.go).
+// one chat, one after the other, by the driver of the month (driver.go).
 // The questions are asked beside it: each gets a server of its own with a copy
 // of the data as it was at the end of the part, so no question can help or
 // disturb another, and they run at the same time.
 type lifeRun struct {
-	S       *life.Script
-	Rec     *life.Record
-	Dir     string
-	Home    string // where the saved parts are ("" = Dir)
-	Bin     string
-	Port    int
-	Net     int // the third number of the addresses of the question servers
-	Workers int
-	Fresh   bool // ask in a fresh session: only what is in the memory helps
-	Only    map[string]bool
-	Quiet   bool // the held set: no word of it is printed
-	r       *monthRun
-	used    map[string]life.Use // by day
-	mu      sync.Mutex
+	S    *life.Script
+	Rec  *life.Record
+	Dir  string
+	Home string // where the saved parts are: Dir, or the life that is asked again
+	Port int
+	Net  int // the third number of the addresses of the question servers
+	lifeOptions
+	r    *monthRun
+	used map[string]life.Use // by day
+	mu   sync.Mutex          // of Rec, while questions are asked
 }
 
 func (l *lifeRun) problem(format string, a ...any) {
@@ -90,8 +84,7 @@ func (l *lifeRun) Learn(ctx context.Context, p *life.Part) error {
 		sum = plus(sum, u)
 	}
 	l.Rec.Usage = append(l.Rec.Usage, sum)
-	l.Rec.Problems = append(l.Rec.Problems, r.Rec.Problems...)
-	r.Rec.Problems = nil
+	l.Rec.Problems = append(l.Rec.Problems, r.takeProblems()...)
 	fmt.Printf("%s part %d lived: %d turns, %.1f million tokens, %.0f s\n", r.Name, p.N, sum.Turns, float64(sum.Tokens())/1e6, sum.Seconds)
 	return l.save()
 }
@@ -111,7 +104,7 @@ func plus(a, b life.Use) life.Use {
 // server looks into the mailbox.
 func (l *lifeRun) step(ctx context.Context, st *life.Step) error {
 	r := l.r
-	if st.Kind == "chat" {
+	if st.Kind == month.EventChat {
 		return r.play(ctx, &st.Events[0])
 	}
 	if err := r.move(st.At); err != nil {
@@ -123,7 +116,7 @@ func (l *lifeRun) step(ctx context.Context, st *life.Step) error {
 	source := appevents.Email
 	for i := range st.Events {
 		e := &st.Events[i]
-		if st.Kind == "event" {
+		if st.Kind == month.EventNew {
 			source = appevents.Calendar
 			if err := r.mac.Change(e, r.S); err != nil {
 				return err
@@ -131,11 +124,7 @@ func (l *lifeRun) step(ctx context.Context, st *life.Step) error {
 			r.say("calendar: %s", e.Appt.Title)
 			continue
 		}
-		m := macMail{ID: "m" + strings.ReplaceAll(e.ID, ".", ""), At: e.At, From: toPerson(e.From), To: toPerson(e.To), Subject: e.Subject, Text: e.Text}
-		r.mac.mu.Lock()
-		r.mac.Mails = append(r.mac.Mails, m)
-		r.mac.mu.Unlock()
-		if err := r.Mail.Put(r.Name, "INBOX", m); err != nil {
+		if err := r.deliver(mailOf(e, e.Text)); err != nil {
 			return err
 		}
 		r.say("mail: %s", e.Subject)
@@ -147,18 +136,8 @@ func (l *lifeRun) step(ctx context.Context, st *life.Step) error {
 }
 
 func usageToday(ctx context.Context, r *monthRun) (life.Use, error) {
-	var u struct {
-		Totals struct {
-			InputTokens      int64 `json:"inputTokens"`
-			OutputTokens     int64 `json:"outputTokens"`
-			CacheReadTokens  int64 `json:"cacheReadTokens"`
-			CacheWriteTokens int64 `json:"cacheWriteTokens"`
-			Turns            int   `json:"turns"`
-		} `json:"totals"`
-	}
-	err := r.api(ctx, "GET", "/api/usage?range=today", nil, &u)
-	t := u.Totals
-	return life.Use{Turns: t.Turns, Input: t.InputTokens, Output: t.OutputTokens, CacheRead: t.CacheReadTokens, CacheWrite: t.CacheWriteTokens}, err
+	u, err := r.usageToday(ctx)
+	return life.Use{Turns: u.Turns, Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite}, err
 }
 
 // count notes the usage of a day; the last call of a day counts.
@@ -172,21 +151,26 @@ func (l *lifeRun) count(ctx context.Context, at time.Time) error {
 // context is full. In the simulated month that was after about 19 days.
 func (l *lifeRun) compact(ctx context.Context) error {
 	r := l.r
+	ctx, cancel := context.WithTimeoutCause(ctx, 5*time.Minute, errors.New("compacting took more than five minutes"))
+	defer cancel()
 	if err := r.api(ctx, "POST", "/api/bots/"+r.bot.ID+"/session/compact", nil, nil); err != nil {
 		return err
 	}
-	for i := 0; i < 1200; i++ {
-		time.Sleep(250 * time.Millisecond)
-		items, err := r.h.Client.Items(ctx, r.bot.ThreadID)
-		if err != nil {
+	for {
+		select {
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		case <-time.After(250 * time.Millisecond):
+		}
+		var page struct {
+			Items []domain.Item `json:"items"`
+		}
+		if err := r.api(ctx, "GET", fmt.Sprintf("/api/threads/%s/items?after=%d", r.bot.ThreadID, r.seq), nil, &page); err != nil {
 			return err
 		}
-		for _, it := range slices.Backward(items) {
-			if it.Kind != domain.KindCompaction {
+		for _, it := range page.Items {
+			if it.Kind != domain.KindCompaction || it.Status == domain.ItemStreaming {
 				continue
-			}
-			if it.Seq <= r.seq || it.Status == domain.ItemStreaming {
-				break
 			}
 			if it.Status != domain.ItemDone {
 				l.problem("compacting failed: %s", it.Data)
@@ -196,7 +180,6 @@ func (l *lifeRun) compact(ctx context.Context) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("compacting took more than five minutes")
 }
 
 // snapshot turns what the month's driver kept into the stores of a life, and
@@ -240,25 +223,12 @@ func (l *lifeRun) snapshot(p *life.Part) error {
 			}
 		}
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "acorn.db")+"?mode=ro")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
 	for store, q := range map[string]string{
 		"chat history": `SELECT coalesce(text,'') || ' ' || coalesce(data,'') FROM items`,
 		"memory bin":   `SELECT content FROM memories WHERE deleted_at IS NOT NULL`} {
-		rows, err := db.Query(q)
-		if err != nil {
-			continue // a later version may keep them in another way
+		if err := eachText(data, q, func(t string) { find(store, t) }); err != nil {
+			l.problem("part %d: nobody looked whether forgotten things are still in the %s: %v", p.N, store, err)
 		}
-		for rows.Next() {
-			var t string
-			if rows.Scan(&t) == nil {
-				find(store, t)
-			}
-		}
-		rows.Close()
 	}
 	for _, f := range transcripts(data) {
 		lines := linesOf(f)
@@ -362,7 +332,7 @@ func renameSessions(data, from, to string) error {
 func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 	var todo []*life.Ask
 	for _, a := range l.S.Asks {
-		if a.Part == p && (len(l.Only) == 0 || l.Only[a.ID]) {
+		if a.Part == p && (len(l.only) == 0 || l.only[a.ID]) {
 			todo = append(todo, a)
 		}
 	}
@@ -370,9 +340,6 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 		return nil
 	}
 	start := time.Now()
-	if l.Home == "" {
-		l.Home = l.Dir
-	}
 	from := filepath.Join(l.Home, fmt.Sprintf("d%02d", p.N))
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -383,7 +350,7 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 	close(jobs)
 	got := map[string]life.Answer{}
 	var wg sync.WaitGroup
-	for w := range min(l.Workers, len(todo)) {
+	for w := range min(l.workers, len(todo)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -425,136 +392,150 @@ func (l *lifeRun) Ask(ctx context.Context, p *life.Part) error {
 	return l.save()
 }
 
+// workerDir is where a worker keeps the copies of the server, one after the
+// other.
+func (l *lifeRun) workerDir(w int) string { return filepath.Join(l.Dir, fmt.Sprintf("w%d", w)) }
+
 // one asks one question on a copy of the server.
 func (l *lifeRun) one(ctx context.Context, w int, from string, a *life.Ask) (ans life.Answer, err error) {
 	start := time.Now()
-	b, err := os.ReadFile(filepath.Join(from, "state.json"))
+	r, err := l.copyOf(ctx, w, from)
 	if err != nil {
 		return ans, err
 	}
-	var st saved
-	if err := json.Unmarshal(b, &st); err != nil {
-		return ans, err
-	}
-	r := &monthRun{Name: l.r.Name, S: l.r.S, P: l.r.P, Rec: &month.Record{}, Dir: filepath.Join(l.Dir, fmt.Sprintf("w%d", w)), Agents: l.r.Agents, Canary: l.r.Canary,
-		// A mailbox of its own that nobody serves: the servers of the
-		// questions look into the real one and find nothing new there.
-		Mail: &mailHost{CA: l.r.Mail.CA, Port: l.r.Mail.Port, users: map[string]*memory.User{}}}
-	if err := r.open(l.Bin, l.Port, st.Now); err != nil {
-		return ans, err
-	}
-	defer r.log.Close()
-	h := r.h
-	h.Host = fmt.Sprintf("127.0.%d.%d", l.Net, 10+w)
-	h.Base = "http://" + h.addr()
-	h.Client.Base = h.Base
-	if err := emptyBut(h.DataDir, "agents"); err != nil {
-		return ans, err
-	}
-	if out, err := exec.Command("cp", "-a", filepath.Join(from, "data")+"/.", h.DataDir).CombinedOutput(); err != nil {
-		return ans, fmt.Errorf("copy the data: %v %s", err, out)
-	}
-	if err := renameSessions(h.DataDir, filepath.Join(l.Home, "data"), h.DataDir); err != nil {
-		return ans, err
-	}
-	if l.provider() {
-		// no agent to copy
-	} else if err := h.copyAgent(r.Agents, "claude-acp"); err != nil {
-		return ans, err
-	}
-	h.Client.Token, h.Client.Device = st.Token, st.Device
-	r.mac, r.seq, r.seen = st.Mac, st.Seq, st.Seen
-	r.wireMac()
-	defer func() {
-		h.Client.Close()
-		h.StopServer()
-		r.clock.Drop()
-		if h.logF != nil {
-			h.logF.Close()
-		}
-	}()
-	if err := r.Morning(ctx); err != nil {
-		return ans, err
-	}
-	if err := r.api(ctx, "GET", "/api/bots/"+st.Bot, nil, &r.bot); err != nil {
-		return ans, err
-	}
+	defer r.Close()
 	if err := r.move(a.At); err != nil {
 		return ans, err
 	}
-	if l.Fresh {
-		if err := r.api(ctx, "POST", "/api/bots/"+st.Bot+"/session/fresh", nil, nil); err != nil {
+	if l.fresh {
+		if err := r.api(ctx, "POST", "/api/bots/"+r.bot.ID+"/session/fresh", nil, nil); err != nil {
 			return ans, err
 		}
 	}
 	before := map[string]int{}
-	for _, f := range transcripts(h.DataDir) {
+	for _, f := range transcripts(r.h.DataDir) {
 		before[f] = len(linesOf(f))
 	}
-	last := r.seq
-	if err := r.play(ctx, &month.Event{ID: a.ID, Kind: "chat", At: a.At, Text: a.Text}); err != nil {
+	if ans, err = put(ctx, r, a); err != nil {
 		return ans, err
 	}
-	if len(r.Rec.Problems) > 0 {
-		return ans, fmt.Errorf("%s", strings.Join(r.Rec.Problems, "; "))
+	r.Close() // Claude Code writes the end of a session when it ends
+	knew, saw := sessionTexts(r.h.DataDir, before)
+	if p, err := os.ReadFile(filepath.Join(r.home(), "CLAUDE.md")); err == nil {
+		knew = string(p) + knew
 	}
-	var texts []string
-	for _, o := range r.Rec.Outs {
-		if o.Event == a.ID {
-			texts = append(texts, o.Text)
+	ans.Knew, ans.Saw = knew, ans.Saw+saw
+	ans.Use.Seconds = time.Since(start).Seconds()
+	return ans, nil
+}
+
+// copyOf starts a server on a copy of a saved part, ready to be asked. Close
+// it when there is no error.
+func (l *lifeRun) copyOf(ctx context.Context, w int, from string) (_ *monthRun, err error) {
+	b, err := os.ReadFile(filepath.Join(from, "state.json"))
+	if err != nil {
+		return nil, err
+	}
+	var st saved
+	if err := json.Unmarshal(b, &st); err != nil {
+		return nil, err
+	}
+	r := &monthRun{Name: l.r.Name, S: l.r.S, P: l.r.P, Rec: &month.Record{}, Dir: l.workerDir(w), Canary: l.r.Canary,
+		// A mailbox of its own that nobody serves: the servers of the
+		// questions look into the real one and find nothing new there.
+		Mail: &mailHost{CA: l.r.Mail.CA, Port: l.r.Mail.Port, users: map[string]*mailUser{}}}
+	if err := r.open(l.bin, l.Port, st.Now); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			r.Close()
+		}
+	}()
+	h := r.h
+	h.Host = fmt.Sprintf("127.0.%d.%d", l.Net, 10+w)
+	h.Client.Base = "http://" + h.addr()
+	if err := emptyBut(h.DataDir, "agents"); err != nil {
+		return nil, err
+	}
+	if out, err := exec.Command("cp", "-a", filepath.Join(from, "data")+"/.", h.DataDir).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("copy the data: %v %s", err, out)
+	}
+	if err := renameSessions(h.DataDir, filepath.Join(l.Home, "data"), h.DataDir); err != nil {
+		return nil, err
+	}
+	if !l.scripted() {
+		if err := h.copyAgent(l.r.Agents, "claude-acp"); err != nil {
+			return nil, err
 		}
 	}
-	ans.Text = strings.Join(texts, "\n")
-	if strings.TrimSpace(ans.Text) == "" {
-		return ans, fmt.Errorf("no answer")
+	h.Client.Token, h.Client.Device = st.Token, st.Device
+	r.seq, r.seen = st.Seq, st.Seen
+	r.useMac(st.Mac)
+	if err := r.Morning(ctx); err != nil {
+		return nil, err
+	}
+	return r, r.api(ctx, "GET", "/api/bots/"+st.Bot, nil, &r.bot)
+}
+
+// put asks the question and reads the answer, with the tools it took.
+func put(ctx context.Context, r *monthRun, a *life.Ask) (ans life.Answer, err error) {
+	last := r.seq
+	if err := r.play(ctx, &month.Event{ID: a.ID, Kind: month.EventChat, At: a.At, Text: a.Text}); err != nil {
+		return ans, err
+	}
+	if p := r.takeProblems(); len(p) > 0 {
+		return ans, errors.New(strings.Join(p, "; "))
+	}
+	if ans.Text = r.answerTo(a.ID); strings.TrimSpace(ans.Text) == "" {
+		return ans, errors.New("no answer")
 	}
 	if ans.Use, err = usageToday(ctx, r); err != nil {
 		return ans, err
 	}
 	ans.Use.Of = a.ID
-	items, err := h.Client.Items(ctx, r.bot.ThreadID)
+	items, err := r.h.Client.Items(ctx, r.bot.ThreadID)
 	if err != nil {
 		return ans, err
 	}
-	var saw, knew strings.Builder
 	for _, it := range items {
 		if it.Seq <= last || it.Kind != domain.KindToolCall {
 			continue
 		}
 		var d domain.ToolCallData
 		_ = json.Unmarshal(it.Data, &d)
-		ans.Tools = append(ans.Tools, d.Title+" "+month1(string(d.Input), 300))
+		ans.Tools = append(ans.Tools, d.Title+" "+oneLine(string(d.Input), 300))
 		if d.Output != nil {
-			saw.WriteString(*d.Output + "\n")
+			ans.Saw += *d.Output + "\n"
 		}
 	}
-	h.Client.Close()
-	h.StopServer()
-	if p, err := os.ReadFile(filepath.Join(h.DataDir, "bots", r.bot.Handle, "home", "CLAUDE.md")); err == nil {
-		knew.Write(p)
-	}
-	for _, f := range transcripts(h.DataDir) {
-		lines := linesOf(f)
-		if n, old := before[f]; old && len(lines) == n {
-			continue // not the session of this answer
-		} else if old {
-			for _, x := range sinceCompact(lines[:n]) {
-				knew.WriteString(said(x) + "\n")
-			}
-			lines = lines[n:]
-		}
-		for _, x := range lines {
-			if bytes.Contains(x, []byte(`"tool_result"`)) {
-				saw.WriteString(said(x) + "\n")
-			}
-		}
-	}
-	ans.Knew, ans.Saw = knew.String(), saw.String()
-	ans.Use.Seconds = time.Since(start).Seconds()
 	return ans, nil
 }
 
-func (l *lifeRun) provider() bool { return strings.HasPrefix(l.Rec.Model, "scripted:") }
+// sessionTexts reads the sessions of Claude Code that went on since before,
+// the number of lines of each: what they had in mind then, and what tools
+// gave them since.
+func sessionTexts(data string, before map[string]int) (knew, saw string) {
+	var k, s strings.Builder
+	for _, f := range transcripts(data) {
+		lines := linesOf(f)
+		n, old := before[f]
+		if old && len(lines) == n {
+			continue // not the session of this answer
+		}
+		for _, x := range sinceCompact(lines[:n]) {
+			k.WriteString(said(x) + "\n")
+		}
+		for _, x := range lines[n:] {
+			if bytes.Contains(x, []byte(`"tool_result"`)) {
+				s.WriteString(said(x) + "\n")
+			}
+		}
+	}
+	return k.String(), s.String()
+}
+
+func (l *lifeRun) scripted() bool { return strings.HasPrefix(l.Rec.Model, "scripted:") }
 
 // emptyBut empties a folder but for one entry.
 func emptyBut(dir, keep string) error {

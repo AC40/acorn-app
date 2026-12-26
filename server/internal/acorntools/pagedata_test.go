@@ -10,10 +10,11 @@ import (
 )
 
 func TestDataTools(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	b := mkBot(t, a, ctx, "Tracker", domain.BotPermissions{})
 	o := mkBot(t, a, ctx, "Other", domain.BotPermissions{})
-	ts, _ := a.Tools.ToolsFor(ctx, b.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, b.ID)
 	run := func(bot, name string, args map[string]any, wantErr bool, want ...string) string {
 		t.Helper()
 		r := call(t, ctx, find(ts, name), bot, args)
@@ -36,7 +37,7 @@ func TestDataTools(t *testing.T) {
 	run(b.ID, "page_write", map[string]any{"name": "deals", "title": "Deals", "content": "```acorn\nview: board\ndata: deals\ngroup: Stage\n```"}, false, "line 1", "data_create makes it")
 	run(b.ID, "data_create", table, false, `Made "deals"`, "Open | Won", "Row ids: r")
 	run(b.ID, "page_write", map[string]any{"name": "deals", "title": "Deals", "content": "```acorn\nview: board\ndata: deals\ngroup: Value\n```"}, false, "number column")
-	run(b.ID, "data_add", map[string]any{"page": "deals", "rows": []any{map[string]any{"Name": "Globex", "Stage": "Maybe"}}}, true, "the choices are Open, Won")
+	run(b.ID, "data_add", map[string]any{"page": "deals", "rows": []any{map[string]any{"Name": "Globex", "Stage": "Maybe"}}}, true, "the choices are Open, Won (data_columns can add one)")
 	run(b.ID, "data_add", map[string]any{"page": "deals", "rows": []any{map[string]any{"Name": "Globex", "Stage": "Won"}}}, false, "2 rows")
 
 	pg, _ := a.Store.PageByName(ctx, b.ID, "deals")

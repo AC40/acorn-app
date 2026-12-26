@@ -33,7 +33,7 @@ func megabytes() -> Int {
 }
 
 func show(_ f: FinishedRecording) {
-    out("FINISHED \(f.id): \(Double(f.durationMs) / 1000) s, \(f.pauses.count) pauses, \(f.segments.count) lines")
+    out("FINISHED \(f.id): \(Double(f.durationMs) / 1000) s")
     for (p, file) in f.parts.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
         let a = try? AVAudioFile(forReading: file.url)
         out("  \(p.rawValue): \(file.bytes) bytes, \(a.map { Double($0.length) / $0.processingFormat.sampleRate } ?? -1) s  \(file.url.path)")
@@ -62,7 +62,7 @@ case "long":
     let store = RecordingStore(directory: folder)
     store.remove("long")
     nonisolated(unsafe) var problems = 0
-    let session = try RecordingSession(id: "long", startedAt: Date(), room: false, info: [:], store: store, transcript: nil, onLevels: { _ in }, onProblem: { _ in problems += 1 })
+    let session = try RecordingSession(id: "long", startedAt: Date(), room: false, store: store, transcript: nil, onLevels: { _ in }, onProblem: { _ in problems += 1 })
     let clock = HostClock.real, began = clock.now()
     let t0 = 1000.0, end = hours * 3600
     session.begin(at: t0)
@@ -142,7 +142,7 @@ case "record" where args.count > 3:
     printing.cancel()
     show(f)
     out("at most \(top) MB")
-    for s in f.segments { out("  [\(s.startMs)] \(s.speaker): \(s.text)") }
+    for s in recorder.segments { out("  [\(s.startMs)] \(s.speaker): \(s.text)") }
 
 case "list" where args.count > 1:
     for r in RecordingStore(directory: URL(filePath: args[1])).all() { out("\(r.id) \(r.startedAt) \(r.durationMs) ms finished=\(r.isFinished)") }

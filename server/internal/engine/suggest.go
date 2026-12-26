@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,7 +48,7 @@ type Suggestion struct {
 }
 
 type suggester struct {
-	one  sync.Mutex // one session at a time on the whole server
+	one  chan struct{} // holds a value while a session runs: one at a time on the whole server
 	mu   sync.Mutex
 	last map[string]Suggestion // by thread
 }
@@ -61,12 +60,14 @@ func (s *suggester) cached(threadID, itemID string) (Suggestion, bool) {
 	return c, ok && c.ItemID == itemID
 }
 
-var suggestKinds = []string{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun}
+var suggestKinds = []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindBotMessage, domain.KindRoutineRun}
 
 // SuggestNext suggests the user's next message in a thread answered by bot.
 // The text is empty when the thread does not end with an answer to the user.
 // ctx ends the work when the app no longer wants it.
 func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID string) (Suggestion, error) {
+	ctx, done := e.whileRunning(ctx)
+	defer done()
 	ctx, cancel := context.WithTimeout(ctx, suggestTimeout)
 	defer cancel()
 	chat, said, itemID := e.suggestChat(ctx, bot, threadID)
@@ -76,13 +77,17 @@ func (e *Engine) SuggestNext(ctx context.Context, bot domain.Bot, threadID strin
 	if c, ok := e.suggest.cached(threadID, itemID); ok {
 		return c, nil
 	}
-	e.suggest.one.Lock()
-	defer e.suggest.one.Unlock()
+	if e.overLimit(ctx, bot.ID, bot.Brain) != nil {
+		return Suggestion{}, nil // not worth more than the user wants to spend
+	}
+	select {
+	case e.suggest.one <- struct{}{}:
+		defer func() { <-e.suggest.one }()
+	case <-ctx.Done():
+		return Suggestion{}, ctx.Err()
+	}
 	if c, ok := e.suggest.cached(threadID, itemID); ok {
 		return c, nil
-	}
-	if err := ctx.Err(); err != nil {
-		return Suggestion{}, err
 	}
 	text, err := e.askAside(ctx, bot, suggestSystem, chat+"\n"+suggestAsk+fmt.Sprintf("\n\nThe user's last message was: %q\nAnswer with two lines. First line: \"Language: \" and the language of that last message (judge only its words; e-mail addresses, places and time zones say nothing). Second line: the user's next message, in exactly that language, or NONE.", said))
 	if err != nil {
@@ -106,7 +111,7 @@ func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID strin
 		return "", "", ""
 	}
 	last := items[len(items)-1]
-	if last.Kind != domain.KindAssistantMessage || last.Status != domain.ItemDone || strings.Contains(string(last.Data), `"quiet":true`) {
+	if last.Kind != domain.KindAssistantMessage || last.Status != domain.ItemDone || last.Quiet() {
 		return "", "", ""
 	}
 	var b strings.Builder
@@ -142,12 +147,15 @@ func (e *Engine) suggestChat(ctx context.Context, bot domain.Bot, threadID strin
 // smallest model, no Acorn tools, a folder of its own. It never touches the
 // bot's session.
 func (e *Engine) askAside(ctx context.Context, bot domain.Bot, system, ask string) (string, error) {
-	brain := e.smallBrain(ctx, bot.Brain)
+	brain := bot.Brain
+	if e.cfg.SmallBrain != nil {
+		brain = e.cfg.SmallBrain(ctx, brain)
+	}
 	f := e.factoryFor(brain)
 	if f == nil {
 		return "", ErrNoRuntime
 	}
-	cfg, err := e.sessionConfig(ctx, bot, "", "")
+	cfg, err := e.sessionConfig(ctx, bot, domain.ChatSession(bot.ID), "")
 	if err != nil {
 		return "", err
 	}
@@ -187,7 +195,7 @@ type asideHost struct {
 }
 
 func (h asideHost) Emit(ev runtime.Event) {
-	if u, ok := ev.(runtime.Usage); ok && h.e.Usage != nil {
+	if u, ok := ev.(runtime.Usage); ok {
 		u.Source = UsageSuggestion
 		h.e.Usage.Record(context.Background(), usage.Event{At: h.e.cfg.Now(), BotID: h.bot.ID, BotName: h.bot.Name, Brain: h.bot.Brain, Usage: u})
 	}
@@ -234,99 +242,4 @@ func cleanSuggestion(s string) string {
 		return ""
 	}
 	return s
-}
-
-// smallBrain is the brain with the smallest model its agent or provider
-// offers, or the same model when none is known to be smaller.
-func (e *Engine) smallBrain(ctx context.Context, b runtime.Brain) runtime.Brain {
-	b.Options = nil
-	if e.Models != nil {
-		b.Model = smallModel(e.Models(ctx, b), b.Model)
-	}
-	return b
-}
-
-// smallNames are what providers call their small models, best fit first.
-var smallNames = []string{"haiku", "mini", "flash", "lite", "small", "nano"}
-
-// otherUses are models of these names that do not write text.
-var otherUses = []string{"audio", "realtime", "transcribe", "tts", "image", "search", "embedding", "live", "codex"}
-
-var wordRE = regexp.MustCompile(`[a-z]+|[0-9]+`)
-
-// smallModel picks the newest small model of the family of current ("" and
-// unknown families: of all), or current when there is none.
-func smallModel(ids []string, current string) string {
-	vendor, _, hasVendor := strings.Cut(current, "/")
-	family := ""
-	if w := wordRE.FindAllString(strings.ToLower(strings.TrimPrefix(current, vendor+"/")), -1); len(w) > 0 {
-		family = w[0]
-	}
-	best, bestRank, bestFamily := "", 0, false
-	for _, id := range ids {
-		name := id
-		if hasVendor {
-			v, rest, ok := strings.Cut(id, "/")
-			if !ok || v != vendor {
-				continue
-			}
-			name = rest
-		}
-		words := wordRE.FindAllString(strings.ToLower(name), -1)
-		rank := smallRank(words)
-		if rank == 0 {
-			continue
-		}
-		same := family != "" && words[0] == family
-		switch {
-		case best == "",
-			same && !bestFamily,
-			same == bestFamily && rank > bestRank,
-			same == bestFamily && rank == bestRank && newer(id, best):
-			best, bestRank, bestFamily = id, rank, same
-		}
-	}
-	if best == "" {
-		return current
-	}
-	return best
-}
-
-func smallRank(words []string) int {
-	rank := 0
-	for _, w := range words {
-		for _, o := range otherUses {
-			if w == o {
-				return 0
-			}
-		}
-		for i, n := range smallNames {
-			if w == n {
-				rank = max(rank, len(smallNames)-i)
-			}
-		}
-	}
-	return rank
-}
-
-// newer compares the numbers in two model names: haiku-4-5 > haiku-3-5. A
-// name without its date comes first.
-func newer(a, b string) bool {
-	x, y := versionOf(a), versionOf(b)
-	for i := 0; i < len(x) && i < len(y); i++ {
-		if x[i] != y[i] {
-			return x[i] > y[i]
-		}
-	}
-	return len(x) > len(y) || len(x) == len(y) && len(a) < len(b)
-}
-
-func versionOf(id string) []int {
-	var out []int
-	for _, w := range wordRE.FindAllString(strings.ToLower(id), -1) {
-		if n, err := strconv.Atoi(w); err == nil && n < 1000 {
-			out = append(out, n)
-		}
-	}
-	return out
 }

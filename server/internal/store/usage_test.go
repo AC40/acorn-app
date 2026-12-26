@@ -9,30 +9,30 @@ import (
 	"acorn/internal/domain"
 )
 
-// TestUsageBackfill opens a database at schema 2, writes turn summaries the
-// way the engine did, and checks that migration 3 turns them into usage
-// records (with the bot, routine and brain).
+// The turn summaries of a server that did not count usage become usage
+// records with the bot, routine and brain.
 func TestUsageBackfill(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "acorn.db")
-	all := migrations
-	migrations = all[:2]
-	s, err := Open(ctx, path, NewDevSealer())
-	migrations = all
-	if err != nil {
-		t.Fatal(err)
-	}
-	bot := newBot(t, s, "ada")
+	s := openAt(t, path, "CREATE TABLE usage")
 	now := domain.Now()
+	bot := domain.Bot{ID: "b1", ThreadID: "t1"}
 	r := domain.Routine{ID: domain.NewID(), BotID: bot.ID, Name: "Morning news", Prompt: "p",
 		Schedule: domain.Schedule{Type: "interval", EverySeconds: 3600}, Enabled: true, Notify: domain.NotifyAlways,
 		CreatedBy: "user", CreatedAt: now, UpdatedAt: now}
-	// Plain SQL: this database is older than what CreateRoutine writes.
+	// Plain SQL: this database is older than what the store writes.
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO bots (id, handle, name, avatar, brain, permissions, approval_preset, thread_id, created_at, updated_at, last_activity_at)
+		VALUES ('b1', 'ada', 'ada', '{}', '{}', '{}', 'balanced', 't1', 0, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO threads (id, bot_id, created_at) VALUES ('t1', 'b1', 0)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, notify, created_by, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, r.ID, r.BotID, r.Name, r.Prompt, toJSON(r.Schedule), r.Notify, r.CreatedBy, ms(now), ms(now)); err != nil {
 		t.Fatal(err)
 	}
-	add := func(kind string, turn *string, data any) {
+	add := func(kind domain.ItemKind, turn *string, data any) {
 		it := domain.Item{ThreadID: bot.ThreadID, TurnID: turn, Kind: kind, Author: domain.Author{Type: "system"},
 			Status: domain.ItemDone, Data: domain.MustJSON(data), CreatedAt: now, UpdatedAt: now}
 		if err := s.CreateItem(ctx, &it); err != nil {
@@ -47,7 +47,7 @@ func TestUsageBackfill(t *testing.T) {
 	add(domain.KindTurnSummary, &t3, domain.TurnSummaryData{Brain: brain}) // no usage: skipped
 	s.Close()
 
-	s, err = Open(ctx, path, NewDevSealer())
+	s, err := Open(ctx, path, NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}

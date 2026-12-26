@@ -5,37 +5,32 @@ import SwiftUI
 import Testing
 @testable import AcornUI
 
-/// Dictation in the message field and the voice screens, with made-up
-/// microphones: a test never opens a real one and never makes a sound.
+/// Made-up microphones: a test never opens a real one and never makes a sound.
 @MainActor
-@Suite("Speech", .serialized)
-struct SpeechTests {
-    let p = Snapshot.platform
-
-    /// Sets the stand-in before anything reads it.
-    private static let standIn: URL = {
+private enum MadeUpAudio {
+    private static let file: URL = {
         let url = FileManager.default.temporaryDirectory.appending(path: "acorn-speech-tests-\(UUID()).json")
-        write(words: "tell keys hello there", to: url)
         setenv("ACORN_SPEECH_STANDIN", url.path, 1)
         return url
     }()
 
-    private static func write(words: String, to url: URL) {
-        let raw = #"{"inputs":[{"id":"a","name":"Built-in Microphone"},{"id":"b","name":"Headset"}],"outputs":[{"id":"a","name":"Speakers"}],"systemInput":"a","systemOutput":"a","permission":"granted","words":"\#(words)","wordsPerSecond":40}"#
-        try? Data(raw.utf8).write(to: url, options: .atomic)
-    }
-
-    private func center() throws -> SpeechCenter {
-        _ = Self.standIn
+    /// Before anything asks for the devices: the stand-in is read once.
+    static func use() throws {
+        let raw = #"{"inputs":[{"id":"a","name":"Built-in Microphone"},{"id":"b","name":"Headset"}],"outputs":[{"id":"a","name":"Speakers"}],"systemInput":"a","systemOutput":"a","permission":"granted","words":"tell keys hello there","wordsPerSecond":40}"#
+        try Data(raw.utf8).write(to: file, options: .atomic)
         // Without it the test would open the microphone of this Mac.
         try #require(SpeechStandIn.current?.words != nil)
+    }
+}
+
+/// Dictation in the message field.
+@MainActor
+@Suite("Speech", .serialized)
+struct SpeechTests {
+    private func center() throws -> SpeechCenter {
+        try MadeUpAudio.use()
         let defaults = UserDefaults(suiteName: "acorn-speech-\(UUID())")!
         return SpeechCenter(devices: AudioDevices(hardware: StandInHardware(), defaults: defaults), defaults: defaults)
-    }
-
-    private func wait(_ what: String, _ done: () -> Bool) async {
-        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(20)) }
-        #expect(done(), "\(what)")
     }
 
     /// A message field: what dictation writes comes back as a change, as in
@@ -61,7 +56,7 @@ struct SpeechTests {
         let store = await Stage.app().store!
         let field = Field(try center(), "Hi. Thanks!", cursor: 3)
         field.start(store)
-        await wait("all words") { field.text.contains("there") }
+        try await until("all words") { field.text.contains("there") }
         #expect(field.text == "Hi. tell keys hello there Thanks!")
         await field.state.stop(field.center)
         #expect(!field.state.isOn)
@@ -77,7 +72,7 @@ struct SpeechTests {
         let store = await Stage.app().store!
         let field = Field(try center(), "Draft", cursor: 5)
         field.start(store)
-        await wait("words") { field.text.count > 8 }
+        try await until("words") { field.text.count > 8 }
         field.state.discard(field.center)
         #expect(field.text == "Draft")
         #expect(!field.center.dictation.isActive)
@@ -87,15 +82,44 @@ struct SpeechTests {
         let store = await Stage.app().store!
         let field = Field(try center(), "", cursor: 0)
         field.start(store)
-        await wait("words") { field.text.hasPrefix("tell keys") }
+        try await until("words") { field.text.hasPrefix("tell keys") }
         field.type(field.text.replacingOccurrences(of: "keys", with: "Kees"))
         let mine = field.text
-        await wait("stops") { !field.state.isOn }
+        try await until("stops") { !field.state.isOn }
         #expect(field.text == mine)
     }
 
+    /// A server that takes the question and says nothing for a long time.
+    nonisolated struct Silent: HTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            try await Task.sleep(for: .seconds(60))
+            throw URLError(.timedOut)
+        }
+    }
+
+    @Test func dictationDoesNotWaitForTheServer() async throws {
+        let field = Field(try center(), "", cursor: 0)
+        field.start(AcornStore(account: Fixtures.account, transport: Silent()))
+        try await until("words without the server's terms") { field.text.contains("there") }
+        await field.state.stop(field.center)
+    }
+
+    /// The first field still waits for the names and terms.
+    @Test(arguments: [true, false]) func anotherFieldTakesOverTheDictation(leaves: Bool) async throws {
+        let center = try center(), store = AcornStore(account: Fixtures.account, transport: Silent())
+        let first = Field(center, "One", cursor: 3), second = Field(center, "Two", cursor: 3)
+        first.start(store)
+        try await Task.sleep(for: .milliseconds(100))
+        if leaves { first.state.leave(center) }
+        second.start(store)
+        #expect(!first.state.isOn && second.state.isOn)
+        try await until("words") { second.text.contains("there") }
+        #expect(second.text == "Two tell keys hello there" && first.text == "One")
+        await second.state.stop(center)
+    }
+
     @Test func voicesAreGroupedWithTheUsersLanguagesFirst() {
-        func v(_ id: String, _ l: String) -> SystemVoice { SystemVoice.find(id) ?? SystemVoice.sample(id, l) }
+        func v(_ id: String, _ l: String) -> SystemVoice { SystemVoice.find(id) ?? SystemVoice(id: id, name: id, language: l, quality: 1) }
         let groups = SystemVoicePicker.groups([v("a", "ar-001"), v("b", "de-DE"), v("c", "en-GB"), v("d", "en-US")], preferred: ["de-DE", "en-GB"])
         #expect(groups.map { $0.voices.map(\.id) } == [["b"], ["c", "d"], ["a"]])
     }
@@ -109,9 +133,15 @@ struct SpeechTests {
         #expect(NSHostingController(rootView: ErrorMessageView(problem)).sizeThatFits(in: .zero).height < 200)
     }
     #endif
+}
 
-    @Test func screens() async {
-        _ = Self.standIn
+@MainActor
+@Suite("Speech pictures", .serialized, .pictures)
+struct SpeechPictures {
+    let p = Snapshot.platform
+
+    @Test func screens() async throws {
+        try MadeUpAudio.use()
         let app = await Stage.app()
         let store = app.store!
         #if os(macOS)
@@ -134,9 +164,74 @@ struct SpeechTests {
         }
     }
 
+    /// Settings › Voice › Calls with other providers than ElevenLabs, and a
+    /// call that waits for the address of the user's own server.
+    @Test func voiceProviders() async throws {
+        try MadeUpAudio.use()
+        let app = await Stage.app()
+        let store = app.store!
+        let center = SpeechCenter.shared
+        await center.loadInfo(store)
+        func info(_ hears: String, _ speaks: String, ready: Bool) throws -> VoiceInfo {
+            let settings = try JSONDecoder().decode(VoiceSettings.self, from: Data(#"{"voiceId":"a","model":"m","speed":1,"interruptions":true,"listenWith":"\#(hears)","speakWith":"\#(speaks)","openaiVoice":"marin","serverVoice":""}"#.utf8))
+            return VoiceInfo(status: .init(state: ready ? .ready : .needsKey), settings: settings, providers: [
+                .init(id: VoiceProvider.elevenLabs, name: "ElevenLabs", ready: true, exact: true),
+                .init(id: VoiceProvider.openAI, name: "OpenAI", ready: ready),
+                .init(id: VoiceProvider.ownServer, name: "Own server", ready: ready, exact: true),
+            ])
+        }
+        for (name, hears, speaks) in [("openai", "openai", "openai"), ("own", "elevenlabs", "voice-server")] {
+            let i = try info(hears, speaks, ready: true)
+            await Snapshot.record("\(p)-voice-providers-\(name)", size: CGSize(width: Stage.sheet.width, height: 480), schemes: .both, settle: 0.8) {
+                SettingsGroup("Calls") {
+                    VoiceProviderRows(info: i) { _ in }
+                    VoiceNameRow(title: "Hearing model", choices: ["Systran/faster-whisper-small"], value: "Systran/faster-whisper-small") { _ in }
+                    VoiceNameRow(title: "Speaking model", choices: [], value: "kokoro") { _ in }
+                    VoiceTestRow(settings: i.settings)
+                }
+                .padding(16).environment(app).environment(store)
+            }
+        }
+        center.set(try info("voice-server", "voice-server", ready: false))
+        await Snapshot.record("\(p)-call-setup-own-server", size: Stage.sheet, schemes: .both, settle: 0.8) {
+            CallSetupSheet(bot: store.bot("pip")!) {}.environment(app).environment(store)
+        }
+        await Snapshot.record("\(p)-voice-server-address", size: Stage.sheet, schemes: .both, settle: 0.8) {
+            ProviderKeySheet(id: VoiceProvider.ownServer, kind: .voiceServer).environment(app).environment(store)
+        }
+    }
+
+    /// Settings › Voice › Calls › Your voice, and the sheet that teaches it.
+    @Test func voicePrint() async throws {
+        try MadeUpAudio.use()
+        let app = await Stage.app()
+        let store = app.store!
+        await Snapshot.record("\(p)-voice-print-row", size: CGSize(width: Stage.sheet.width, height: 260), schemes: .both, settle: 0.6) {
+            SettingsGroup("Calls") {
+                VoicePrintRow(print: VoicePrint(taught: false)) { _ in }
+                VoicePrintRow(print: VoicePrint(taught: true, at: Date(timeIntervalSince1970: 1_798_170_000))) { _ in }
+            }
+            .padding(16).environment(app).environment(store)
+        }
+        let mixed = AcornError(code: "voice_print_mixed", message: "This did not sound like one voice all the time.", hint: "Try again in a quiet place, alone.")
+        let states: [(String, VoiceRecorder, VoicePrintSheet.Step, AcornError?)] = [
+            ("start", VoiceRecorder(phase: .idle), .reading, nil),
+            ("reading", VoiceRecorder(phase: .recording, seconds: 8, level: 0.7), .reading, nil),
+            ("learning", VoiceRecorder(phase: .done), .learning, nil),
+            ("learned", VoiceRecorder(phase: .done), .learned, nil),
+            ("mixed", VoiceRecorder(phase: .done), .reading, mixed),
+            ("denied", VoiceRecorder(phase: .idle, problem: .microphoneDenied), .reading, nil),
+        ]
+        for (name, recorder, step, error) in states {
+            await Snapshot.record("\(p)-voice-print-\(name)", size: Stage.sheet, schemes: .both, settle: 0.6) {
+                VoicePrintSheet(recorder: recorder, step: step, error: error) { _ in }.environment(app).environment(store)
+            }
+        }
+    }
+
     /// What stands before the first call, state by state.
     @Test func callSetup() async throws {
-        _ = Self.standIn
+        try MadeUpAudio.use()
         let app = await Stage.app()
         let store = app.store!
         let center = SpeechCenter.shared

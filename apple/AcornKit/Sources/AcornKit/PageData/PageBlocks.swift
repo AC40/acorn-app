@@ -35,7 +35,7 @@ public enum PageBlock: Hashable, Sendable {
         }
         func get(_ key: String) -> String? { lines.first { $0.key == key && !$0.value.isEmpty }?.value }
         guard let kind = get("view").flatMap({ DataViewKind(rawValue: $0.lowercased()) }) else {
-            return .invalid("This part of the page needs a newer version of Acorn, or its bot wrote it wrong.")
+            return .invalid(String(localized: "This part of the page needs a newer version of Acorn, or its bot wrote it wrong."))
         }
         var v = DataViewSpec(kind: kind)
         v.data = get("data")
@@ -99,7 +99,7 @@ public struct DataViewPlan: Hashable, Sendable {
         func find(_ ref: String?, _ types: Set<PageColumnType>? = nil) -> PageColumn? {
             guard let ref else { return nil }
             guard let c = DataQuery.column(all, ref) else { problems.append(DataQuery.missing(all, ref).message); return nil }
-            if let types, !types.contains(c.type) { problems.append("The column “\(c.name)” does not fit here."); return nil }
+            if let types, !types.contains(c.type) { problems.append(String(localized: "The column “\(c.name)” does not fit here.")); return nil }
             return c
         }
         let named = spec.columns.compactMap { find($0) }
@@ -111,14 +111,14 @@ public struct DataViewPlan: Hashable, Sendable {
         switch spec.kind {
         case .board:
             group = find(spec.group, [.choice, .person, .checkbox]) ?? live.first { $0.type == .choice }
-            if group == nil { blocked = "This board needs a column with choices." }
+            if group == nil { blocked = String(localized: "This board needs a column with choices.") }
         case .calendar:
             date = find(spec.date, [.date]) ?? live.first { $0.type == .date }
-            if date == nil { blocked = "This calendar needs a column with dates." }
+            if date == nil { blocked = String(localized: "This calendar needs a column with dates.") }
         case .chart:
             x = find(spec.x) ?? (spec.x == nil ? live.first : nil)
             if let ref = spec.y, ref.lowercased() != "count" { y = find(ref, [.number]) }
-            if x == nil { blocked = "This chart needs a column to group by." }
+            if x == nil { blocked = String(localized: "This chart needs a column to group by.") }
         case .table, .list:
             group = find(spec.group)
         }

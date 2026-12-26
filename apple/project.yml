@@ -21,12 +21,13 @@ settings:
     # The team that signs. To build Acorn yourself, put your own here.
     DEVELOPMENT_TEAM: 6JVD287K7S
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "0.3.0"
+    MARKETING_VERSION: "0.4.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     ENABLE_PREVIEWS: YES
+    DEAD_CODE_STRIPPING: YES
     # The TelemetryDeck app for the anonymous numbers (docs/PRIVACY.md).
     # Empty: this build has none and does not ask. The releases set them.
     ACORN_TELEMETRY_APP: ""
@@ -40,6 +41,10 @@ packages:
   AcornModules:
     path: AcornModules
 
+# Apps/Texts has the translations (docs/TRANSLATING.md). The app and each
+# extension need them in their own bundle. A new language also goes into the
+# three lists CFBundleLocalizations.
+
 # The app's extensions: the share sheet and the widgets. What they share with
 # the app is in the app group (files, never a token) and the keychain
 # (System/SharedSpace.swift, System/SharedCredentials.swift).
@@ -50,6 +55,7 @@ targetTemplates:
       path: Apps/${folder}/${target_name}-Info.plist
       properties:
         CFBundleDisplayName: Acorn
+        CFBundleLocalizations: [en, de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AcornAppGroup: $(ACORN_APP_GROUP)
@@ -58,16 +64,19 @@ targetTemplates:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: Acorn connects to your Acorn server on your network.
-    dependencies:
-      - package: AcornKit
-        product: AcornKit
-      - package: AcornKit
-        product: AcornUI
     settings:
       base:
         SKIP_INSTALL: YES
+        # AcornUI and all below it come with AcornCore (see Core). These only
+        # say where the shared frameworks are. As package products they would
+        # be built into the app a second time, and it would crash.
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(BUILT_PRODUCTS_DIR)/PackageFrameworks
+        OTHER_LDFLAGS: $(inherited) -framework AcornKit -framework AcornWire -framework AcornBlob -framework AcornTangram -framework AcornSpeech
   Extension-macOS:
     platform: macOS
+    dependencies:
+      - target: AcornCore-macOS
+        embed: false
     settings:
       base:
         ACORN_APP_GROUP: $(DEVELOPMENT_TEAM).app.acorn
@@ -84,6 +93,8 @@ targetTemplates:
     sources:
       - path: Apps/Share
         excludes: ["*.plist"]
+      - path: Apps/Texts
+        excludes: [AppShortcuts.xcstrings]
     info:
       properties:
         NSExtension:
@@ -109,6 +120,8 @@ targetTemplates:
         excludes: ["*.plist"]
       - path: Apps/Shared/Intents
       - path: Apps/Shared/Assets.xcassets
+      - path: Apps/Texts
+        excludes: [AppShortcuts.xcstrings]
     info:
       properties:
         NSExtension:
@@ -117,8 +130,35 @@ targetTemplates:
       base:
         PRODUCT_NAME: AcornWidgets
         ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: LaunchBackground
+  # The one copy of AcornUI, with the logos and the drawing scripts, that the
+  # app, the share sheet and the widgets load. What AcornUI is made of (AcornKit,
+  # AcornWire, AcornBlob, AcornTangram, AcornSpeech) is also used by AcornApple and
+  # AcornVoice in the app; Xcode sees that and makes one framework of each. This
+  # works only when no other target names AcornUI or one of those as a package
+  # product. Two copies of a module crash the app: Tools/slim-app.sh checks it.
+  Core:
+    type: framework
+    sources:
+      - path: Apps/Core
+    dependencies:
+      - package: AcornKit
+        product: AcornUI
+      - bundle: AcornKit_AcornUI.bundle
+    settings:
+      base:
+        PRODUCT_NAME: AcornCore
+        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.core
+        GENERATE_INFOPLIST_FILE: YES
+        APPLICATION_EXTENSION_API_ONLY: NO
+        SKIP_INSTALL: YES
 
 targets:
+  AcornCore-macOS:
+    templates: [Core]
+    platform: macOS
+  AcornCore-iOS:
+    templates: [Core]
+    platform: iOS
   Share-macOS:
     templates: [Share, Extension-macOS]
     settings:
@@ -134,12 +174,10 @@ targets:
     platform: macOS
     sources:
       - path: Apps/Shared
+      - path: Apps/Texts
       - path: Apps/macOS
     dependencies:
-      - package: AcornKit
-        product: AcornKit
-      - package: AcornKit
-        product: AcornUI
+      - target: AcornCore-macOS
       - package: AcornKit
         product: AcornApple
       - package: AcornModules
@@ -155,6 +193,7 @@ targets:
       properties:
         CFBundleName: Acorn
         CFBundleDisplayName: Acorn
+        CFBundleLocalizations: [en, de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
@@ -166,6 +205,19 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.acorn.link
             CFBundleURLSchemes: [acorn]
+        # A bot as a file, to give away and to open.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.acorn.bot
+            UTTypeDescription: Acorn Bot
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [acornbot]
+              public.mime-type: application/vnd.acorn.bot+zip
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Acorn Bot
+            LSItemContentTypes: [app.acorn.bot]
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
         # Self-hosted servers often use plain http (tailnet, LAN). Only
         # NSAllowsArbitraryLoads: with NSAllowsLocalNetworking also set, iOS
         # and macOS ignore it and block http to non-local names like *.ts.net.
@@ -202,22 +254,17 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
-    scheme:
-      testTargets:
-        - AcornMacTests
-      gatherCoverageData: false
+    scheme: {}
 
   Acorn-iOS:
     type: application
     platform: iOS
     sources:
       - path: Apps/Shared
+      - path: Apps/Texts
       - path: Apps/iOS
     dependencies:
-      - package: AcornKit
-        product: AcornKit
-      - package: AcornKit
-        product: AcornUI
+      - target: AcornCore-iOS
       - package: AcornKit
         product: AcornApple
       - package: AcornModules
@@ -229,12 +276,13 @@ targets:
       properties:
         CFBundleName: Acorn
         CFBundleDisplayName: Acorn
+        CFBundleLocalizations: [en, de]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         # An answer that is read aloud, and a meeting that is recorded, go on
-        # when the screen locks.
-        UIBackgroundModes: [audio, fetch]
+        # when the screen locks. voip: a call with a bot is a call of the phone.
+        UIBackgroundModes: [audio, fetch, voip]
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSceneManifest:
@@ -244,6 +292,20 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.acorn.link
             CFBundleURLSchemes: [acorn]
+        # A bot as a file, to give away and to open.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.acorn.bot
+            UTTypeDescription: Acorn Bot
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [acornbot]
+              public.mime-type: application/vnd.acorn.bot+zip
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Acorn Bot
+            LSItemContentTypes: [app.acorn.bot]
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+        LSSupportsOpeningDocumentsInPlace: true
         # Self-hosted servers often use plain http (tailnet, LAN). Only
         # NSAllowsArbitraryLoads: with NSAllowsLocalNetworking also set, iOS
         # and macOS ignore it and block http to non-local names like *.ts.net.
@@ -285,26 +347,13 @@ targets:
         PRODUCT_NAME: Acorn
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The other icons to choose from (Apps/iOS/AppIcons.xcassets).
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     scheme:
       testTargets:
         - AcornIOSSnapshotTests
         - AcornIOSUITests
       gatherCoverageData: false
-
-  AcornMacTests:
-    type: bundle.unit-test
-    platform: macOS
-    sources:
-      - path: Tests/AppTests
-    dependencies:
-      - package: AcornKit
-        product: AcornKit
-      - package: AcornKit
-        product: AcornUI
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.acorn.mac.tests
-        GENERATE_INFOPLIST_FILE: YES
 
   # The AcornUI snapshot tests, hosted by the iOS app so views render in a real
   # window scene (the package's own iOS test run has no scene and renders blank).
@@ -313,11 +362,11 @@ targets:
     platform: iOS
     sources:
       - path: AcornKit/Tests/AcornUISnapshotTests
+        excludes: [Accepted]
     dependencies:
       - target: Acorn-iOS
-      - package: AcornKit
-        product: AcornUI
-        link: false
+      - target: AcornCore-iOS
+        embed: false
       - package: AcornKit
         product: AcornFixtures
       - package: AcornModules
@@ -336,6 +385,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSUITests
+      # The same rules as on the Mac.
+      - path: AcornKit/Tests/AcornUISnapshotTests/AccessibilityRules.swift
     dependencies:
       - target: Acorn-iOS
     settings:

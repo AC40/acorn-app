@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -165,7 +166,7 @@ func Classify(text, lang string, names ...string) Verdict {
 	for i := 0; i < len(ws); {
 		best, n := Verdict(""), 0
 		for _, p := range all {
-			if len(p.toks) > n && len(p.toks) <= len(ws)-i && equal(ws[i:i+len(p.toks)], p.toks) {
+			if len(p.toks) > n && len(p.toks) <= len(ws)-i && slices.Equal(ws[i:i+len(p.toks)], p.toks) {
 				best, n = p.kind, len(p.toks)
 			}
 		}
@@ -187,7 +188,7 @@ func Classify(text, lang string, names ...string) Verdict {
 	only := func(ok ...Verdict) bool { // nothing but these, soft words and fillers
 		rest := unknown
 		for k, n := range found {
-			if k != filler && k != soft && !contains(ok, k) {
+			if k != filler && k != soft && !slices.Contains(ok, k) {
 				rest += n
 			}
 		}
@@ -224,24 +225,6 @@ func hedged(ws []string) bool {
 	for _, h := range []string{" no idea ", " no problem ", " no worries ", " don't know ", " do not know ", " not sure ", " don't mind ", " don't care ", " no wait ", " don't worry ",
 		" nicht sicher ", " weiß nicht ", " kein problem ", " nicht so ", " nicht schlecht "} {
 		if strings.Contains(s, h) {
-			return true
-		}
-	}
-	return false
-}
-
-func equal(a, b []string) bool {
-	for i := range b {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func contains(list []Verdict, v Verdict) bool {
-	for _, x := range list {
-		if x == v {
 			return true
 		}
 	}

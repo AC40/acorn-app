@@ -10,11 +10,8 @@ import (
 )
 
 func (s *Service) locationTools() []tools.Tool {
-	return []tools.Tool{tool("location_current", "Get the location", "Get where the user's iPhone is now: place and coordinates. It works only while Acorn is open on the iPhone.", reads,
-		schema(props{"device": str(deviceHelp)}), func(ctx context.Context, call tools.Call, a struct{ Device string }) (tools.Result, error) {
-			if err := s.mayRead(ctx, call, "location_current", "Get the location"); err != nil {
-				return tools.Result{}, err
-			}
+	return []tools.Tool{tool(s, "location_current", "Get the location", "Get where the user's iPhone is now: place and coordinates. It works only while Acorn is open on the iPhone.", reads, tools.Clean,
+		tools.Schema(tools.Props{"device": tools.Str(deviceHelp)}), func(ctx context.Context, call tools.Call, a struct{ Device string }) (tools.Result, error) {
 			var w struct {
 				Latitude  float64   `json:"latitude"`
 				Longitude float64   `json:"longitude"`
@@ -32,7 +29,7 @@ func (s *Service) locationTools() []tools.Tool {
 				note = "The user shares only the approximate place (some kilometers)."
 			}
 			loc := s.loc(ctx)
-			return tools.Text(compact(struct {
+			return tools.Text(tools.Compact(struct {
 				Place    string  `json:"place,omitempty"`
 				Lat      float64 `json:"latitude"`
 				Lon      float64 `json:"longitude"`
@@ -50,18 +47,15 @@ var healthMetrics = []string{"steps", "distance_km", "flights", "active_kcal", "
 	"resting_heart_rate", "heart_rate", "heart_rate_variability_ms", "weight_kg", "workouts"}
 
 func (s *Service) healthTools() []tools.Tool {
-	return []tools.Tool{tool("health_read", "Read Health", "Read daily values from the Health app of the user's iPhone. It works only while Acorn is open on the iPhone and the iPhone is unlocked. This is private health data: use it only for what the user asked.", reads,
-		schema(props{"metrics": props{"type": "array", "items": props{"type": "string", "enum": healthMetrics}, "description": "What to read (default: steps, sleep_hours, active_kcal, workouts)."},
-			"from": str("First day (default: 6 days ago)."), "to": str("Last day, included (default: today). At most 92 days."), "device": str(deviceHelp)}), s.healthRead)}
+	return []tools.Tool{tool(s, "health_read", "Read Health", "Read daily values from the Health app of the user's iPhone. It works only while Acorn is open on the iPhone and the iPhone is unlocked. This is private health data: use it only for what the user asked.", reads, tools.Clean,
+		tools.Schema(tools.Props{"metrics": tools.Props{"type": "array", "items": tools.Props{"type": "string", "enum": healthMetrics}, "description": "What to read (default: steps, sleep_hours, active_kcal, workouts)."},
+			"from": tools.Str("First day (default: 6 days ago)."), "to": tools.Str("Last day, included (default: today). At most 92 days."), "device": tools.Str(deviceHelp)}), s.healthRead)}
 }
 
 func (s *Service) healthRead(ctx context.Context, call tools.Call, a struct {
 	Metrics          []string
 	From, To, Device string
 }) (tools.Result, error) {
-	if err := s.mayRead(ctx, call, "health_read", "Read Health"); err != nil {
-		return tools.Result{}, err
-	}
 	if len(a.Metrics) == 0 {
 		a.Metrics = []string{"steps", "sleep_hours", "active_kcal", "workouts"}
 	}
@@ -80,10 +74,10 @@ func (s *Service) healthRead(ctx context.Context, call tools.Call, a struct {
 			}
 			to = m.at
 		}
-		a.From = to.AddDate(0, 0, -6).Format(dayLayout)
+		a.From = string(DayOf(to.AddDate(0, 0, -6)))
 	}
 	if a.To == "" {
-		a.To = s.Now().In(loc).Format(dayLayout)
+		a.To = string(DayOf(s.Now().In(loc)))
 	}
 	sp, err := parseSpan(a.From, a.To, s.Now(), loc, 7, 92, true)
 	if err != nil {
@@ -108,31 +102,31 @@ func (s *Service) healthRead(ctx context.Context, call tools.Call, a struct {
 	if err != nil {
 		return tools.Result{}, err
 	}
-	head := props{"timeZone": loc.String(), "device": d.Name}
-	rows, any := make([]any, 0, len(out.Days)), false
+	head := tools.Props{"timeZone": loc.String(), "device": d.Name}
+	rows, found := make([]tools.Props, 0, len(out.Days)), false
 	for _, day := range out.Days {
-		row := props{"day": day.Day}
+		row := tools.Props{"day": day.Day}
 		for k, v := range day.Values {
-			row[k], any = v, true
+			row[k], found = v, true
 		}
 		rows = append(rows, row)
 	}
 	if slices.Contains(a.Metrics, "workouts") {
-		ws := []props{}
+		ws := []tools.Props{}
 		for _, w := range out.Workouts {
-			row := props{"type": w.Type, "start": local(w.Start, loc), "minutes": w.Minutes}
+			row := tools.Props{"type": w.Type, "start": local(w.Start, loc), "minutes": w.Minutes}
 			if w.Kcal > 0 {
 				row["kcal"] = w.Kcal
 			}
 			if w.Distance > 0 {
 				row["distanceKm"] = w.Distance
 			}
-			ws, any = append(ws, row), true
+			ws, found = append(ws, row), true
 		}
 		head["workouts"] = ws
 	}
-	if !any {
+	if !found {
 		head["note"] = "No values. Either nothing was recorded, or the user did not allow Acorn to read it: iPhones do not tell apps which. The user can check in Settings › Privacy & Security › Health › Acorn."
 	}
-	return tools.Text(table(head, "days", rows, "")), nil
+	return tools.Text(tools.Table(head, "days", rows, "")), nil
 }

@@ -68,7 +68,7 @@ public enum ToolTitle {
 
     private static let acronyms: Set<String> = ["ui", "url", "id", "mcp", "api", "pdf", "html", "sql", "ssh", "imap", "smtp", "dns", "ip"]
     private static let verbs: Set<String> = ["create", "list", "delete", "update", "save", "search", "get", "send", "message", "run", "read", "write", "set", "forget", "pin", "notify"]
-    private static let builtIn: [String: String] = ["ToolSearch": "Find tools", "TodoWrite": "Update plan"]
+    private static let builtIn: [String: String] = ["ToolSearch": String(localized: "Find tools"), "TodoWrite": String(localized: "Update plan")]
 }
 
 /// What a tool printed, ready to show.

@@ -2,7 +2,9 @@ import SwiftUI
 
 extension EnvironmentValues {
     /// The row or group that a search hit points at, while it glows.
-    @Entry var settingsTarget: SettingsTarget? = nil
+    @Entry var settingsTarget: SettingsSpot? = nil
+    /// Called when that row has a place on the page, and when the place changes.
+    @Entry var settingsTargetMoved: () -> Void = {}
     /// The title of the group a row is in.
     @Entry var settingsGroupTitle: String? = nil
 }
@@ -10,10 +12,11 @@ extension EnvironmentValues {
 /// Lets a search hit find this row: `SettingsRow` and `SettingsGroup` have it
 /// already, by their title; a row of another kind uses `settingsMark`.
 struct SettingsMark: ViewModifier {
-    static let id = "settings.target"
+    static let id = "settings.target", page = "settings.page"
     var group: String?
     var row: String?
     @Environment(\.settingsTarget) private var target
+    @Environment(\.settingsTargetMoved) private var moved
     @Environment(\.settingsGroupTitle) private var ownGroup
 
     private var isTarget: Bool {
@@ -30,6 +33,7 @@ struct SettingsMark: ViewModifier {
                         .acornOutline(radius: Radius.m, stroke: AcornColor.accent, lineWidth: 1.5)
                         .padding(row == nil ? -6 : 2)
                         .id(Self.id)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.page)).minY } action: { _ in moved() }
                         .transition(.opacity)
                         .accessibilityHidden(true)
                 }
@@ -45,35 +49,50 @@ extension View {
 /// A page of Settings that scrolls to the row a search hit names and lets it
 /// glow for a moment.
 struct SettingsPageScroll<Content: View>: View {
-    var target: SettingsTarget?
+    var target: SettingsSpot?
     /// Changes with each hit, also when it is the same row again.
     var token: Int
     @ViewBuilder var content: Content
-    @State private var shown: SettingsTarget?
+    @State private var shown: SettingsSpot?
+    /// The hit whose row is on the page. Some rows come later, from the server.
+    @State private var found: Int?
+    /// The user scrolls: from then on the page stays where they put it.
+    @State private var isLeftAlone = false
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView { content.environment(\.settingsTarget, shown) }
-                .task(id: token) {
-                    guard let target, target.group != nil || target.row != nil else { shown = nil; return }
-                    shown = target
-                    // Some rows come a moment later, from the server.
-                    for wait in [30, 120, 300, 600] {
-                        try? await Task.sleep(for: .milliseconds(wait))
-                        guard !Task.isCancelled else { return }
-                        proxy.scrollTo(SettingsMark.id, anchor: .center)
-                    }
-                    try? await Task.sleep(for: .seconds(1.6))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(.easeOut(duration: 0.6)) { shown = nil }
-                }
+            ScrollView {
+                content.coordinateSpace(.named(SettingsMark.page))
+                    .environment(\.settingsTarget, shown)
+                    .environment(\.settingsTargetMoved) { show(proxy) }
+            }
+            .onScrollPhaseChange { _, phase in if phase == .interacting { isLeftAlone = true } }
+            .onChange(of: token, initial: true) {
+                isLeftAlone = false
+                // The same row again does not move, so it says nothing.
+                if let target, target == shown { show(proxy) }
+                shown = target
+            }
+            .task(id: found) {
+                guard found != nil else { return }
+                try? await Task.sleep(for: .seconds(2.6))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.6)) { shown = nil }
+            }
         }
+    }
+
+    private func show(_ proxy: ScrollViewProxy) {
+        found = token
+        if !isLeftAlone { proxy.scrollTo(SettingsMark.id, anchor: .center) }
     }
 }
 
 extension AppModel {
     /// Opens a page of Settings, and shows the row.
     public func openSettings(_ target: SettingsTarget) {
+        // A limited device has no such page: the one that says why.
+        let target = store?.shows(target.section) == false ? SettingsTarget(.server) : target
         settingsTarget = target
         settingsToken += 1
         #if os(macOS)
@@ -89,14 +108,15 @@ extension AppModel {
     public func open(setting: SettingsEntry) {
         switch setting.place {
         case .settings(let target): openSettings(target)
-        case .bot(let section):
+        case .bot(let section, let row):
             guard let bot = selectedBot ?? store?.bots.first else { return }
-            openBotSettings(bot.id, section)
+            openBotSettings(bot.id, section, row: row)
         }
     }
 
     /// Opens a bot's settings, also from the Settings window.
-    func openBotSettings(_ id: String, _ section: BotSettingsSection) {
+    func openBotSettings(_ id: String, _ section: BotSettingsSection, row: String? = nil) {
+        let request = BotSettingsRequest(botId: id, section: section, spot: row.map { SettingsSpot(row: $0) })
         #if os(macOS)
         showMainWindow?()
         #endif
@@ -104,34 +124,29 @@ extension AppModel {
         if showsPadSettings {
             // One sheet after the other: iOS shows no second one beside the first.
             showsPadSettings = false
-            Task {
-                try? await Task.sleep(for: .milliseconds(500))
-                botSettings = .init(botId: id, section: section)
-            }
+            botSettingsAfterPadSettings = request
             return
         }
         #endif
-        botSettings = .init(botId: id, section: section)
+        botSettings = request
     }
 
     /// Opens a page of the Library, also from Settings.
-    func openLibrary(_ item: SidebarItem) {
+    func openLibrary(_ page: LibraryPage) {
         #if os(macOS)
         showMainWindow?()
         #else
         showsPadSettings = false
-        if let page = PhoneLibrary.Page.allCases.first(where: { $0.sidebarItem == item }) {
-            phoneTab = .library
-            phoneLibraryPath = NavigationPath([page])
-        }
+        phoneTab = .library
+        phoneLibraryPath = NavigationPath([page])
         #endif
-        selection = item
+        selection = .library(page)
     }
 
     /// Opens the first setting a search finds; false when there is none.
     @discardableResult
     public func openSetting(matching query: String) -> Bool {
-        guard let hit = SettingsCatalog.search(query).first else { return false }
+        guard let hit = searchSettings(query).first else { return false }
         open(setting: hit)
         return true
     }

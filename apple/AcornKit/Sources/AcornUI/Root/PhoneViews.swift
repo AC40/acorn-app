@@ -15,23 +15,27 @@ struct PhoneTabs: View {
             Tab("Bots", systemImage: "bubble.left.and.bubble.right.fill", value: AppModel.PhoneTab.bots) {
                 NavigationStack(path: $app.phonePath) {
                     PhoneBotList()
-                        .navigationDestination(for: String.self) { id in
-                            if let bot = store.bot(id) { PhoneThread(bot: bot) } else if let group = store.group(id) { PhoneGroupThread(group: group) } else { PhoneTask(taskId: id) }
+                        .navigationDestination(for: ChatRoute.self) { route in
+                            switch route {
+                            case .chat(let id): PhoneChat(chatId: id)
+                            case .task(let id): PhoneTask(taskId: id)
+                            }
                         }
                 }
             }
             Tab("Inbox", systemImage: "tray.fill", value: AppModel.PhoneTab.inbox) {
-                NavigationStack { MainChrome(underTitle: true) { InboxView() } }
+                NavigationStack { MainChrome { InboxView() } }
             }
             .badge(store.inboxCount)
             Tab("Library", systemImage: "square.stack.fill", value: AppModel.PhoneTab.library) {
                 NavigationStack(path: $app.phoneLibraryPath) { PhoneLibrary() }
             }
             Tab("Settings", systemImage: "gearshape.fill", value: AppModel.PhoneTab.settings) {
-                NavigationStack(path: $app.phoneSettingsPath) { SettingsList() }
+                NavigationStack(path: $app.phoneSettingsPath) { SettingsList() }.modifier(ErrorsOnTop())
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // The tab bar stays while the reader scrolls: shrunk to one button it
+        // hides how many bots wait for an answer.
     }
 }
 
@@ -54,7 +58,7 @@ public struct PhoneMainView: View {
         .chatSheets()
         // Over the tab bar, and over the message field in a thread.
         .undoToasts(isRoot: true, bottom: 72)
-        .overlay(alignment: .bottom) { NoticeToast().animation(Motion.exit, value: app.notice) }
+        .overlay(alignment: .bottom) { NoticeToast() }
         .sheet(item: $app.botSettings) { req in BotSettingsView(botId: req.botId, section: req.section).id(req.botId).environment(store).environment(app) }
         .sheet(isPresented: $app.showsNewBot) { NewBotSheet().environment(store).environment(app) }
         .sheet(isPresented: $app.showsNewGroup) { GroupEditor().environment(store).environment(app) }
@@ -64,18 +68,20 @@ public struct PhoneMainView: View {
         .fullScreenCover(item: Binding(get: { app.phoneMeeting.map(MeetingRoute.init) }, set: { app.phoneMeeting = $0?.id })) { r in
             NavigationStack { MeetingView(meetingId: r.id, standalone: true).id(r.id) }
                 .recordingStrip()
+                .modifier(ErrorsOnTop())
                 .environment(store).environment(app)
         }
         .modifier(SideSheet())
         // A page opened from a card or a link: full screen, with Share.
         .fullScreenCover(item: Binding(get: { app.phonePage.map(PageRoute.init) }, set: { app.phonePage = $0?.id })) { r in
             NavigationStack { PageView(pageId: r.id, standalone: true).id(r.id) }
+                .modifier(ErrorsOnTop())
                 .environment(store).environment(app)
         }
         // "Show in Files" on a file a bot sent.
         .sheet(item: $app.filesTarget) { t in
             NavigationStack {
-                FilesView(root: t.root, path: t.path)
+                FilesView(root: t.root, path: t.path, open: t.open)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { app.filesTarget = nil } } }
             }
             .environment(store).environment(app)
@@ -90,9 +96,8 @@ struct PhoneBotList: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var query = ""
-    /// Messages that match the search, from the server.
-    @State private var hits: [SearchHit] = []
-    @State private var searching = false
+    /// What else matches: pages, files, meetings, messages, …
+    @State private var search = AppSearch()
     /// Drag handles on the pins. A long press on a row opens its menu.
     @State private var ordering = EditMode.inactive
 
@@ -103,8 +108,8 @@ struct PhoneBotList: View {
                 if app.isWide, query.isEmpty { PadInboxRow() }
                 if store.bots.isEmpty {
                     if store.hasLoaded {
-                        EmptyStateView(avatar: Avatar(colors: AcornColor.blobPalettes[2], seed: 9, shape: "rabbit"), title: "No bots yet", message: "Make one to get started.") {
-                            Button("New Bot") { app.showsNewBot = true }.buttonStyle(.acornPrimary(small: true))
+                        EmptyStateView(avatar: Avatar(colors: AcornColor.blobPalettes[2], seed: 9, shape: "rabbit"), title: String(localized: "No bots yet"), message: store.maySetUp ? String(localized: "Make one to get started.") : String(localized: "Make one on a device that may do everything.")) {
+                            if store.maySetUp { Button("New Bot") { app.showsNewBot = true }.buttonStyle(.acornPrimary(small: true)) }
                         }
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -136,23 +141,11 @@ struct PhoneBotList: View {
                     }
                 } else {
                     // The search finds every bot, also hidden ones.
-                    ForEach(filtered) { row($0) }.listSectionSeparator(.hidden)
+                    if search.only == nil { ForEach(filtered) { row($0) }.listSectionSeparator(.hidden) }
                 }
                 if app.isWide, query.isEmpty { PadLibraryRows() }
-                if !hits.isEmpty {
-                    Section {
-                        ForEach(hits) { hit in
-                            Button { app.open(hit: hit, query: query) } label: { PhoneHitRow(hit: hit) }
-                                .buttonStyle(.plain)
-                                .listRowBackground(AcornColor.canvas)
-                                .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 16))
-                        }
-                    } header: {
-                        Text("Messages").font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                    .listSectionSeparator(.hidden)
-                }
-                if !query.isEmpty && filtered.isEmpty && hits.isEmpty && !searching && !store.bots.isEmpty {
+                if !query.isEmpty { PhoneFound(search: search) }
+                if !query.isEmpty && filtered.isEmpty && search.groups.isEmpty && !search.searching && !search.isOffline && search.error == nil && !store.bots.isEmpty {
                     ContentUnavailableView.search(text: query)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -164,43 +157,36 @@ struct PhoneBotList: View {
             .environment(\.editMode, $ordering)
             // The last pins can go on another device.
             .onChange(of: store.chatList.pins.count) { _, n in if n < 2 { ordering = .inactive } }
-            .animation(Motion.gentle(Motion.standard), value: app.chatLayout.parts.map { [$0.title] + $0.visible.map(\.id) })
+            .animation(Motion.standard, value: app.chatLayout.parts.map { [$0.title] + $0.visible.map(\.id) })
             .refreshable { await store.refreshAll() }
+            .modifier(BotFileDrop())
         }
         .navigationTitle("Bots")
+        .scrollDismissesKeyboard(.immediately)
         // The tab bar comes back while the list slides in. In a swipe back
         // that is when the finger lets go: until then the thread keeps its
         // message field, and keeps it when the swipe is given up.
         .background { ReturnWatch { if !app.isWide { withAnimation(.easeOut(duration: 0.25)) { app.botListOnScreen = true } } } }
         .onDisappear { if app.isWide || !app.phonePath.isEmpty { app.botListOnScreen = false } }
-        .searchable(text: $query, prompt: "Search bots and messages")
-        .task(id: query) {
-            let text = query
-            guard !SearchQuery(text).isEmpty else {
-                hits = []
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            searching = true
-            defer { searching = false }
-            if let page = try? await store.api.search(text, limit: 30), text == query { hits = page.hits }
+        .searchable(text: $query, prompt: "Search")
+        .onChange(of: query) { _, text in if text.isEmpty { search.show(only: nil) } }
+        .task(id: [query, search.only?.rawValue]) {
+            search.find(query, app: app, store: store, commands: nil)
+            await search.ask(app: app, store: store) { nil }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 @Bindable var app = app
                 if ordering == .active {
-                    Button("Done") { withAnimation(Motion.gentle(Motion.standard)) { ordering = .inactive } }
+                    Button("Done") { withAnimation(Motion.standard) { ordering = .inactive } }
                         .accessibilityIdentifier("bots.ordered")
                 } else {
                 Menu {
                     Toggle("Unread Only", systemImage: "envelope.badge", isOn: $app.chatPrefs.unreadOnly)
-                    if store.supportsChatList {
-                        Divider()
-                        Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: nil) }
-                        if store.chatList.pins.count > 1 {
-                            Button("Reorder Pins", systemImage: "arrow.up.arrow.down") { withAnimation(Motion.gentle(Motion.standard)) { ordering = .active } }
-                        }
+                    Divider()
+                    Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: nil) }
+                    if store.chatList.pins.count > 1 {
+                        Button("Reorder Pins", systemImage: "arrow.up.arrow.down") { withAnimation(Motion.standard) { ordering = .active } }
                     }
                 } label: {
                     Image(systemName: app.chatPrefs.unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
@@ -210,14 +196,16 @@ struct PhoneBotList: View {
                 .accessibilityIdentifier("bots.options")
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Button("New Bot…", systemImage: "plus") { app.showsNewBot = true }
-                    Button("New Group…", systemImage: "person.2") { app.showsNewGroup = true }
-                        .disabled(store.bots.count < BotGroup.minMembers)
-                } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("New bot or group")
-                    .accessibilityIdentifier("bots.new")
+            if store.maySetUp {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("New Bot…", systemImage: "plus") { app.showsNewBot = true }
+                        Button("New Group…", systemImage: "person.2") { app.showsNewGroup = true }
+                            .disabled(store.bots.count < BotGroup.minMembers)
+                    } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New bot or group")
+                        .accessibilityIdentifier("bots.new")
+                }
             }
         }
     }
@@ -240,22 +228,28 @@ struct PhoneBotList: View {
         let muted = store.isMuted(entry.id)
         // A button, not a navigation link: a chat list has no chevrons.
         let isOpen = app.isWide && app.selection == entry.sidebarItem
-        return Button { app.open(chat: entry.id) } label: { ChatRow(entry: entry, showsUnread: !isOpen || store.keepsUnread(thread: entry.threadId)) }
-            .buttonStyle(.plain)
-            .modifier(PadRowBackground(isOpen: isOpen))
-            .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 16))
+        return Group {
+            let words = ChatRow(entry: entry, showsUnread: !isOpen || store.keepsUnread(thread: entry.threadId))
+            if app.isWide {
+                Button { app.open(chat: entry.id) } label: { words }
+                    .buttonStyle(.plain)
+                    .modifier(PadRowBackground(isOpen: isOpen))
+                    .listRowInsets(EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 16))
+            } else {
+                ListRowButton(ground: AcornColor.canvas, isOpen: app.phonePath.first == .chat(entry.id) && !app.botListOnScreen,
+                              insets: EdgeInsets(top: 6, leading: 14, bottom: 6, trailing: 16)) { app.open(chat: entry.id) } label: { words }
+            }
+        }
             .accessibilityAddTraits(.isButton)
             // As in Messages and Telegram: read and pin on the left, quiet on the right.
             .swipeActions(edge: .leading) {
-                if store.supportsChatList {
-                    let unread = entry.unreadCount > 0
-                    Button { if unread { app.markRead(entry) } else { app.markUnread(entry) } } label: {
-                        Label(unread ? "Read" : "Unread", systemImage: unread ? "envelope.open.fill" : "envelope.badge.fill")
-                    }
-                    .tint(AcornColor.sky)
-                    Button { app.setPinned(entry.id, !pinned) } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash.fill" : "pin.fill") }
-                        .tint(AcornColor.accent)
+                let unread = entry.unreadCount > 0
+                Button { if unread { app.markRead(entry) } else { app.markUnread(entry) } } label: {
+                    Label(unread ? String(localized: "Read (mark)", defaultValue: "Read") : String(localized: "Unread"), systemImage: unread ? "envelope.open.fill" : "envelope.badge.fill")
                 }
+                .tint(AcornColor.sky)
+                Button { app.setPinned(entry.id, !pinned) } label: { Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash.fill" : "pin.fill") }
+                    .tint(AcornColor.accent)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button { app.setMuted(entry.id, !muted) } label: { Label(muted ? "Unmute" : "Mute", systemImage: muted ? "bell.fill" : "bell.slash.fill") }
@@ -288,7 +282,7 @@ struct PhoneHitRow: View {
             if let bot { BlobView(avatar: bot.avatar, animated: false).frame(width: 36, height: 36) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(SearchHitTitle.title(hit, store: store)).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                    Text(hit.title(in: store)).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(hit.createdAt, format: .relative(presentation: .named)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                 }
@@ -329,271 +323,143 @@ private struct ReturnWatch: UIViewControllerRepresentable {
 
 // MARK: - Thread
 
-/// A bot's thread. The header floats over it as in Telegram: the round back
-/// button, a glass capsule with the name and what the bot is doing, and the
-/// bot's avatar. The capsule and the avatar both open the bot's page.
-struct PhoneThread: View {
-    var bot: Bot
+/// A chat. The header floats over it as in Telegram: the round back button,
+/// and a glass capsule with the picture, the name and what goes on. The
+/// capsule opens the page of the bot or the group.
+struct PhoneChat: View {
+    var chatId: String
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
     @State private var showsInfo = false
 
     var body: some View {
-        let bot = store.bot(bot.id) ?? bot
-        MainChrome {
-            ThreadView(bot: bot)
-        }
-        // The name is what the back button of the bot's page says.
-        .navigationTitle(bot.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button { app.showInfo($showsInfo) } label: { PhoneThreadTitle(bot: bot) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Shows the bot's page")
-                    .accessibilityIdentifier("thread.title")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { app.findToken += 1 } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AcornColor.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .acornFloating(in: Circle(), interactive: true)
+        if let chat = store.chat(chatId) { page(chat) } else { ChatNotFound() }
+    }
+
+    private func page(_ chat: ChatEntry) -> some View {
+        MainChrome { ChatThread(chat: chat) }
+            // The name is what the back button of the chat's page says.
+            .navigationTitle(chat.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Button { app.performFromMenu(.details) } label: { PhoneChatTitle(chat: chat) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Shows the details")
+                        .accessibilityIdentifier("thread.title")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Find in thread")
-                .accessibilityIdentifier("thread.find")
+                // The system draws the button: its glass then turns into the
+                // buttons of the next page, and answers a touch like the back button.
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Find in Thread", systemImage: "magnifyingglass") { app.findToken += 1 }
+                        .accessibilityIdentifier("thread.find")
+                }
             }
-            .sharedBackgroundVisibility(.hidden)
+            // Hidden while the thread covers the list. Tied to the list, not
+            // to this page: a fixed `.hidden` gives the bar back only after a
+            // swipe back has ended, with a jump. Tied to the list it slides in
+            // with it (see `ReturnWatch`).
+            .toolbar(app.botListOnScreen ? .visible : .hidden, for: .tabBar)
+            .onAppear { app.botListOnScreen = false }
+            .onChange(of: app.infoToken) { showsInfo.toggle() }
+            .navigationDestination(isPresented: $showsInfo) { PhoneChatPage(chatId: chatId) }
+    }
+}
+
+/// The capsule in the middle of the thread header: the picture, the name, and
+/// under it what goes on ("Idle", "Thinking…", "Working · 2 queued") or, in a
+/// quiet group, its members. One element, not a capsule and a separate button
+/// for the picture.
+private struct PhoneChatTitle: View {
+    var chat: ChatEntry
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
+        ThreadTitle(name: chat.name) {
+            switch chat {
+            case .bot(let bot): BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
+            case .group(let group): GroupAvatar(group: group, size: 32)
+            }
+        } status: {
+            if chat.state != .idle { StatusDot(state: chat.state, size: 6) }
+            Text(words)
+                .foregroundStyle(chat.state.isBusy ? AcornColor.accent : AcornColor.inkSecondary)
+                .contentTransition(.opacity)
         }
-        // Hidden while the thread covers the list. Tied to the list, not to
-        // this page: as a fixed `.hidden` the bar came back only after a
-        // swipe back had ended, with a jump. Now it comes back, animated,
-        // while the list slides in (see `ReturnWatch`).
-        .toolbar(app.botListOnScreen ? .visible : .hidden, for: .tabBar)
-        .onAppear { app.botListOnScreen = false }
-        .onChange(of: app.infoToken) { showsInfo.toggle() }
-        .navigationDestination(isPresented: $showsInfo) {
-            PhoneBotPage(botId: bot.id)
+        .animation(Motion.quick, value: words)
+    }
+
+    private var words: String {
+        switch chat {
+        case .group(let group):
+            return GroupStatusText.text(group, store: store) ?? store.members(of: group).map(\.name).allOf
+        case .bot(let bot):
+            let s = bot.status
+            let now = switch s.state {
+            case .thinking: String(localized: "Thinking…")
+            case .working: s.detail ?? String(localized: "Working…")
+            case .waitingApproval: s.waitingText
+            default: s.detail ?? s.state.label
+            }
+            return s.queueLength > 0 ? now + " · " + String(localized: "\(s.queueLength) queued") : now
         }
     }
 }
 
-/// A group's thread. The same header as a bot's: the capsule shows the
-/// group's name and who answers now; the stack of faces opens the group's
-/// page, where each member opens its own chat.
-struct PhoneGroupThread: View {
-    var group: BotGroup
-    @Environment(AppModel.self) private var app
-    @Environment(AcornStore.self) private var store
-    @State private var showsInfo = false
-
-    var body: some View {
-        let group = store.group(group.id) ?? group
-        MainChrome {
-            ThreadView(group: group, standIn: store.standIn(for: group))
-        }
-        .navigationTitle(group.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Button { app.showInfo($showsInfo) } label: { PhoneGroupTitle(group: group) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Shows the group's members")
-                    .accessibilityIdentifier("thread.title")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { app.findToken += 1 } label: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(AcornColor.ink)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .acornFloating(in: Circle(), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Find in thread")
-                .accessibilityIdentifier("thread.find")
-            }
-            .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { app.showInfo($showsInfo) } label: {
-                    GroupAvatar(group: group, size: 36)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Circle())
-                        .acornFloating(in: Circle(), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(group.name), members")
-                .accessibilityIdentifier("thread.avatar")
-            }
-            .sharedBackgroundVisibility(.hidden)
-        }
-        // As in a bot's thread: the tab bar follows the list (animated).
-        .toolbar(app.botListOnScreen ? .visible : .hidden, for: .tabBar)
-        .onAppear { app.botListOnScreen = false }
-        .onChange(of: app.infoToken) { showsInfo.toggle() }
-        .navigationDestination(isPresented: $showsInfo) {
-            PhoneGroupPage(groupId: group.id)
-        }
-    }
-}
-
-/// The capsule of a group's thread header: the name, and who answers now
-/// or the members.
-struct PhoneGroupTitle: View {
-    var group: BotGroup
+/// The page of a bot or a group, pushed from its chat (as a contact's page is
+/// in Telegram): the card, the brain, memory, routines and files, or the
+/// members, each of which opens its own chat.
+private struct PhoneChatPage: View {
+    var chatId: String
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let status = GroupStatusText.text(group, store: store)
-        VStack(spacing: 0) {
-            Text(group.name)
-                .font(.system(.subheadline, weight: .semibold))
-                .foregroundStyle(AcornColor.ink)
-                .lineLimit(1)
-            HStack(spacing: 4) {
-                if group.status.state != .idle { StatusDot(state: group.status.state, size: 6) }
-                Text(status ?? store.members(of: group).map(\.name).formatted(.list(type: .and)))
-                    .font(.caption2)
-                    .foregroundStyle(group.status.state.isBusy ? AcornColor.accent : AcornColor.inkSecondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-            }
-        }
-        .padding(.horizontal, 18)
-        .frame(minWidth: 120, maxWidth: 230, minHeight: 44)
-        .contentShape(Capsule())
-        .acornFloating(in: Capsule(), interactive: true)
-        .animation(Motion.quick, value: status)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// The group's page, pushed from its thread: the members (each opens its
-/// own chat), how the group answers, and Edit.
-struct PhoneGroupPage: View {
-    var groupId: String
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        if let group = store.group(groupId) {
-            MainChrome { GroupInspector(group: group) }
-                .navigationTitle("")
-                .navigationBarTitleDisplayMode(.inline)
+        if let chat = store.chat(chatId) {
+            MainChrome { ChatInspector(chat: chat).titleUnderHero(chat.name) }
         } else {
-            EmptyStateView(symbol: "questionmark", title: "Group not found", message: "It may have been deleted.")
-        }
-    }
-}
-
-/// The capsule in the middle of the thread header: the bot's avatar, its
-/// name, and under the name what the bot is doing ("Idle", "Thinking…",
-/// "Working · 2 queued"). One element, not a capsule and a separate avatar
-/// button.
-struct PhoneThreadTitle: View {
-    var bot: Bot
-
-    var body: some View {
-        HStack(spacing: 8) {
-            // 32 pt in the 44 pt capsule: 6 pt all round, so the avatar sits
-            // in the capsule's round end.
-            BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
-                .frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(bot.name)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(AcornColor.ink)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    if bot.status.state != .idle { StatusDot(state: bot.status.state, size: 6) }
-                    Text(statusText)
-                        .font(.caption2)
-                        .foregroundStyle(bot.status.state.isBusy ? AcornColor.accent : AcornColor.inkSecondary)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                }
-            }
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 16)
-        .frame(maxWidth: 250, minHeight: 44)
-        .contentShape(Capsule())
-        .acornFloating(in: Capsule(), interactive: true)
-        .animation(Motion.quick, value: statusText)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var statusText: String {
-        var s: String
-        switch bot.status.state {
-        case .thinking: s = "Thinking…"
-        case .working: s = bot.status.detail ?? "Working…"
-        default: s = bot.status.detail ?? bot.status.state.label
-        }
-        if bot.status.queueLength > 0 { s += " · \(bot.status.queueLength) queued" }
-        return s
-    }
-}
-
-/// The bot's page, pushed from its thread (as a contact's page is in
-/// Telegram): the card, the brain, memory, routines and files.
-struct PhoneBotPage: View {
-    var botId: String
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        if let bot = store.bot(botId) {
-            MainChrome { BotInspector(bot: bot) }
-                .navigationTitle("")
-                .navigationBarTitleDisplayMode(.inline)
-        } else {
-            EmptyStateView(symbol: "questionmark", title: "Bot not found", message: "It may have been deleted.")
+            ChatNotFound()
         }
     }
 }
 
 // MARK: - Library
 
-/// Routines, files, skills, usage, connections and secrets: what the Mac sidebar calls the Library.
+/// The pages that the Mac sidebar calls the Library, each with what is new there.
 struct PhoneLibrary: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
 
-    enum Page: Hashable, CaseIterable { case routines, meetings, tasks, files, pages, skills, usage }
-
     var body: some View {
         List {
             if [Feature.routines, .meetings, .tasks].contains(where: store.has) {
-                Section("What your bots do") {
+                ListGroup(String(localized: "What your bots do")) {
                     row(.routines, nextRoutine)
                     row(.meetings, meetings)
                     row(.tasks, tasks)
                 }
-                .listRowBackground(AcornColor.surface)
             }
-            Section("What they make and know") {
-                row(.files, "Your folders and theirs")
-                row(.pages, store.pages.first.map { "Newest: \($0.title)" } ?? "Small apps and documents that bots build")
-                row(.skills, store.skills.isEmpty ? "Instructions any bot can follow" : store.skills.prefix(3).map(\.name).joined(separator: ", "))
+            ListGroup(String(localized: "What they make and know")) {
+                row(.files, String(localized: "Your folders and theirs"))
+                row(.pages, store.pages.first.map { String(localized: "Newest: \($0.title)") } ?? String(localized: "Small apps and documents that bots build"))
+                row(.skills, store.skills.isEmpty ? String(localized: "Instructions any bot can follow") : store.skills.prefix(3).map(\.name).joined(separator: ", "))
             }
             .listRowBackground(AcornColor.surface)
             Section {
-                row(.usage, "Tokens, cost and limits")
+                row(.usage, String(localized: "Tokens, cost and limits"))
             }
             .listRowBackground(AcornColor.surface)
         }
         .scrollContentBackground(.hidden)
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .navigationTitle("Library")
         .navigationDestination(for: TaskRoute.self) { PhoneTask(taskId: $0.id) }
         .navigationDestination(for: MeetingRoute.self) { r in
             MeetingView(meetingId: r.id).id(r.id)
                 .onAppear { app.phoneLibraryPage = .meeting(r.id) }
         }
-        .navigationDestination(for: Page.self) { page in
-            LibraryPageView(page: page)
-                .onAppear { app.phoneLibraryPage = page.sidebarItem }
+        .navigationDestination(for: LibraryPage.self) { page in
+            MainChrome { LibraryPageView(page: page) }
+                .onAppear { app.phoneLibraryPage = .library(page) }
         }
         .onAppear { app.phoneLibraryPage = nil }
         .refreshable { await store.refreshAll() }
@@ -607,195 +473,30 @@ struct PhoneLibrary: View {
 
     private var nextRoutine: String {
         let on = store.routines.filter(\.enabled)
-        if let now = on.first(where: \.running) { return "\(now.name) is running" }
+        if let now = on.first(where: \.running) { return String(localized: "\(now.name) is running") }
         if let next = on.filter({ $0.nextRunAt != nil }).min(by: { $0.nextRunAt! < $1.nextRunAt! }), let at = next.nextRunAt {
-            return "Next: \(next.name), \(at.formatted(.relative(presentation: .named)))"
+            return String(localized: "Next: \(next.name), \(at.formatted(.relative(presentation: .named)))")
         }
-        return on.isEmpty ? "Work that starts by itself" : "\(on.count) active"
+        return on.isEmpty ? String(localized: "Work that starts by itself") : String(localized: "\(on.count) active")
     }
 
     private var meetings: String {
-        if let now = store.meetings.now.first { return "Now: \(now.title)" }
-        if let last = store.meetings.past.first { return "Last: \(last.title)" }
-        return "Recordings, transcripts and notes"
+        if let now = store.meetings.now.first { return String(localized: "Now: \(now.title)") }
+        if let last = store.meetings.past.first { return String(localized: "Last: \(last.title)") }
+        return String(localized: "Recordings, transcripts and notes")
     }
 
     private var tasks: String {
         let open = store.openTasks
-        return open.isEmpty ? "Nothing is running" : TaskWords.open(open)
+        return open.isEmpty ? String(localized: "Nothing is running") : TaskWords.open(open)
     }
 
-    @ViewBuilder private func row(_ page: Page, _ detail: String) -> some View {
-        if store.shows(page.sidebarItem) {
-            NavigationLink(value: page) {
-                HStack(spacing: 12) {
-                    IconTile(symbol: page.symbol, tint: page.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(page.title).font(.acornBody).foregroundStyle(AcornColor.ink)
-                        Text(detail).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
-                    }
-                }
-                .padding(.vertical, 2)
+    @ViewBuilder private func row(_ page: LibraryPage, _ detail: String) -> some View {
+        if store.shows(page) {
+            ListPageRow(symbol: page.symbol, tint: page.tint, title: page.title, text: detail, isOpen: app.phoneLibraryPage == .library(page)) {
+                app.phoneLibraryPath.append(page)
             }
-            .accessibilityIdentifier("library.\(page.title.lowercased())")
-        }
-    }
-}
-
-// MARK: - Appearance
-
-/// Settings › Appearance on the phone: the system's settings rows instead
-/// of the Mac page, whose three theme cards side by side need 700 points.
-struct PhoneAppearanceSettings: View {
-    @AppStorage("appearance") private var appearance: AppearanceMode = .system
-    @AppStorage(AcornTheme.key) private var theme: AcornTheme = .acorn
-    @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
-    @AppStorage(BusyDelivery.storageKey) private var busyEnter = BusyDelivery.queue.rawValue
-    @AppStorage(SuggestedMessage.key) private var suggests = true
-    @Environment(\.colorScheme) private var scheme
-    /// The row a search hit asked for.
-    var target: SettingsTarget?
-    var token = 0
-    @State private var glows: String?
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            list
-                .task(id: token) {
-                    guard let name = target?.row ?? target?.group else { return }
-                    try? await Task.sleep(for: .milliseconds(250))
-                    withAnimation(Motion.gentle(Motion.standard)) { proxy.scrollTo(name, anchor: .center); glows = name }
-                    try? await Task.sleep(for: .seconds(1.8))
-                    withAnimation(.easeOut(duration: 0.6)) { glows = nil }
-                }
-        }
-    }
-
-    private func row(_ name: String) -> Color { glows == name ? AcornColor.accentSoft : AcornColor.surface }
-
-    private var list: some View {
-        List {
-            Section {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(AcornTheme.allCases) { option in themeButton(option) }
-                }
-                .padding(.vertical, 6)
-            } header: {
-                Text("Theme")
-            } footer: {
-                Text(theme.note)
-            }
-            .listRowBackground(row("Theme"))
-            .id("Theme")
-            Section {
-                Picker("Light or dark", selection: $appearance) {
-                    ForEach(AppearanceMode.allCases) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("settings.appearance")
-            } header: {
-                Text("Light or dark")
-            } footer: {
-                Text("System follows your device.")
-            }
-            .listRowBackground(row("Light or dark"))
-            .id("Light or dark")
-            Section {
-                Picker("Tool calls", selection: $display.toolCalls) {
-                    ForEach(ThreadDisplay.ToolCalls.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .tint(AcornColor.inkSecondary)
-                .accessibilityIdentifier("settings.thread.toolCalls")
-                .listRowBackground(row("Tool calls"))
-                .id("Tool calls")
-                Toggle("Thinking", isOn: $display.showsThinking)
-                    .listRowBackground(row("Thinking"))
-                    .id("Thinking")
-            } header: {
-                Text("Thread")
-            } footer: {
-                Text(toolCallsNote)
-            }
-            Section {
-                HStack { Text("Link previews"); Spacer(); LinkPreviewSwitch() }
-            } footer: {
-                Text(LinkPreviewSwitch.note)
-            }
-            .listRowBackground(row("Link previews"))
-            .id("Link previews")
-            Section {
-                Picker("Send", selection: $busyEnter) {
-                    ForEach(BusyDelivery.allCases) { Text($0.title).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("settings.busyEnter")
-            } header: {
-                Text("While a bot works, Send…")
-            } footer: {
-                Text(BusyDelivery.note(BusyDelivery(rawValue: busyEnter) ?? .queue) + " Hold the send button for the others. Only on this \(AuthKind.device).")
-            }
-            .listRowBackground(row("While a bot works, Send…"))
-            .id("While a bot works, Send…")
-            Section {
-                Toggle("Suggest the next message", isOn: $suggests).accessibilityIdentifier("settings.suggest")
-            } footer: {
-                Text("After an answer, in gray in the empty message field. “Use” takes it. It comes from a small, cheap model.")
-            }
-            .listRowBackground(row("Suggest the next message"))
-            .id("Suggest the next message")
-            Section {
-                Toggle("Time", isOn: $display.summaryTime)
-                Toggle("Tool count", isOn: $display.summaryTools)
-                Toggle("Model", isOn: $display.summaryModel)
-                Toggle("Tokens", isOn: $display.summaryTokens)
-            } header: {
-                Text("Line after each answer")
-            } footer: {
-                let sample = TurnSummaryView.parts(AppearanceSettings.sampleTurn, display: display) { _ in "Sonnet 5.5" }
-                Text(sample.isEmpty ? "No line is shown." : sample.joined(separator: " · "))
-                    .accessibilityIdentifier("settings.thread.summarySample")
-            }
-            .listRowBackground(row("Line after each answer"))
-            .id("Line after each answer")
-        }
-        .tint(AcornColor.moss)
-        .scrollContentBackground(.hidden)
-        .background(AcornColor.canvas)
-    }
-
-    private func themeButton(_ option: AcornTheme) -> some View {
-        let selected = theme == option
-        return Button { theme = option } label: {
-            VStack(spacing: 8) {
-                // The sketch of one window, drawn at its own size and scaled to the column.
-                GeometryReader { g in
-                    ThemeSwatch(theme: option, mode: scheme == .dark ? .dark : .light)
-                        .frame(width: 106, height: 76)
-                        .scaleEffect(g.size.width / 106, anchor: .topLeading)
-                }
-                .aspectRatio(106 / 76, contentMode: .fit)
-                .acornOutline(radius: Radius.m, stroke: selected ? AcornColor.accent : AcornColor.hairline, lineWidth: selected ? 2 : 1)
-                Text(option.title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(selected ? AcornColor.accent : AcornColor.inkTertiary)
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(option.title)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier("settings.theme.\(option.rawValue)")
-    }
-
-    private var toolCallsNote: String {
-        switch display.toolCalls {
-        case .steps: return "A card with a row for each step."
-        case .line: return "One line, such as “Used 3 tools”. Tap it to see the steps."
-        case .hidden: return "Not shown. Approvals and errors still appear."
+            .accessibilityIdentifier("library.\(page.name.key.lowercased())")
         }
     }
 }

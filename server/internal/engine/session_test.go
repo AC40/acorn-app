@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -12,29 +11,6 @@ import (
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/runtime"
 )
-
-func decodeData[T any](t *testing.T, it domain.Item) T {
-	t.Helper()
-	var v T
-	if err := json.Unmarshal(it.Data, &v); err != nil {
-		t.Fatalf("%s: %v", it.Data, err)
-	}
-	return v
-}
-
-func (e *env) talk(b domain.Bot, texts ...string) {
-	e.t.Helper()
-	n := count(e.items(b), domain.KindTurnSummary)
-	for i, x := range texts {
-		e.say(b, x)
-		e.waitFor("turn", func() bool { return count(e.items(b), domain.KindTurnSummary) == n+i+1 && e.idle(b) })
-	}
-}
-
-func (e *env) lastPrompt() runtime.PromptRequest {
-	ps := e.fake.Last().Prompts()
-	return ps[len(ps)-1]
-}
 
 func recentText(h *runtime.Handoff) string {
 	if h == nil {
@@ -49,6 +25,7 @@ func recentText(h *runtime.Handoff) string {
 }
 
 func TestFreshSession(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	if _, err := s.eng.FreshSession(s.ctx, b.ID); !errors.Is(err, engine.ErrAlreadyFresh) {
@@ -90,7 +67,39 @@ func TestFreshSession(t *testing.T) {
 	}
 }
 
+// A fresh session that could not be stored did not happen: the user hears it,
+// and the bot goes on in the old one.
+func TestFreshSessionThatFailsKeepsTheOldOne(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]string{
+		"the note": "BEFORE INSERT ON items WHEN NEW.kind = 'system'",
+		"the mark": "BEFORE INSERT ON settings WHEN NEW.key LIKE 'fresh_session:%'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSrv(t, nil, nil)
+			b := s.bot("ada", domain.BotPermissions{})
+			s.talk(b, "the secret word is banana")
+			old := s.fake.Last()
+			s.inStore("CREATE TRIGGER refuse " + refuse + " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+			if _, err := s.eng.FreshSession(s.ctx, b.ID); err == nil || !strings.Contains(err.Error(), "disk full") {
+				t.Errorf("the user hears %v", err)
+			}
+			s.inStore("DROP TRIGGER refuse")
+			for _, it := range s.items(b) {
+				if it.Kind == domain.KindSystem && it.Status != domain.ItemCancelled {
+					t.Errorf("the chat says %q", domain.Deref(it.Text))
+				}
+			}
+			s.talk(b, "still there?")
+			if old.Closed() || s.fake.Last() != old {
+				t.Error("the old session is gone")
+			}
+		})
+	}
+}
+
 func TestCompactWithoutOwnWay(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	if _, err := s.eng.Compact(s.ctx, b.ID); !errors.Is(err, engine.ErrNothingToCompact) {
@@ -114,6 +123,7 @@ func TestCompactWithoutOwnWay(t *testing.T) {
 }
 
 func TestContextMeter(t *testing.T) {
+	t.Parallel()
 	size := 1000
 	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		r.Host().Emit(runtime.Context{Tokens: size, Window: 10000})
@@ -148,6 +158,7 @@ func TestContextMeter(t *testing.T) {
 }
 
 func TestPreviewSwitch(t *testing.T) {
+	t.Parallel()
 	s := newSrv(t, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	if p, _ := s.eng.PreviewSwitch(s.ctx, b.ID, otherBrain); p.LosesContext {
@@ -162,76 +173,5 @@ func TestPreviewSwitch(t *testing.T) {
 	p, err := s.eng.PreviewSwitch(s.ctx, b.ID, otherBrain)
 	if err != nil || !p.LosesContext || p.Messages != 4 || p.Carried != 4 || !p.LiveSummary {
 		t.Fatalf("%+v %v", p, err)
-	}
-}
-
-func TestSideQuestion(t *testing.T) {
-	release := make(chan struct{})
-	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
-		if strings.Contains(fakeruntime.PromptText(req), "long job") {
-			r.Host().Emit(runtime.ToolCall{ID: "1", Title: "Count the files", Kind: "execute", Status: "in_progress"})
-			select {
-			case <-release:
-			case <-ctx.Done():
-			}
-		}
-		return fakeruntime.Echo(ctx, r, req)
-	}, nil)
-	b := s.bot("ada", domain.BotPermissions{})
-	s.say(b, "long job")
-	s.waitFor("job", func() bool { return count(s.items(b), domain.KindToolCall) == 1 })
-	side, _, err := s.eng.AskSide(s.ctx, b.ID, engine.MessageInput{Text: "how far are you?"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	inSide := domain.Bot{ThreadID: side.ThreadID}
-	s.waitFor("side answer", func() bool { return count(s.items(inSide), domain.KindTurnSummary) == 1 })
-	if st := s.eng.StatusOf(b); st.CurrentTurnID == nil || st.QueueLength != 0 {
-		t.Fatalf("the chat was disturbed: %+v", st)
-	}
-	rt := s.fake.Last()
-	h := recentText(rt.Prompts()[0].Handoff)
-	if !strings.Contains(h, "long job") || !strings.Contains(h, "Count the files") {
-		t.Fatalf("the side chat does not know the chat:\n%s", h)
-	}
-	if got := rt.Config().MCPServers[0].Headers["X-Acorn-Side"]; got != side.ID {
-		t.Fatalf("header %q", got)
-	}
-	if count(s.items(b), domain.KindUserMessage) != 1 {
-		t.Fatal("the question is in the chat")
-	}
-	// A second question quotes the answer, and is sent twice by an app that
-	// got no answer the first time.
-	said := s.last(inSide, domain.KindAssistantMessage)
-	ask := engine.MessageInput{Text: "and now?", ClientID: "c-1", Quotes: []engine.QuoteInput{{ItemID: said.ID, Quote: "how far", Comment: "still true?"}}}
-	again, first2, err := s.eng.AskSide(s.ctx, b.ID, ask)
-	if err != nil || again.ID != side.ID {
-		t.Fatalf("%v %v", again.ID, err)
-	}
-	if _, twice, err := s.eng.AskSide(s.ctx, b.ID, ask); err != nil || twice.ID != first2.ID {
-		t.Fatalf("sent twice: %v %v", twice.ID, err)
-	}
-	s.waitFor("second side answer", func() bool {
-		sd, _ := s.eng.Side(s.ctx, b.ID)
-		return count(s.items(inSide), domain.KindTurnSummary) == 2 && sd.Status.State == domain.StateIdle
-	})
-	if p := rt.Prompts()[1].Content[0].Text; !strings.Contains(p, "> how far") || !strings.Contains(p, "Comment: still true?") {
-		t.Fatalf("the quote did not reach the brain:\n%s", p)
-	}
-	close(release)
-	s.waitFor("job done", func() bool { return count(s.items(b), domain.KindTurnSummary) == 1 && s.idle(b) })
-	first, err := s.eng.MoveSide(s.ctx, side.ID)
-	if err != nil || *first.Text != "how far are you?" {
-		t.Fatalf("%v %+v", err, first)
-	}
-	if count(s.items(b), domain.KindUserMessage) != 3 {
-		t.Fatalf("%v", kinds(s.items(b)))
-	}
-	if _, err := s.eng.Side(s.ctx, b.ID); err == nil {
-		t.Fatal("the side chat is still open")
-	}
-	s.talk(b, "thanks")
-	if a := *s.last(b, domain.KindAssistantMessage).Text; !strings.Contains(a, "moved a side talk") || !strings.Contains(a, "how far are you?") {
-		t.Fatalf("the chat does not know it: %s", a)
 	}
 }

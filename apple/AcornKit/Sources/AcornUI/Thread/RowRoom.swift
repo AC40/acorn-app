@@ -35,6 +35,8 @@ final class RowRoom {
     @ObservationIgnored private(set) var ids: [String] = []
     @ObservationIgnored private(set) var thread = ""
     @ObservationIgnored private var start = 0
+    /// What stands in for the first row of `span` (`replaceLost`).
+    @ObservationIgnored private var stead: (gone: String, by: String)?
     /// What each row counts for. A row that was never on screen counts as an
     /// average one and keeps that number until it is built, so that nothing
     /// else moves in the meantime.
@@ -108,11 +110,39 @@ final class RowRoom {
     /// The rows there are now, and where the built ones begin while nothing
     /// else is known.
     func use(_ rows: [ThreadRow], thread: String) {
-        ids = rows.map(\.id)
+        let new = rows.map(\.id)
+        if self.thread == thread { replaceLost(new) } else { stead = nil }
+        ids = new
         self.thread = thread
-        start = max(0, rows.count - 9)
+        start = Self.firstBuilt(rows, screen: screen.height)
         // Near the end, or a little before "New messages".
         if let new = rows.lastIndex(of: .newMessages), rows.count - new < 40 { start = max(0, min(start, new - 5)) }
+    }
+
+    /// The first row can go away while it is built or read: an older page
+    /// brings more tool calls of its group, and the group is named after its
+    /// first one. The row after it stands in for it.
+    private func replaceLost(_ new: [String]) {
+        func next(_ id: String) -> String? {
+            guard !new.contains(id), let old = ids.firstIndex(of: id) else { return nil }
+            let left = Set(new)
+            return ids[old...].first(where: left.contains)
+        }
+        if let first = span?.first, let next = next(stead?.gone == first ? stead?.by ?? first : first) { stead = (first, next) }
+        if let id = anchor?.id, let next = next(id), let y = y(next) { anchor = (next, y) }
+    }
+
+    /// The rows a chat opens with: what fills the screen and a little more, by
+    /// a low guess of their heights, never more than nine. Each costs the first
+    /// frame a few milliseconds; `build` adds the others one by one.
+    static func firstBuilt(_ rows: [ThreadRow], screen: CGFloat) -> Int {
+        var missing = (screen > 0 ? screen : 900) + near + 100
+        var first = rows.count
+        while first > 0, rows.count - first < 9, missing > 0 || rows.count - first < 3 {
+            first -= 1
+            missing -= rows[first].leastHeight + spacing
+        }
+        return first
     }
 
     func note(_ id: String, _ height: CGFloat) {
@@ -225,6 +255,9 @@ final class RowRoom {
     /// All rows that are built have their real height.
     var isReady: Bool { range().allSatisfy { measured.contains(ids[$0]) } }
 
+    /// The rows that are built go on to the last one.
+    var isBuiltToEnd: Bool { !ids.isEmpty && range().upperBound == ids.count }
+
     /// The row aimed at is in its place, and the thread ends on screen.
     var isAtEnd: Bool {
         guard isAiming, isReady, range().upperBound == ids.count, let placed, let port else { return false }
@@ -256,7 +289,10 @@ final class RowRoom {
     func build() {
         guard screen.height > 0 else { return }
         hold()
-        let top = screen.top - header - Self.spacing
+        // While the thread follows its end, the end is on screen. The scroll view
+        // tells its new place only later: after an older page had come in, rows
+        // far from the end were built here, and thrown away again.
+        let top = shift == nil && !isAiming ? max(0, space(0..<ids.count) - screen.height) : screen.top - header - Self.spacing
         look(top: top)
         guard let new = fit(top: top, bottom: top + screen.height), let next = span(new) else { return }
         if new.lowerBound < range().lowerBound { builtAbove = .now }
@@ -288,7 +324,8 @@ final class RowRoom {
     /// The built rows as places in `ids`. The end of the thread when
     /// nothing is known yet, or when the rows are gone.
     func range() -> Range<Int> {
-        guard let span, span.thread == thread, let first = ids.firstIndex(of: span.first) else { return start..<ids.count }
+        guard let span, span.thread == thread,
+              let first = ids.firstIndex(of: stead?.gone == span.first ? stead?.by ?? "" : span.first) else { return start..<ids.count }
         if span.toEnd { return first..<ids.count }
         guard let last = ids.lastIndex(of: span.last), last >= first else { return first..<ids.count }
         return first..<(last + 1)
@@ -323,8 +360,10 @@ final class RowRoom {
         guard now.overlaps(seen) else { return full }
         let above = top - starts[now.lowerBound], below = starts[now.upperBound] - bottom
         var from = now.lowerBound, to = now.upperBound
-        if above < Self.low { from = min(from, max(full.lowerBound, above > Self.near ? from - 1 : 0)) } else if above > Self.high { from = max(from, full.lowerBound) }
-        if below < Self.low { to = max(to, min(full.upperBound, below > Self.near ? to + 1 : ids.count)) } else if below > Self.high { to = min(to, full.upperBound) }
+        // (An older page came in with the reader at its very top: what is
+        // needed now, and the others in the frames after it.)
+        if above < Self.low { from = min(from, max(full.lowerBound, above > Self.near ? from - 1 : row(top - Self.near))) } else if above > Self.high { from = max(from, full.lowerBound) }
+        if below < Self.low { to = max(to, min(full.upperBound, below > Self.near ? to + 1 : row(bottom + Self.near) + 1)) } else if below > Self.high { to = min(to, full.upperBound) }
         let new = from..<max(to, from + 1)
         return new == now ? nil : new
     }
@@ -405,8 +444,14 @@ final class ScrollHandle {
     /// Scroll keys (Space, Home, Page Up, End, Page Down, Down, Up).
     private static let scrollKeyCodes: Set<UInt16> = [49, 115, 116, 119, 121, 125, 126]
 
+    /// `view` is inside the scroll view.
+    func attach(_ view: NSView) {
+        probe = view
+        listen()
+    }
+
     /// Every wheel, trackpad, scroll bar, and keyboard scroll movement.
-    fileprivate func listen() {
+    private func listen() {
         guard let scroll = probe?.enclosingScrollView, watch?.view !== scroll else { return }
         if let watch { NotificationCenter.default.removeObserver(watch.token) }
         watch = (scroll, NotificationCenter.default.addObserver(forName: NSScrollView.didLiveScrollNotification, object: scroll, queue: nil) { [weak self] _ in
@@ -439,6 +484,12 @@ final class ScrollHandle {
         scroll.reflectScrolledClipView(clip)
     }
 
+    /// Height of the part that nothing covers.
+    var height: CGFloat {
+        guard let scroll = probe?.enclosingScrollView else { return 0 }
+        return scroll.contentView.bounds.height - scroll.contentInsets.top - scroll.contentInsets.bottom
+    }
+
     /// The offsets of the start and the end of the thread.
     var range: ClosedRange<CGFloat> {
         guard let clip = probe?.enclosingScrollView?.contentView else { return 0...0 }
@@ -447,15 +498,19 @@ final class ScrollHandle {
         return low...max(low, at(1e7))
     }
 
-    func glide(to y: CGFloat) {
+    /// Returns when the thread is there.
+    func glide(to y: CGFloat) async {
         guard let scroll = probe?.enclosingScrollView else { return }
         let clip = scroll.contentView
-        NSAnimationContext.runAnimationGroup { c in
+        NSAnimationContext.runAnimationGroup({ c in
             c.duration = Self.glideTime
             c.timingFunction = CAMediaTimingFunction(name: .easeOut)
             clip.animator().setBoundsOrigin(CGPoint(x: clip.bounds.origin.x, y: y))
             scroll.reflectScrolledClipView(clip)
-        }
+        }, completionHandler: nil)
+        // Not a completion handler: without a window it never comes, and
+        // the thread would be on its way for ever.
+        try? await Task.sleep(for: .seconds(Self.glideTime + 0.05))
     }
     #else
     fileprivate weak var probe: UIView?
@@ -482,9 +537,12 @@ final class ScrollHandle {
         return low...max(low, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
     }
 
-    func glide(to y: CGFloat) {
+    /// Returns when the thread is there. (UIKit tells only the scroll view's
+    /// delegate, which is SwiftUI's: this waits for as long as it takes.)
+    func glide(to y: CGFloat) async {
         guard let scroll else { return }
         scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: y), animated: true)
+        try? await Task.sleep(for: .seconds(Self.glideTime + 0.05))
     }
     #endif
 }
@@ -497,7 +555,7 @@ struct ScrollProbe: NSViewRepresentable {
 
     private final class Probe: NSView {
         weak var handle: ScrollHandle?
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); handle?.listen() }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); handle?.attach(self) }
     }
 }
 #else
@@ -530,6 +588,28 @@ struct RowStack: Layout {
     // Without these SwiftUI asks every row for its guides.
     func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
     func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
+/// Takes the room it is offered, whatever is in it. The views around a scroll
+/// view (a bar at its edge, a stack) ask how small and how large it can be, and
+/// a scroll view answers by measuring all that is in it: half the time a chat
+/// took to open (Tools/action-profile.sh).
+struct TakesRoom: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 320))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+    }
+
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
+
+extension View {
+    /// For a scroll view that fills its place (`TakesRoom`).
+    func takesRoom() -> some View { TakesRoom { self } }
 }
 
 /// One view as it is, without its alignment guides. The stack around a message

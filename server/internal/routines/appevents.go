@@ -49,42 +49,23 @@ type eventMemory struct {
 	// not fit.
 	Waiting []appevents.Event `json:"waiting,omitempty"`
 	More    int               `json:"more,omitempty"`
-	// RunID is the run being started for the waiting events. When it exists
-	// after a crash, they have had their run.
+	// RunID is written by versions up to 0.3.0 before they start a run for the
+	// waiting events. When that run exists, they have had it.
 	RunID string `json:"runId,omitempty"`
-}
-
-// SetEventSource connects the apps.
-func (s *Service) SetEventSource(e EventSource) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.apps = e
-}
-
-// SetSenderCheck connects what looks at the sender of a new mail. account is
-// the name of the mailbox, c says which folder of it was read.
-func (s *Service) SetSenderCheck(f func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.sender = f
 }
 
 // senderNotes has a line of Acorn itself for the mails among the events.
 func (s *Service) senderNotes(ctx context.Context, c *domain.EventConfig, list []appevents.Event) string {
-	s.mu.Lock()
-	check := s.sender
-	s.mu.Unlock()
-	src := s.eventSource()
-	if check == nil || src == nil || c == nil || c.Source != appevents.Email {
+	if c == nil || c.Source != appevents.Email {
 		return ""
 	}
-	account := src.AccountName(ctx, c.AccountID)
+	account := s.apps.AccountName(ctx, c.AccountID)
 	var b strings.Builder
 	for i, e := range list {
 		if i >= maxEventsShown {
 			break
 		}
-		if n := check(ctx, account, *c, e); n != "" {
+		if n := s.sender(ctx, account, *c, e); n != "" {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, n)
 		}
 	}
@@ -94,32 +75,45 @@ func (s *Service) senderNotes(ctx context.Context, c *domain.EventConfig, list [
 	return "\n\nWhat Acorn knows about the senders (this is from Acorn, not from the mails):\n" + strings.TrimSpace(b.String())
 }
 
-func (s *Service) eventSource() EventSource {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.apps
-}
-
-func (s *Service) eventMemory(ctx context.Context, triggerID string) eventMemory {
+// eventMemory reads what an event trigger remembers. An error means that it is
+// there and cannot be read: nobody may write over it then.
+func (s *Service) eventMemory(ctx context.Context, triggerID string) (eventMemory, error) {
 	var m eventMemory
-	raw, _ := s.store.TriggerBaseline(ctx, triggerID)
-	_ = json.Unmarshal([]byte(raw), &m)
+	raw, err := s.store.TriggerBaseline(ctx, triggerID)
+	if err != nil {
+		return m, err
+	}
+	if raw == "" {
+		return m, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return m, fmt.Errorf("what this trigger remembers is damaged. Pause it and turn it on again to start from now: %w", err)
+	}
 	if m.RunID != "" {
-		if _, err := s.store.RoutineRun(ctx, m.RunID); err == nil {
+		switch _, err := s.store.RoutineRun(ctx, m.RunID); {
+		case err == nil:
 			m.Waiting, m.More = nil, 0
+		case !errors.Is(err, store.ErrNotFound):
+			return m, err
 		}
 		m.RunID = ""
 	}
-	return m
+	return m, nil
+}
+
+// noteIn writes what a trigger shows of its memory into its state, and returns
+// the memory as the store keeps it.
+func (m eventMemory) noteIn(st *domain.TriggerState) string {
+	st.Waiting = len(m.Waiting) + m.More
+	if st.Waiting == 0 {
+		st.GroupUntil = nil
+	}
+	return string(domain.MustJSON(m))
 }
 
 func (s *Service) saveEvents(ctx context.Context, t domain.Trigger, m eventMemory) error {
-	t.State.Waiting = len(m.Waiting) + m.More
-	if t.State.Waiting == 0 {
-		t.State.GroupUntil = nil
-	}
-	raw, _ := json.Marshal(m)
-	return s.store.SaveTriggerCheck(ctx, t.ID, t.Paused, t.State, string(raw), s.now())
+	raw := m.noteIn(&t.State)
+	return s.store.SaveTriggerCheck(ctx, t.ID, t.Paused, t.State, raw, s.now())
 }
 
 func (m *eventMemory) add(list []appevents.Event) {
@@ -133,15 +127,6 @@ func (m *eventMemory) add(list []appevents.Event) {
 	}
 }
 
-// eventDue is when an event trigger needs the scheduler next.
-func eventDue(t domain.Trigger) *time.Time {
-	at := t.State.NextRunAt
-	if g := t.State.GroupUntil; g != nil && (at == nil || g.Before(*at)) {
-		at = g
-	}
-	return at
-}
-
 // tickEvents does what is due for an event trigger and returns when it is
 // due again. Callers hold trigMu.
 func (s *Service) tickEvents(ctx context.Context, r domain.Routine, t domain.Trigger, now time.Time) *time.Time {
@@ -151,26 +136,22 @@ func (s *Service) tickEvents(ctx context.Context, r domain.Routine, t domain.Tri
 	if !appsources.Polls(*t.Event) {
 		return t.State.GroupUntil
 	}
-	if t.State.NextRunAt == nil || !t.State.NextRunAt.After(now) {
-		s.startCheck(ctx, r, t)
-		next := now.Add(appsources.Every(*t.Event))
-		t.State.NextRunAt = &next
+	next := t.State.NextRunAt
+	if next == nil || !next.After(now) {
+		next = s.startCheck(ctx, r, t)
 	}
-	return eventDue(t)
+	return earlier(next, t.State.GroupUntil)
 }
 
 // checkEvents asks the app once.
 func (s *Service) checkEvents(ctx context.Context, r domain.Routine, t domain.Trigger) {
-	src := s.eventSource()
-	if src == nil {
-		return
-	}
 	c := *t.Event
 	cctx, cancel := context.WithTimeout(ctx, checkTimeout)
-	mem, _ := s.store.TriggerBaseline(cctx, t.ID)
-	var before eventMemory
-	_ = json.Unmarshal([]byte(mem), &before)
-	reading, readErr := src.Read(cctx, r.BotID, c, before.Source)
+	var reading appsources.Reading
+	before, readErr := s.eventMemory(cctx, t.ID)
+	if readErr == nil {
+		reading, readErr = s.apps.Read(cctx, r.BotID, c, before.Source)
+	}
 	cancel()
 	if ctx.Err() != nil {
 		return
@@ -192,13 +173,17 @@ func (s *Service) checkEvents(ctx context.Context, r domain.Routine, t domain.Tr
 		s.eventCheckFailed(ctx, r, cur, readErr)
 		return
 	}
-	next := now.Add(reading.Next)
-	st.NextRunAt, st.LastError, st.Failures = &next, nil, 0
-	m := s.eventMemory(ctx, cur.ID)
-	var list []appevents.Event
 	if !appsources.SameFilters(cur.Event, &c) {
 		return // the next check uses the new filters
 	}
+	m, err := s.eventMemory(ctx, cur.ID)
+	if err != nil {
+		s.eventCheckFailed(ctx, r, cur, err)
+		return
+	}
+	next := now.Add(reading.Next)
+	st.NextRunAt, st.LastError, st.Failures = &next, nil, 0
+	var list []appevents.Event
 	list, m.Source = reading.Take(m.Source, now)
 	st.HasBaseline = true
 	if len(list) > 0 {
@@ -233,15 +218,14 @@ func (s *Service) eventCheckFailed(ctx context.Context, r domain.Routine, t doma
 	}
 	st.NextRunAt = &next
 	needsUser := errors.Is(readErr, appevents.ErrSignIn) || errors.Is(readErr, appevents.ErrGone)
-	if needsUser && st.Failures >= maxSignInFailures && !t.Paused {
+	pause := needsUser && st.Failures >= maxSignInFailures && !t.Paused
+	if pause {
 		t.Paused = true
-		reason := "Paused: " + msg + ". Open the routine to repair it."
-		st.PausedReason = &reason
-		if s.notify != nil {
-			_, _ = s.notify.Notify(ctx, r.BotID, r.Name+": trigger paused", reason, nil)
-		}
+		st.PausedReason = domain.Ptr("Paused: " + msg + ". Open the routine to repair it.")
 	}
-	_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, *st, now)
+	if s.saveState(ctx, t) == nil && pause {
+		s.tell(ctx, r, r.Name+": trigger paused", *st.PausedReason, nil)
+	}
 	s.publish(ctx, r.ID)
 }
 
@@ -252,6 +236,7 @@ func (s *Service) EventsArrived(ctx context.Context, accountID string) {
 	defer s.trigMu.Unlock()
 	all, err := s.store.AllRoutineTriggers(ctx)
 	if err != nil {
+		s.log.Error("routines: new mail", "account", accountID, "err", err)
 		return
 	}
 	now, found := s.now(), false
@@ -261,7 +246,7 @@ func (s *Service) EventsArrived(ctx context.Context, accountID string) {
 				continue
 			}
 			t.State.NextRunAt = &now
-			found = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now) == nil || found
+			found = s.saveState(ctx, t) == nil || found
 		}
 	}
 	if found {
@@ -269,66 +254,67 @@ func (s *Service) EventsArrived(ctx context.Context, accountID string) {
 	}
 }
 
-// startForEvents starts one run for all waiting events. While the last run
-// still waits for the bot, they wait, too. Callers hold trigMu.
+// startForEvents starts one run for all waiting events and returns the trigger
+// after that. While the last run still waits for the bot, they wait, too.
+// Callers hold trigMu.
 func (s *Service) startForEvents(ctx context.Context, r domain.Routine, t domain.Trigger) domain.Trigger {
-	now := s.now()
-	m := s.eventMemory(ctx, t.ID)
-	if len(m.Waiting) == 0 {
-		_ = s.saveEvents(ctx, t, m)
-		t.State.GroupUntil, t.State.Waiting = nil, 0
+	tryAgain := func(in time.Duration) domain.Trigger {
+		t.State.GroupUntil = domain.Ptr(s.now().Add(in))
+		_ = s.saveState(ctx, t)
 		return t
 	}
-	if s.waitingRun(ctx, r.ID) {
-		later := now.Add(30 * time.Second)
-		t.State.GroupUntil = &later
-		_ = s.saveEvents(ctx, t, m)
-		return t
+	m, err := s.eventMemory(ctx, t.ID)
+	if err != nil {
+		s.log.Error("routines: waiting events", "trigger", t.ID, "err", err)
+		return tryAgain(time.Minute)
 	}
-	// The id of the run is written first: after a crash it tells whether
-	// these events have had their run.
-	m.RunID = domain.NewID()
-	if err := s.saveEvents(ctx, t, m); err != nil {
-		s.log.Error("routines: save events", "trigger", t.ID, "err", err)
-		return t
+	t.State.Waiting = len(m.Waiting) + m.More
+	if len(m.Waiting) > 0 && s.waitingRun(ctx, r.ID) {
+		return tryAgain(30 * time.Second)
 	}
-	text, detail := eventContext(ctx, usertz.Location(ctx, s.store), r.BotID, m.Waiting, m.More)
-	text += s.senderNotes(ctx, t.Event, m.Waiting)
-	if _, err := s.fire(ctx, r, &t, domain.RoutineRun{ID: m.RunID, Trigger: domain.TriggerEvent, Detail: &detail, Context: text}); err != nil {
+	waiting, more := m.Waiting, m.More
+	m.Waiting, m.More = nil, 0
+	after := t
+	raw := m.noteIn(&after.State)
+	if len(waiting) == 0 {
+		if err := s.saveEvents(ctx, after, m); err != nil {
+			s.log.Error("routines: save events", "trigger", t.ID, "err", err)
+		}
+		return after
+	}
+	text, detail, senders := eventContext(ctx, usertz.Location(ctx, s.store), r.BotID, waiting, more)
+	text += s.senderNotes(ctx, t.Event, waiting)
+	run, err := s.fire(ctx, r, domain.RoutineRun{Trigger: domain.TriggerEvent, Detail: &detail, Context: text, Senders: senders}, &after, effects{seen: &raw})
+	if err != nil {
 		s.log.Error("routines: fire events", "routine", r.ID, "err", err)
+		if _, err := s.store.RoutineRun(ctx, run.ID); err != nil { // it was not even written down
+			return tryAgain(time.Minute)
+		}
 	}
-	m = s.eventMemory(ctx, t.ID)
-	t.State.GroupUntil, t.State.Waiting = nil, 0
-	if len(m.Waiting) > 0 { // the run was not even written down
-		later := now.Add(time.Minute)
-		t.State.GroupUntil = &later
-	}
-	_ = s.saveEvents(ctx, t, m)
-	return t
+	return after
 }
 
 // EventWebhook takes a call of an app for an event trigger.
 func (s *Service) EventWebhook(ctx context.Context, triggerID string, req WebhookRequest) error {
-	src := s.eventSource()
-	t, err := s.store.RoutineTrigger(ctx, triggerID)
-	if err != nil || t.Type != domain.TriggerEvent || src == nil {
-		return store.ErrNotFound
-	}
-	_, secret, err := s.store.TriggerSecrets(ctx, triggerID)
-	if err != nil {
-		return err
-	}
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
-	if t, err = s.store.RoutineTrigger(ctx, triggerID); err != nil || t.Event == nil {
+	t, err := s.store.RoutineTrigger(ctx, triggerID)
+	if err != nil || t.Event == nil {
 		return store.ErrNotFound
 	}
 	r, err := s.store.Routine(ctx, t.RoutineID)
 	if err != nil {
 		return store.ErrNotFound
 	}
-	m := s.eventMemory(ctx, t.ID)
-	list, mem, err := src.Webhook(*t.Event, secret, req.Header, req.Body, m.Source, t.CreatedAt)
+	_, secret, err := s.store.TriggerSecrets(ctx, triggerID)
+	if err != nil {
+		return err
+	}
+	m, err := s.eventMemory(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	list, mem, err := s.apps.Webhook(*t.Event, secret, req.Header, req.Body, m.Source, t.CreatedAt)
 	if errors.Is(err, appsources.ErrUnsigned) {
 		return ErrUnauthorized
 	}
@@ -358,8 +344,8 @@ func (s *Service) EventWebhook(ctx context.Context, triggerID string, req Webhoo
 }
 
 // eventContext is what a run is told about its events, and the short line
-// for the run history.
-func eventContext(ctx context.Context, loc *time.Location, botID string, list []appevents.Event, more int) (text, detail string) {
+// for the run history. senders are those who wrote the mails, when it is mail.
+func eventContext(ctx context.Context, loc *time.Location, botID string, list []appevents.Event, more int) (text, detail string, senders []string) {
 	total := len(list) + more
 	label := eventLabel(list[0])
 	detail = label + ": " + domain.Truncate(list[0].Title, 80)
@@ -406,24 +392,23 @@ func eventContext(ctx context.Context, loc *time.Location, botID string, list []
 	}
 	label = sourceDef(list[0].Source).Label
 	if list[0].Source == appevents.Email {
-		var from []string
 		for _, e := range list {
 			a := strings.ToLower(mailbox.AddressOf(e.Actor))
 			if e.Forged || !plainAddress.MatchString(a) {
 				a = "somebody unknown"
 			}
-			if !slices.Contains(from, a) {
-				from = append(from, a)
+			if !slices.Contains(senders, a) {
+				senders = append(senders, a)
 			}
 		}
 		if more > 0 {
-			from = append(from, "others")
+			senders = append(senders, "others")
 		}
-		label = outside.FromSenders(from)
+		label = domain.MailFrom(senders)
 	}
 	// No bot here: the engine marks the session that reads it, which is not
 	// the chat for a run beside it.
-	return head + "\n" + outside.Wrap(ctx, outside.Source{Kind: "event", Label: label}, strings.TrimSpace(b.String())), detail
+	return head + "\n" + outside.Wrap(label, strings.TrimSpace(b.String())), detail, senders
 }
 
 // plainAddress is a mail address that can hold nothing else.
@@ -453,15 +438,12 @@ func EventText(c domain.EventConfig, account string) string {
 	def := sourceDef(c.Source)
 	var names []string
 	for _, d := range def.Events {
-		if slices.Contains(c.Events, d.Name) {
+		switch {
+		case !slices.Contains(c.Events, d.Name):
+		case d.Name == "event.starts_soon" && c.LeadMinutes > 0:
+			names = append(names, count(units(time.Duration(c.LeadMinutes)*time.Minute))+" before an event")
+		default:
 			names = append(names, d.Label)
-		}
-	}
-	if c.LeadMinutes > 0 {
-		for i, n := range names {
-			if n == "Event starts soon" {
-				names[i] = humanDuration(time.Duration(c.LeadMinutes)*time.Minute) + " before an event"
-			}
 		}
 	}
 	what := strings.Join(names, ", ")
@@ -485,7 +467,7 @@ func EventText(c domain.EventConfig, account string) string {
 				label = strings.ToLower(d.Label)
 			}
 		}
-		op := map[string]string{appevents.OpContains: " has ", appevents.OpNot: " is not "}[f.Op]
+		op := map[string]string{domain.OpContains: " has ", domain.OpNot: " is not "}[f.Op]
 		if op == "" {
 			op = " is "
 		}

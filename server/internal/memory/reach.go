@@ -144,22 +144,46 @@ func revisionKey(botID string) string { return "memory_rev:" + botID }
 // Revision changes when the user changed what the bot always knows. The
 // engine then opens the bot's session again, so that the change reaches it.
 // What the bot saves itself does not count: it knows that already.
-func (s *Service) Revision(ctx context.Context, botID string) string {
-	own, _ := s.store.Setting(ctx, revisionKey(botID))
-	shared, _ := s.store.Setting(ctx, revisionKey(""))
-	return own + "/" + shared
+func (s *Service) Revision(ctx context.Context, botID string) (string, error) {
+	own, err := s.store.Setting(ctx, revisionKey(botID))
+	if err != nil {
+		return "", err
+	}
+	shared, err := s.store.Setting(ctx, revisionKey(""))
+	return own + "/" + shared, err
 }
 
-// UserChanged records that the user changed m (before and after; the zero
+// UserForgets is Forget for the user.
+func (s *Service) UserForgets(ctx context.Context, id string) error {
+	m, err := s.store.Memory(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.Forget(ctx, id); err != nil {
+		return err
+	}
+	return s.userChanged(ctx, m, domain.Memory{})
+}
+
+// UserRestored is told when the user brought a deleted memory back.
+func (s *Service) UserRestored(ctx context.Context, id string) error {
+	m, err := s.store.Memory(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.userChanged(ctx, domain.Memory{}, m)
+}
+
+// userChanged records that the user changed m (before and after; the zero
 // value for none). Memories the bot only finds by searching need nothing.
-func (s *Service) UserChanged(ctx context.Context, before, after domain.Memory) {
+func (s *Service) userChanged(ctx context.Context, before, after domain.Memory) error {
 	always := func(m domain.Memory) bool { return m.ID != "" && (m.Pinned || m.Kind == domain.MemoryCore) }
 	if !always(before) && !always(after) {
-		return
+		return nil
 	}
 	m := after
 	if m.ID == "" {
 		m = before
 	}
-	_ = s.store.SetSetting(ctx, revisionKey(domain.Deref(m.BotID)), domain.NewID())
+	return s.store.SetSetting(ctx, revisionKey(domain.Deref(m.BotID)), domain.NewID())
 }

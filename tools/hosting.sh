@@ -17,7 +17,10 @@
 #                    sam.acorn.example, and you add the DNS record that "new"
 #                    prints. Without it the name comes from the address (sslip.io)
 #      HOSTING_TYPE  server type (cx23), HOSTING_PLACE  location (nbg1)
-#      ACORN_RELEASE_URL  take Acorn from another place
+#      ACORN_RELEASE_URL  take Acorn from another place, and ACORN_RELEASE_KEY
+#                    the public key of who signs it there (see deploy/install.sh)
+#      HOSTING_BACKUPS  folder for the backups (~/acorn-hosting/backups). A backup
+#                    holds all chats and the key to the secrets
 set -euo pipefail
 cmd="${1:-}"; name="${2:-}"
 usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
@@ -53,7 +56,7 @@ runcmd:
         me=\$(curl -4 -fsS --retry 5 https://checkip.amazonaws.com)
         for _ in \$(seq 360); do getent ahostsv4 "$domain" | grep -q "^\$me " && break; sleep 10; done
       fi
-      curl -fsSL --retry 5 "$release/install.sh" | ACORN_RELEASE_URL="$release" ACORN_NAME="$name" ACORN_DOMAIN="$domain" ACORN_HOSTED=1 ACORN_AUTO_UPDATE=1 bash > /var/log/acorn-install.log 2>&1
+      curl -fsSL --retry 5 "$release/install.sh" | ACORN_RELEASE_URL="$release" ACORN_RELEASE_KEY="${ACORN_RELEASE_KEY:-}" ACORN_NAME="$name" ACORN_DOMAIN="$domain" ACORN_HOSTED=1 ACORN_AUTO_UPDATE=1 bash > /var/log/acorn-install.log 2>&1
 EOF
     hcloud server create --name "$(server "$name")" --type "${HOSTING_TYPE:-cx23}" --location "${HOSTING_PLACE:-nbg1}" --image ubuntu-24.04 \
       --ssh-key "$HOSTING_KEY" --firewall acorn --label app=acorn --enable-backup --user-data-from-file "$data" >/dev/null
@@ -71,11 +74,15 @@ EOF
   list)
     for n in $(all); do printf '%-20s %-16s %s\n' "$n" "$(address "$n")" "$(on "$n" 'acorn version; systemctl is-active acorn' 2>/dev/null | paste -sd' ' || echo 'does not answer')"; done ;;
   update)
-    if [ "$name" = --all ]; then for n in $(all); do echo "== $n"; on "$n" acorn update || echo "✗ $n stays on its version" >&2; done
+    if [ "$name" = --all ]; then
+      failed=0
+      for n in $(all); do echo "== $n"; on "$n" acorn update || { echo "✗ $n stays on its version" >&2; failed=1; }; done
+      exit $failed
     else named; on "$name" acorn update; fi ;;
   backup)
     named; file="$(on "$name" 'acorn backup >/dev/null && ls -t /var/lib/acorn/data/backups/*.acornbackup | head -1')"
-    (umask 077; mkdir -p backups/"$name"); scp -q "root@$(address "$name"):$file" "backups/$name/"; echo "backups/$name/$(basename "$file")" ;;
+    to="${HOSTING_BACKUPS:-$HOME/acorn-hosting/backups}/$name"
+    (umask 077; mkdir -p "$to"); scp -q "root@$(address "$name"):$file" "$to/"; echo "$to/$(basename "$file")" ;;
   remove)
     named; hcloud server describe "$(server "$name")" >/dev/null 2>&1 || fail "There is no server for $name."
     read -rp "This deletes the server of $name with all bots and chats. Type the name to go on: " again

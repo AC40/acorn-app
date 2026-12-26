@@ -1,33 +1,87 @@
 import AcornKit
 import SwiftUI
 
+/// What the user typed and chose for a row that is not saved yet.
+struct DataRowDraft {
+    /// What a new row starts with: no change of the user.
+    let preset: PageCells
+    private var typed: [String: String] = [:]
+    private var picked: PageCells
+    /// What the user saw when they began to change a value.
+    private(set) var seen: PageCells = [:]
+    private(set) var problems: [String: String] = [:]
+
+    init(preset: PageCells) {
+        self.preset = preset
+        picked = preset
+    }
+
+    var isChanged: Bool { !typed.isEmpty || picked != preset }
+
+    func value(_ c: PageColumn, in row: PageDataRow?) -> JSONValue? {
+        if let v = picked[c.id] { return v == .null ? nil : v }
+        return row?.cells[c.id]
+    }
+
+    func text(_ c: PageColumn, in row: PageDataRow?) -> String { typed[c.id] ?? DataCells.editText(c, value(c, in: row)) }
+
+    mutating func type(_ c: PageColumn, _ new: String, in row: PageDataRow?) {
+        // A field says its text again when it gets the keyboard: no change yet.
+        if typed[c.id] == nil, new == text(c, in: row) { return }
+        see(c, in: row)
+        typed[c.id] = new
+    }
+
+    mutating func pick(_ c: PageColumn, _ v: JSONValue, in row: PageDataRow?) {
+        see(c, in: row)
+        picked[c.id] = v
+    }
+
+    private mutating func see(_ c: PageColumn, in row: PageDataRow?) {
+        problems[c.id] = nil
+        if seen[c.id] == nil { seen[c.id] = row?.cells[c.id] ?? .null }
+    }
+
+    /// The cells to save; nil when a text does not fit, then `problems` says why.
+    mutating func cells(_ columns: [PageColumn]) -> PageCells? {
+        var out = picked
+        problems = [:]
+        for (id, s) in typed {
+            guard let c = columns.first(where: { $0.id == id }) else { continue }
+            do { out[id] = try DataCells.parse(c, s) ?? .null } catch { problems[id] = error.message }
+        }
+        return problems.isEmpty ? out : nil
+    }
+}
+
 /// One row with all its values, to read, change or add. Values the user did
 /// not touch follow changes from elsewhere while the sheet is open.
 struct DataRowSheet: View {
     var table: PageTableStore
     /// nil: a new row.
     var rowId: String?
-    var preset: PageCells = [:]
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @Environment(\.dismiss) private var dismiss
-    @State private var typed: [String: String] = [:]
-    @State private var picked: PageCells = [:]
-    /// What the user saw when they began to change a value.
-    @State private var seen: PageCells = [:]
-    @State private var problems: [String: String] = [:]
+    @State private var draft: DataRowDraft
     @State private var dateColumn: String?
     @FocusState private var focus: String?
 
+    /// `preset`: what a new row starts with.
+    init(table: PageTableStore, rowId: String?, preset: PageCells = [:]) {
+        self.table = table
+        self.rowId = rowId
+        _draft = State(initialValue: DataRowDraft(preset: preset))
+    }
+
     private var row: PageDataRow? { table.row(rowId) }
-    private var readOnly: Bool { context?.readOnly ?? true }
+    private var readOnly: Bool { context.readOnly }
     private var columns: [PageColumn] { table.info.liveColumns }
-    private var changed: Bool { !typed.isEmpty || !picked.isEmpty }
 
     var body: some View {
-        SheetScaffold(title, size: CGSize(width: 480, height: min(620, 210 + CGFloat(columns.count) * 48)), cancelTitle: readOnly ? "Done" : "Cancel",
-                      confirm: readOnly || rowId != nil && row == nil ? nil : SheetConfirm(rowId == nil ? "Add" : "Save", disabled: rowId != nil && !changed) { save() }) {
+        SheetScaffold(title, size: CGSize(width: 480, height: min(620, 210 + CGFloat(columns.count) * 48)), cancelTitle: readOnly ? String(localized: "Done") : String(localized: "Cancel"),
+                      confirm: readOnly || rowId != nil && row == nil ? nil : SheetConfirm(rowId == nil ? String(localized: "Add") : String(localized: "Save"), disabled: rowId != nil && !draft.isChanged) { save() }) {
             if rowId != nil, row == nil {
-                EmptyStateView(symbol: "trash", title: "This row was deleted", message: "Undo the deletion under Changes to bring it back.")
+                EmptyStateView(symbol: "trash", title: String(localized: "This row was deleted"), message: String(localized: "Undo the deletion under Changes to bring it back."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -52,26 +106,20 @@ struct DataRowSheet: View {
         .background(AcornColor.canvas)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .onAppear {
-            if rowId == nil {
-                picked = preset
-                focus = DataCells.titleColumn(columns)?.id
-            }
-        }
-        .interactiveDismissDisabled(changed && rowId != nil)
+        .onAppear { if rowId == nil { focus = DataCells.titleColumn(columns)?.id } }
+        // What was typed goes only with Cancel, not with a swipe.
+        .interactiveDismissDisabled(draft.isChanged)
         .accessibilityIdentifier("page.row")
     }
 
     private var title: String {
-        rowId == nil ? "New Row" : row.map { DataCells.title($0, columns) } ?? table.info.title
+        rowId == nil ? String(localized: "New Row") : row.map { DataCells.title($0, columns) } ?? table.info.title
     }
 
     // MARK: Fields
 
-    private func value(_ c: PageColumn) -> JSONValue? {
-        if let v = picked[c.id] { return v == .null ? nil : v }
-        return row?.cells[c.id]
-    }
+    private func value(_ c: PageColumn) -> JSONValue? { draft.value(c, in: row) }
+    private func pick(_ c: PageColumn, _ v: JSONValue) { draft.pick(c, v, in: row) }
 
     private func field(_ c: PageColumn) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -88,7 +136,7 @@ struct DataRowSheet: View {
                 control(c).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             }
             #endif
-            if let p = problems[c.id] {
+            if let p = draft.problems[c.id] {
                 Text(p).font(.acornCaption).foregroundStyle(AcornColor.rust)
             }
         }
@@ -121,9 +169,7 @@ struct DataRowSheet: View {
         case .choice:
             Menu {
                 ForEach(c.liveOptions) { o in
-                    Button { pick(c, .string(o.id)) } label: {
-                        if value(c)?.stringValue == o.id { Label(o.name, systemImage: "checkmark") } else { Text(o.name) }
-                    }
+                    Button { pick(c, .string(o.id)) } label: { CheckedLabel(o.name, isOn: value(c)?.stringValue == o.id) }
                 }
                 Divider()
                 Button("None") { pick(c, .null) }
@@ -138,7 +184,7 @@ struct DataRowSheet: View {
             .accessibilityLabel(c.name).accessibilityValue(DataCells.display(c, value(c)))
         case .date:
             Button { dateColumn = c.id } label: {
-                Text(value(c) == nil ? "Choose a day…" : DataCells.display(c, value(c))).font(.acornBody)
+                Text(value(c) == nil ? String(localized: "Choose a day…") : DataCells.display(c, value(c))).font(.acornBody)
                     .foregroundStyle(value(c) == nil ? AcornColor.inkTertiary : AcornColor.ink).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -151,7 +197,7 @@ struct DataRowSheet: View {
             .accessibilityLabel(c.name).accessibilityValue(DataCells.display(c, value(c)))
         case .text, .number, .person, .link:
             HStack(spacing: 6) {
-                TextField(c.name, text: text(c), prompt: Text(readOnly ? "" : "Empty").foregroundStyle(AcornColor.inkTertiary), axis: c.type == .text ? .vertical : .horizontal)
+                TextField(c.name, text: Binding(get: { draft.text(c, in: row) }, set: { draft.type(c, $0, in: row) }), prompt: Text(readOnly ? "" : "Empty").foregroundStyle(AcornColor.inkTertiary), axis: c.type == .text ? .vertical : .horizontal)
                     .textFieldStyle(.plain).labelsHidden().font(.acornBody).foregroundStyle(AcornColor.ink)
                     .lineLimit(1...10)
                     .focused($focus, equals: c.id)
@@ -169,46 +215,23 @@ struct DataRowSheet: View {
         }
     }
 
-    private func text(_ c: PageColumn) -> Binding<String> {
-        Binding(get: { typed[c.id] ?? DataCells.editText(c, value(c)) }, set: { new in
-            if typed[c.id] == nil {
-                guard new != DataCells.editText(c, value(c)) else { return }
-                see(c)
-            }
-            typed[c.id] = new
-            problems[c.id] = nil
-        })
-    }
-
-    private func pick(_ c: PageColumn, _ v: JSONValue) {
-        see(c)
-        picked[c.id] = v
-        problems[c.id] = nil
-    }
-
-    private func see(_ c: PageColumn) { if seen[c.id] == nil { seen[c.id] = row?.cells[c.id] ?? .null } }
-
     // MARK: Saving
 
     private func save() {
-        var cells = picked
-        for (id, s) in typed {
-            guard let c = columns.first(where: { $0.id == id }) else { continue }
-            do { cells[id] = try DataCells.parse(c, s) ?? .null } catch { problems[id] = error.message }
-        }
-        guard problems.isEmpty else {
-            focus = columns.first { problems[$0.id] != nil }?.id
+        guard let cells = draft.cells(columns) else {
+            focus = columns.first { draft.problems[$0.id] != nil }?.id
             Haptics.warning()
             return
         }
-        if let rowId { table.edit(rowId, cells, seen: seen) } else { table.add(cells) }
+        if let rowId { table.edit(rowId, cells, seen: draft.seen) } else { table.add(cells) }
         dismiss()
     }
 
     private func footer(_ row: PageDataRow) -> some View {
         HStack {
             if let at = row.updatedAt {
-                Text("Changed \(row.updatedBy?.type == .user ? "by you" : row.updatedBy?.name.map { "by \($0)" } ?? "") \(PageTime.short(at))")
+                Text(row.updatedBy?.type == .user ? String(localized: "Changed by you \(PageTime.short(at))")
+                    : row.updatedBy?.name.map { String(localized: "Changed by \($0) \(PageTime.short(at))") } ?? String(localized: "Changed \(PageTime.short(at))"))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
             }
             Spacer()
@@ -227,7 +250,7 @@ struct DataFilterPanel: View {
     var ref: DataViewRef
     /// The filters the page itself sets.
     var fixed: [DataFilter]
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var column: PageColumn?
     @State private var op = DataOperator.is
@@ -241,8 +264,7 @@ struct DataFilterPanel: View {
         panel.padding(14).frame(width: 300)
         #else
         ScrollView { panel.padding(20) }
-            .background(AcornColor.canvas)
-            .presentationDetents([.medium, .large])
+            .acornPartSheet()
             .presentationCompactAdaptation(.sheet)
         #endif
     }
@@ -256,49 +278,42 @@ struct DataFilterPanel: View {
                 Button("Done") { dismiss() }.font(.acornBody.weight(.semibold))
             }
             #endif
-            if let context {
-                HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(AcornColor.inkTertiary)
-                    TextField("Search the rows", text: Binding(get: { context[ref].search }, set: { context[ref].search = $0 }))
-                        .textFieldStyle(.plain).focused($searching).onSubmit { dismiss() }
+            SearchField(String(localized: "Search the rows"), text: Binding(get: { context[ref].search }, set: { context[ref].search = $0 }))
+                .focused($searching).onSubmit { dismiss() }
+            if !fixed.isEmpty {
+                Text("The page shows only rows where \(fixed.map(\.label).joined(separator: " and ")).")
+                    .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(context[ref].filters, id: \.self) { f in
+                HStack {
+                    Text(f.label).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
+                    Spacer()
+                    Button { context[ref].filters.removeAll { $0 == f } } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.acornIcon(size: 24)).accessibilityLabel("Remove filter \(f.label)")
                 }
-                .font(.acornBody).padding(.horizontal, 10).padding(.vertical, fieldPadding)
-                .acornSurface(radius: Radius.m)
-                if !fixed.isEmpty {
-                    Text("The page shows only rows where \(fixed.map(\.label).joined(separator: " and ")).")
-                        .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(context[ref].filters, id: \.self) { f in
-                    HStack {
-                        Text(f.label).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
-                        Spacer()
-                        Button { context[ref].filters.removeAll { $0 == f } } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.acornIcon(size: 24)).accessibilityLabel("Remove filter \(f.label)")
-                    }
-                }
-                RowDivider(inset: 0)
-                HStack(spacing: 8) {
-                    pick(column?.name ?? "Add a filter…", "Column") {
-                        ForEach(table.info.liveColumns) { c in Button(c.name, systemImage: c.type.symbol) { choose(c) } }
-                    }
-                    if let column {
-                        pick(op.label(column.type), "Condition") {
-                            ForEach(DataOperator.choices(for: column.type), id: \.self) { o in Button(o.label(column.type)) { op = o } }
-                        }
-                    }
-                    Spacer(minLength: 0)
+            }
+            RowDivider(inset: 0)
+            HStack(spacing: 8) {
+                pick(column?.name ?? String(localized: "Add a filter…"), String(localized: "Column")) {
+                    ForEach(table.info.liveColumns) { c in Button(c.name, systemImage: c.type.symbol) { choose(c) } }
                 }
                 if let column {
-                    if op.needsValue { value(column) }
-                    HStack {
-                        Button("Cancel") { self.column = nil }.buttonStyle(.acornSecondary(small: true))
-                        Spacer()
-                        Button("Add Filter") { add(column, context) }.buttonStyle(.acornPrimary(small: true)).disabled(made(column) == nil)
+                    pick(op.label(column.type), String(localized: "Condition")) {
+                        ForEach(DataOperator.choices(for: column.type), id: \.self) { o in Button(o.label(column.type)) { op = o } }
                     }
+                }
+                Spacer(minLength: 0)
+            }
+            if let column {
+                if op.needsValue { value(column) }
+                HStack {
+                    Button("Cancel") { self.column = nil }.buttonStyle(.acornSecondary(small: true))
+                    Spacer()
+                    Button("Add Filter") { add(column) }.buttonStyle(.acornPrimary(small: true)).disabled(made(column) == nil)
                 }
             }
         }
-        .animation(Motion.gentle(Motion.quick), value: column)
+        .animation(Motion.quick, value: column)
         .onAppear {
             #if os(macOS)
             searching = true
@@ -347,7 +362,7 @@ struct DataFilterPanel: View {
         default:
             TextField(c.type == .number ? "Number" : "Text", text: $text).textFieldStyle(.plain).font(.acornBody)
                 .padding(.horizontal, 10).padding(.vertical, fieldPadding).acornSurface(radius: Radius.m)
-                .onSubmit { if let context { add(c, context) } }
+                .onSubmit { add(c) }
         }
     }
 
@@ -367,7 +382,7 @@ struct DataFilterPanel: View {
         }
     }
 
-    private func add(_ c: PageColumn, _ context: PageDataContext) {
+    private func add(_ c: PageColumn) {
         guard let f = made(c) else { return }
         if !context[ref].filters.contains(f) { context[ref].filters.append(f) }
         column = nil
@@ -377,15 +392,17 @@ struct DataFilterPanel: View {
 /// What changed in a table, by whom, with Undo for each change.
 struct DataHistorySheet: View {
     var table: PageTableStore
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @State private var changes: [PageDataChange]?
     @State private var error: AcornError?
     @State private var hasMore = false
+    /// The earlier changes did not come. It shows in their place, at the end.
+    @State private var moreError: AcornError?
     @State private var busy: String?
     @State private var note: String?
 
     var body: some View {
-        SheetScaffold("Changes in \(table.info.title)", size: CGSize(width: 540, height: 580), cancelTitle: "Done") {
+        SheetScaffold(String(localized: "Changes in \(table.info.title)"), size: CGSize(width: 540, height: 580), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("The last 300 changes are kept. Undo takes back one change and leaves newer ones alone.")
@@ -399,7 +416,11 @@ struct DataHistorySheet: View {
                             }
                         }
                         .acornSurface()
-                        if hasMore { Button("Show Earlier Changes") { Task { await more() } }.buttonStyle(.acornSecondary(small: true)).frame(maxWidth: .infinity) }
+                        if let moreError {
+                            ErrorMessageView(moreError, retry: { Task { await more() } })
+                        } else if hasMore {
+                            Button("Show Earlier Changes") { Task { await more() } }.buttonStyle(.acornSecondary(small: true)).frame(maxWidth: .infinity)
+                        }
                     } else if let error {
                         ErrorMessageView(error, retry: { Task { await load() } })
                     } else { SkeletonRows(count: 4, avatar: false) }
@@ -407,7 +428,6 @@ struct DataHistorySheet: View {
                 .padding(20)
             }
             #if os(iOS)
-            .background(AcornColor.canvas)
             .navigationBarTitleDisplayMode(.inline)
             #endif
         }
@@ -421,7 +441,7 @@ struct DataHistorySheet: View {
                     .strikethrough(c.undoneBy != nil, color: AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
                 if c.details.count > 1 {
                     ForEach(Array(c.details.prefix(4).enumerated()), id: \.offset) { _, d in
-                        Text("\(d.column): \(d.from.isEmpty ? "empty" : d.from) → \(d.to.isEmpty ? "empty" : d.to)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+                        Text("\(d.column): \(d.from.isEmpty ? String(localized: "empty") : d.from) → \(d.to.isEmpty ? String(localized: "empty") : d.to)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
                     }
                     if c.details.count > 4 { Text("and \(c.details.count - 4) more").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary) }
                 }
@@ -440,22 +460,26 @@ struct DataHistorySheet: View {
     }
 
     private func who(_ c: PageDataChange) -> String {
-        if c.via == "page" { return "You, through the page" }
-        return c.author?.type == .user ? "You" : c.author?.name ?? "The bot"
+        if c.via == "page" { return String(localized: "You, through the page") }
+        return c.author?.type == .user ? String(localized: "You") : c.author?.name ?? String(localized: "The bot")
     }
 
     private func load() async {
-        guard let context else { return }
         do {
-            let list = try await context.data.changes(table)
-            (changes, hasMore, error) = (list, list.count == 50, nil)
+            let page = try await context.data.changes(table)
+            (changes, hasMore, error, moreError) = (page.items, page.hasMore, nil, nil)
         } catch { self.error = AcornError.from(error) }
     }
 
     private func more() async {
-        guard let context, let last = changes?.last, let list = try? await context.data.changes(table, before: last.rev) else { return }
-        changes?.append(contentsOf: list)
-        hasMore = list.count == 50
+        guard let last = changes?.last else { return }
+        do {
+            let page = try await context.data.changes(table, before: last.rev)
+            // A second click, or a list that was read anew meanwhile.
+            guard changes?.last?.id == last.id else { return }
+            changes?.append(contentsOf: page.items)
+            (hasMore, moreError) = (page.hasMore, nil)
+        } catch { moreError = AcornError.from(error) }
     }
 
     private func undo(_ c: PageDataChange) {
@@ -464,7 +488,7 @@ struct DataHistorySheet: View {
             defer { busy = nil }
             do {
                 let kept = try await table.undo(c.id).kept ?? 0
-                note = kept == 0 ? nil : kept == 1 ? "One value stays, because it changed again since then." : "\(kept) values stay, because they changed again since then."
+                note = kept == 0 ? nil : kept == 1 ? String(localized: "One value stays, because it changed again since then.") : String(localized: "\(kept) values stay, because they changed again since then.")
                 await load()
             } catch { note = AcornError.from(error).message }
         }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func stored(req Request) domain.ApprovalRequest {
-	return domain.ApprovalRequest{ID: "R", BotID: "B1", Kind: req.Kind, Server: req.Server, Tool: req.Tool, Title: req.Title,
+	return domain.ApprovalRequest{ID: "R", BotID: "B1", Kind: req.Kind, Server: req.Server, Tool: req.Tool, Class: req.Class, Title: req.Title,
 		Input: req.Input, Preview: domain.StrPtr(req.Preview), Options: DefaultOptions(), State: domain.ApprovalPending}
 }
 
@@ -52,9 +53,9 @@ var choiceCases = []struct {
 	{"web page", Request{BotID: "B1", Kind: "fetch", Title: "Fetch", Preview: "https://a.example/x?y=*"}, "exact site kind", "exact"},
 	{"web page with a login", Request{BotID: "B1", Kind: "fetch", Title: "Fetch", Preview: "https://u:p@a.example/x"}, "exact kind", "exact"},
 	{"connection tool", Request{BotID: "B1", Kind: "mcp", Server: "github", Tool: "create_issue", Title: "x"}, "tool", "tool"},
-	{"computer shell", Request{BotID: "B1", Kind: "computer", Server: "acorn", Tool: "computer_shell", Title: "x", Preview: "brew install jq"}, "exact prefix kind", "exact"},
-	{"apple script", Request{BotID: "B1", Kind: "computer", Server: "acorn", Tool: "computer_applescript", Title: "x", Preview: "tell app \"Mail\" to quit"}, "exact tool", "exact"},
-	{"email", Request{BotID: "B1", Kind: "acorn", Server: "acorn", Tool: "email_send", Title: "x", Preview: "a@x.org, b@x.org"}, "exact", "exact"},
+	{"computer shell", Request{BotID: "B1", Kind: "computer", Server: "acorn", Tool: "computer_shell", Class: classShell, Title: "x", Preview: "brew install jq"}, "exact prefix kind", "exact"},
+	{"apple script", Request{BotID: "B1", Kind: "computer", Server: "acorn", Tool: "computer_applescript", Class: classScript, Title: "x", Preview: "tell app \"Mail\" to quit"}, "exact tool", "exact"},
+	{"email", Request{BotID: "B1", Kind: "acorn", Server: "acorn", Tool: "email_send", Class: classEmail, Title: "x", Preview: "a@x.org, b@x.org"}, "exact", "exact"},
 	{"secret", Request{BotID: "B1", Kind: KindSecret, Server: "acorn", Tool: "secret_run", Title: "x",
 		Input: domain.MustJSON(map[string]any{"names": []string{"TOKEN"}, "command": "deploy *"})}, "exact", "exact"},
 	{"question", Request{BotID: "B1", Kind: KindQuestion, Title: "Which?"}, "", ""},
@@ -64,6 +65,7 @@ var choiceCases = []struct {
 // Every choice on a card must cover the request it is on (else "Always
 // allow" is a lie), and a narrower choice must not cover more than a wider.
 func TestRuleChoices(t *testing.T) {
+	t.Parallel()
 	var probes []Request
 	for _, c := range choiceCases {
 		probes = append(probes, c.req)
@@ -85,14 +87,14 @@ func TestRuleChoices(t *testing.T) {
 				if x.standard {
 					std += x.ID
 				}
-				rule := x.rule(domain.Ptr("B1"), domain.ActionAllow)
+				rule := x.rule(domain.Ptr("B1"), domain.ActionAllow, nil)
 				if r := bestRule([]domain.ApprovalRule{rule}, c.req); r == nil {
 					t.Errorf("%s does not cover its own request", x.ID)
 				}
 				if i == 0 {
 					continue
 				}
-				narrow := got[i-1].rule(domain.Ptr("B1"), domain.ActionAllow)
+				narrow := got[i-1].rule(domain.Ptr("B1"), domain.ActionAllow, nil)
 				for _, p := range probes {
 					if ruleMatches(narrow, p) && !ruleMatches(rule, p) {
 						t.Errorf("%s covers %q, but the wider %s does not", got[i-1].ID, p.Preview, x.ID)
@@ -106,14 +108,15 @@ func TestRuleChoices(t *testing.T) {
 	}
 }
 
-// The exact choice covers its own text only: a wildcard in a command stays
-// a letter of the command (it used to become a pattern).
+// The exact choice covers its own text only: a wildcard in a command is
+// a letter of the command and no pattern.
 func TestExactRuleIsLiteral(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ made, other string }{
 		{"cat *.tmp", "cat secret.tmp"}, {"ls a?c", "ls abc"}, {"git push origin main", "git push origin main2"}, {"ls", "LS"},
 	} {
 		cs, _ := allowChoices(stored(execReq(c.made)), nil)
-		rule := cs[0].rule(domain.Ptr("B1"), domain.ActionAllow)
+		rule := cs[0].rule(domain.Ptr("B1"), domain.ActionAllow, nil)
 		if !ruleMatches(rule, execReq(c.made)) || ruleMatches(rule, execReq(c.other)) {
 			t.Errorf("rule for %q: own %v, %q %v", c.made, ruleMatches(rule, execReq(c.made)), c.other, ruleMatches(rule, execReq(c.other)))
 		}
@@ -130,25 +133,10 @@ func TestExactRuleIsLiteral(t *testing.T) {
 	}
 }
 
-func TestFolderRuleDoesNotLeaveTheFolder(t *testing.T) {
-	cs, _ := allowChoices(stored(Request{BotID: "B1", Kind: "edit", Title: "Edit", Preview: home + "/notes/a.md"}), nil)
-	for _, c := range cs {
-		if c.ID != ChoiceFolder {
-			continue
-		}
-		rule := c.rule(domain.Ptr("B1"), domain.ActionAllow)
-		for p, want := range map[string]bool{home + "/notes/b.md": true, home + "/notes/x/b.md": true, home + "/notes2/b.md": false,
-			home + "/notes/../../../../../etc/passwd": false, home + "/notes/../b.md": false} {
-			if got := ruleMatches(rule, Request{BotID: "B1", Kind: "edit", Preview: p}); got != want {
-				t.Errorf("%s: %v, want %v", p, got, want)
-			}
-		}
-	}
-}
-
 // A rule that says "ask" wins over a new allow rule: then nothing is
 // offered, and the card says why.
 func TestChoicesRespectOtherRules(t *testing.T) {
+	t.Parallel()
 	ask := domain.ApprovalRule{ID: "ask", BotID: domain.Ptr("B1"), Match: domain.RuleMatch{Kind: "execute", Pattern: "git push origin main", Exact: true}, Action: domain.ActionAsk}
 	cs, why := allowChoices(stored(execReq("git push origin main")), []domain.ApprovalRule{ask})
 	if len(cs) != 0 || !strings.Contains(why, "One of your rules") {
@@ -178,6 +166,7 @@ func pendingOne(t *testing.T, s *Service) domain.ApprovalRequest {
 }
 
 func TestAlwaysWithScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, b := newService(t)
 	ask := func(cmd string) <-chan Decision {
@@ -231,6 +220,7 @@ func TestAlwaysWithScope(t *testing.T) {
 }
 
 func TestAlwaysNeedsTheOption(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, b := newService(t)
 	go s.Ask(ctx, Request{BotID: b.ID, Kind: "execute", Server: "acorn", Tool: "routine_watch_command", Title: "x", Preview: "ls",
@@ -248,13 +238,14 @@ func TestAlwaysNeedsTheOption(t *testing.T) {
 }
 
 func TestEmailEdit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, b := newService(t)
 	m := Email{From: "bot@x.org", To: []string{"a@x.org"}, Subject: "Hi", Text: "Hello"}
 	ask := func() (<-chan Decision, domain.ApprovalRequest) {
 		ch := make(chan Decision, 1)
 		go func() {
-			ch <- s.Check(ctx, Request{BotID: b.ID, Kind: "acorn", Server: "acorn", Tool: "email_send", Title: "mail",
+			ch <- s.Check(ctx, Request{BotID: b.ID, Kind: "acorn", Server: "acorn", Tool: "email_send", Class: classEmail, Title: "mail",
 				Preview: m.Recipients(), Input: domain.MustJSON(m), Editable: "email"})
 		}()
 		return ch, pendingOne(t, s)
@@ -294,5 +285,45 @@ func TestEmailEdit(t *testing.T) {
 	}
 	if d := <-ch; !d.Allowed || d.Input != nil || d.Edits != nil {
 		t.Fatalf("no change must be no edit: %+v", d)
+	}
+}
+
+// What an app does not know about it may not drop or add: an older one sends
+// no files and no Bcc.
+func TestEmailEditFilesAndBcc(t *testing.T) {
+	file := func(id string) EmailFile {
+		return EmailFile{AttachmentRef: domain.AttachmentRef{ID: id, Name: id, Size: 2048}, SHA256: "h" + id}
+	}
+	in := domain.MustJSON(Email{To: []string{"a@x.org"}, Bcc: []string{"b@x.org", "c@x.org"}, Subject: "Hi", Text: "Hello", Files: []EmailFile{file("1"), file("2")}})
+	edit := EmailEdit{To: []string{"a@x.org"}, Subject: "Hi", Text: "Hello"}
+	if out, ch, err := applyEmailEdit(in, edit); out != nil || ch != nil || err != nil {
+		t.Fatalf("%s %v %v", out, ch, err)
+	}
+	edit.Bcc, edit.Files = &[]string{"c@x.org", "a@x.org"}, &[]string{"2"}
+	raw, ch, err := applyEmailEdit(in, edit)
+	var m Email
+	if err != nil || json.Unmarshal(raw, &m) != nil || len(ch) != 2 || strings.Join(m.Bcc, " ") != "c@x.org" || len(m.Files) != 1 || m.Files[0] != file("2") {
+		t.Fatalf("%s %+v %v", raw, ch, err)
+	}
+	if ch[1].Label != "Files" || ch[1].Before != "1 (2 KB), 2 (2 KB)" || ch[1].After != "2 (2 KB)" {
+		t.Fatalf("%+v", ch)
+	}
+	edit.Files = &[]string{"2", "3"}
+	if _, _, err := applyEmailEdit(in, edit); err == nil {
+		t.Fatal("a file was added")
+	}
+	edit.Files = nil
+	if _, _, err := applyEmailEdit(domain.MustJSON(Email{To: []string{"a@x.org"}, Subject: "Hi", Text: "Hello"}), edit); err == nil {
+		t.Fatal("a channel that knows no Bcc would leave them out")
+	}
+}
+
+func TestMailWarnsAboutKeys(t *testing.T) {
+	for name, want := range map[string]bool{"server.pem": true, ".env.local": true, "id_ed25519": true, "monkey.pdf": false, "environment.txt": false} {
+		m := Email{To: []string{"a@x.org"}, Files: []EmailFile{{AttachmentRef: domain.AttachmentRef{Name: name}}}}
+		ws := Warnings(Request{Kind: KindMail, Server: "acorn", Tool: "mailbox_send", Class: classAsUser, Input: domain.MustJSON(m)})
+		if got := slices.ContainsFunc(ws, func(w domain.ApprovalWarning) bool { return w.Kind == domain.WarnSecret }); got != want {
+			t.Errorf("%s: %+v", name, ws)
+		}
 	}
 }

@@ -1,160 +1,5 @@
 import SwiftUI
 
-// MARK: - Row
-
-/// A group in the sidebar or the iPhone list: the members' stack, the name,
-/// the last message or who answers now.
-public struct GroupRow: View {
-    public var group: BotGroup
-    public var compact: Bool
-    public var showsUnread: Bool
-    public var isSelected: Bool
-    public var number: Int?
-    @Environment(AcornStore.self) private var store
-
-    public init(group: BotGroup, compact: Bool = false, showsUnread: Bool = true, isSelected: Bool = false, number: Int? = nil) {
-        self.number = number
-        self.group = group
-        self.compact = compact
-        self.showsUnread = showsUnread
-        self.isSelected = isSelected
-    }
-
-    private func style(_ color: Color, selected: some ShapeStyle) -> AnyShapeStyle {
-        isSelected ? AnyShapeStyle(selected) : AnyShapeStyle(color)
-    }
-
-    private var busy: Bool { group.status.state.isBusy }
-    /// Muted: its count is grey.
-    private var quiet: Bool { store.isMuted(group.id) }
-
-    public var body: some View {
-        let pending = store.pendingApprovals(thread: group.threadId).count
-        let unread = showsUnread ? group.unreadCount : 0
-        if compact {
-            HStack(spacing: 9) {
-                GroupAvatar(group: group, size: 30, showsStatus: true)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(group.name).font(.acornBody.weight(.semibold)).foregroundStyle(style(AcornColor.ink, selected: .primary)).lineLimit(1)
-                        MutedMark(chatId: group.id)
-                        Spacer(minLength: 4)
-                        TaskCountBadge(chatId: group.id, style: style(AcornColor.accent, selected: .secondary))
-                        ChatRowTime(at: group.lastActivityAt, number: number).font(.acornMicro)
-                            .foregroundStyle(style(number != nil || (unread > 0 && !quiet) ? AcornColor.accent : AcornColor.inkTertiary, selected: .secondary))
-                    }
-                    HStack(alignment: .top, spacing: 6) {
-                        Text(preview).font(.acornCaption)
-                            .foregroundStyle(style(busy ? AcornColor.accent : AcornColor.inkSecondary, selected: .secondary))
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        badge(pending: pending, unread: unread, size: 17)
-                    }
-                    .frame(minHeight: textScaled(17), alignment: .center)
-                }
-            }
-            .padding(.vertical, 3)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary(pending: pending, unread: unread))
-            .accessibilityIdentifier("group.\(group.id)")
-        } else {
-            HStack(alignment: .center, spacing: 12) {
-                GroupAvatar(group: group, size: 54, showsStatus: true)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(group.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
-                        MutedMark(chatId: group.id)
-                        Spacer(minLength: 4)
-                        TaskCountBadge(chatId: group.id)
-                        ChatRowTime(at: group.lastActivityAt).font(.acornCaption)
-                            .foregroundStyle(unread > 0 && !quiet ? AcornColor.accent : AcornColor.inkTertiary)
-                    }
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(preview).font(.acornCallout)
-                            .foregroundStyle(busy ? AcornColor.accent : AcornColor.inkSecondary)
-                            .lineLimit(2, reservesSpace: true)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                        badge(pending: pending, unread: unread, size: 22).padding(.top, 8)
-                    }
-                }
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary(pending: pending, unread: unread))
-            .accessibilityIdentifier("group.\(group.id)")
-        }
-    }
-
-    @ViewBuilder private func badge(pending: Int, unread: Int, size: CGFloat) -> some View {
-        if pending > 0 {
-            Image(systemName: "hand.raised.fill").font(.system(size: size * 0.52)).foregroundStyle(AcornColor.onTint)
-                .frame(width: textScaled(size), height: textScaled(size)).background(AcornColor.amber, in: Circle())
-        } else if compact {
-            CountBadge(unread, quiet ? .quiet : .news)
-        } else if unread > 0 {
-            Text(unread > 99 ? "99+" : "\(unread)")
-                .font(.system(.footnote, design: .rounded).weight(.semibold))
-                .foregroundStyle(quiet ? .white : AcornColor.onAccent)
-                .padding(.horizontal, 7).frame(minWidth: size, minHeight: size)
-                .background(quiet ? AcornColor.inkTertiary : AcornColor.accent, in: Capsule())
-        }
-    }
-
-    /// Who answers now while the group works; else the last message; else the members.
-    var preview: String {
-        let who = store.bot(group.status.botId)?.name
-        switch group.status.state {
-        case .thinking: return who.map { "\($0) is thinking…" } ?? "Thinking…"
-        case .working: return who.map { "\($0) is working…" } ?? "Working…"
-        case .waitingApproval: return group.status.detail ?? "Waiting for your approval"
-        case .error: return group.status.detail ?? "Something went wrong"
-        default:
-            let text = group.lastItemPreview.map(PlainText.fromMarkdown) ?? ""
-            return text.isEmpty ? store.members(of: group).map(\.name).formatted(.list(type: .and)) : text
-        }
-    }
-
-    private func summary(pending: Int, unread: Int) -> String {
-        var parts = [group.name, "group of \(group.memberIds.count) bots"]
-        if let at = group.lastActivityAt { parts.append(at.shortRelative) }
-        let first = preview.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        if !first.isEmpty { parts.append(first.count > 80 ? String(first.prefix(80)) + "…" : first) }
-        if pending > 0 { parts.append(pending == 1 ? "1 approval waiting" : "\(pending) approvals waiting") }
-        else if unread > 0 { parts.append(unread == 1 ? "1 unread" : "\(unread) unread") }
-        if store.isMuted(group.id) { parts.append("muted") }
-        return parts.joined(separator: ", ")
-    }
-}
-
-extension ChatEntry {
-    /// The sidebar selection that opens this chat.
-    var sidebarItem: SidebarItem {
-        switch self {
-        case .bot(let b): .bot(b.id)
-        case .group(let g): .group(g.id)
-        }
-    }
-}
-
-/// One line of the chat list: a bot or a group.
-struct ChatRow: View {
-    var entry: ChatEntry
-    var compact = false
-    var showsUnread = true
-    var isSelected = false
-    var number: Int?
-
-    var body: some View {
-        switch entry {
-        case .bot(let bot): BotRow(bot: bot, compact: compact, showsUnread: showsUnread, isSelected: isSelected, number: number)
-        case .group(let group): GroupRow(group: group, compact: compact, showsUnread: showsUnread, isSelected: isSelected, number: number)
-        }
-    }
-}
-
 // MARK: - Header pieces
 
 /// The members as small faces, each a button that opens the bot's own thread.
@@ -182,30 +27,6 @@ struct MemberFaces: View {
     }
 }
 
-#if os(macOS)
-/// The group's title in the toolbar: its stack, its name, who answers now.
-struct MacGroupTitle: View {
-    var group: BotGroup
-    /// Room in the toolbar. An item that does not fit there goes into the ">>" menu.
-    var room: CGFloat = 360
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        HStack(spacing: 7) {
-            GroupAvatar(group: group, size: 22)
-            Text(group.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).layoutPriority(1)
-            if let status = GroupStatusText.text(group, store: store) {
-                TitleStatus(text: status, tint: group.status.state == .waitingApproval ? AcornColor.amber : AcornColor.inkSecondary)
-            }
-        }
-        .frame(maxWidth: min(360, room))
-        .fixedSize()
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-#endif
-
 enum GroupStatusText {
     /// "Ana is thinking · 1 queued"; nil while the group waits for you.
     static func text(_ group: BotGroup, store: AcornStore) -> String? {
@@ -214,15 +35,18 @@ enum GroupStatusText {
         let who = store.bot(s.botId)?.name
         var text: String
         switch s.state {
-        case .thinking: text = who.map { "\($0) is thinking" } ?? "Thinking"
-        case .working: text = who.map { "\($0) is working" } ?? "Working"
+        case .thinking: text = who.map { String(localized: "\($0) is thinking") } ?? String(localized: "Thinking")
+        case .working: text = who.map { String(localized: "\($0) is working") } ?? String(localized: "Working")
         case .waitingApproval:
-            let need = s.detail == BotStatus.asksDetail ? "your answer" : "your approval"
-            text = who.map { "\($0) needs \(need)" } ?? "Needs \(need)"
-        case .error: text = s.detail ?? "Something went wrong"
+            if s.detail == BotStatus.asksDetail {
+                text = who.map { String(localized: "\($0) needs your answer") } ?? String(localized: "Needs your answer")
+            } else {
+                text = who.map { String(localized: "\($0) needs your approval") } ?? String(localized: "Needs your approval")
+            }
+        case .error: text = s.detail ?? String(localized: "Something went wrong")
         default: text = s.state.label
         }
-        if s.queueLength > 0 { text += " · \(s.queueLength) queued" }
+        if s.queueLength > 0 { text += " · " + String(localized: "\(s.queueLength) queued") }
         return text
     }
 }
@@ -245,14 +69,14 @@ public struct GroupInspector: View {
                 #if os(iOS)
                 card
                 #endif
-                section("Members", action: ("Edit", { app.editGroup = .init(groupId: group.id) })) {
+                InspectorSection(String(localized: "Members"), action: store.setUp(String(localized: "Edit"), { app.editGroup = .init(groupId: group.id) })) {
                     ForEach(Array(members.enumerated()), id: \.element.id) { i, bot in
                         Button { app.open(bot: bot.id) } label: { memberRow(bot, lead: i == 0) }
                             .buttonStyle(.acornRow)
                             .help("Open \(bot.name)")
                     }
                 }
-                section("How it answers") {
+                InspectorSection(String(localized: "How it answers")) {
                     Text(howItAnswers(lead: members.first))
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -262,10 +86,11 @@ public struct GroupInspector: View {
             #if os(iOS)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
+            .heroContent()
             #endif
         }
         #if os(iOS)
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         #endif
     }
 
@@ -294,59 +119,30 @@ public struct GroupInspector: View {
 
     private func howItAnswers(lead: Bot?) -> String {
         let n = min(group.maxAnswers, group.memberIds.count)
-        let lead = lead?.name ?? "The first member"
-        return "\(lead) answers first and asks others when they can help. Up to \(n) bots answer a message. "
-            + "Type @ to ask someone directly, or @everyone to ask all."
+        let lead = lead?.name ?? String(localized: "The first member")
+        return String(localized: "\(lead) answers first and asks others when they can help. Up to \(n) bots answer a message. Type @ to ask someone directly, or @everyone to ask all.")
     }
 
     #if os(iOS)
     private var card: some View {
         VStack(spacing: 10) {
             GroupAvatar(group: group, size: 104)
-            Text(group.name).font(.acornDisplay(26)).multilineTextAlignment(.center)
+            Text(group.name).font(.acornDisplay(26)).multilineTextAlignment(.center).heroName()
             if let status = GroupStatusText.text(group, store: store) {
                 Text(status).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             } else {
                 Text("\(group.memberIds.count) bots").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
-            Button { app.editGroup = .init(groupId: group.id) } label: {
-                Label("Edit", systemImage: "pencil")
-                    .font(.acornCallout.weight(.medium))
-                    .padding(.horizontal, 16).frame(height: textScaled(38))
+            if store.maySetUp {
+                Button { app.editGroup = .init(groupId: group.id) } label: { Label("Edit", systemImage: "pencil") }
+                    .buttonStyle(.acornSecondary(small: true))
+                    .padding(.top, 4)
             }
-            .buttonStyle(.glass)
-            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
     #endif
-
-    private func section<C: View>(_ title: String, action: (String, () -> Void)? = nil, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title).acornSectionLabel()
-                    #if os(iOS)
-                    .padding(.leading, 14)
-                    #endif
-                Spacer()
-                if let action {
-                    Button(action.0, action: action.1).buttonStyle(.acornLink)
-                        #if os(iOS)
-                        .padding(.trailing, 14)
-                        #endif
-                }
-            }
-            #if os(iOS)
-            VStack(alignment: .leading, spacing: 10) { content() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(AcornColor.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            #else
-            VStack(alignment: .leading, spacing: 10) { content() }
-            #endif
-        }
-    }
 }
 
 // MARK: - New and edit
@@ -367,9 +163,10 @@ public struct GroupEditor: View {
     /// The group as the sheet knows it from the server.
     @State private var base: Edit?
     @State private var saving = false
+    @State private var created = false
     @State private var saver = Autosaver()
     @State private var error: AcornError?
-    @State private var confirmDelete: Deletion?
+    @State private var confirmDelete: ChatEntry?
     @Environment(\.undoHost) private var undoHost
 
     public init(groupId: String? = nil, memberIds: [String] = []) {
@@ -413,19 +210,24 @@ public struct GroupEditor: View {
     /// The name the server gives a group without one.
     private var autoName: String {
         let names = memberIds.compactMap { store.bot($0)?.name }
-        return names.isEmpty ? "Name" : BotGroup.defaultName(names)
+        return names.isEmpty ? String(localized: "Name") : BotGroup.defaultName(names)
     }
 
     public var body: some View {
-        SheetScaffold(isNew ? "New Group" : "Edit Group", size: CGSize(width: 520, height: 640),
-                      cancelTitle: isNew ? "Cancel" : nil,
-                      confirm: isNew ? SheetConfirm(saving ? "Creating…" : "Create", disabled: !canSave, action: create) : SheetConfirm("Done") { dismiss() }) {
+        editor.needsEverything(isNew ? String(localized: "New Group") : String(localized: "Edit Group"))
+    }
+
+    private var editor: some View {
+        SheetScaffold(isNew ? String(localized: "New Group") : String(localized: "Edit Group"), size: CGSize(width: 520, height: 640),
+                      cancelTitle: isNew ? String(localized: "Cancel") : nil,
+                      confirm: isNew ? SheetConfirm(saving ? String(localized: "Creating…") : String(localized: "Create"), disabled: !canSave, action: create) : SheetConfirm(String(localized: "Done")) { dismiss() }) {
             form
         }
         .onAppear(perform: load)
+        // The field takes the keyboard only when the sheet is gone.
+        .onDisappear { if created { app.composerFocusToken += 1 } }
         .autosaves(edit, save: autosave)
         .onChange(of: group) { _, now in if let now, !saver.isSaving { follow(now) } }
-        .confirmsDelete($confirmDelete, onDelete: { dismiss() }, onError: { error = $0 })
     }
 
     private var form: some View {
@@ -435,7 +237,7 @@ public struct GroupEditor: View {
                     GroupAvatar(group: preview, size: 64)
                     TextField("Name", text: $name, prompt: Text(autoName))
                         .textFieldStyle(.plain).font(.acornDisplay(22)).padding(10)
-                        .acornSurface(radius: Radius.m)
+                        .acornField()
                         .accessibilityIdentifier("group.name")
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -454,7 +256,7 @@ public struct GroupEditor: View {
                             memberToggle(bot)
                         }
                     }
-                    .acornSurface(radius: Radius.m)
+                    .acornField()
                     Text(memberNote).font(.acornCaption).foregroundStyle(countOK ? AcornColor.inkTertiary : AcornColor.amber)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -470,6 +272,7 @@ public struct GroupEditor: View {
                 if !isNew {
                     Button("Delete Group", role: .destructive, action: delete)
                         .buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
+                        .confirmsDelete($confirmDelete, onDelete: { dismiss() }, onError: { error = $0 })
                 }
             }
             #if os(iOS)
@@ -478,22 +281,22 @@ public struct GroupEditor: View {
             .padding(24)
             #endif
         }
-        .background(AcornColor.canvas)
+        .background(AcornColor.page)
         .onChange(of: memberIds.count) { _, n in if maxAnswers > max(1, n) { maxAnswers = max(1, n) } }
     }
 
     private var memberNote: String {
-        if memberIds.count < BotGroup.minMembers { return "Pick at least \(BotGroup.minMembers) bots. The first one you pick leads." }
-        if memberIds.count > BotGroup.maxMembers { return "A group has at most \(BotGroup.maxMembers) bots." }
-        if memberIds.count == BotGroup.maxMembers, store.bots.count > BotGroup.maxMembers { return "The group is full. Take a bot out to add another one." }
-        return "The lead answers first and asks the others when they can help."
+        if memberIds.count < BotGroup.minMembers { return String(localized: "Pick at least \(BotGroup.minMembers) bots. The first one you pick leads.") }
+        if memberIds.count > BotGroup.maxMembers { return String(localized: "A group has at most \(BotGroup.maxMembers) bots.") }
+        if memberIds.count == BotGroup.maxMembers, store.bots.count > BotGroup.maxMembers { return String(localized: "The group is full. Take a bot out to add another one.") }
+        return String(localized: "The lead answers first and asks the others when they can help.")
     }
 
     /// The ones chosen keep their place, so the lead stays.
     private var allToggle: some View {
         let share = store.share(of: memberIds)
         return Button {
-            withAnimation(Motion.gentle(Motion.quick)) {
+            withAnimation(Motion.quick) {
                 memberIds = share == .all ? [] : memberIds + store.bots.map(\.id).filter { !memberIds.contains($0) }
             }
         } label: {
@@ -502,7 +305,7 @@ public struct GroupEditor: View {
                 Text("All bots").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                 Spacer(minLength: 4)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .groupRow(vertical: 9)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -546,7 +349,7 @@ public struct GroupEditor: View {
                     .transition(.pop)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .groupRow(vertical: 8)
         .accessibilityIdentifier("group.member.\(bot.handle)")
     }
 
@@ -557,14 +360,14 @@ public struct GroupEditor: View {
 
     private func toggle(_ id: String) {
         Haptics.selection()
-        withAnimation(Motion.gentle(Motion.quick)) {
+        withAnimation(Motion.quick) {
             if let i = memberIds.firstIndex(of: id) { memberIds.remove(at: i) } else { memberIds.append(id) }
         }
     }
 
     private func makeLead(_ id: String) {
         Haptics.selection()
-        withAnimation(Motion.gentle(Motion.quick)) {
+        withAnimation(Motion.quick) {
             memberIds.removeAll { $0 == id }
             memberIds.insert(id, at: 0)
         }
@@ -608,11 +411,8 @@ public struct GroupEditor: View {
                 let g = try await store.createGroup(GroupInput(name: trimmedName.isEmpty ? nil : trimmedName, memberIds: memberIds, maxAnswers: maxAnswers))
                 Haptics.success()
                 app.open(group: g.id)
+                created = true
                 dismiss()
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(600))
-                    app.composerFocusToken += 1
-                }
             } catch {
                 self.error = AcornError.from(error)
             }
@@ -631,14 +431,5 @@ public struct GroupEditor: View {
                 self.error = AcornError.from(error)
             }
         }
-    }
-}
-
-/// The name over a search hit: the bot, and in a group "Ana in Trip".
-enum SearchHitTitle {
-    @MainActor static func title(_ hit: SearchHit, store: AcornStore) -> String {
-        let author = hit.author.type == .user ? "You" : (store.bot(hit.botId)?.name ?? hit.author.name ?? "Bot")
-        guard let group = hit.groupName ?? store.group(hit.groupId)?.name else { return store.bot(hit.botId)?.name ?? "Bot" }
-        return "\(author) in \(group)"
     }
 }

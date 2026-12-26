@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"acorn/internal/domain"
@@ -15,7 +14,7 @@ import (
 )
 
 // ActionRunner is one kind of thing a page button can do ("routine",
-// "message", "task"). To add a kind, implement it and call Service.AddAction: the
+// "message", "task"). To add a kind, implement it and give it to New: the
 // kind is the key in the button's block.
 type ActionRunner interface {
 	// Describe checks a target as it is written on the page. does tells the
@@ -30,13 +29,6 @@ type ActionRunner interface {
 	Status(ctx context.Context, run string) (state, detail string, err error)
 }
 
-type actionState struct {
-	mu      sync.Mutex
-	runners map[string]ActionRunner
-	kinds   []string
-	poke    chan struct{}
-}
-
 // ErrConfirm is returned for the first press of a button until the user has
 // agreed to what it does.
 var ErrConfirm = errors.New("the user has not confirmed this button yet")
@@ -46,25 +38,6 @@ var ErrBusy = errors.New("this is still running")
 
 // ErrNoAction is returned for a button that is not on the page (any more).
 var ErrNoAction = errors.New("this button is not on the page any more")
-
-// AddAction registers a kind of button.
-func (s *Service) AddAction(kind string, r ActionRunner) {
-	s.actions.mu.Lock()
-	defer s.actions.mu.Unlock()
-	if s.actions.runners == nil {
-		s.actions.runners = map[string]ActionRunner{}
-	}
-	if s.actions.runners[kind] == nil {
-		s.actions.kinds = append(s.actions.kinds, kind)
-	}
-	s.actions.runners[kind] = r
-}
-
-func (s *Service) runner(kind string) ActionRunner {
-	s.actions.mu.Lock()
-	defer s.actions.mu.Unlock()
-	return s.actions.runners[kind]
-}
 
 // Actions lists the buttons of a page with what they do and their last run.
 func (s *Service) Actions(ctx context.Context, p domain.Page) ([]domain.PageAction, error) {
@@ -87,7 +60,7 @@ func (s *Service) Actions(ctx context.Context, p domain.Page) ([]domain.PageActi
 	for _, b := range bs {
 		a := domain.PageAction{Name: b.name, Label: b.label, Kind: b.kind, Target: b.target, Primary: b.primary}
 		ref := ""
-		switch r := s.runner(b.kind); {
+		switch r := s.runners[b.kind]; {
 		case b.label == "":
 			a.Problem = "it has no label"
 		case b.kind == "":
@@ -146,55 +119,48 @@ func (s *Service) RunAction(ctx context.Context, p domain.Page, key string, conf
 	} else if err != nil {
 		return run, err
 	}
-	run.Ref, err = s.runner(a.Kind).Start(ctx, p, a.Target)
+	s.pokeActions()
+	// The run is on record: a client that hangs up does not take it back.
+	ctx = context.WithoutCancel(ctx)
+	run.Ref, err = s.runners[a.Kind].Start(ctx, p, a.Target)
 	if err != nil {
-		s.endRun(&run, domain.ActionFailed, err.Error())
+		endRun(&run, domain.ActionFailed, err.Error())
 	}
 	if err := s.Store.UpdateActionRun(ctx, run); err != nil {
 		return run, err
 	}
-	s.publishRun(run)
-	s.pokeActions()
+	s.Bus.Publish(events.TypePageAction, run)
 	return run, nil
 }
 
-func (s *Service) endRun(r *domain.PageActionRun, state, detail string) {
+func endRun(r *domain.PageActionRun, state, detail string) {
 	now := domain.Now()
 	r.State, r.Detail, r.FinishedAt = state, domain.Truncate(detail, 300), &now
 }
 
-func (s *Service) publishRun(r domain.PageActionRun) {
-	if s.Bus != nil {
-		s.Bus.Publish(events.TypePageAction, r)
-	}
-}
-
-func (s *Service) pokeCh() chan struct{} {
-	s.actions.mu.Lock()
-	defer s.actions.mu.Unlock()
-	if s.actions.poke == nil {
-		s.actions.poke = make(chan struct{}, 1)
-	}
-	return s.actions.poke
-}
-
 func (s *Service) pokeActions() {
 	select {
-	case s.pokeCh() <- struct{}{}:
+	case s.poke <- struct{}{}:
 	default:
 	}
 }
 
 // FollowActions keeps the state of running buttons current until ctx ends.
-// It looks every second while something runs and sleeps otherwise.
+// It looks every second while something runs or could not be read, and
+// sleeps otherwise.
 func (s *Service) FollowActions(ctx context.Context) {
-	poke := s.pokeCh()
+	failing := false
 	for {
-		if s.CheckActions(ctx) == 0 {
+		open, err := s.CheckActions(ctx)
+		if err != nil && !failing && ctx.Err() == nil {
+			s.log.Error("pages: follow the buttons", "err", err) // once, not each second
+		}
+		failing = err != nil
+		if open == 0 && err == nil {
 			select {
 			case <-ctx.Done():
 				return
-			case <-poke:
+			case <-s.poke:
 			}
 		}
 		select {
@@ -206,37 +172,56 @@ func (s *Service) FollowActions(ctx context.Context) {
 }
 
 // CheckActions looks once at every running button and returns how many
-// still run.
-func (s *Service) CheckActions(ctx context.Context) int {
+// still run. A button whose state could not be read or stored counts as
+// running.
+func (s *Service) CheckActions(ctx context.Context) (open int, err error) {
 	runs, err := s.Store.RunningActionRuns(ctx)
 	if err != nil {
-		return 0
+		return 0, err
 	}
-	open := 0
+	var errs []error
 	for _, r := range runs {
-		if r.Ref == "" {
-			// Start has not returned yet, or the server stopped in it.
-			if time.Since(r.StartedAt) < time.Minute {
-				open++
-				continue
-			}
-			s.endRun(&r, domain.ActionFailed, "The server stopped before it started.")
-		} else {
-			rn := s.runner(r.Kind)
-			if rn == nil {
-				s.endRun(&r, domain.ActionFailed, "The server does not know this action any more.")
-			} else if state, detail, err := rn.Status(ctx, r.Ref); errors.Is(err, store.ErrNotFound) {
-				s.endRun(&r, domain.ActionFailed, "It was removed before it finished.")
-			} else if err != nil || state == domain.ActionRunning {
-				open++
-				continue
-			} else {
-				s.endRun(&r, state, detail)
-			}
+		ended, err := s.checkAction(ctx, &r)
+		if ended && err == nil {
+			err = s.Store.UpdateActionRun(ctx, r)
 		}
-		if s.Store.UpdateActionRun(ctx, r) == nil {
-			s.publishRun(r)
+		if err != nil {
+			errs = append(errs, err)
 		}
+		if !ended || err != nil {
+			open++
+			continue
+		}
+		s.Bus.Publish(events.TypePageAction, r)
 	}
-	return open
+	return open, errors.Join(errs...)
+}
+
+// checkAction reports whether a run has ended, and then fills in how.
+func (s *Service) checkAction(ctx context.Context, r *domain.PageActionRun) (ended bool, err error) {
+	if r.Ref == "" {
+		// Start has not returned yet, or the server stopped in it.
+		if time.Since(r.StartedAt) < time.Minute {
+			return false, nil
+		}
+		endRun(r, domain.ActionFailed, "The server stopped before it started.")
+		return true, nil
+	}
+	rn := s.runners[r.Kind]
+	if rn == nil {
+		endRun(r, domain.ActionFailed, "The server does not know this action any more.")
+		return true, nil
+	}
+	state, detail, err := rn.Status(ctx, r.Ref)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		endRun(r, domain.ActionFailed, "It was removed before it finished.")
+	case err != nil:
+		return false, err
+	case state == domain.ActionRunning:
+		return false, nil
+	default:
+		endRun(r, state, detail)
+	}
+	return true, nil
 }

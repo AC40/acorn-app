@@ -39,8 +39,9 @@ final class MeetingPlayer {
     @ObservationIgnored private var watch: [NSKeyValueObservation] = []
     @ObservationIgnored private var notes: [NSObjectProtocol] = []
     @ObservationIgnored private var lines: MeetingLines?
-    /// A jump is under way: the clock shows its goal, not where the sound still is.
-    @ObservationIgnored private var seeking = 0
+    /// The jump that is under way: the clock shows its goal, not where the sound still is.
+    /// The answer to an earlier one, or of the player before, changes nothing.
+    @ObservationIgnored private var jump: UUID?
     @ObservationIgnored private var remote: [(MPRemoteCommand, Any)] = []
     @ObservationIgnored private var savedAt = Date.distantPast
 
@@ -103,13 +104,14 @@ final class MeetingPlayer {
     func seek(to seconds: Double) {
         guard let player else { return }
         let goal = max(0, duration > 0 ? min(seconds, duration) : seconds)
-        seeking += 1
+        let this = UUID()
+        jump = this
         time = goal
         follow()
         player.seek(to: CMTime(seconds: goal, preferredTimescale: 600), toleranceBefore: CMTime(value: 1, timescale: 10), toleranceAfter: CMTime(value: 1, timescale: 10)) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
-                self.seeking -= 1
+                guard let self, self.jump == this else { return }
+                self.jump = nil
                 self.keepPlace()
                 self.tellSystem()
             }
@@ -150,7 +152,7 @@ final class MeetingPlayer {
         self.lines = lines
         self.api = api
         let request: URLRequest
-        do { request = try api.meetingAudioRequest(m.id) } catch {
+        do { request = try api.addressedNow(api.meetingAudioRequest(m.id)) } catch {
             self.error = AcornError.from(error)
             return
         }
@@ -195,7 +197,7 @@ final class MeetingPlayer {
         lines = nil
         isPlaying = false
         isLoading = false
-        seeking = 0
+        jump = nil
         time = 0
         duration = 0
         line = nil
@@ -217,7 +219,7 @@ final class MeetingPlayer {
         } else if s == .failed {
             isPlaying = false
             isLoading = false
-            error = AcornError(code: "audio", message: "The sound could not be played.", hint: problem)
+            error = AcornError(code: "audio", message: String(localized: "The sound could not be played."), hint: problem)
             // The system says little; the server knows why (the file is gone, no connection).
             Task { [weak self, api] in
                 guard let why = await api?.meetingAudioProblem(id), let self, self.meetingId == id, self.error != nil else { return }
@@ -227,7 +229,7 @@ final class MeetingPlayer {
     }
 
     private func tick(_ seconds: Double) {
-        guard seeking == 0, seconds.isFinite, isPlaying else { return }
+        guard jump == nil, seconds.isFinite, isPlaying else { return }
         time = seconds
         follow()
         if Date().timeIntervalSince(savedAt) > 5 { keepPlace() }
@@ -311,8 +313,6 @@ final class MeetingPlayer {
 struct PlayerBar: View {
     var meeting: Meeting
     var lines: MeetingLines
-    /// The user moved: the transcript follows again.
-    var onMove: () -> Void = {}
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
     @State private var width: CGFloat = 600
@@ -352,10 +352,7 @@ struct PlayerBar: View {
         HStack(spacing: 6) {
             Button { move(-MeetingPlayer.step) } label: { Image(systemName: "gobackward.15").font(.system(size: 16, weight: .medium)) }
                 .buttonStyle(.acornIcon(size: 34)).help("15 seconds back").accessibilityLabel("15 seconds back")
-            Button {
-                player.toggle(meeting, lines: lines, api: store.api)
-                onMove()
-            } label: {
+            Button { player.toggle(meeting, lines: lines, api: store.api) } label: {
                 ZStack {
                     if player.isOpen(meeting.id), player.isLoading {
                         SpinnerRing(color: AcornColor.onAccent, size: 16).transition(.pop)
@@ -403,7 +400,6 @@ struct PlayerBar: View {
 
     private func jump(_ to: Double) {
         if player.isOpen(meeting.id), player.error == nil { player.seek(to: to) } else { player.play(meeting, lines: lines, api: store.api, from: to) }
-        onMove()
     }
 }
 
@@ -443,7 +439,7 @@ struct Scrubber: View {
             }
             .frame(height: 28)
             .onHover { hovers = $0 }
-            .animation(Motion.gentle(Motion.quick), value: held != nil || hovers)
+            .animation(Motion.quick, value: held != nil || hovers)
             Text(MeetingTime.clock(total)).frame(minWidth: textScaled(38), alignment: .leading)
         }
         .font(.acornCaption).monospacedDigit().foregroundStyle(AcornColor.inkSecondary)
@@ -458,14 +454,6 @@ struct Scrubber: View {
             }
         }
     }
-}
-
-enum PlatformTouch {
-    #if os(iOS)
-    static let isTouch = true
-    #else
-    static let isTouch = false
-    #endif
 }
 
 #if DEBUG

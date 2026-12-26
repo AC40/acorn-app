@@ -10,15 +10,6 @@ struct InlineChartView: View {
     @State private var width: CGFloat = 0
     @State private var showsTable = false
 
-    /// Colours of several series. The theme's own colours lie too close
-    /// together in Quiet and Glass for a colour-blind reader; this order was
-    /// checked for light and dark. One series takes the accent.
-    static let hues: [Color] = [
-        Color(light: .rgb(0x257DE0), dark: .rgb(0x338CED)), Color(light: .rgb(0xF47230), dark: .rgb(0xE76624)),
-        Color(light: .rgb(0x00B894), dark: .rgb(0x00A888)), Color(light: .rgb(0xF2A600), dark: .rgb(0xD28E05)),
-        Color(light: .rgb(0xEE7FAC), dark: .rgb(0xE24D8B)), Color(light: .rgb(0x008A17), dark: .rgb(0x0AAC23)),
-    ]
-
     private struct Point: Identifiable {
         var id: String
         var x: String
@@ -29,7 +20,7 @@ struct InlineChartView: View {
 
     /// Rows may have the same name: the place makes them different.
     private var names: [String] { chart.labels.indices.map { "\($0)" } }
-    private func tint(_ i: Int) -> Color { chart.series.count == 1 && chart.kind != .pie ? AcornColor.accent : Self.hues[i % Self.hues.count] }
+    private func tint(_ i: Int) -> Color { chart.series.count == 1 ? AcornColor.accent : PieChart.hues[i % PieChart.hues.count] }
 
     private var points: [Point] {
         chart.series.enumerated().flatMap { i, s in
@@ -42,9 +33,9 @@ struct InlineChartView: View {
             header
             if showsTable {
                 let t = chart.table
-                TableBox(header: t.header, alignments: [.leading] + chart.series.map { _ in .trailing }, rows: t.rows, font: .acornCallout)
+                TableBox(header: t.header, alignments: [.leading] + chart.series.map { _ in .trailing }, rows: t.rows, size: .callout)
             } else if chart.kind == .pie {
-                pie
+                PieChart(parts: zip(chart.labels, chart.series[0].values).map { PieChart.Part(name: $0, value: $1 ?? 0) }, unit: chart.unit)
             } else {
                 axes
                 if chart.series.count > 1 { legend }
@@ -57,7 +48,7 @@ struct InlineChartView: View {
         #endif
         .contextMenu { actions }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Chart. \(chart.title ?? "") " + summary)
+        .accessibilityLabel("Chart. \(chart.title ?? "") \(summary)")
     }
 
     @ViewBuilder private var actions: some View {
@@ -94,7 +85,7 @@ struct InlineChartView: View {
 
     private func readout(_ row: Int) -> String {
         let values = chart.series.compactMap { s in s.values[row].map { chart.series.count == 1 ? text($0) : "\(s.name) \(text($0))" } }
-        return "\(chart.labels[row]): " + (values.isEmpty ? "no value" : values.joined(separator: " · "))
+        return "\(chart.labels[row]): " + (values.isEmpty ? String(localized: "no value") : values.joined(separator: " · "))
     }
 
     private var summary: String { chart.labels.indices.prefix(12).map(readout).joined(separator: ". ") }
@@ -156,38 +147,6 @@ struct InlineChartView: View {
                     Text(s.name).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
-        }
-    }
-
-    /// At most six parts; the smallest go together.
-    private var slices: [(name: String, value: Double, tint: Color)] {
-        var list = zip(chart.labels, chart.series[0].values).compactMap { n, v in v.flatMap { $0 > 0 ? (name: n, value: $0) : nil } }.sorted { $0.value > $1.value }
-        var rest = 0.0
-        if list.count > 6 { rest = list[5...].reduce(0) { $0 + $1.value }; list = Array(list.prefix(5)) }
-        return list.enumerated().map { ($1.name, $1.value, Self.hues[$0]) } + (rest > 0 ? [("Others", rest, AcornColor.inkTertiary)] : [])
-    }
-
-    private var pie: some View {
-        let parts = slices, total = parts.reduce(0) { $0 + $1.value }
-        let ring = Chart(Array(parts.enumerated()), id: \.offset) { _, p in
-            SectorMark(angle: .value(p.name, p.value), innerRadius: .ratio(0.6), angularInset: 1.2).foregroundStyle(p.tint).cornerRadius(3)
-        }
-        .frame(width: 140, height: 140).accessibilityHidden(true)
-        let list = VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, p in
-                HStack(spacing: 6) {
-                    Circle().fill(p.tint).frame(width: 8, height: 8)
-                    Text(p.name).font(.acornCaption).foregroundStyle(AcornColor.ink).lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(text(p.value)).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).fixedSize()
-                    Text((p.value / total).formatted(.percent.precision(.fractionLength(0)))).font(.acornCaption.monospacedDigit())
-                        .foregroundStyle(AcornColor.inkTertiary).frame(width: textScaled(36), alignment: .trailing)
-                }
-            }
-        }
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 18) { ring; list.frame(minWidth: textScaled(190), maxWidth: textScaled(300)); Spacer(minLength: 0) }
-            VStack(spacing: 14) { ring; list }.frame(maxWidth: .infinity)
         }
     }
 }

@@ -11,23 +11,35 @@ final class CallDevices {
     /// Devices the user was told about in this call.
     private var told: Set<String> = []
 
+    /// The sound of a phone call belongs to the system, and its own list of
+    /// speakers is on the call. So only a new choice in Acorn counts then,
+    /// not each change of the devices.
+    var isPhoneCall = false
+    private var applied: [AcornSpeech.AudioDevice?] = []
+    private var choices: [AcornSpeech.AudioDevice?] { AudioDirection.allCases.map(devices.choice) }
+
     init(_ devices: AudioDevices) { self.devices = devices }
 
     func start() {
         apply()
         guard token == nil else { return }
-        token = devices.listen { [weak self] in self?.apply() }
+        token = devices.listen { [weak self] in self?.changed() }
     }
 
     func stop() {
         devices.stopListening(token)
         told = []
         token = nil
+        isPhoneCall = false
+    }
+
+    private func changed() {
+        if isPhoneCall, applied == choices { return }
+        apply()
     }
 
     func apply() {
-        // Checks with made-up devices never touch real ones.
-        guard SpeechStandIn.current == nil else { return }
+        guard !devices.areMadeUp else { return }
         let audio = AudioManager.shared
         #if os(macOS)
         // A lost device falls back to the system's at once; the call goes on.
@@ -36,8 +48,12 @@ final class CallDevices {
         let output = pick(.output, audio.outputDevices, audio.defaultOutputDevice)
         if audio.outputDevice.deviceId != output.deviceId { audio.outputDevice = output }
         #else
-        let speaker = devices.outputChoice?.id != SystemAudioHardware.receiver.id
-        if audio.isSpeakerOutputPreferred != speaker { audio.isSpeakerOutputPreferred = speaker }
+        let speaker = devices.choice(.output)?.id != SystemAudioHardware.receiver.id
+        if audio.isSpeakerOutputPreferred != speaker {
+            audio.isSpeakerOutputPreferred = speaker
+            if isPhoneCall { try? RoomSound.configure() }
+        }
+        applied = choices
         SystemAudioHardware.apply(devices)
         #endif
     }
@@ -47,21 +63,19 @@ final class CallDevices {
     /// the Mac has, such as several speakers joined into one: say so.
     private func pick(_ direction: AudioDirection, _ list: [LiveKit.AudioDevice], _ automatic: LiveKit.AudioDevice) -> LiveKit.AudioDevice {
         guard let wanted = devices.resolution(direction).device else { return automatic }
-        if let id = Self.match(wanted, in: list.map { ($0.deviceId, $0.name) }), let found = list.first(where: { $0.deviceId == id }) { return found }
+        if let found = Self.find(wanted, in: list) { return found }
         if told.insert(wanted.id).inserted { devices.say(Self.unusable(wanted.name, instead: automatic.name)) }
         return automatic
     }
     #endif
 
-    nonisolated static func unusable(_ name: String, instead: String) -> String {
-        "\(name) does not work in calls. Using \(instead.isEmpty ? "the one of the system" : instead)."
+    /// The same device in LiveKit's list. Its ids are those of the system.
+    static func find(_ wanted: AcornSpeech.AudioDevice, in list: [LiveKit.AudioDevice]) -> LiveKit.AudioDevice? {
+        let known = AudioDevices.resolve(choice: wanted, available: list.map { .init(id: $0.deviceId, name: $0.name) }).device
+        return known.flatMap { d in list.first { $0.deviceId == d.id } }
     }
 
-    /// LiveKit's id of a device: the same id, else the only one of that name.
-    nonisolated static func match(_ wanted: AcornSpeech.AudioDevice?, in list: [(id: String, name: String)]) -> String? {
-        guard let wanted else { return nil }
-        if let same = list.first(where: { $0.id == wanted.id }) { return same.id }
-        let named = list.filter { $0.name == wanted.name }
-        return named.count == 1 ? named[0].id : nil
+    nonisolated static func unusable(_ name: String, instead: String) -> String {
+        instead.isEmpty ? String(localized: "\(name) does not work in calls. Using the one of the system.") : String(localized: "\(name) does not work in calls. Using \(instead).")
     }
 }

@@ -30,13 +30,9 @@ struct AcornPhoneApp: App {
             }
             app.notifier = notifier
             notifier.start()
-        }
-        if !testing || ProcessInfo.processInfo.arguments.contains("--uitest-system") {
             let system = SystemHub()
             system.indexForSpotlight = SpotlightIndex.update
             system.start(app: app)
-        }
-        if !testing {
             app.recordings.recorder = AppRecorder()
             UsageNumbers.shared.start()
         }

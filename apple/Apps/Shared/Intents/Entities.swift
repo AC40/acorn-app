@@ -25,8 +25,8 @@ nonisolated struct BotEntity: IndexedEntity {
     /// The app lock hides names, but a saved shortcut must keep its bot.
     init(hidden id: String) {
         self.id = id
-        name = "Bot"
-        role = "Open Acorn to see its name"
+        name = String(localized: "Bot")
+        role = String(localized: "Open Acorn to see its name")
         handle = ""
         isGroup = false
     }
@@ -39,8 +39,8 @@ nonisolated struct BotEntity: IndexedEntity {
     var attributeSet: CSSearchableItemAttributeSet {
         let a = CSSearchableItemAttributeSet(contentType: .content)
         a.displayName = name
-        a.contentDescription = role.isEmpty ? (isGroup ? "Acorn group" : "Acorn bot") : role
-        a.keywords = ["Acorn", "bot", handle].filter { !$0.isEmpty }
+        a.contentDescription = role.isEmpty ? (isGroup ? String(localized: "Acorn group") : String(localized: "Acorn bot")) : role
+        a.keywords = ["Acorn", String(localized: "bot"), handle].filter { !$0.isEmpty }
         return a
     }
 }
@@ -63,6 +63,11 @@ nonisolated struct BotQuery: EntityStringQuery, EnumerableEntityQuery {
     func allEntities() async throws -> [BotEntity] { try await IntentWorld.chats().map(BotEntity.init) }
 }
 
+/// Bots only: a group answers with several voices.
+nonisolated struct SingleBots: DynamicOptionsProvider {
+    func results() async throws -> [BotEntity] { try await IntentWorld.chats().filter { !$0.isGroup && !$0.away }.map(BotEntity.init) }
+}
+
 nonisolated struct RoutineEntity: IndexedEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Routine", numericFormat: "\(placeholder: .int) routines")
     static let defaultQuery = RoutineQuery()
@@ -81,9 +86,9 @@ nonisolated struct RoutineEntity: IndexedEntity {
 
     init(hidden id: String) {
         self.id = id
-        name = "Routine"
+        name = String(localized: "Routine")
         bot = ""
-        schedule = "Open Acorn to see its name"
+        schedule = String(localized: "Open Acorn to see its name")
     }
 
     private var note: String { [bot, schedule].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -95,8 +100,8 @@ nonisolated struct RoutineEntity: IndexedEntity {
     var attributeSet: CSSearchableItemAttributeSet {
         let a = CSSearchableItemAttributeSet(contentType: .content)
         a.displayName = name
-        a.contentDescription = note.isEmpty ? "Acorn routine" : note
-        a.keywords = ["Acorn", "routine"]
+        a.contentDescription = note.isEmpty ? String(localized: "Acorn routine") : note
+        a.keywords = ["Acorn", String(localized: "routine")]
         return a
     }
 }
@@ -118,13 +123,14 @@ nonisolated struct RoutineQuery: EntityStringQuery, EnumerableEntityQuery {
 
 /// What an intent says when it cannot do its work. Siri reads it aloud.
 nonisolated enum IntentProblem: Error, CustomLocalizedStringResourceConvertible {
-    case notConnected, locked, gone(String), said(String)
+    case notConnected, locked, botGone, routineGone, said(String)
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .notConnected: "Acorn is not connected to a server. Open Acorn and pair it first."
         case .locked: "Acorn is locked. Unlock it first."
-        case .gone(let what): "This \(what) is no longer in Acorn. Choose another one."
+        case .botGone: "This bot is no longer in Acorn. Choose another one."
+        case .routineGone: "This routine is no longer in Acorn. Choose another one."
         case .said(let text): "\(text)"
         }
     }
@@ -146,8 +152,8 @@ nonisolated enum IntentWorld {
 
     /// The sign-in: the shared copy, or the app's own in a build without extensions.
     static func account() throws -> ServerAccount {
-        let shared = SharedAccount.active(in: space, credentials: SharedCredentialStore.current)
-        guard let a = shared ?? SharedAccount.active(in: space, credentials: isExtension ? nil : KeychainCredentialStore()) else { throw IntentProblem.notConnected }
+        let shared = try? SharedAccount.active(in: space, credentials: SharedCredentialStore.current)
+        guard let a = try? shared ?? SharedAccount.active(in: space, credentials: isExtension ? nil : KeychainCredentialStore()) else { throw IntentProblem.notConnected }
         return a
     }
 
@@ -159,7 +165,7 @@ nonisolated enum IntentWorld {
     static func chats() async throws -> [GlanceChat] {
         guard !hidesNames else { throw IntentProblem.locked }
         let account = try account()
-        do { return try await BotService(account: account).glance().chats } catch {
+        do { return try await GlanceLoader.fetch(account, transport: URLSessionTransport.brief).chats } catch {
             if let saved: ShareChats = space.read(.chats), saved.accountId == account.id, !saved.chats.isEmpty { return saved.chats }
             throw IntentProblem(error)
         }
@@ -168,14 +174,14 @@ nonisolated enum IntentWorld {
     static func routines() async throws -> [GlanceRoutine] {
         guard !hidesNames else { throw IntentProblem.locked }
         let account = try account()
-        do { return try await BotService(account: account).glance().routines } catch {
+        do { return try await GlanceLoader.fetch(account, transport: URLSessionTransport.brief).routines } catch {
             if let saved: Glance = space.read(.glance), saved.accountId == account.id { return saved.routines }
             throw IntentProblem(error)
         }
     }
 
     static func chat(_ e: BotEntity) async throws -> GlanceChat {
-        guard let c = try await chats().first(where: { $0.id == e.id }) else { throw IntentProblem.gone("bot") }
+        guard let c = try await chats().first(where: { $0.id == e.id }) else { throw IntentProblem.botGone }
         return c
     }
 }

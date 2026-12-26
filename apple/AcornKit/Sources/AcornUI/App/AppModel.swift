@@ -8,20 +8,22 @@ public enum SidebarItem: Hashable, Sendable {
     case inbox
     case bot(String)
     case group(String)
-    case routines
-    /// Background tasks of all bots.
-    case tasks
-    case files
-    case skills
-    case usage
-    /// Library › Pages: the pages of all bots.
-    case pages
+    case library(LibraryPage)
     /// One page, open in the main window (Mac).
     case page(String)
-    /// Library › Meetings: calls that were recorded, go on, or come up.
-    case meetings
     /// One meeting, open in the main window (Mac, iPad with a sidebar).
     case meeting(String)
+}
+
+/// A page of the Bots tab on the iPhone.
+public enum ChatRoute: Hashable, Sendable {
+    case chat(String), task(String)
+
+    var id: String {
+        switch self {
+        case .chat(let id), .task(let id): id
+        }
+    }
 }
 
 /// A folder to show on the Files page ("Show in Files" on a sent file).
@@ -29,10 +31,13 @@ public struct FilesTarget: Hashable, Sendable, Identifiable {
     public var id: UUID { token }
     public var root: FileRoot
     public var path: String
+    /// A file in it to open at once (a search hit).
+    public var open: FileEntry?
     public var token = UUID()
-    public init(root: FileRoot, path: String) {
+    public init(root: FileRoot, path: String, open: FileEntry? = nil) {
         self.root = root
         self.path = path
+        self.open = open
     }
 }
 
@@ -45,11 +50,13 @@ public final class AppModel {
     @ObservationIgnored let transport: any HTTPTransport
 
     public private(set) var accounts: [ServerAccount] = []
+    /// The saved sign-ins could not be read. They are still there: nothing may be written over them.
+    public private(set) var signInProblem: AcornError?
     public private(set) var store: AcornStore?
 
     /// Onboarding runs until the user finishes it (also after pairing).
     public var isOnboarding = false {
-        didSet { if oldValue, !isOnboarding { notifier?.askOnce() } }
+        didSet { if oldValue, !isOnboarding, !isDemo { notifier?.askOnce() } }
     }
     public var onboarding = OnboardingModel()
 
@@ -61,16 +68,16 @@ public final class AppModel {
     var history = NavHistory()
     /// Folds of this device, and the "Unread only" filter.
     public var chatPrefs = ChatListPrefs.load() {
-        didSet { if chatPrefs != oldValue { chatPrefs.save() } }
+        didSet { if chatPrefs != oldValue, !isDemo { chatPrefs.save() } }
     }
     /// Pinned Library pages and the Library's folds (Mac sidebar), of this device.
     public var libraryPrefs = LibraryPrefs.load() {
-        didSet { if libraryPrefs != oldValue { libraryPrefs.save() } }
+        didSet { if libraryPrefs != oldValue, !isDemo { libraryPrefs.save() } }
     }
     /// The same without the pages of features that are off: what is on screen.
     var library: LibraryPrefs {
         var p = libraryPrefs
-        p.hidden = Set(LibraryPrefs.all.filter { store?.shows($0) == false })
+        p.hidden = Set(LibraryPage.allCases.filter { store?.shows($0) == false })
         return p
     }
     /// The order of the list while ⌘ is held: rows must not move under a number.
@@ -82,8 +89,12 @@ public final class AppModel {
     /// The snooze sheet of a note, the sheet for a copy of a bot, the name of a section, and a delete that must be confirmed.
     public var snoozing: SnoozeTarget?
     public var duplicatingBot: BotRef?
+    /// The sheets for a bot as a file.
+    public var sharingBot: BotRef?
+    public var importingBot: BotFilePick?
+    public var exportingChat: ChatEntry?
     public var namingSection: SectionNaming?
-    public var confirmingDelete: Deletion?
+    public var confirmingDelete: ChatEntry?
     /// What can be undone right now (see `UndoToast`).
     public var undo: UndoOffer?
     @ObservationIgnored var undoHosts: Set<UUID> = []
@@ -93,28 +104,23 @@ public final class AppModel {
     public private(set) var windowChat: String?
     /// Set by the main window: opens a chat's own window, and brings the main window forward.
     @ObservationIgnored public var openChatWindow: ((String) -> Void)?
+    @ObservationIgnored public var openPageWindow: ((String) -> Void)?
     @ObservationIgnored public var showMainWindow: (() -> Void)?
     /// The model of the main window.
     var root: AppModel { parent ?? self }
     public var showsInspector = true
-    /// The background task open beside the chat (Mac); in a narrow window it
-    /// takes the chat's place.
-    public var openTask: String? {
-        didSet { if openTask != nil { openSide = nil } }
-    }
-    /// The bot whose side question is open, in the same place (a sheet on
-    /// the iPhone and in a chat's own window).
-    public var openSide: String?
+    /// The background task or side question beside the chat (Mac, iPad); in a
+    /// narrow window it takes the chat's place. A side question is a sheet on
+    /// the iPhone and in a chat's own window.
+    public var panel: PanelContent?
+    public var openTask: String? { if case .task(let id)? = panel { id } else { nil } }
     /// The side panel, with the details or with a task. Hiding it also puts
     /// the task away.
     public var showsSidePanel: Bool {
         get { showsInspector || panel != nil }
         set {
             showsInspector = newValue
-            if !newValue {
-                openTask = nil
-                openSide = nil
-            }
+            if !newValue { panel = nil }
         }
     }
     public var showsCommandPalette = false
@@ -133,6 +139,8 @@ public final class AppModel {
     /// Open the file dialog of the message field (⇧⌘A) and voice mode (⇧⌘M).
     public var composerAttachToken = 0
     public var composerVoiceToken = 0
+    /// What the message field of a chat does as soon as it is there (a control).
+    var composerStart: ComposerStart?
     /// A quote from the file viewer for the message field of a thread.
     var composerQuote: ComposerQuote?
     #if os(macOS)
@@ -149,11 +157,15 @@ public final class AppModel {
     #endif
     /// Start or stop dictation in the message field (⇧⌘D).
     public var composerDictateToken = 0
-    /// Start what the message field holds as a background task (⌥⌘B).
     /// The page of keyboard shortcuts (⌘/).
     public var showsShortcuts = false
     /// "Send Feedback", also during the first setup, and what is written in it.
     public var showsFeedback = false
+    /// The notes of this version (`WhatsNew`), and whether this device used Acorn before this start.
+    public var showsWhatsNew = false
+    @ObservationIgnored var wasUsedBefore = false
+    /// Waits here while the demo is on: the demo records nothing.
+    @ObservationIgnored var demoRecorder: (any MeetingRecording)?
     var feedbackDraft = FeedbackDraft()
     #if os(macOS)
     /// The window as it was before the sheet came. It stays here unless the user adds it.
@@ -172,12 +184,17 @@ public final class AppModel {
     public var editQueuedToken = 0
     /// The ⌘K palette shows only message hits ("Search All Messages").
     public var paletteMessagesOnly = false
+    /// A skill the search opens, and the words a bot's memory opens with.
+    var shownSkill: SkillRef?
+    var memoryQuery: String?
     /// A message to scroll to once its bot's thread is open (a search hit
     /// from the palette or the iPhone bot list, a clicked notification, or a
     /// routine run from the run history).
     public var jumpTarget: JumpTarget?
-    /// Show or hide the Mac sidebar (⌃⌘S).
+    /// Show or hide the sidebar (⌃⌘S), and whether it is there. The window
+    /// moves its columns itself and tells how they are.
     public var sidebarToggleToken = 0
+    var showsSidebar = true
     /// Opens the Mac Settings window. Set by the main window, which has
     /// SwiftUI's `openSettings`.
     @ObservationIgnored public var openSettingsWindow: (() -> Void)?
@@ -217,18 +234,21 @@ public final class AppModel {
     /// it opens Files in a sheet.
     public var filesTarget: FilesTarget?
     /// The window has a sidebar (Mac, and an iPad with room): `selection`
-    /// says what is open. Without one the tabs below do. See `PadNavigation`.
+    /// says what is open. Without one the tabs below do. See PadNavigation.swift.
     #if os(macOS)
     public let isWide = true
+    /// The window has room for the details beside the chat.
+    public internal(set) var panelFits = true
     #else
     public internal(set) var isWide = false
     /// iPad: the details have a place beside the chat.
     public internal(set) var panelFits = false
     /// iPad: Settings over the window with a sidebar.
     var showsPadSettings = false
+    /// Opens when that sheet is gone.
+    @ObservationIgnored var botSettingsAfterPadSettings: BotSettingsRequest?
     /// What the iPad's menu bar shows; see `MenuState.current`.
     var menuState: MenuState?
-    var showsPadSidebar = true
     /// The Library page the tabs show.
     var phoneLibraryPage: SidebarItem?
     /// Opens or closes the page with the chat's details where they have no place beside it.
@@ -236,8 +256,8 @@ public final class AppModel {
     #endif
     /// ⌘F on the Files page: its search field.
     public var filesSearchToken = 0
-    /// On iPhone: the bot opened in the Bots tab.
-    public var phonePath: [String] = []
+    /// On iPhone: what is open in the Bots tab, on top of the list.
+    public var phonePath: [ChatRoute] = []
     public var phoneTab: PhoneTab = .bots
     /// The pages open in the Settings and Library tabs. Kept here, not in
     /// the views: a theme change builds the views again, and the reader
@@ -245,7 +265,7 @@ public final class AppModel {
     public var phoneSettingsPath: [SettingsSection] = []
     public var phoneLibraryPath = NavigationPath()
     /// True while the Bots list is on screen, also partly, during a swipe
-    /// back from a thread. The tab bar follows it (see `PhoneThread`).
+    /// back from a thread. The tab bar follows it (see `PhoneChat`).
     public var botListOnScreen = true
 
     /// Set by the app when AcornComputer is linked (Mac only): makes the
@@ -258,8 +278,7 @@ public final class AppModel {
     /// This device's calendar, contacts, … for bots (set by the app).
     @ObservationIgnored public var appleData: (any AppleDataHost)? { didSet { store?.appleHost = appleData } }
 
-    /// Bots · Inbox · Library (routines, files, skills, connections, secrets, as in the
-    /// Mac sidebar) · Settings.
+    /// Bots · Inbox · Library (the pages of the Mac sidebar) · Settings.
     public enum PhoneTab: Hashable, Sendable { case bots, inbox, library, settings }
 
     public struct GroupEditRequest: Identifiable, Hashable, Sendable {
@@ -287,13 +306,8 @@ public final class AppModel {
 
     /// Opens a bot's or group's thread at a message.
     public func open(hit: SearchHit, query: String?) {
-        if let groupId = hit.groupId {
-            jumpTarget = JumpTarget(botId: groupId, itemId: hit.itemId, seq: hit.seq, query: query)
-            open(group: groupId)
-            return
-        }
-        jumpTarget = JumpTarget(botId: hit.botId, itemId: hit.itemId, seq: hit.seq, query: query)
-        open(bot: hit.botId)
+        jumpTarget = JumpTarget(botId: hit.groupId ?? hit.botId, itemId: hit.itemId, seq: hit.seq, query: query)
+        if let groupId = hit.groupId { open(group: groupId) } else { open(bot: hit.botId) }
     }
 
     /// Closes what covers the screen, so that the place a link or a
@@ -320,12 +334,15 @@ public final class AppModel {
     public struct BotSettingsRequest: Identifiable, Hashable, Sendable {
         public var botId: String
         public var section: BotSettingsSection
+        /// The row that a search hit points at, until the page has taken it.
+        public var spot: SettingsSpot?
         /// One sheet for all requests: a new one, from the Settings window for
         /// example, turns the page of the sheet that is open.
         public var id: String { "bot-settings" }
-        public init(botId: String, section: BotSettingsSection = .profile) {
+        public init(botId: String, section: BotSettingsSection = .profile, spot: SettingsSpot? = nil) {
             self.botId = botId
             self.section = section
+            self.spot = spot
         }
     }
 
@@ -334,8 +351,20 @@ public final class AppModel {
         self.transport = transport
         recordings = RecordingDesk(directory: Self.recordingsDirectory)
         meetingPlayer = MeetingPlayer()
-        accounts = credentials.loadAccounts()
+        readSignIn()
+    }
+
+    /// Reads the saved servers and opens the last one. Again when the keychain said no.
+    public func readSignIn() {
+        do {
+            accounts = try credentials.readAccounts()
+            signInProblem = nil
+        } catch {
+            signInProblem = AcornError.from(error)
+            return
+        }
         let activeId = UserDefaults.standard.string(forKey: "activeAccount")
+        wasUsedBefore = activeId != nil
         if let account = accounts.first(where: { $0.id == activeId }) ?? accounts.first {
             activate(account)
         } else {
@@ -351,6 +380,7 @@ public final class AppModel {
         recordings = RecordingDesk(directory: nil)
         meetingPlayer = MeetingPlayer()
         self.store = store
+        store.ownerCheck = ownerCheck
         recordings.attach(store)
         if let first = store.bots.first { selection = .bot(first.id) }
     }
@@ -367,6 +397,9 @@ public final class AppModel {
         windowChat = chatId
         selection = store?.chat(chatId)?.sidebarItem
         showsInspector = false
+        #if os(macOS)
+        panelFits = false
+        #endif
     }
 
     /// A chat window that opened before the bots were loaded.
@@ -384,8 +417,7 @@ public final class AppModel {
             parent?.showMainWindow?()
             return
         }
-        openTask = nil
-        openSide = nil
+        panel = nil
         history.visit(from: old, to: selection)
     }
 
@@ -405,8 +437,10 @@ public final class AppModel {
         s.outboxDirectory = SnapshotCache.outboxDirectory(for: account)
         if let cached = SnapshotCache.load(for: account) { s.restore(cached) }
         s.onRefreshed = { [weak s] in s.map { SnapshotCache.save($0.snapshot, for: account) } }
+        s.onAddresses = { [weak self] in self?.keep($0, of: account.id) }
         if let make = makeComputerExecutor { s.computerExecutor = make(s) }
         s.appleHost = appleData
+        s.ownerCheck = ownerCheck
         store = s
         meetingPlayer.stop()
         recordings.attach(s)
@@ -422,18 +456,41 @@ public final class AppModel {
         let api = APIClient(baseURL: server, transport: transport)
         let response = try await api.pair(PairRequest(code: code, deviceName: Self.deviceName, platform: .current))
         let account = ServerAccount(serverURL: server, token: response.token, deviceId: response.device.id, serverName: response.server.name)
-        accounts.removeAll { $0.serverURL == server }
-        accounts.append(account)
-        try credentials.saveAccounts(accounts)
+        let before = accounts.filter { $0.serverURL == server }
+        try save(accounts.filter { $0.serverURL != server } + [account])
+        // What was written and recorded for this server is still to be sent.
+        if let store, before.contains(where: { $0.id == store.account.id }) {
+            store.stop()
+            self.store = nil // stopped again later, it would write its drafts to the old place
+        }
+        for old in before {
+            SnapshotCache.move(from: old, to: account)
+            recordings.hand(from: old.id, to: account.id)
+        }
         activate(account)
+        store?.take(rights: response.device.rights)
         return response
     }
 
-    /// Forgets a server on this device.
-    public func signOut(_ account: ServerAccount) {
-        accounts.removeAll { $0.id == account.id }
+    /// The list changes only when the keychain has it: else a server that
+    /// looks forgotten is back at the next start.
+    private func save(_ list: [ServerAccount]) throws {
+        try credentials.saveAccounts(list)
+        accounts = list
+    }
+
+    private func keep(_ addresses: ServerAddresses, of id: String) {
+        guard let i = accounts.firstIndex(where: { $0.id == id }) else { return }
+        accounts[i].addresses = addresses
         try? credentials.saveAccounts(accounts)
+    }
+
+    /// Forgets a server on this device.
+    public func signOut(_ account: ServerAccount) throws {
+        if isDemo { leaveDemo(); return }
+        try save(accounts.filter { $0.id != account.id })
         SnapshotCache.remove(for: account)
+        ServerRoute.forgetLast(of: account)
         if store?.account.id == account.id {
             store?.stop()
             store = nil
@@ -444,8 +501,11 @@ public final class AppModel {
         }
     }
 
+    /// The demo's store, or none (see `startDemo`).
+    func show(demo: AcornStore?) { store = demo }
+
     public func saveCache() {
-        guard let store else { return }
+        guard let store, !isDemo else { return }
         SnapshotCache.save(store.snapshot, for: store.account)
         store.saveThreadCaches()
     }
@@ -461,6 +521,12 @@ public final class AppModel {
     // MARK: Deep links
 
     public func handle(url: URL) {
+        if BotFile.fits(url) {
+            uncover()
+            // Only a look: nothing is added before the user says so.
+            importingBot = BotFilePick(url: url)
+            return
+        }
         guard let link = DeepLink(url: url) else { return }
         switch link {
         case .pair, .oauthDone: break
@@ -470,6 +536,7 @@ public final class AppModel {
         }
         switch link {
         case .pair(let server, let code):
+            leaveDemo()
             onboarding = OnboardingModel() // a new server: forget the last run's bot and brain
             onboarding.serverText = ServerAddress.display(server)
             onboarding.code = code ?? ""
@@ -484,12 +551,8 @@ public final class AppModel {
             open(group: id, item: item)
         case .approval(let id):
             // At its card in the bot's or group's thread while it is open; else the inbox.
-            if let a = store?.pendingApprovals.first(where: { $0.id == id }), let t = store?.task(threadId: a.threadId) {
-                open(task: t, item: a.itemId)
-            } else if let a = store?.pendingApprovals.first(where: { $0.id == id }), let g = store?.group(threadId: a.threadId) {
-                open(group: g.id, item: a.itemId)
-            } else if let a = store?.pendingApprovals.first(where: { $0.id == id }), store?.bot(a.botId) != nil {
-                open(bot: a.botId, item: a.itemId)
+            if let a = store?.pendingApprovals.first(where: { $0.id == id }), store?.bot(a.botId) != nil {
+                open(approval: a)
             } else {
                 selection = .inbox
                 phoneTab = .inbox
@@ -520,10 +583,10 @@ public final class AppModel {
     }
 
     private func showRoutines() {
-        selection = .routines
+        selection = .library(.routines)
         phoneTab = .library
         #if os(iOS)
-        phoneLibraryPath = NavigationPath([PhoneLibrary.Page.routines])
+        phoneLibraryPath = NavigationPath([LibraryPage.routines])
         #endif
     }
 
@@ -541,39 +604,36 @@ public final class AppModel {
 
     /// Shows a sent file's folder on the Files page.
     public func showInFiles(_ source: FileSource) {
-        guard let root = source.fileRoot else { return }
-        filesTarget = FilesTarget(root: root, path: source.folder)
+        if let root = source.fileRoot { showFiles(in: root, path: source.folder) }
+    }
+
+    /// Opens a folder on the Files page.
+    func showFiles(in root: FileRoot, path: String = "/") {
+        filesTarget = FilesTarget(root: root, path: path)
         #if os(macOS)
-        selection = .files
+        selection = .library(.files)
         #endif
     }
 
-    public func open(bot id: String, item: String? = nil) {
-        if handsOver(id) { parent?.open(bot: id, item: item); parent?.showMainWindow?(); return }
-        uncover()
-        selection = .bot(id)
-        phoneTab = .bots
-        phonePath = [id]
-        // A clicked notification: scroll to the item once the thread shows it.
-        if let item {
-            let bot = store?.bots.first { $0.id == id || $0.handle == id }
-            let seq = bot.flatMap { b in store?.thread(for: b).item(item)?.seq } ?? 0
-            if seq == 0 { locate(item, openedChat: bot?.id ?? id); return }
-            jumpTarget = JumpTarget(botId: bot?.id ?? id, itemId: item, seq: seq)
-        }
+    public func open(bot id: String, item: String? = nil) { open(.bot(id), chat: id, item: item) }
+    public func open(group id: String, item: String? = nil) { open(.group(id), chat: id, item: item) }
+
+    /// Opens a bot's or a group's thread by id.
+    func open(chat id: String, item: String? = nil) {
+        if store?.group(id) != nil { open(group: id, item: item) } else { open(bot: id, item: item) }
     }
 
-    public func open(group id: String, item: String? = nil) {
-        if handsOver(id) { parent?.open(group: id, item: item); parent?.showMainWindow?(); return }
+    private func open(_ place: SidebarItem, chat id: String, item: String?) {
+        if handsOver(id) { parent?.open(place, chat: id, item: item); parent?.showMainWindow?(); return }
         uncover()
-        selection = .group(id)
+        selection = place
         phoneTab = .bots
-        phonePath = [id]
-        if let item, let group = store?.group(id) {
-            let seq = store?.thread(for: group).item(item)?.seq ?? 0
-            if seq == 0 { locate(item, openedChat: id); return }
-            jumpTarget = JumpTarget(botId: id, itemId: item, seq: seq)
-        }
+        phonePath = [.chat(id)]
+        guard let item, let store else { return }
+        // A clicked notification: scroll to the item once the thread shows it.
+        let chat = store.chat(id)
+        let seq = chat.flatMap { store.thread(for: $0).item(item)?.seq } ?? 0
+        if seq == 0 { locate(item, openedChat: chat?.id ?? id) } else { jumpTarget = JumpTarget(botId: chat?.id ?? id, itemId: item, seq: seq) }
     }
 
     /// Opens a background task: beside its chat on the Mac (or beside the
@@ -581,18 +641,17 @@ public final class AppModel {
     public func open(task: BotTask, item: String? = nil) {
         uncover()
         let chat = task.groupId ?? task.botId
-        if isWide, selection != .tasks {
+        if isWide, selection != .library(.tasks) {
             let there: SidebarItem = task.groupId != nil ? .group(chat) : .bot(chat)
             if selection != there { selection = there }
         }
-        if isWide { openTask = task.id }
+        if isWide { panel = .task(task.id) }
         #if os(iOS)
         if isWide {} else if phoneTab == .library {
             phoneLibraryPath.append(TaskRoute(id: task.id))
-        } else if phonePath.last != task.id {
-            let inChat = phoneTab == .bots && phonePath.last == chat
+        } else if phonePath.last != .task(task.id) {
             phoneTab = .bots
-            phonePath = inChat ? phonePath + [task.id] : [chat, task.id]
+            phonePath = [.chat(chat), .task(task.id)]
         }
         #endif
         if let item {
@@ -602,33 +661,32 @@ public final class AppModel {
 
     /// Opens the chat at the card of the task's batch.
     public func showInChat(_ task: BotTask) {
-        let card = task.cardItemId.isEmpty ? nil : task.cardItemId
-        if let g = task.groupId { open(group: g, item: card) } else { open(bot: task.botId, item: card) }
+        open(chat: task.groupId ?? task.botId, item: task.cardItemId.isEmpty ? nil : task.cardItemId)
     }
 
     /// Deletes a task and leaves its view.
     public func delete(task: BotTask) {
-        if openTask == task.id { openTask = nil }
-        phonePath.removeAll { $0 == task.id }
+        if panel == .task(task.id) { panel = nil }
+        phonePath.removeAll { $0 == .task(task.id) }
         store?.attempt { try await $0.deleteTask(task.id) }
     }
 
-    /// Opens the thread where an approval waits: a task's, a group's or the bot's own.
-    public func open(approval a: ApprovalRequest) {
-        if let t = store?.task(threadId: a.threadId) { open(task: t, item: a.itemId) }
-        else if let g = store?.group(threadId: a.threadId) { open(group: g.id, item: a.itemId) } else { open(bot: a.botId, item: a.itemId) }
-    }
+    /// Opens the thread where an approval waits, at its card.
+    public func open(approval a: ApprovalRequest) { open(thread: a.threadId, of: a.botId, item: a.itemId) }
 
     /// Opens the thread of something that was decided without a person, at its card when it has one.
-    public func open(decision d: AutoDecision) {
-        if let t = store?.task(threadId: d.threadId) { open(task: t, item: d.itemId) }
-        else if let g = store?.group(threadId: d.threadId) { open(group: g.id, item: d.itemId) } else { open(bot: d.botId, item: d.itemId) }
+    public func open(decision d: AutoDecision) { open(thread: d.threadId, of: d.botId, item: d.itemId) }
+
+    /// A task's thread, a group's or the bot's own.
+    private func open(thread: String, of botId: String, item: String?) {
+        if let t = store?.task(threadId: thread) { open(task: t, item: item) }
+        else { open(chat: store?.group(threadId: thread)?.id ?? botId, item: item) }
     }
 
     /// The group list changed: an open group that is gone (deleted here or
     /// elsewhere) leaves the window on the Inbox.
     public func groupsChanged(to ids: [String]) {
-        phonePath.removeAll { id in store?.bot(id) == nil && !ids.contains(id) && store?.task(id) == nil }
+        leaveGoneChats()
         if case .group(let id)? = selection, !ids.contains(id) { selection = .inbox }
     }
 
@@ -636,13 +694,22 @@ public final class AppModel {
     /// another device or by a manager bot), the window moves to the bot that
     /// took its place in the list, or to the Inbox, instead of an empty page.
     public func botsChanged(from old: [String], to new: [String]) {
-        phonePath.removeAll { id in !new.contains(id) && store?.group(id) == nil && store?.task(id) == nil }
+        leaveGoneChats()
         guard case .bot(let id)? = selection, !new.contains(id) else { return }
         if let i = old.firstIndex(of: id),
            let next = old[(i + 1)...].first(where: new.contains) ?? old[..<i].last(where: new.contains) {
             selection = .bot(next)
         } else {
             selection = .inbox
+        }
+    }
+
+    private func leaveGoneChats() {
+        phonePath.removeAll { route in
+            switch route {
+            case .chat(let id): store?.chat(id) == nil
+            case .task(let id): store?.task(id) == nil
+            }
         }
     }
 
@@ -689,6 +756,17 @@ enum SnapshotCache {
         url(for: account).map { $0.deletingPathExtension().appendingPathExtension("unsent").appendingPathComponent(Outbox.folderName) }
     }
 
+    /// The same server with a new sign-in: unsent messages and drafts go along.
+    static func move(from old: ServerAccount, to new: ServerAccount) {
+        guard old.id != new.id else { return }
+        if let from = outboxDirectory(for: old)?.deletingLastPathComponent(), let to = outboxDirectory(for: new)?.deletingLastPathComponent() {
+            try? FileManager.default.moveItem(at: from, to: to)
+            // Not moved: better a folder too many than a lost message.
+            if FileManager.default.fileExists(atPath: from.path) { return }
+        }
+        remove(for: old)
+    }
+
     static func remove(for account: ServerAccount) {
         guard let url = url(for: account) else { return }
         try? FileManager.default.removeItem(at: url)
@@ -713,16 +791,6 @@ extension EnvironmentValues {
     @Entry public var voiceModeView: ((VoiceModeContext) -> AnyView)? = nil
 
     /// The Mac "Computer" settings section (permissions, toggle). Set by the
-    /// app when AcornComputer is linked; otherwise a built-in fallback shows.
-    @Entry public var computerSettingsView: ((AcornStore) -> AnyView)? = nil
-}
-
-extension EnvironmentValues {
-    /// Snapshot tests only: lay out the Mac window without split-view materials.
-    @Entry public var acornFlatChrome = false
-}
-
-extension View {
-    /// Snapshot tests only: see `acornFlatChrome`.
-    public func acornFlatChrome(_ on: Bool = true) -> some View { environment(\.acornFlatChrome, on) }
+    /// app when AcornComputer is linked.
+    @Entry public var computerSettingsView: (() -> AnyView)? = nil
 }

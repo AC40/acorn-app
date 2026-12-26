@@ -2,6 +2,7 @@ package appevents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -122,6 +123,52 @@ func TestLinearClient(t *testing.T) {
 	var le *LimitError
 	if _, err := c.Linear(ctx, "x", time.Now()); !errors.As(err, &le) {
 		t.Fatalf("limit: %v", err)
+	}
+	// Anybody who may write an issue can put these words in it.
+	code, answer = 200, `{"data":{"issues":{"nodes":[{"id":"i","title":"Login fails","description":"The log says AUTHENTICATION_ERROR, then \"RATELIMITED\" and [\"RATELIMITED\"]","createdAt":"2026-01-02T03:00:00Z"}]},
+		"comments":{"nodes":[{"id":"c","body":"RATELIMITED","createdAt":"2026-01-02T03:00:00Z","issue":{"id":"i"}}]}}}`
+	if es, err := c.Linear(ctx, "x", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil || names(es) != "issue.created comment.created" {
+		t.Fatalf("an issue about an error: %q %v", names(es), err)
+	}
+	code, answer = 200, `{"errors":[{"message":"Field \"x\" is not known"}]}`
+	if _, err := c.Linear(ctx, "x", time.Now()); err == nil || !strings.Contains(err.Error(), `Field "x" is not known`) {
+		t.Fatalf("a refused question: %v", err)
+	}
+	code, answer = 502, `<html>Bad gateway</html>`
+	if _, err := c.Linear(ctx, "x", time.Now()); err == nil || !strings.Contains(err.Error(), "answer 502") {
+		t.Fatalf("no answer of Linear: %v", err)
+	}
+}
+
+// More than one page: all of it is read, each list as far as it goes.
+func TestLinearPages(t *testing.T) {
+	var asked []map[string]any
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Variables map[string]any }
+		_ = json.NewDecoder(r.Body).Decode(&q)
+		asked = append(asked, q.Variables)
+		n := len(asked)
+		comments := fmt.Sprintf(`,"comments":{"pageInfo":{"hasNextPage":%t,"endCursor":"c%d"},"nodes":[{"id":"k%d","body":"hi","createdAt":"2026-01-02T03:0%d:00Z","issue":{"id":"i"}}]}`, n < 3, n, n, 9-n)
+		issues := ""
+		if q.Variables["moreIssues"] == true {
+			issues = `"issues":{"pageInfo":{"hasNextPage":false,"endCursor":"i1"},"nodes":[{"id":"i","createdAt":"2026-01-02T03:00:00Z"}]}`
+		} else {
+			comments = comments[1:]
+		}
+		fmt.Fprintf(w, `{"data":{%s%s}}`, issues, comments)
+	}))
+	defer s.Close()
+	es, err := (&Client{LinearURL: s.URL}).Linear(context.Background(), "x", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(es) != 4 || len(asked) != 3 {
+		t.Fatalf("%d events, %d questions, %v", len(es), len(asked), err)
+	}
+	if asked[1]["moreIssues"] != false || asked[1]["comments"] != "c1" || asked[2]["comments"] != "c2" {
+		t.Errorf("%v", asked)
+	}
+	for i := 1; i < len(es); i++ {
+		if es[i].At.Before(es[i-1].At) {
+			t.Error("not by time")
+		}
 	}
 }
 

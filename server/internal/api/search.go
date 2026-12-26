@@ -2,10 +2,11 @@ package api
 
 import (
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
 )
 
@@ -29,34 +30,24 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 		f.GroupID = g.ID
 	}
 	if k := strings.TrimSpace(q.Get("kind")); k != "" {
-		known := map[string]bool{}
-		for _, sk := range store.SearchKinds() {
-			known[sk] = true
-		}
 		for _, part := range strings.Split(k, ",") {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue
 			}
-			if !known[part] {
+			if !slices.Contains(store.SearchKinds(), part) {
 				return invalidErr("kind must be one of " + strings.Join(store.SearchKinds(), ", "))
 			}
-			f.Kinds = append(f.Kinds, part)
+			f.Kinds = append(f.Kinds, domain.ItemKind(part))
 		}
 	}
-	if v := q.Get("before"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 0 {
-			return invalidErr("before must be a seq number")
-		}
-		f.BeforeSeq = n
+	before, err := queryInt(r, "before", 0, 0)
+	if err != nil {
+		return err
 	}
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			return invalidErr("limit must be a number")
-		}
-		f.Limit = n
+	f.BeforeSeq = int64(before)
+	if f.Limit, err = queryInt(r, "limit", 0, 0); err != nil {
+		return err
 	}
 	text := q.Get("q")
 	if len(text) > 500 {
@@ -66,33 +57,6 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"hits": hits, "hasMore": more})
-	return nil
-}
-
-// react answers POST /api/items/{id}/reactions {emoji} (adds the user's
-// reaction) and DELETE /api/items/{id}/reactions?emoji= (removes it).
-func (s *Server) react(w http.ResponseWriter, r *http.Request) error {
-	emoji := r.URL.Query().Get("emoji")
-	if r.Method == http.MethodPost || r.ContentLength > 0 {
-		var in struct {
-			Emoji string `json:"emoji"`
-		}
-		if err := decode(r, &in); err != nil {
-			return err
-		}
-		if in.Emoji != "" {
-			emoji = in.Emoji
-		}
-	}
-	it, err := s.Engine.Writer.React(r.Context(), r.PathValue("id"), domain.Author{Type: domain.AuthorUser}, emoji,
-		r.Method == http.MethodPost, false)
-	if err != nil {
-		if err == store.ErrNotFound {
-			return notFoundErr("message")
-		}
-		return err
-	}
-	writeJSON(w, 200, it)
+	httpx.Write(w, 200, map[string]any{"hits": hits, "hasMore": more})
 	return nil
 }

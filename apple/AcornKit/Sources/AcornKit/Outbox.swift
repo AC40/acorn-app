@@ -33,10 +33,8 @@ public struct OutgoingMessage: Codable, Hashable, Identifiable, Sendable {
     public var ownerId: String
     public var createdAt: Date
     public var draft: MessageDraft
-    public var deliver: String
+    public var deliver: BusyDelivery
     public var send: LocalSend
-
-    var delivery: BusyDelivery { BusyDelivery(rawValue: deliver) ?? .queue }
 }
 
 /// Messages this device has not handed to the server yet, with their files.
@@ -55,7 +53,7 @@ public final class Outbox {
     public private(set) var messages: [OutgoingMessage] = []
 
     @ObservationIgnored private weak var store: AcornStore?
-    @ObservationIgnored private let directory: URL
+    @ObservationIgnored let directory: URL
     @ObservationIgnored private var runners: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var uploads: [String: Task<AttachmentRef, any Error>] = [:]
     @ObservationIgnored private var refs: [String: AttachmentRef] = [:]
@@ -112,7 +110,7 @@ public final class Outbox {
                 return try await api.upload(file: url, name: file.name, mimeType: file.mimeType, scratch: FileManager.default.temporaryDirectory)
             }
             guard let data = try? Data(contentsOf: url) else {
-                throw AcornError(code: "file_gone", message: "“\(file.name)” is no longer on this device.", hint: "Edit the message and attach the file again.")
+                throw AcornError(code: "file_gone", message: String(localized: "“\(file.name)” is no longer on this device."), hint: String(localized: "Edit the message and attach the file again."))
             }
             return try await api.upload(fileName: file.name, mimeType: file.mimeType, data: data)
         }
@@ -124,13 +122,6 @@ public final class Outbox {
     }
 
     nonisolated static let streamsAbove = 8 << 20
-
-    /// The server's copies of all these files, uploaded first where needed.
-    public func uploadAll(_ files: [DraftFile]) async throws -> [AttachmentRef] {
-        var out: [AttachmentRef] = []
-        for f in files { out.append(try await upload(f)) }
-        return out
-    }
 
     /// Forgets files the user took out of a message.
     public func discard(_ files: [DraftFile]) {
@@ -146,9 +137,9 @@ public final class Outbox {
     /// The waiting messages of a thread, in the order they were written.
     public func messages(thread threadId: String) -> [OutgoingMessage] { messages.filter { $0.threadId == threadId } }
 
-    /// Puts a message on its way.
-    @discardableResult
-    public func send(_ draft: MessageDraft, thread: ThreadStore, deliver: BusyDelivery = .queue) -> OutgoingMessage {
+    /// Puts a message on its way. Throws when it cannot be written to disk:
+    /// the message then stays where the user wrote it.
+    func send(_ draft: MessageDraft, thread: ThreadStore, deliver: BusyDelivery) throws -> OutgoingMessage {
         var draft = draft
         draft.text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // One quoted part with nothing said about it is a plain reply, which
@@ -158,9 +149,9 @@ public final class Outbox {
             draft.quotes = []
         }
         let m = OutgoingMessage(id: UUID().uuidString, threadId: thread.threadId, ownerId: thread.botId, createdAt: nextDate(), draft: draft,
-                                deliver: deliver.rawValue, send: LocalSend(uploaded(draft) ? .sending : .uploading))
+                                deliver: deliver, send: LocalSend(uploaded(draft) ? .sending : .uploading))
+        try write(m)
         messages.append(m)
-        save(m)
         // The try starts before the row is drawn, so that a message to a
         // free bot never shows in the queue first.
         prepare(m)
@@ -189,8 +180,8 @@ public final class Outbox {
                     try FileManager.default.copyItem(at: share.url(of: f, in: item.id), to: to)
                 }
                 let m = OutgoingMessage(id: item.id, threadId: threadId, ownerId: owner, createdAt: nextDate(), draft: MessageDraft(text: item.text, files: files),
-                                        deliver: BusyDelivery.queue.rawValue, send: LocalSend(.waiting))
-                try AcornJSON.encoder.encode(m).write(to: messageURL(m), options: .atomic)
+                                        deliver: .queue, send: LocalSend(.waiting))
+                try write(m)
                 messages.append(m)
             } catch {
                 for f in item.files { try? FileManager.default.removeItem(at: filesDirectory.appendingPathComponent(f.id)) }
@@ -271,7 +262,7 @@ public final class Outbox {
     private func uploaded(_ draft: MessageDraft) -> Bool { draft.files.allSatisfy { ref(of: $0) != nil } }
 
     private func prepare(_ m: OutgoingMessage) {
-        if m.send.stage == .sending { store?.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.delivery) }
+        if m.send.stage == .sending { store?.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.deliver) }
     }
 
     private func run(_ threadId: String) {
@@ -318,18 +309,18 @@ public final class Outbox {
         } else {
             refs = m.draft.files.compactMap { ref(of: $0) }
         }
-        store.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.delivery)
+        store.threadIfOpen(m.threadId)?.willSend(m.id, deliver: m.deliver)
         // A message that waits keeps saying so until the server answers:
         // each try would else flicker through "Sending…".
         if m.send.stage != .waiting { update(m.id, LocalSend(.sending)) }
         let d = m.draft
         let mentions = d.mentions.filter { $0.kind != .unknown } // the server refuses a kind it does not know
-        let how = store.isBusy(ownerId: m.ownerId) && m.delivery != .queue ? m.deliver : nil
+        let how = store.isBusy(ownerId: m.ownerId) && m.deliver != .queue ? m.deliver : nil
         posting.insert(m.id)
         defer { posting.remove(m.id) }
         let body = SendMessageRequest(
             text: d.text, attachments: refs.isEmpty ? nil : refs, clientId: m.id, mentions: mentions.isEmpty ? nil : mentions,
-            replyTo: d.replyTo.map { ReplyTarget($0) }, quotes: d.quotes.isEmpty ? nil : d.quotes.map { QuoteInput($0.quote) }, deliver: how)
+            replyTo: d.replyTo.map { ReplyTarget($0) }, quotes: d.quotes.isEmpty ? nil : d.quotes.map { QuoteInput($0.quote) }, deliver: how?.rawValue)
         if let draft = SideChat(draftThread: m.threadId) {
             // The first question on the side opens the thread it goes into.
             let answer = try await store.api.askSide(bot: draft.botId, body)
@@ -340,7 +331,7 @@ public final class Outbox {
         }
         let item = try await store.api.sendMessage(thread: m.threadId, body)
         messages.removeAll { $0.id == m.id }
-        store.threadIfOpen(m.threadId)?.sent(item, clientId: m.id, steer: how == BusyDelivery.steer.rawValue)
+        store.threadIfOpen(m.threadId)?.sent(item, clientId: m.id, steer: how == .steer)
         drop(m)
     }
 
@@ -393,15 +384,18 @@ public final class Outbox {
 
     private func messageURL(_ m: OutgoingMessage) -> URL { directory.appendingPathComponent(m.id + ".json") }
 
-    private func save(_ m: OutgoingMessage) {
-        guard let data = try? AcornJSON.encoder.encode(m) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? data.write(to: messageURL(m), options: .atomic)
+    private func write(_ m: OutgoingMessage) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try AcornJSON.encoder.encode(m).write(to: messageURL(m), options: .atomic)
     }
+
+    /// A change of a message that is on disk already. When it fails, the
+    /// older copy still brings the whole message back.
+    private func save(_ m: OutgoingMessage) { try? write(m) }
 
     private func load() {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        messages = files.filter { $0.pathExtension == "json" && $0.lastPathComponent != "stash.json" }
+        messages = files.filter { $0.pathExtension == "json" }
             .compactMap { try? AcornJSON.decoder.decode(OutgoingMessage.self, from: Data(contentsOf: $0)) }
             .sorted { $0.createdAt < $1.createdAt }
         // What was on its way when the app quit goes out again.
@@ -416,10 +410,4 @@ public final class Outbox {
             try? FileManager.default.removeItem(at: filesDirectory.appendingPathComponent(name))
         }
     }
-}
-
-extension AcornError {
-    /// The message can go out later without the user: the server is away,
-    /// starting or overloaded.
-    public var canWait: Bool { isConnectivity && code != "network_bad_url" || [502, 503, 504].contains(status ?? 0) }
 }

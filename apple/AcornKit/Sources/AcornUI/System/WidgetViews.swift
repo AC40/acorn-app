@@ -12,19 +12,19 @@ public enum WidgetKind: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .approvals: "Needs You"
-        case .unread: "Unread Bots"
-        case .bot: "Bot"
-        case .routines: "Next Routines"
+        case .approvals: String(localized: "Needs You")
+        case .unread: String(localized: "Unread Bots")
+        case .bot: String(localized: "Bot")
+        case .routines: String(localized: "Next Routines")
         }
     }
 
     public var note: String {
         switch self {
-        case .approvals: "Requests and questions that wait for you."
-        case .unread: "Bots with new messages."
-        case .bot: "What one bot does now, and its last message."
-        case .routines: "What your bots will do next."
+        case .approvals: String(localized: "Requests and questions that wait for you. Allow or deny the simple ones right here.")
+        case .unread: String(localized: "Bots with new messages.")
+        case .bot: String(localized: "What one bot does now, and its last message.")
+        case .routines: String(localized: "What your bots will do next.")
         }
     }
 
@@ -61,14 +61,16 @@ public struct AcornWidgetView: View {
     var result: GlanceResult
     /// The chosen bot of the bot widget.
     var chatId: String?
+    /// What became of the last tap on a button.
+    var answer: WidgetAnswer?
     var now: Date
-    @Environment(\.widgetRenderingMode) private var mode
 
-    public init(kind: WidgetKind, family: WidgetFamily, result: GlanceResult, chatId: String? = nil, now: Date = Date()) {
+    public init(kind: WidgetKind, family: WidgetFamily, result: GlanceResult, chatId: String? = nil, answer: WidgetAnswer? = nil, now: Date = Date()) {
         self.kind = kind
         self.family = family
         self.result = result
         self.chatId = chatId
+        self.answer = answer
         self.now = now
     }
 
@@ -87,10 +89,12 @@ public struct AcornWidgetView: View {
         .widgetURL(tap)
     }
 
-    private var tap: URL {
+    var tap: URL {
         guard let g = result.glance else { return DeepLink.inbox.url }
         switch kind {
-        case .approvals: return g.approvals.count == 1 ? g.approvals[0].link.url : kind.link.url
+        case .approvals:
+            let open = g.openApprovals(at: now)
+            return open.count == 1 ? open[0].link.url : kind.link.url
         case .unread: return g.unread.count == 1 ? g.unread[0].link.url : kind.link.url
         case .bot: return chat(g)?.link.url ?? kind.link.url
         case .routines: return family == .systemSmall || isAccessory ? (g.upcoming(at: now).first?.link.url ?? kind.link.url) : kind.link.url
@@ -106,7 +110,7 @@ public struct AcornWidgetView: View {
         case .ready(let g, let live):
             VStack(alignment: .leading, spacing: 0) {
                 switch kind {
-                case .approvals: approvals(g)
+                case .approvals: approvals(g, live)
                 case .unread: unread(g)
                 case .bot: bot(g)
                 case .routines: routines(g)
@@ -114,19 +118,26 @@ public struct AcornWidgetView: View {
                 if !live { asOf(g.date) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        case .signedOut: notice("Not connected", "Open Acorn to connect it to your server.", symbol: "server.rack")
-        case .refused: notice("Signed out", "The server no longer knows this device. Open Acorn to pair it again.", symbol: "person.crop.circle.badge.xmark")
-        case .hidden: notice("Acorn is locked", "Open Acorn to see your bots.", symbol: "lock.fill")
-        case .unreachable: notice("No connection", "The server can't be reached.", symbol: "wifi.slash")
+        case .signedOut, .refused, .hidden, .unreachable: notice(noGlance)
         }
     }
 
-    private func notice(_ title: String, _ text: String, symbol: String) -> some View {
+    /// Why there is nothing of the bots to show.
+    private var noGlance: Line {
+        switch result {
+        case .signedOut: Line(title: String(localized: "Not connected"), text: String(localized: "Open Acorn to connect it."), symbol: "server.rack")
+        case .refused: Line(title: String(localized: "Signed out"), text: String(localized: "Open Acorn to pair it again."), symbol: "person.crop.circle.badge.xmark")
+        case .hidden: Line(title: String(localized: "Acorn is locked"), text: String(localized: "Open Acorn to see your bots."), symbol: "lock.fill")
+        case .unreachable, .ready: Line(title: String(localized: "No connection"), text: String(localized: "The server can't be reached."), symbol: "wifi.slash")
+        }
+    }
+
+    private func notice(_ line: Line) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(AcornColor.accent).widgetAccentable()
+            Image(systemName: line.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(AcornColor.accent).widgetAccentable()
             Spacer(minLength: 0)
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(AcornColor.ink)
-            Text(text).font(.caption).foregroundStyle(AcornColor.inkSecondary).minimumScaleFactor(0.85)
+            Text(line.title).font(.subheadline.weight(.semibold)).foregroundStyle(AcornColor.ink)
+            Text(line.text).font(.caption).foregroundStyle(AcornColor.inkSecondary).minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
@@ -203,41 +214,37 @@ public struct AcornWidgetView: View {
 
     // MARK: Approvals
 
-    @ViewBuilder private func approvals(_ g: Glance) -> some View {
-        // A card that ran out waits for nobody.
-        let open = g.approvals.filter { ($0.expiresAt ?? .distantFuture) > now }
-        header(open.count)
-        if open.isEmpty { empty("All clear", "Nothing waits for you.") } else if family == .systemSmall {
+    @ViewBuilder private func approvals(_ g: Glance, _ live: Bool) -> some View {
+        let open = g.openApprovals(at: now)
+        if family != .systemSmall, let answer, answer.isFresh(at: now), let line = answer.line(over: open) { WidgetAnswerLine(text: line, outcome: answer.outcome) } else { header(open.count) }
+        if open.isEmpty { empty(String(localized: "All clear"), String(localized: "Nothing waits for you.")) } else if family == .systemSmall {
             Spacer(minLength: 4)
             HStack(alignment: .bottom) {
-                number(open.count, open.count == 1 ? "request" : "requests")
+                number(open.count, open.count == 1 ? String(localized: "request") : String(localized: "requests"))
                 Spacer(minLength: 0)
                 WidgetBlob(avatar: open[0].avatar, size: 34)
             }
             Text(Self.sentence(open[0])).font(.caption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2).privacySensitive().padding(.top, 4)
         } else {
-            list(open) { a in
-                row(a.link, avatar: a.avatar, title: a.botName, text: a.line, trailing: Self.age(a.createdAt, now: now),
-                    tint: a.isSerious ? AcornColor.rust : AcornColor.inkTertiary)
-            }
+            WidgetRequests(open: open, glance: g, isLive: live, isLarge: family == .systemLarge, now: now)
             Spacer(minLength: 0)
         }
     }
 
-    static func sentence(_ a: GlanceApproval) -> String { a.isQuestion ? "\(a.botName) asks: \(a.text)" : "\(a.botName) wants to \(a.text)" }
+    static func sentence(_ a: GlanceApproval) -> String { a.isQuestion ? String(localized: "\(a.botName) asks: \(a.text)") : String(localized: "\(a.botName) wants to \(a.text)") }
 
     // MARK: Unread
 
     @ViewBuilder private func unread(_ g: Glance) -> some View {
         header(g.unread.count)
-        if g.chats.isEmpty { empty("No bots yet", "Make one in Acorn.") } else if g.unread.isEmpty { empty("All read", "No new messages.") } else if family == .systemSmall {
+        if g.chats.isEmpty { empty(String(localized: "No bots yet"), String(localized: "Make one in Acorn.")) } else if g.unread.isEmpty { empty(String(localized: "All read"), String(localized: "No new messages.")) } else if family == .systemSmall {
             Spacer(minLength: 4)
-            number(g.unreadCount, g.unreadCount == 1 ? "new message" : "new messages")
+            number(g.unreadCount, g.unreadCount == 1 ? String(localized: "new message") : String(localized: "new messages"))
             HStack(spacing: -6) { ForEach(g.unread.prefix(4)) { WidgetBlob(avatar: $0.avatars.first, size: 28) } }.padding(.top, 6)
-                .accessibilityLabel("From " + g.unread.prefix(4).map(\.name).formatted(.list(type: .and)))
+                .accessibilityLabel(String(localized: "From \(g.unread.prefix(4).map(\.name).allOf)"))
         } else {
             list(g.unread) { c in
-                row(c.link, avatar: c.avatars.first, title: c.name, text: c.preview ?? "New message", trailing: c.unread > 99 ? "99+" : "\(c.unread)", tint: AcornColor.accent)
+                row(c.link, avatar: c.avatars.first, title: c.name, text: c.preview ?? String(localized: "New message"), trailing: c.unread > 99 ? "99+" : "\(c.unread)", tint: AcornColor.accent)
             }
             Spacer(minLength: 0)
         }
@@ -274,9 +281,9 @@ public struct AcornWidgetView: View {
                 }
                 Spacer(minLength: 0)
             }
-        } else if g.chats.isEmpty { header(nil); empty("No bots yet", "Make one in Acorn.") } else {
+        } else if g.chats.isEmpty { header(nil); empty(String(localized: "No bots yet"), String(localized: "Make one in Acorn.")) } else {
             header(nil)
-            empty("Bot not found", "It may be deleted. Edit the widget to choose another.")
+            empty(String(localized: "Bot not found"), String(localized: "It may be deleted. Edit the widget to choose another."))
         }
     }
 
@@ -288,11 +295,11 @@ public struct AcornWidgetView: View {
 
     static func status(_ c: GlanceChat) -> (text: String, tint: Color) {
         switch c.state {
-        case .waiting: ("Needs you", AcornColor.amber)
-        case .working: (c.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "Working…", AcornColor.accent)
-        case .offline: ("Offline", AcornColor.inkTertiary)
-        case .error: ("Has a problem", AcornColor.rust)
-        case .idle: (c.unread > 0 ? (c.unread == 1 ? "1 new message" : "\(c.unread) new messages") : "Ready", AcornColor.inkSecondary)
+        case .waiting: (String(localized: "Needs you"), AcornColor.amber)
+        case .working: (c.detail.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Working…"), AcornColor.accent)
+        case .offline: (String(localized: "Offline"), AcornColor.inkTertiary)
+        case .error: (String(localized: "Has a problem"), AcornColor.rust)
+        case .idle: (c.unread > 0 ? (c.unread == 1 ? String(localized: "1 new message") : String(localized: "\(c.unread) new messages")) : String(localized: "Ready"), AcornColor.inkSecondary)
         }
     }
 
@@ -301,15 +308,15 @@ public struct AcornWidgetView: View {
     @ViewBuilder private func routines(_ g: Glance) -> some View {
         let next = g.upcoming(at: now)
         header(nil)
-        if next.isEmpty { empty(g.routines.isEmpty ? "No routines" : "Nothing planned", g.routines.isEmpty ? "Ask a bot to do something every day." : "No routine will run by itself.") } else if family == .systemSmall {
+        if next.isEmpty { empty(g.routines.isEmpty ? String(localized: "No routines") : String(localized: "Nothing planned"), g.routines.isEmpty ? String(localized: "Ask a bot to do something every day.") : String(localized: "No routine will run by itself.")) } else if family == .systemSmall {
             Spacer(minLength: 4)
             WidgetBlob(avatar: next[0].avatar, size: 30)
-            Text(next[0].isRunning ? "Runs now" : Self.when(next[0].nextRunAt ?? now, now: now)).font(.title3.weight(.semibold)).foregroundStyle(AcornColor.ink)
+            Text(next[0].isRunning ? String(localized: "Runs now") : Self.when(next[0].nextRunAt ?? now, now: now)).font(.title3.weight(.semibold)).foregroundStyle(AcornColor.ink)
                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 4).widgetAccentable()
             Text(next[0].name).font(.caption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2).privacySensitive()
         } else {
             list(next) { r in
-                row(r.link, avatar: r.avatar, title: r.name, text: r.botName, trailing: r.isRunning ? "Runs now" : Self.when(r.nextRunAt ?? now, now: now),
+                row(r.link, avatar: r.avatar, title: r.name, text: r.botName, trailing: r.isRunning ? String(localized: "Runs now") : Self.when(r.nextRunAt ?? now, now: now),
                     tint: r.isRunning ? AcornColor.accent : AcornColor.inkSecondary)
             }
             Spacer(minLength: 0)
@@ -356,30 +363,24 @@ public struct AcornWidgetView: View {
     private struct Line { var title: String; var text = ""; var symbol: String; var count: Int?; var short: String? }
 
     private var accessoryLine: Line {
-        switch result {
-        case .signedOut: return Line(title: "Not connected", text: "Open Acorn to connect it.", symbol: "server.rack")
-        case .refused: return Line(title: "Signed out", text: "Open Acorn to pair it again.", symbol: "person.crop.circle.badge.xmark")
-        case .hidden: return Line(title: "Acorn is locked", text: "Open Acorn to see your bots.", symbol: "lock.fill")
-        case .unreachable: return Line(title: "No connection", text: "The server can't be reached.", symbol: "wifi.slash")
-        case .ready(let g, let live):
-            let old = live ? "" : "As of \(Self.when(g.date, now: now)). "
-            switch kind {
-            case .approvals:
-                let open = g.approvals.filter { ($0.expiresAt ?? .distantFuture) > now }
-                guard let first = open.first else { return Line(title: "All clear", text: old + "Nothing waits for you.", symbol: "checkmark") }
-                return Line(title: open.count == 1 ? "1 request" : "\(open.count) requests", text: old + Self.sentence(first), symbol: kind.symbol, count: open.count)
-            case .unread:
-                guard let first = g.unread.first else { return Line(title: "All read", text: old + "No new messages.", symbol: "checkmark") }
-                return Line(title: g.unreadCount == 1 ? "1 new message" : "\(g.unreadCount) new messages", text: old + first.name + (first.preview.map { ": " + $0 } ?? ""), symbol: kind.symbol, count: g.unreadCount)
-            case .bot:
-                guard let c = chat(g) else { return Line(title: "Bot not found", text: "Edit the widget.", symbol: "questionmark") }
-                return Line(title: c.name, text: old + Self.status(c).text, symbol: c.state == .waiting ? "hand.raised.fill" : kind.symbol, count: c.unread > 0 ? c.unread : nil)
-            case .routines:
-                guard let r = g.upcoming(at: now).first else { return Line(title: "Nothing planned", text: "No routine will run by itself.", symbol: "clock") }
-                let time = r.isRunning ? "Runs now" : Self.when(r.nextRunAt ?? now, now: now)
-                let short = r.isRunning ? "Now" : r.nextRunAt.map { $0.timeIntervalSince(now) < 86_400 ? $0.formatted(date: .omitted, time: .shortened) : $0.formatted(.dateTime.weekday(.abbreviated)) }
-                return Line(title: time, text: r.name, symbol: kind.symbol, short: short)
-            }
+        guard case .ready(let g, let live) = result else { return noGlance }
+        let old = live ? "" : String(localized: "As of \(Self.when(g.date, now: now)).") + " "
+        switch kind {
+        case .approvals:
+            let open = g.openApprovals(at: now)
+            guard let first = open.first else { return Line(title: String(localized: "All clear"), text: old + String(localized: "Nothing waits for you."), symbol: "checkmark") }
+            return Line(title: open.count == 1 ? String(localized: "1 request") : String(localized: "\(open.count) requests"), text: old + Self.sentence(first), symbol: kind.symbol, count: open.count)
+        case .unread:
+            guard let first = g.unread.first else { return Line(title: String(localized: "All read"), text: old + String(localized: "No new messages."), symbol: "checkmark") }
+            return Line(title: g.unreadCount == 1 ? String(localized: "1 new message") : String(localized: "\(g.unreadCount) new messages"), text: old + first.name + (first.preview.map { ": " + $0 } ?? ""), symbol: kind.symbol, count: g.unreadCount)
+        case .bot:
+            guard let c = chat(g) else { return Line(title: String(localized: "Bot not found"), text: String(localized: "Edit the widget."), symbol: "questionmark") }
+            return Line(title: c.name, text: old + Self.status(c).text, symbol: c.state == .waiting ? "hand.raised.fill" : kind.symbol, count: c.unread > 0 ? c.unread : nil)
+        case .routines:
+            guard let r = g.upcoming(at: now).first else { return Line(title: String(localized: "Nothing planned"), text: String(localized: "No routine will run by itself."), symbol: "clock") }
+            let time = r.isRunning ? String(localized: "Runs now") : Self.when(r.nextRunAt ?? now, now: now)
+            let short = r.isRunning ? String(localized: "Now") : r.nextRunAt.map { $0.timeIntervalSince(now) < 86_400 ? $0.formatted(date: .omitted, time: .shortened) : $0.formatted(.dateTime.weekday(.abbreviated)) }
+            return Line(title: time, text: r.name, symbol: kind.symbol, short: short)
         }
     }
 
@@ -391,8 +392,8 @@ public struct AcornWidgetView: View {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         switch days {
         case 0: return time
-        case 1: return "Tomorrow \(time)"
-        case -1: return "yesterday \(time)"
+        case 1: return String(localized: "Tomorrow \(time)")
+        case -1: return String(localized: "yesterday \(time)")
         case 2...6: return date.formatted(.dateTime.weekday(.abbreviated)) + " " + time
         default: return date.formatted(.dateTime.day().month(.abbreviated))
         }
@@ -400,18 +401,7 @@ public struct AcornWidgetView: View {
 
     static func age(_ date: Date, now: Date) -> String {
         let s = max(0, now.timeIntervalSince(date))
-        return s < 60 ? "now" : s < 3600 ? "\(Int(s / 60)) min" : s < 86_400 ? "\(Int(s / 3600)) h" : "\(Int(s / 86_400)) d"
-    }
-}
-
-/// Behind a widget: the theme's page, always solid.
-public struct AcornWidgetBackground: View {
-    public init() {}
-    public var body: some View {
-        ZStack {
-            if AcornTheme.current.isTranslucent { Rectangle().fill(AcornTheme.quietPage) }
-            AcornColor.canvas
-        }
+        return s < 60 ? String(localized: "now") : s < 3600 ? String(localized: "\(Int(s / 60)) min") : s < 86_400 ? String(localized: "\(Int(s / 3600)) h") : String(localized: "\(Int(s / 86_400)) d")
     }
 }
 

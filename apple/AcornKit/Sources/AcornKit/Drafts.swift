@@ -66,18 +66,6 @@ public struct MessageDraft: Codable, Hashable, Sendable {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty || quotes.contains { $0.quote.hasComment }
     }
 
-    /// The reply and the quotes as text, for a place that takes only text (a
-    /// background task). Goes below the message, whose first words become the
-    /// title; empty without any, else it starts with an empty line.
-    public var quotedText: String {
-        func block(_ title: String?, _ quote: String, _ comment: String?) -> String {
-            let lines = quote.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }
-            return "\n\n" + ([title].compactMap { $0 } + lines + [comment].compactMap { $0 }).joined(separator: "\n")
-        }
-        return (replyTo.map { block(nil, $0.quote ?? $0.excerpt, nil) } ?? "")
-            + quotes.map { q in block(q.quote.file.map { "\($0.name), \($0.lines):" }, q.quote.quote, q.quote.comment) }.joined()
-    }
-
     /// This draft with another one added below it, so that neither is lost
     /// when both want the message field.
     public func adding(_ other: MessageDraft) -> MessageDraft {
@@ -93,9 +81,9 @@ public struct MessageDraft: Codable, Hashable, Sendable {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if !line.isEmpty { return line }
         if let c = quotes.lazy.compactMap({ $0.quote.hasComment ? $0.quote.comment : nil }).first { return c }
-        if let f = files.first { return files.count > 1 ? "\(f.name) and \(files.count - 1) more" : f.name }
-        if let q = quotes.first { return "“\(q.quote.excerpt)”" }
-        return replyTo.map { "Reply to “\($0.excerpt)”" } ?? "Empty draft"
+        if let f = files.first { return files.count > 1 ? String(localized: "\(f.name) and \(files.count - 1) more") : f.name }
+        if let q = quotes.first { return String(localized: "“\(q.quote.excerpt)”") }
+        return replyTo.map { String(localized: "Reply to “\($0.excerpt)”") } ?? String(localized: "Empty draft")
     }
 }
 
@@ -110,26 +98,6 @@ final class OpenDrafts {
     init(url: URL?) {
         self.url = url
         if let url, let data = try? Data(contentsOf: url), let kept = try? AcornJSON.decoder.decode([String: MessageDraft].self, from: data) { drafts = kept }
-        takeOldStash()
-    }
-
-    /// Drafts put aside with the stash of earlier versions go back into the
-    /// message field of their thread, below what stands there.
-    private func takeOldStash() {
-        struct Stashed: Decodable { var threadId: String; var draft: MessageDraft }
-        guard let file = url?.deletingLastPathComponent().appendingPathComponent("stash.json"),
-              let data = try? Data(contentsOf: file) else { return }
-        for s in (try? AcornJSON.decoder.decode([Stashed].self, from: data)) ?? [] {
-            drafts[s.threadId] = (drafts[s.threadId] ?? MessageDraft()).adding(s.draft)
-        }
-        save()
-        try? FileManager.default.removeItem(at: file)
-    }
-
-    /// Puts a draft into a thread's field, below what stands there.
-    func add(_ draft: MessageDraft, thread threadId: String) {
-        self[threadId] = self[threadId].adding(draft)
-        save()
     }
 
     subscript(threadId: String) -> MessageDraft {

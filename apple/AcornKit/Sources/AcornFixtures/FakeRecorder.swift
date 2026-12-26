@@ -14,9 +14,10 @@ public final class FakeRecorder: MeetingRecording {
     public var call: DetectedCall?
     public var offersCalls = true
     public var permissions: [RecordingPermission: RecordingPermission.Status] = [.microphone: .allowed, .systemAudio: .allowed]
+    /// The sound it hands over. Without one it makes up a small file.
+    @ObservationIgnored public var file: URL?
     /// Runs its clock; off for pictures, which should be the same each time.
     public var runs = false
-    @ObservationIgnored public private(set) var started: [String] = []
     @ObservationIgnored public private(set) var discarded: [String] = []
     @ObservationIgnored public let output: AsyncStream<RecordingOutput>
     @ObservationIgnored private let out: AsyncStream<RecordingOutput>.Continuation
@@ -44,7 +45,6 @@ public final class FakeRecorder: MeetingRecording {
             guard permission(p) != .denied else { state = .failed("Acorn may not use the \(p == .microphone ? "microphone" : "sound of this Mac")."); return }
             permissions[p] = .allowed
         }
-        started.append(meetingId)
         current = meetingId
         call = nil
         state = .recording
@@ -68,6 +68,19 @@ public final class FakeRecorder: MeetingRecording {
         out.yield(.finished(files(id)))
         elapsed = 0
     }
+    /// It breaks off by itself.
+    public func fail(_ words: String) {
+        guard let id = current else { return }
+        clock?.cancel()
+        current = nil
+        state = .failed(words)
+        out.yield(.failed(meetingId: id, words))
+    }
+    /// A line it understood while it records.
+    public func say(_ text: String) {
+        guard let id = current else { return }
+        out.yield(.segments(meetingId: id, [RecordedSegment(key: "1", startMs: 0, endMs: 900, speaker: .me, text: text, final: true)]))
+    }
     public func close(_ id: String) async throws -> FinishedRecording { files(id) }
     public func discard(_ id: String) {
         discarded.append(id)
@@ -76,8 +89,8 @@ public final class FakeRecorder: MeetingRecording {
     public func dismissCall() { call = nil }
 
     private func files(_ id: String) -> FinishedRecording {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-\(id).m4a")
-        try? Data(repeating: 1, count: 64_000).write(to: url)
+        let url = file ?? FileManager.default.temporaryDirectory.appendingPathComponent("fake-\(id).m4a")
+        if file == nil { try? Data(repeating: 1, count: 64_000).write(to: url) }
         return FinishedRecording(meetingId: id, files: [RecordedFile(part: .mix, url: url)], durationMs: Int(elapsed * 1000), endedAt: Date())
     }
 }

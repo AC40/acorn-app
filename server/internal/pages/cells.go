@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -56,8 +55,8 @@ func columnNames(cols []domain.Column) string {
 
 func foldName(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 
-// findColumn returns the column with this name, id or earlier name.
-func findColumn(cols []domain.Column, ref string) (domain.Column, error) {
+// FindColumn returns the column with this name, id or earlier name.
+func FindColumn(cols []domain.Column, ref string) (domain.Column, error) {
 	want := foldName(ref)
 	for _, pass := range []func(domain.Column) bool{
 		func(c domain.Column) bool { return !c.Deleted && (foldName(c.Name) == want || c.ID == ref) },
@@ -78,7 +77,7 @@ func findColumn(cols []domain.Column, ref string) (domain.Column, error) {
 	}
 	for _, c := range cols {
 		if c.Deleted && (foldName(c.Name) == want || c.ID == ref) {
-			return c, invalid("the column %q was deleted (its data is kept; data_columns can restore it). The columns are: %s", c.Name, columnNames(cols))
+			return c, invalid("the column %q was deleted; its data is kept. The columns are: %s", c.Name, columnNames(cols)).forBot("data_columns can restore it")
 		}
 	}
 	return domain.Column{}, invalid("there is no column %q. The columns are: %s", ref, columnNames(cols))
@@ -105,7 +104,7 @@ func optionNames(c domain.Column) string {
 // parseCell checks a value for a column and returns it as it is stored
 // (nil = empty). loc is the user's time zone.
 func parseCell(c domain.Column, v any, loc *time.Location) (any, error) {
-	bad := func(want string) error {
+	bad := func(want string) *InvalidError {
 		return invalid("%q is not valid for the column %q: %s", domain.Truncate(plainValue(v), 60), c.Name, want)
 	}
 	if s, ok := v.(string); ok {
@@ -119,12 +118,12 @@ func parseCell(c domain.Column, v any, loc *time.Location) (any, error) {
 			return nil, invalid("the value for %q is longer than %d characters", c.Name, MaxCell)
 		}
 	}
-	switch v.(type) {
+	switch t := v.(type) {
 	case nil:
 		return nil, nil
 	case string, float64, bool:
 	case int:
-		v = float64(v.(int))
+		v = float64(t)
 	default:
 		return nil, bad("give text, a number, true or false, or null")
 	}
@@ -185,7 +184,7 @@ func parseCell(c domain.Column, v any, loc *time.Location) (any, error) {
 				return o.ID, nil
 			}
 		}
-		return nil, bad("the choices are " + optionNames(c) + " (data_columns can add one)")
+		return nil, bad("the choices are " + optionNames(c)).forBot("data_columns can add one")
 	case domain.ColLink:
 		s := strings.TrimSpace(plainValue(v))
 		if u, ok := cleanLink(s); ok {
@@ -258,8 +257,8 @@ func cellText(c domain.Column, v any) string {
 	return plainValue(v)
 }
 
-// cellForBot is a stored value for a tool result: choices by name.
-func cellForBot(c domain.Column, v any) any {
+// CellForBot is a stored value for a tool result: choices by name.
+func CellForBot(c domain.Column, v any) any {
 	if c.Type == domain.ColChoice {
 		return cellText(c, v)
 	}
@@ -283,145 +282,9 @@ func rowLabel(cols []domain.Column, r domain.CollectionRow) string {
 	return "a row"
 }
 
-// --- columns ---
-
-// ColumnInput describes a new column.
-type ColumnInput struct {
-	Name    string               `json:"name"`
-	Type    string               `json:"type"`
-	Unit    string               `json:"unit,omitempty"`
-	Options []domain.OptionInput `json:"options,omitempty"`
-	// After is the column it goes behind ("" = the end).
-	After string `json:"after,omitempty"`
-}
-
-// shortID makes a random id of 9 characters. A bot copies ids by hand, so
-// they are short and do not look alike (ULIDs made at once differ only at the end).
-func shortID(prefix string) string {
-	const letters = "0123456789abcdefghjkmnpqrstvwxyz"
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	for i := range b {
-		b[i] = letters[b[i]&31]
-	}
-	return prefix + string(b)
-}
-
-func checkColumnName(name string) (string, error) {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" {
-		return "", invalid("a column needs a name")
-	}
-	if utf8.RuneCountInString(name) > MaxColumnName {
-		return "", invalid("the column name %q is longer than %d characters", domain.Truncate(name, 30), MaxColumnName)
-	}
-	switch foldName(name) {
-	case "id", "version":
-		return "", invalid("a column cannot be called %q: every row has its own", name)
-	}
-	return name, nil
-}
-
-func newColumn(in ColumnInput, cols []domain.Column) (domain.Column, error) {
-	c := domain.Column{ID: shortID("c")}
-	var err error
-	if c.Name, err = checkColumnName(in.Name); err != nil {
-		return c, err
-	}
-	for _, o := range liveColumns(cols) {
-		if foldName(o.Name) == foldName(c.Name) {
-			return c, invalid("there is already a column %q", o.Name)
-		}
-	}
-	if len(liveColumns(cols)) >= MaxColumns {
-		return c, invalid("a table holds at most %d columns", MaxColumns)
-	}
-	if c.Type, err = checkColumnType(in.Type); err != nil {
-		return c, err
-	}
-	c.Unit = domain.Truncate(strings.TrimSpace(in.Unit), 12)
-	if c.Type != domain.ColChoice && len(in.Options) > 0 {
-		return c, invalid("only a choice column has options (%q is %s)", c.Name, c.Type)
-	}
-	return c, addOptions(&c, in.Options)
-}
-
-func checkColumnType(t string) (string, error) {
-	t = strings.ToLower(strings.TrimSpace(t))
-	if t == "" {
-		return domain.ColText, nil
-	}
-	for _, k := range domain.ColumnTypes {
-		if t == k {
-			return t, nil
-		}
-	}
-	return "", invalid("there is no column type %q; the types are %s", t, strings.Join(domain.ColumnTypes, ", "))
-}
-
-func addOptions(c *domain.Column, in []domain.OptionInput) error {
-next:
-	for _, o := range in {
-		name := strings.Join(strings.Fields(o.Name), " ")
-		if name == "" {
-			return invalid("a choice of %q has no name", c.Name)
-		}
-		if utf8.RuneCountInString(name) > optionNameRunes {
-			return invalid("the choice %q is too long", domain.Truncate(name, 30))
-		}
-		for i := range c.Options {
-			if foldName(c.Options[i].Name) == foldName(name) {
-				c.Options[i].Deleted = false
-				if o.Color != "" {
-					c.Options[i].Color = optionColor(o.Color, i)
-				}
-				continue next
-			}
-		}
-		if len(liveOptions(*c)) >= MaxOptions {
-			return invalid("the column %q can have at most %d choices", c.Name, MaxOptions)
-		}
-		c.Options = append(c.Options, domain.ColumnOption{ID: shortID("o"), Name: name, Color: optionColor(o.Color, len(c.Options))})
-	}
-	return nil
-}
-
-func optionColor(want string, i int) string {
-	want = strings.ToLower(strings.TrimSpace(want))
-	if want == "grey" {
-		want = "gray"
-	}
-	for _, c := range optionColors {
-		if c == want {
-			return c
-		}
-	}
-	return optionColors[i%len(optionColors)]
-}
-
-func cloneColumns(cols []domain.Column) []domain.Column {
-	out := make([]domain.Column, len(cols))
-	for i, c := range cols {
-		c.Options = append([]domain.ColumnOption(nil), c.Options...)
-		c.Was = append([]string(nil), c.Was...)
-		out[i] = c
-	}
-	return out
-}
-
 func plural(n int, one string) string {
 	if n == 1 {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %ss", n, one)
 }
-
-// FindColumn returns a collection's column by its name, id or earlier name.
-func FindColumn(c domain.Collection, ref string) (domain.Column, error) {
-	return findColumn(c.Columns, ref)
-}
-
-// CellForBot is a stored value as tools show it: choices by name.
-func CellForBot(c domain.Column, v any) any { return cellForBot(c, v) }

@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/events"
+	"acorn/internal/pages"
 	"acorn/internal/store"
 	"acorn/internal/trash"
 )
@@ -49,6 +52,7 @@ func (h *harness) say(b domain.Bot, text string) []domain.Item {
 }
 
 func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a, b, c := h.createBot("Ada", nil), h.createBot("Bob", nil), h.createBot("Cy", nil)
 	var l domain.ChatList
@@ -105,7 +109,7 @@ func TestChatListPinsSectionsHiddenMuted(t *testing.T) {
 	}
 }
 
-func TestSnoozeNote(t *testing.T) {
+func TestSnoozeNote(t *testing.T) { // not parallel: it counts milliseconds
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	b := h.createBot("Ada", nil)
@@ -123,24 +127,57 @@ func TestSnoozeNote(t *testing.T) {
 	}
 	// "Mark all read" leaves a snoozed note alone.
 	h.do("POST", "/api/notifications/read", map[string]any{"all": true}, 204, nil)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var ns []domain.Notification
+	var ns []domain.Notification
+	h.until("the note to come back", func() bool {
+		ns = nil
 		h.do("GET", "/api/notifications", nil, 200, &ns)
-		if ns[0].SnoozedUntil == nil {
-			if ns[0].Read || ns[0].ReturnedAt == nil {
-				t.Fatalf("a note comes back unread: %+v", ns[0])
+		return ns[0].SnoozedUntil == nil
+	})
+	if ns[0].Read || ns[0].ReturnedAt == nil {
+		t.Fatalf("a note comes back unread: %+v", ns[0])
+	}
+}
+
+func TestReadNotesReachTheOtherDevices(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	b := h.createBot("Ada", nil)
+	var ids []string
+	for _, title := range []string{"One", "Two", "Three"} {
+		n, err := h.app.Notify.Notify(context.Background(), b.ID, title, "text", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, n.ID)
+	}
+	sub, _, _, _ := h.app.Bus.Subscribe(0, 100)
+	defer sub.Close()
+	read := func(body map[string]any) []string {
+		h.do("POST", "/api/notifications/read", body, 204, nil)
+		h.app.Bus.Publish("test.end", nil)
+		var got []string
+		for {
+			ev := <-sub.C
+			if ev.Type == "test.end" {
+				return got
 			}
-			return
+			var n domain.Notification
+			if ev.Type == events.TypeNotificationUpdated && json.Unmarshal(ev.Data, &n) == nil && n.Read {
+				got = append(got, n.ID)
+			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("still snoozed: %+v", ns)
-		}
-		time.Sleep(20 * time.Millisecond)
+	}
+	if got := read(map[string]any{"ids": ids[:1]}); !slices.Equal(got, ids[:1]) {
+		t.Fatalf("one read: %v", got)
+	}
+	// The one that is read already changes nothing.
+	if got := read(map[string]any{"all": true}); len(got) != 2 || slices.Contains(got, ids[0]) {
+		t.Fatalf("all read: %v", got)
 	}
 }
 
 func TestMarkUnread(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Ada", nil)
 	h.do("POST", "/api/threads/"+b.ThreadID+"/unread", nil, 409, nil)
@@ -165,6 +202,7 @@ func TestMarkUnread(t *testing.T) {
 }
 
 func TestDeletedBotComesBackWhole(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	a, b := h.createBot("Ada", nil), h.createBot("Bob", nil)
@@ -248,6 +286,7 @@ func TestDeletedBotComesBackWhole(t *testing.T) {
 }
 
 func TestPurge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	a, b := h.createBot("Ada", nil), h.createBot("Bob", nil)
@@ -255,14 +294,21 @@ func TestPurge(t *testing.T) {
 		h.say(x, "the purple elephant")
 		h.do("POST", "/api/bots/"+x.ID+"/memories", map[string]any{"content": "elephant"}, 201, nil)
 	}
-	for _, q := range []string{
-		`INSERT INTO routines (id, bot_id, name, prompt, schedule, enabled, notify, created_by, created_at, updated_at) VALUES ('r1', ?1, 'n', 'p', '{}', 0, 'never', 'user', 1, 1)`,
-		`INSERT INTO routine_reports (id, routine_id, run_id, text, created_at) SELECT 'rep1', id, 'run1', 'told', 1 FROM routines WHERE bot_id = ?1`,
-		`INSERT INTO pages (id, bot_id, name, title, format, content, version, created_at, updated_at, updated_by) VALUES ('p1', ?1, 'n', 't', 'html', '', 1, 1, 1, 'bot')`,
-		`INSERT INTO collections (id, page_id, name, title, columns, rev, created_at, updated_at) SELECT 'c1', id, 'n', 't', '[]', 1, 1, 1 FROM pages WHERE bot_id = ?1`} {
-		if _, err := h.app.Store.DB().Exec(q, a.ID); err != nil {
-			t.Fatal(err)
-		}
+	var r domain.Routine
+	h.do("POST", "/api/routines", map[string]any{"botId": a.ID, "name": "Bills", "prompt": "Look.", "notify": "always", "enabled": true,
+		"triggers": []map[string]any{{"type": "webhook"}}}, 201, &r)
+	h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
+	h.until("the report", func() bool {
+		var reps []domain.RoutineReport
+		h.do("GET", "/api/routines/"+r.ID+"/reports", nil, 200, &reps)
+		return len(reps) == 1
+	})
+	page, _, err := h.app.Pages.Write(ctx, pages.WriteInput{BotID: a.ID, Name: "deals", Title: "Deals", Format: "html", Content: "<p>Deals</p>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.app.Pages.CreateCollection(ctx, page, pages.NewCollection{Name: "deals", Columns: []pages.ColumnInput{{Name: "who", Type: "text"}}}, pages.UserActor("")); err != nil {
+		t.Fatal(err)
 	}
 	h.do("DELETE", "/api/deleted/bot/"+a.ID, nil, 404, nil) // live: never
 	h.do("DELETE", "/api/bots/"+a.ID, nil, 204, nil)
@@ -313,6 +359,7 @@ func TestPurge(t *testing.T) {
 // The background tasks of a deleted bot hide with it, come back with it and
 // go for good with it. What it did for another bot stays there.
 func TestTasksOfDeletedBot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	a, b := h.createBot("Ada", nil), h.createBot("Bob", nil)
@@ -365,6 +412,7 @@ func TestTasksOfDeletedBot(t *testing.T) {
 }
 
 func TestUndoSmallThings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	b := h.createBot("Ada", nil)
@@ -416,6 +464,7 @@ func TestUndoSmallThings(t *testing.T) {
 }
 
 func TestDeletedGroupComesBack(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a, b := h.createBot("Ada", nil), h.createBot("Bob", nil)
 	var g domain.Group
@@ -431,6 +480,7 @@ func TestDeletedGroupComesBack(t *testing.T) {
 	if strings.Join(g.MemberIDs, ",") != a.ID {
 		t.Fatalf("members %v", g.MemberIDs)
 	}
+	h.do("PATCH", "/api/groups/"+g.ID, map[string]any{"memberIds": []string{}}, 400, nil) // only deleting the bot empties a group
 	// The last member goes: the group goes and comes back with it.
 	h.do("DELETE", "/api/bots/"+a.ID, nil, 204, nil)
 	h.do("GET", "/api/groups/"+g.ID, nil, 404, nil)
@@ -439,6 +489,7 @@ func TestDeletedGroupComesBack(t *testing.T) {
 }
 
 func TestDuplicateBot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a := h.createBot("Ada", map[string]any{"instructions": "Be brief.", "role": "Writer", "approvalPreset": "careful"})
 	h.do("POST", "/api/bots/"+a.ID+"/memories", map[string]any{"content": "likes tea"}, 201, nil)
@@ -470,6 +521,7 @@ func TestDuplicateBot(t *testing.T) {
 // A one-time run that was missed for days does not start when its routine
 // comes back; one missed by seconds (a quick undo) does.
 func TestRestoredOnceRoutine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Ada", nil)
 	for _, late := range []time.Duration{48 * time.Hour, 5 * time.Second} {
@@ -494,6 +546,7 @@ func TestRestoredOnceRoutine(t *testing.T) {
 }
 
 func TestGetItem(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Ada", nil)
 	items := h.say(b, "hello")

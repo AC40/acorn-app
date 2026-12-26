@@ -1,6 +1,7 @@
 // Package appevents knows the events of real apps that can start a routine:
 // which there are, how a webhook or an answer of the app's API becomes an
-// Event, and which filters an event passes. It does no I/O.
+// Event, and which filters an event passes. Client asks the APIs of GitHub and
+// Linear; all else here does no I/O.
 package appevents
 
 import (
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"acorn/internal/domain"
 )
 
 // Sources.
@@ -44,37 +47,21 @@ type Event struct {
 	Forged bool `json:"forged,omitempty"`
 }
 
-// Filter is one condition. All filters of a trigger must hold; of the
-// values of one filter any is enough.
-type Filter struct {
-	Field string `json:"field"`
-	// Op is "is" (the default), "contains" or "not".
-	Op     string   `json:"op,omitempty"`
-	Values []string `json:"values"`
-}
-
-// Filter operations.
-const (
-	OpIs       = "is"
-	OpContains = "contains"
-	OpNot      = "not"
-)
-
 // Matches reports whether the event is one of names (none = all) and passes
 // all filters. Upper and lower case do not matter.
-func (e Event) Matches(names []string, filters []Filter) bool {
+func (e Event) Matches(names []string, filters []domain.Filter) bool {
 	if len(names) > 0 && !slices.Contains(names, e.Name) {
 		return false
 	}
 	for _, f := range filters {
-		if !f.holds(e) {
+		if !holds(f, e) {
 			return false
 		}
 	}
 	return true
 }
 
-func (f Filter) holds(e Event) bool {
+func holds(f domain.Filter, e Event) bool {
 	have := e.Fields[f.Field]
 	hit := false
 	for _, want := range f.Values {
@@ -84,12 +71,12 @@ func (f Filter) holds(e Event) bool {
 		}
 		for _, h := range have {
 			h = strings.ToLower(h)
-			if h == want || f.Op == OpContains && strings.Contains(h, want) {
+			if h == want || f.Op == domain.OpContains && strings.Contains(h, want) {
 				hit = true
 			}
 		}
 	}
-	if f.Op == OpNot {
+	if f.Op == domain.OpNot {
 		return !hit
 	}
 	return hit
@@ -156,7 +143,7 @@ func Catalog() []SourceDef {
 }
 
 // Check reports, in words for the user, what is wrong with a selection.
-func Check(source string, names []string, filters []Filter) error {
+func Check(source string, names []string, filters []domain.Filter) error {
 	i := slices.IndexFunc(Catalog(), func(s SourceDef) bool { return s.ID == source })
 	if i < 0 {
 		return fmt.Errorf("unknown app %q; use email, github, linear or calendar", source)
@@ -183,7 +170,7 @@ func Check(source string, names []string, filters []Filter) error {
 			}
 			return fmt.Errorf("%s events have no field %q; filters can use %s", def.Label, f.Field, strings.Join(all, ", "))
 		}
-		if !slices.Contains([]string{"", OpIs, OpContains, OpNot}, f.Op) {
+		if !slices.Contains([]string{"", domain.OpIs, domain.OpContains, domain.OpNot}, f.Op) {
 			return fmt.Errorf("a filter can be \"is\", \"contains\" or \"not\", not %q", f.Op)
 		}
 		if !slices.ContainsFunc(f.Values, func(v string) bool { return strings.TrimSpace(v) != "" }) {

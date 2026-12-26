@@ -1,13 +1,13 @@
-import AcornBlob
 import AcornSpeech
 import AcornTangram
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Full-screen voice conversation with a bot.
 ///
 /// Shows the bot's avatar reacting to the user's voice and the bot's speech, the live
 /// transcript, the state (listening, thinking, speaking) and the controls (mute,
-/// end, when the bot answers). On the Mac: hold Space to talk, M to mute, Esc to end.
+/// end, when the bot answers). On the Mac: Space to talk or to stop the answer, M to mute, Esc to end.
 public struct VoiceModeView: View {
     let session: VoiceSession
     let botName: String
@@ -21,7 +21,7 @@ public struct VoiceModeView: View {
 
     @Environment(\.openURL) private var openURL
     @FocusState private var focused: Bool
-    @State private var holdingButton = false
+    @State private var picksMemo = false
     /// The real safe area. The content ignores the safe area (for the backdrop), so a reader
     /// inside it sees zero insets and the header would sit under the Dynamic Island.
     @State private var safeArea = EdgeInsets()
@@ -36,7 +36,7 @@ public struct VoiceModeView: View {
          autoStart: Bool, frozenTime: Double?, onEnd: @escaping () -> Void) {
         self.session = session
         self.botName = botName
-        self.colors = colors.isEmpty ? [Color(hex: "#7C5CFF")!, Color(hex: "#FF6FB5")!, Color(hex: "#FFB347")!] : colors
+        self.colors = colors.isEmpty ? TangramColor.standard.map(\.color) : colors
         self.seed = seed
         self.shape = shape
         self.autoStart = autoStart
@@ -89,6 +89,11 @@ public struct VoiceModeView: View {
         }
         .ignoresSafeArea()
         .overlay(alignment: .topLeading) { deviceMenu }
+        // Level with the name: at the bottom it would sit on the error card.
+        .overlay(alignment: .topTrailing) { memoButton }
+        .fileImporter(isPresented: $picksMemo, allowedContentTypes: [.audio]) { result in
+            if case .success(let url) = result { Task { await session.send(voiceMemo: url) } }
+        }
         .background {
             GeometryReader { g in
                 Color.clear
@@ -116,6 +121,7 @@ public struct VoiceModeView: View {
             if autoStart && !session.isActive && session.error == nil { await session.start() }
         }
         .onDisappear { session.stop() }
+        .onChange(of: session.endedOutside) { _, ended in if ended { onEnd() } }
     }
 
     // MARK: Parts
@@ -123,16 +129,25 @@ public struct VoiceModeView: View {
     /// The microphone and the speaker, also while the call runs.
     private var deviceMenu: some View {
         AudioDeviceMenu(devices: session.devices) {
-            Image(systemName: "airpods.gen3")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-                .frame(width: 44, height: 44)
-                .background(.white.opacity(0.12), in: Circle())
-                .contentShape(Circle())
+            CornerToolFace(systemImage: "airpods.gen3")
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .padding(.leading, 20)
+        .padding(.top, 16)
+    }
+
+    /// Sends a recorded voice memo (a sound file) instead of speaking live.
+    private var memoButton: some View {
+        Button { picksMemo = true } label: {
+            CornerToolFace(systemImage: session.isSendingMemo ? "ellipsis" : "waveform.badge.plus")
+        }
+        .buttonStyle(.plain)
+        .disabled(session.isSendingMemo)
+        .help("Send a voice memo")
+        .accessibilityLabel("Send a voice memo")
+        .accessibilityIdentifier("voice.memo")
+        .padding(.trailing, 20)
         .padding(.top, 16)
     }
 
@@ -142,7 +157,7 @@ public struct VoiceModeView: View {
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white)
             StatusPill(text: statusText, color: statusColor,
-                       pulsing: session.state == .listening && !session.isMuted && !atRest && frozenTime == nil)
+                       pulsing: session.state == .listening && !session.isMuted && !session.isOnHold && !atRest && frozenTime == nil)
         }
         .accessibilityElement(children: .combine)
     }
@@ -153,7 +168,7 @@ public struct VoiceModeView: View {
                            motion: frozenTime == nil ? .lively : .still)
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: maxSize, maxHeight: maxSize)
-            .saturation(session.isMuted || session.state == .idle ? 0.35 : atRest ? 0.6 : 1)
+            .saturation(session.isMuted || session.isOnHold || session.state == .idle ? 0.35 : atRest ? 0.6 : 1)
             .opacity(session.state == .preparing || atRest ? 0.75 : 1)
             .contentShape(Circle().scale(0.7))
             .onTapGesture { session.interrupt() }
@@ -166,6 +181,15 @@ public struct VoiceModeView: View {
     private var transcript: some View {
         VStack(spacing: 14) {
             switch session.state {
+            case _ where session.isOnHold:
+                Text("This call goes on when your other call ends.")
+                    .font(.system(size: 17, weight: .regular, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .multilineTextAlignment(.center)
+                Button("Continue Now") { session.resume() }
+                    .buttonStyle(CapsuleButtonStyle(prominent: true))
+                    .accessibilityHint("Puts your other call on hold.")
+                    .accessibilityIdentifier("voice.resume")
             case .speaking:
                 if let last = session.turns.last(where: { $0.role == .user }) {
                     userLine(last.text, dim: true)
@@ -204,7 +228,7 @@ public struct VoiceModeView: View {
                         .multilineTextAlignment(.center)
                 }
             case .preparing:
-                Text(session.statusDetail ?? "Getting ready…")
+                Text(session.statusDetail ?? String(localized: "Getting ready…"))
                     .font(.system(size: 17, weight: .regular, design: .rounded))
                     .foregroundStyle(.white.opacity(0.55))
                     .contentTransition(.numericText())
@@ -218,19 +242,25 @@ public struct VoiceModeView: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            if let notice = session.devices.notice ?? session.notice, session.error == nil {
-                Text(notice)
-                    #if os(macOS)
-                    .font(.system(size: 11))
-                    #else
-                    .font(.footnote)
-                    #endif
-                    .foregroundStyle(.white.opacity(0.6))
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("voice.notice")
+            if session.error == nil {
+                if let notice = session.devices.notice ?? session.notice { note(notice).accessibilityIdentifier("voice.notice") }
+                if let problem = session.memoProblem {
+                    note(problem).onTapGesture { session.memoProblem = nil }.accessibilityIdentifier("voice.memoError")
+                }
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            #if os(macOS)
+            .font(.system(size: 11))
+            #else
+            .font(.footnote)
+            #endif
+            .foregroundStyle(.white.opacity(0.6))
+            .multilineTextAlignment(.center)
     }
 
     /// What the bot is doing (a tool), while it works on an answer.
@@ -262,13 +292,13 @@ public struct VoiceModeView: View {
             }
             HStack(spacing: 30) {
                 RoundControl(systemImage: session.isMuted ? "mic.slash.fill" : "mic.fill",
-                             label: session.isMuted ? "Unmute" : "Mute",
+                             label: session.isMuted ? String(localized: "Unmute") : String(localized: "Mute"),
                              active: session.isMuted) { session.toggleMute() }
-                RoundControl(systemImage: "xmark", label: "End", size: 72, destructive: true) { end() }
+                RoundControl(systemImage: "xmark", label: String(localized: "End"), size: 72, destructive: true) { end() }
                 modeMenu
             }
             #if os(macOS)
-            Text("Hold Space to talk · M to mute · Esc to end")
+            Text(session.inputMode.keyHints)
                 .font(.system(size: 12, weight: .regular, design: .rounded))
                 .foregroundStyle(.white.opacity(0.32))
             #endif
@@ -329,7 +359,7 @@ public struct VoiceModeView: View {
     }
 
     private var figure: TangramState {
-        if atRest { return .idle }
+        if atRest || session.isOnHold { return .idle }
         switch session.state {
         case .idle, .preparing: return .idle
         case .listening: return .listening
@@ -339,24 +369,25 @@ public struct VoiceModeView: View {
     }
 
     private var statusText: String {
-        if session.isMuted && session.state == .listening { return "Muted" }
+        if session.isOnHold { return String(localized: "On hold") }
+        if session.isMuted && session.state == .listening { return String(localized: "Muted") }
         switch session.state {
-        case .idle: return session.error == nil ? "Ended" : "Stopped"
-        case .preparing: return "Getting ready"
+        case .idle: return session.error == nil ? String(localized: "Ended") : String(localized: "Stopped")
+        case .preparing: return String(localized: "Getting ready")
         case .listening:
-            if session.isTalking { return "Listening" }
+            if session.isTalking { return String(localized: "Listening") }
             switch session.inputMode {
-            case .handsFree: return "Listening"
-            case .nameOnly: return atRest ? "Only by name" : "Listening"
-            case .pushToTalk: return "Ready"
+            case .handsFree: return String(localized: "Listening")
+            case .nameOnly: return atRest ? String(localized: "Only by name") : String(localized: "Listening")
+            case .pushToTalk: return String(localized: "Ready")
             }
-        case .thinking: return "Thinking"
-        case .speaking: return "Speaking"
+        case .thinking: return String(localized: "Thinking")
+        case .speaking: return String(localized: "Speaking")
         }
     }
 
     private var statusColor: Color {
-        if session.isMuted { return .orange }
+        if session.isMuted || session.isOnHold { return .orange }
         if atRest { return .white.opacity(0.5) }
         switch session.state {
         case .listening: return Color(red: 0.36, green: 0.9, blue: 0.6)
@@ -367,16 +398,16 @@ public struct VoiceModeView: View {
     }
 
     private var listeningHint: String {
-        if session.isMuted { return "You're muted." }
+        if session.isMuted { return String(localized: "You're muted.") }
         if session.inputMode == .pushToTalk {
             #if os(macOS)
-            return "Hold Space or the button while you talk."
+            return String(localized: "Hold Space or the button while you talk.")
             #else
-            return "Hold the button while you talk."
+            return String(localized: "Hold the button while you talk.")
             #endif
         }
-        if atRest { return session.nameEachTime ? "Say “\(botName)” each time you want an answer." : "Say “\(botName)” to start talking." }
-        return session.inputMode == .nameOnly ? "Go ahead, no name needed." : "Go ahead, I'm listening."
+        if atRest { return session.nameEachTime ? String(localized: "Say “\(botName)” each time you want an answer.") : String(localized: "Say “\(botName)” to start talking.") }
+        return session.inputMode == .nameOnly ? String(localized: "Go ahead, no name needed.") : String(localized: "Go ahead, I'm listening.")
     }
 
     private func end() {
@@ -465,9 +496,9 @@ struct StatusPill: View {
 extension VoiceSession.InputMode {
     func title(_ bot: String) -> String {
         switch self {
-        case .handsFree: "Always"
-        case .nameOnly: "Only when I say “\(bot)”"
-        case .pushToTalk: "Push to talk"
+        case .handsFree: String(localized: "Always")
+        case .nameOnly: String(localized: "Only when I say “\(bot)”")
+        case .pushToTalk: String(localized: "Push to talk")
         }
     }
 
@@ -477,6 +508,25 @@ extension VoiceSession.InputMode {
         case .nameOnly: "ear.fill"
         case .pushToTalk: "hand.tap.fill"
         }
+    }
+
+    /// What the keys do on the Mac; for Space see `VoiceSession.beginTalking`.
+    var keyHints: String {
+        self == .pushToTalk ? String(localized: "Hold Space to talk · M to mute · Esc to end") : String(localized: "Space stops the answer · M to mute · Esc to end")
+    }
+}
+
+/// A small tool in a corner of the call, for a button or a menu.
+struct CornerToolFace: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.white.opacity(0.85))
+            .frame(width: 44, height: 44)
+            .background(.white.opacity(0.12), in: Circle())
+            .contentShape(Circle())
     }
 }
 
@@ -578,7 +628,7 @@ struct ErrorCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color(red: 1, green: 0.75, blue: 0.3))
-                Text(error.errorDescription ?? "Something went wrong.")
+                Text(error.errorDescription ?? String(localized: "Something went wrong."))
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
@@ -617,29 +667,5 @@ struct CapsuleButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .background(Capsule().fill(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.12))))
             .opacity(configuration.isPressed ? 0.8 : 1)
-    }
-}
-
-// MARK: - Previews and snapshots
-
-public extension VoiceSession {
-    /// A session frozen in a given state, for SwiftUI previews and snapshots. It never touches audio.
-    static func preview(state: State, partialTranscript: String = "", replyText: String = "",
-                        turns: [VoiceTurn] = [], inputLevel: Double = 0, outputLevel: Double = 0,
-                        inputMode: InputMode = .handsFree, isMuted: Bool = false, isTalking: Bool = false,
-                        error: VoiceError? = nil, statusDetail: String? = nil, inConversation: Bool = false, nameEachTime: Bool = false) -> VoiceSession {
-        let s = VoiceSession(connection: .offline, inputMode: inputMode)
-        s.applyPreview(state: state, partialTranscript: partialTranscript, replyText: replyText, turns: turns,
-                       inputLevel: inputLevel, outputLevel: outputLevel, isMuted: isMuted, isTalking: isTalking,
-                       error: error, statusDetail: statusDetail, inConversation: inConversation, nameEachTime: nameEachTime)
-        return s
-    }
-}
-
-public extension VoiceModeView {
-    /// A non-animated view for snapshots (`ImageRenderer`) at a fixed animation time.
-    static func snapshot(session: VoiceSession, botName: String, colors: [Color], seed: Int, shape: String? = nil, time: Double = 12.3) -> VoiceModeView {
-        VoiceModeView(session: session, botName: botName, colors: colors, seed: seed, shape: shape,
-                      autoStart: false, frozenTime: time, onEnd: {})
     }
 }

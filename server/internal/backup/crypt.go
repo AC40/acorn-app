@@ -34,9 +34,6 @@ const (
 // ErrPassword means the password does not fit the file.
 var ErrPassword = errors.New("the password is wrong")
 
-// ErrNeedsPassword means the file is locked with a password.
-var ErrNeedsPassword = errors.New("the backup is locked with a password")
-
 func aead(password string, salt []byte, iter int) (cipher.AEAD, error) {
 	key, err := pbkdf2.Key(sha256.New, password, salt, iter, 32)
 	if err != nil {

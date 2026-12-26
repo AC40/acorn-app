@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"acorn/internal/domain"
+	"acorn/internal/runtime"
 	"acorn/internal/store"
 	"acorn/internal/threads"
 	"acorn/internal/usertz"
@@ -63,13 +64,13 @@ func (e *Engine) StartCallTask(ctx context.Context, botID, itemID, task string) 
 	if task == "" {
 		return "", 0, errors.New("the task is empty")
 	}
-	in := &input{kind: triggerUser, itemID: itemID, text: task, voice: true, callTask: true, turnID: domain.NewID()}
+	in := &input{kind: domain.TurnByUser, message: message{itemID: itemID, text: task, voice: true}, callTask: true, turnID: domain.NewID()}
 	if itemID != "" {
 		if it, err := e.Store.Item(ctx, itemID); err == nil {
 			in.seq = it.Seq
 		}
 	}
-	a := e.actorFor(botID)
+	a := e.actorFor(domain.ChatSession(botID))
 	a.mu.Lock()
 	ahead = len(a.queue)
 	if a.turn != nil {
@@ -82,7 +83,7 @@ func (e *Engine) StartCallTask(ctx context.Context, botID, itemID, task string) 
 
 // CancelCallTask stops a task of a voice call, running or waiting.
 func (e *Engine) CancelCallTask(botID, turnID string) bool {
-	a := e.existingActor(botID)
+	a := e.existingActor(domain.ChatSession(botID))
 	if a == nil || turnID == "" {
 		return false
 	}
@@ -92,21 +93,18 @@ func (e *Engine) CancelCallTask(botID, turnID string) bool {
 			a.queue = append(a.queue[:i], a.queue[i+1:]...)
 			a.mu.Unlock()
 			a.publishStatus()
-			in.finish(turnOutcome{cancelled: true})
+			in.finish(turnOutcome{})
 			return true
 		}
 	}
 	a.mu.Unlock()
-	if a.currentTurnID() != turnID {
-		return false
-	}
-	return a.cancelTurn()
+	return a.cancelTurnIf(func(t *turnState) bool { return t.id == turnID })
 }
 
 // callLines returns the spoken lines after seq that the brain has not read,
 // oldest first, and the seq of the newest one.
 func (e *Engine) callLines(ctx context.Context, bot domain.Bot, after int64) (string, int64) {
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, []string{domain.KindUserMessage, domain.KindAssistantMessage}, 0, callItemLimit)
+	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage}, 0, callItemLimit)
 	if err != nil {
 		return "", after
 	}
@@ -179,7 +177,7 @@ func callNote(lines string) string {
 
 // CallPrompt is what the voice half knows: who the bot is, its instructions,
 // its memories, its connections and the recent chat.
-func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) (string, error) {
+func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) string {
 	var b strings.Builder
 	loc := usertz.Location(ctx, e.Store)
 	now := e.cfg.Now().In(loc)
@@ -191,23 +189,21 @@ func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) (string, error)
 	if s := strings.TrimSpace(bot.Instructions); s != "" {
 		b.WriteString("\nThe user gave you these instructions. Follow them where they fit a spoken conversation:\n" + domain.Truncate(s, 6000) + "\n")
 	}
-	if e.Memory != nil {
-		if core, err := e.Memory.Core(ctx, bot.ID); err == nil && len(core) > 0 {
-			b.WriteString("\n# What you remember\n\n")
-			budget := 6000
-			for _, m := range core {
-				line := "- " + oneLine(m.Content) + "\n"
-				if budget -= len(line); budget < 0 {
-					break
-				}
-				b.WriteString(line)
+	if core, err := e.Memory.Core(ctx, bot.ID); err == nil && len(core) > 0 {
+		b.WriteString("\n# What you remember\n\n")
+		budget := 6000
+		for _, m := range core {
+			line := "- " + oneLine(m.Content) + "\n"
+			if budget -= len(line); budget < 0 {
+				break
 			}
+			b.WriteString(line)
 		}
 	}
 	if conns, err := e.Store.Connections(ctx); err == nil {
 		var names []string
 		for _, c := range conns {
-			if ConnectionAttached(c, bot) {
+			if domain.ConnectionAttached(c, bot) {
 				names = append(names, c.Name)
 			}
 		}
@@ -227,42 +223,31 @@ func (e *Engine) CallPrompt(ctx context.Context, bot domain.Bot) (string, error)
 		}
 		if len(h.Recent) > 0 {
 			b.WriteString("\n# The latest chat, oldest first\n\nMost of it was typed. Use it as background; do not copy its written style and do not bring it up unless it matters now.\n\n")
-			var lines []string
-			budget := 7000
-			for i := len(h.Recent) - 1; i >= 0; i-- {
-				t := h.Recent[i]
+			lines, _ := latestLines(h.Recent, 7000, len(h.Recent), func(t runtime.HandoffTurn) string {
 				who := t.Author
 				if t.Role == "assistant" {
 					who = "You"
 				}
-				l := who + ": " + domain.Truncate(oneLine(t.Text), 600) + "\n"
-				if budget -= len(l); budget < 0 {
-					break
-				}
-				lines = append(lines, l)
-			}
-			for i := len(lines) - 1; i >= 0; i-- {
-				b.WriteString(lines[i])
-			}
+				return who + ": " + domain.Truncate(oneLine(t.Text), 600) + "\n"
+			})
+			b.WriteString(strings.Join(lines, ""))
 		}
 	}
 	fmt.Fprintf(&b, "\n# Now\n\nThe call started on %s, %s.\n", now.Format("Monday, 2 January 2006 at 15:04"), usertz.Label(loc))
-	return b.String(), nil
+	return b.String()
 }
 
 // CallRecall searches the bot's memories and its thread for a voice call.
 // It is a local lookup and answers in a few milliseconds.
 func (e *Engine) CallRecall(ctx context.Context, bot domain.Bot, query string) string {
 	var b strings.Builder
-	if e.Memory != nil {
-		if ms, err := e.Memory.Search(ctx, bot.ID, query, 6); err == nil {
-			for _, m := range ms {
-				b.WriteString("Memory: " + domain.Truncate(oneLine(m.Content), 400) + "\n")
-			}
+	if ms, err := e.Memory.Search(ctx, bot.ID, query, 6); err == nil {
+		for _, m := range ms {
+			b.WriteString("Memory: " + domain.Truncate(oneLine(m.Content), 400) + "\n")
 		}
 	}
 	hits, _, err := e.Store.SearchItems(ctx, query, store.SearchFilter{BotID: bot.ID, Limit: 6,
-		Kinds: []string{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindRoutineRun}, Now: e.cfg.Now()})
+		Kinds: []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindRoutineRun}, Now: e.cfg.Now()})
 	if err == nil {
 		loc := usertz.Location(ctx, e.Store)
 		for _, h := range hits {

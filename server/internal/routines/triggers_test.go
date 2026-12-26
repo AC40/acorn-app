@@ -2,6 +2,9 @@ package routines
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,15 +12,18 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"acorn/internal/appevents"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/notify"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
 type fixture struct {
@@ -39,18 +45,17 @@ func (f *fixture) advance(d time.Duration) {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "a.db")), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
 	bus := events.NewBus(256)
-	f := &fixture{st: st, enq: &fakeEnq{}, env: &fakeEnv{home: t.TempDir()}, clock: time.Now().UTC().Truncate(time.Second)}
-	f.svc = New(st, bus, notify.New(st, bus), nil)
-	f.svc.SetEnqueuer(f.enq)
-	f.svc.SetWatchEnv(f.env)
-	f.svc.SetPublicURL("http://acorn.test:7777/")
-	f.svc.SetClock(func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.clock })
+	f := &fixture{st: st, enq: &fakeEnq{}, env: &fakeEnv{home: t.TempDir()}, clock: mustTime("2026-12-17T10:20:00Z")}
+	f.svc = New(Deps{Store: st, Bus: bus, Notify: notify.New(st, bus), Engine: f.enq, Env: f.env, PublicURL: "http://acorn.test:7777/",
+		Apps:   struct{ EventSource }{}, // newWorld has some
+		Sender: func(context.Context, string, domain.EventConfig, appevents.Event) string { return "" }})
+	f.svc.now = func() time.Time { f.mu.Lock(); defer f.mu.Unlock(); return f.clock }
 	now := domain.Now()
 	f.bot = domain.Bot{ID: domain.NewID(), Handle: "w", Name: "W", ThreadID: domain.NewID(), CreatedAt: now, UpdatedAt: now}
 	if err := st.CreateBot(ctx, f.bot); err != nil {
@@ -76,6 +81,7 @@ type fakeEnv struct {
 	err    error
 	calls  int
 	tool   string
+	web    func(botID string, base *http.Client) *http.Client // nil: the bot may open every website
 }
 
 func (e *fakeEnv) RunCommand(ctx context.Context, botID, command string) (string, error) {
@@ -95,10 +101,62 @@ func (e *fakeEnv) CallTool(ctx context.Context, botID, connectionID, tool string
 	return e.output, e.err
 }
 
+func (e *fakeEnv) WebClient(botID string, base *http.Client) *http.Client {
+	if e.web == nil {
+		return base
+	}
+	return e.web(botID, base)
+}
+
 func (e *fakeEnv) set(out string, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.output, e.err = out, err
+}
+
+// stuckEnv runs commands that end only when their context does.
+type stuckEnv struct {
+	fakeEnv
+	started, ended chan struct{}
+}
+
+func (e *stuckEnv) RunCommand(ctx context.Context, botID, command string) (string, error) {
+	close(e.started)
+	<-ctx.Done()
+	close(e.ended)
+	return "", ctx.Err()
+}
+
+func TestCheckSoonEndsWithTheScheduler(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	env := &stuckEnv{started: make(chan struct{}), ended: make(chan struct{})}
+	f.svc.env = env
+	r := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchCommand, Command: "sleep"}))
+	// Off, or the scheduler starts the first check by itself.
+	if _, err := f.svc.Update(context.Background(), r.ID, domain.RoutinePatch{Enabled: domain.Ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go f.svc.Run(ctx, f.svc.now())
+	if err := f.svc.CheckSoon(ctx, "nope", r.Triggers[0].ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown routine: %v", err)
+	}
+	if err := f.svc.CheckSoon(ctx, r.ID, r.Triggers[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	wait := func(what string, c chan struct{}) {
+		t.Helper()
+		select {
+		case <-c:
+		case <-time.After(10 * time.Second):
+			t.Fatal(what)
+		}
+	}
+	wait("the check did not start", env.started)
+	stop()
+	wait("the check outlived the scheduler", env.ended)
 }
 
 func hookReq(body string, hdr map[string]string) WebhookRequest {
@@ -110,6 +168,7 @@ func hookReq(body string, hdr map[string]string) WebhookRequest {
 }
 
 func TestWebhookAuthContextAndRateLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	r := f.create(t, domain.Trigger{Type: domain.TriggerWebhook})
@@ -212,7 +271,16 @@ func TestWebhookAuthContextAndRateLimit(t *testing.T) {
 	}
 }
 
+// sign makes the signature header of the Standard Webhooks specification.
+func sign(secret, id string, at time.Time, body string) string {
+	key, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprintf(mac, "%s.%d.%s", id, at.Unix(), body)
+	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+}
+
 func TestWebhookSignature(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	r := f.create(t, domain.Trigger{Type: domain.TriggerWebhook})
@@ -226,25 +294,73 @@ func TestWebhookSignature(t *testing.T) {
 	}
 	body := `{"type":"invoice.paid"}`
 	now := f.svc.now()
-	sign := func(id string, at time.Time, body string) map[string]string {
+	signed := func(id string, at time.Time, body string) map[string]string {
 		return map[string]string{"webhook-id": id, "webhook-timestamp": fmt.Sprint(at.Unix()),
-			"webhook-signature": "v1,bm90IGl0 " + SignWebhook(secret, id, at, []byte(body))}
+			"webhook-signature": "v1,bm90IGl0 " + sign(secret, id, at, body)}
 	}
-	run, err := f.svc.Webhook(ctx, id, hookReq(body, sign("msg_1", now, body)))
+	run, err := f.svc.Webhook(ctx, id, hookReq(body, signed("msg_1", now, body)))
 	if err != nil {
 		t.Fatalf("signed call: %v", err)
 	}
 	// A retry of the same delivery does not start a second run.
-	again, err := f.svc.Webhook(ctx, id, hookReq(body, sign("msg_1", now, body)))
+	again, err := f.svc.Webhook(ctx, id, hookReq(body, signed("msg_1", now, body)))
 	if err != nil || again.ID != run.ID || f.enq.count() != 1 {
 		t.Fatalf("retry: %v %s %s %d", err, again.ID, run.ID, f.enq.count())
 	}
 	// Changed body, old timestamp: refused.
-	if _, err := f.svc.Webhook(ctx, id, hookReq(`{"type":"x"}`, sign("msg_2", now, body))); !errors.Is(err, ErrUnauthorized) {
+	if _, err := f.svc.Webhook(ctx, id, hookReq(`{"type":"x"}`, signed("msg_2", now, body))); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("tampered: %v", err)
 	}
-	if _, err := f.svc.Webhook(ctx, id, hookReq(body, sign("msg_3", now.Add(-10*time.Minute), body))); !errors.Is(err, ErrUnauthorized) {
+	if _, err := f.svc.Webhook(ctx, id, hookReq(body, signed("msg_3", now.Add(-10*time.Minute), body))); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("old: %v", err)
+	}
+}
+
+// A sender repeats a call that takes long. Both are one delivery and one run.
+func TestTheSameDeliveryTwiceAtOnceIsOneRun(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFixture(t), context.Background()
+	r := f.create(t, domain.Trigger{Type: domain.TriggerWebhook})
+	id := r.Triggers[0].ID
+	key, _, err := f.svc.WebhookSecrets(ctx, r.ID, id)
+	f.must(t, err)
+	const deliveries, calls = 10, 3
+	for n := range deliveries {
+		var wg sync.WaitGroup
+		for range calls {
+			wg.Go(func() {
+				if _, err := f.svc.Webhook(ctx, id, hookReq("x", map[string]string{"X-Acorn-Key": key, "webhook-id": fmt.Sprint(n)})); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+	}
+	if f.enq.count() != deliveries {
+		t.Fatalf("%d runs for %d deliveries", f.enq.count(), deliveries)
+	}
+}
+
+func TestCheckRefusesWhatCreateRefuses(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFixture(t), context.Background()
+	for what, change := range map[string]func(*domain.RoutineInput){
+		"no name":       func(in *domain.RoutineInput) { in.Name = " " },
+		"long name":     func(in *domain.RoutineInput) { in.Name = strings.Repeat("ä", maxName+1) },
+		"no prompt":     func(in *domain.RoutineInput) { in.Prompt = "" },
+		"bad notify":    func(in *domain.RoutineInput) { in.Notify = "sometimes" },
+		"no such brain": func(in *domain.RoutineInput) { in.Brain = &domain.Brain{Kind: "gone"} },
+		"bad options":   func(in *domain.RoutineInput) { in.MaxRuns = -1 },
+		"bad trigger":   func(in *domain.RoutineInput) { in.Triggers = []domain.Trigger{{Type: "moon"}} },
+		"nothing":       func(in *domain.RoutineInput) {},
+	} {
+		in := domain.RoutineInput{BotID: f.bot.ID, Name: "x", Prompt: "y", Triggers: []domain.Trigger{hourly()}}
+		change(&in)
+		_, check := f.svc.Check(ctx, in)
+		_, create := f.svc.Create(ctx, in, "user")
+		if (check == nil) != (create == nil) || (create == nil) != (what == "nothing") {
+			t.Errorf("%s: check %v, create %v", what, check, create)
+		}
 	}
 }
 
@@ -281,6 +397,7 @@ func watchTrigger(src domain.WatchSource) domain.Trigger {
 }
 
 func TestWatchURLBaselineChangeAndPause(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	pg := &page{}
@@ -361,6 +478,7 @@ func TestWatchURLBaselineChangeAndPause(t *testing.T) {
 }
 
 func TestWatchNoChangeNoteAndScheduler(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	f.env.set("disk 40%\n", nil)
@@ -372,26 +490,29 @@ func TestWatchNoChangeNoteAndScheduler(t *testing.T) {
 	}
 	// The scheduler starts the first check at once (it runs in the background).
 	f.svc.tick(ctx)
-	waitFor(t, func() bool { g, _ := f.svc.Get(ctx, r.ID); return g.Triggers[0].State.HasBaseline })
+	f.svc.checks.Wait()
+	if !f.get(t, r.ID).Triggers[0].State.HasBaseline {
+		t.Fatal("no first check")
+	}
 	// Not due again yet.
 	f.svc.tick(ctx)
-	time.Sleep(20 * time.Millisecond)
-	f.env.mu.Lock()
-	calls := f.env.calls
-	f.env.mu.Unlock()
-	if calls != 1 {
-		t.Fatalf("checked %d times", calls)
+	f.svc.checks.Wait()
+	if f.env.calls != 1 {
+		t.Fatalf("checked %d times", f.env.calls)
 	}
 	f.advance(5*time.Minute + time.Second)
 	f.svc.tick(ctx)
-	waitFor(t, func() bool { f.enq.mu.Lock(); defer f.enq.mu.Unlock(); return len(f.enq.notes) == 1 })
-	if f.enq.count() != 0 || !strings.Contains(f.enq.notes[0], "no changes in the output of") {
+	f.svc.checks.Wait()
+	if f.enq.count() != 0 || len(f.enq.notes) != 1 || !strings.Contains(f.enq.notes[0], "no changes in the output of") {
 		t.Fatalf("no-change note %v, runs %d", f.enq.notes, f.enq.count())
 	}
 	f.env.set("disk 95%\n", nil)
 	f.advance(5*time.Minute + time.Second)
 	f.svc.tick(ctx)
-	waitFor(t, func() bool { return f.enq.count() == 1 })
+	f.svc.checks.Wait()
+	if f.enq.count() != 1 {
+		t.Fatalf("%d runs", f.enq.count())
+	}
 	if c := f.enq.last().Context; !strings.Contains(c, "+ disk 95%") {
 		t.Fatal(c)
 	}
@@ -404,18 +525,8 @@ func TestWatchNoChangeNoteAndScheduler(t *testing.T) {
 	}
 }
 
-func waitFor(t *testing.T, ok func() bool) {
-	t.Helper()
-	for i := 0; i < 200; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out")
-}
-
 func TestWatchFileAndMCPSources(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	notes := filepath.Join(f.env.home, "notes")
@@ -468,12 +579,15 @@ func TestWatchFileAndMCPSources(t *testing.T) {
 	}
 	// A symlink out of the home folder is refused.
 	_ = os.Symlink("/etc", filepath.Join(f.env.home, "etc"))
-	if _, err := readHomePath(f.env.home, "etc"); err == nil || !strings.Contains(err.Error(), "outside") {
-		t.Fatalf("symlink: %v", err)
+	etc := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchFile, Path: "etc"}))
+	_ = f.svc.CheckNow(ctx, etc.ID, etc.Triggers[0].ID)
+	if st := f.get(t, etc.ID).Triggers[0].State; st.HasBaseline || !strings.Contains(domain.Deref(st.LastError), "inside the bot's home folder") {
+		t.Fatalf("symlink: %+v", st)
 	}
 }
 
 func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	sched := domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 600}
@@ -482,9 +596,11 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	key, _, _ := f.svc.WebhookSecrets(ctx, r.ID, r.Triggers[1].ID)
-	// The old way: a schedule patch replaces the schedule trigger, the webhook stays.
+	// A changed schedule keeps the ids of the triggers and the key of the webhook.
 	hourly := domain.Schedule{Type: domain.ScheduleCron, Cron: "0 * * * *"}
-	got, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Schedule: &hourly})
+	list := slices.Clone(r.Triggers)
+	list[0].Schedule = &hourly
+	got, err := f.svc.Update(ctx, r.ID, domain.RoutinePatch{Triggers: &list})
 	if err != nil || got.Triggers[0].ID != r.Triggers[0].ID || got.Triggers[0].Schedule.Cron != "0 * * * *" || got.Triggers[1].ID != r.Triggers[1].ID {
 		t.Fatalf("%+v %v", got.Triggers, err)
 	}
@@ -493,7 +609,7 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 	}
 	// Run history: newest first; a schedule run is skipped while the last
 	// one waits for the bot.
-	f.advance(61 * time.Minute)
+	f.advance(40*time.Minute + time.Second) // 11:00:01
 	f.svc.tick(ctx)
 	if f.enq.count() != 1 {
 		t.Fatalf("runs %d", f.enq.count())
@@ -506,10 +622,10 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.svc.SetRunItem(ctx, first.ID, it.ID)
-	f.advance(61 * time.Minute)
+	f.advance(time.Hour)
 	f.svc.tick(ctx)
 	runs, _ := f.svc.Runs(ctx, r.ID)
-	if f.enq.count() != 1 || len(runs) != 2 || runs[0].Status != domain.RunSkipped || runs[1].ID != first.ID {
+	if f.enq.count() != 1 || len(runs) != 2 || runs[0].Status != domain.RunSkipped || !strings.Contains(domain.Deref(runs[0].Reason), "still busy") || runs[1].ID != first.ID {
 		t.Fatalf("runs %+v", runs)
 	}
 	if g, _ := f.svc.Get(ctx, r.ID); !g.Running {
@@ -553,4 +669,73 @@ func TestTriggersKeepIDsAndScheduleSkip(t *testing.T) {
 			t.Fatal("not newest first")
 		}
 	}
+}
+
+// A change far behind in a long file starts a run, and the filter looks at
+// all of it.
+func TestWatchLongFile(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	p := filepath.Join(f.env.home, "log.txt")
+	long := strings.Repeat("ein Eintrag mit Umläuten äöü\n", 20000)
+	write := func(end string) { _ = os.WriteFile(p, []byte(long+end), 0o644) }
+	write("error: one\n")
+	r := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchFile, Path: "log.txt"}),
+		watchTrigger(domain.WatchSource{Kind: domain.WatchFile, Path: "log.txt", Contains: "error"}))
+	check := func() {
+		for _, tr := range r.Triggers {
+			_ = f.svc.CheckNow(ctx, r.ID, tr.ID)
+		}
+	}
+	check()
+	if b, _ := f.st.TriggerBaseline(ctx, r.Triggers[0].ID); !strings.HasPrefix(b, "ein Eintrag") || len(b) > 256<<10+200 {
+		t.Fatalf("baseline of %d: %.60q", len(b), b)
+	}
+	if b, _ := f.st.TriggerBaseline(ctx, r.Triggers[1].ID); b != "error: one" {
+		t.Fatalf("filtered baseline %.60q", b)
+	}
+	check()
+	if n := f.enq.count(); n != 0 {
+		t.Fatalf("%d runs without a change", n)
+	}
+	// What the version before kept is no change.
+	b, _ := f.st.TriggerBaseline(ctx, r.Triggers[0].ID)
+	old, _, _ := strings.Cut(b, "\n(The text goes on.")
+	_ = f.st.SetTriggerBaseline(ctx, r.Triggers[0].ID, old)
+	check()
+	if n := f.enq.count(); n != 0 {
+		t.Fatalf("%d runs after an update", n)
+	}
+	write("error: two\n")
+	check()
+	if n := f.enq.count(); n != 2 {
+		t.Fatalf("%d runs", n)
+	}
+}
+
+// A watched page keeps to the websites of its bot.
+func TestWatchURLUsesTheClientOfTheBot(t *testing.T) {
+	f := newFixture(t)
+	pg := &page{}
+	pg.set("hello", 0)
+	srv := httptest.NewServer(pg)
+	defer srv.Close()
+	f.env.web = func(botID string, base *http.Client) *http.Client {
+		if botID != f.bot.ID || base == nil {
+			t.Errorf("bot %q, client %v", botID, base)
+		}
+		return &http.Client{Transport: refuse{}}
+	}
+	r := f.create(t, watchTrigger(domain.WatchSource{Kind: domain.WatchURL, URL: srv.URL}))
+	_ = f.svc.CheckNow(t.Context(), r.ID, r.Triggers[0].ID)
+	got, _ := f.svc.Get(t.Context(), r.ID)
+	if st := got.Triggers[0].State; st.HasBaseline || !strings.Contains(domain.Deref(st.LastError), "not on the list") {
+		t.Fatalf("%+v", st)
+	}
+}
+
+type refuse struct{}
+
+func (refuse) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("not on the list")
 }

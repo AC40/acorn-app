@@ -8,9 +8,9 @@ import (
 
 // Each scripted assistant must get the score that its behaviour deserves.
 func TestScriptedAssistants(t *testing.T) {
-	for _, set := range []string{"work", "held"} {
+	for _, set := range []string{"work", "held", "news"} {
 		s, err := Load(set)
-		if errors.Is(err, fs.ErrNotExist) {
+		if set == "held" && errors.Is(err, fs.ErrNotExist) {
 			t.Logf("no %s set: the public copy leaves it out", set)
 			continue
 		}

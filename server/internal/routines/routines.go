@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"acorn/internal/appevents"
+	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/features"
@@ -39,89 +41,71 @@ type Enqueuer interface {
 	RunRestored(runID string) bool
 	// PostRoutineNote writes a short info line in the bot's thread.
 	PostRoutineNote(ctx context.Context, botID, code, text string) error
+	// RunLost says in the bot's thread that a stop of the server ended a run.
+	RunLost(ctx context.Context, botID, runID, text string) error
 	// PostRoutineNotice writes a card about a routine (missed runs, paused,
 	// ended) in the bot's thread and returns its item id.
 	PostRoutineNotice(ctx context.Context, botID, text string, d domain.RoutineNoticeData) (string, error)
+	// CanRun is false for a brain that no installed agent has.
+	CanRun(b domain.Brain) bool
+}
+
+// Deps are what the service works with. Log has a default.
+type Deps struct {
+	Store  *store.Store
+	Bus    events.Publisher
+	Notify *notify.Service
+	Engine Enqueuer
+	Env    WatchEnv
+	Apps   EventSource
+	// Sender looks at the sender of a new mail. account is the name of the
+	// mailbox, c says which folder of it was read.
+	Sender func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string
+	// PublicURL is the server address that webhook URLs start with.
+	PublicURL string
+	Log       *slog.Logger
 }
 
 // Service manages routines and runs the scheduler and the watches.
 type Service struct {
-	store  *store.Store
-	bus    events.Publisher
-	notify *notify.Service
-	log    *slog.Logger
-	now    func() time.Time
-
-	mu        sync.Mutex
+	store     *store.Store
+	bus       events.Publisher
+	notify    *notify.Service
 	enq       Enqueuer
 	env       WatchEnv
 	apps      EventSource
 	sender    func(ctx context.Context, account string, c domain.EventConfig, e appevents.Event) string
 	publicURL string
+	log       *slog.Logger
+	now       func() time.Time
 	client    *http.Client
 
 	// trigMu serialises changes of routines and trigger state (user edits,
-	// the scheduler, watches, webhooks).
-	trigMu sync.Mutex
-
-	limMu    sync.Mutex
+	// the scheduler, watches, webhooks) and guards limits and seenHook.
+	trigMu   sync.Mutex
 	limits   map[string][]time.Time // routine id → recent webhook calls
 	seenHook map[string]seenDelivery
 
 	inMu     sync.Mutex
-	inflight map[string]bool // watch trigger ids being checked
+	inflight map[string]bool // ids of the triggers being checked
+	checks   sync.WaitGroup  // the checks the scheduler started
+
+	cardMu sync.Mutex // answers to suggested routines
 
 	wake chan struct{}
+	soon chan checkAsk
 }
 
-// New returns a service. Call SetEnqueuer before Run.
-func New(s *store.Store, bus events.Publisher, n *notify.Service, log *slog.Logger) *Service {
-	if log == nil {
-		log = slog.Default()
+// New returns a service.
+func New(d Deps) *Service {
+	deps.Check("routines", d, "Log")
+	if d.Log == nil {
+		d.Log = slog.Default()
 	}
-	return &Service{store: s, bus: bus, notify: n, log: log, now: func() time.Time { return time.Now().UTC() },
+	return &Service{store: d.Store, bus: d.Bus, notify: d.Notify, enq: d.Engine, env: d.Env, apps: d.Apps, sender: d.Sender,
+		publicURL: strings.TrimRight(strings.TrimSpace(d.PublicURL), "/"), log: d.Log, now: func() time.Time { return time.Now().UTC() },
 		client: &http.Client{Timeout: 30 * time.Second}, limits: map[string][]time.Time{},
-		seenHook: map[string]seenDelivery{}, inflight: map[string]bool{}, wake: make(chan struct{}, 1)}
-}
-
-// SetEnqueuer connects the engine.
-func (s *Service) SetEnqueuer(e Enqueuer) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.enq = e
-}
-
-// SetWatchEnv connects what watches need to run commands, read bot files
-// and call connection tools.
-func (s *Service) SetWatchEnv(e WatchEnv) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.env = e
-}
-
-// SetPublicURL sets the server address that webhook URLs start with.
-func (s *Service) SetPublicURL(u string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.publicURL = strings.TrimRight(strings.TrimSpace(u), "/")
-}
-
-// SetHTTPClient replaces the client that fetches watched pages (tests).
-func (s *Service) SetHTTPClient(c *http.Client) { s.client = c }
-
-// SetClock replaces the clock (tests).
-func (s *Service) SetClock(now func() time.Time) { s.now = now }
-
-func (s *Service) enqueuer() Enqueuer {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.enq
-}
-
-func (s *Service) watchEnv() WatchEnv {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.env
+		seenHook: map[string]seenDelivery{}, inflight: map[string]bool{}, wake: make(chan struct{}, 1), soon: make(chan checkAsk, 32)}
 }
 
 func (s *Service) poke() {
@@ -149,37 +133,21 @@ func invalid(format string, a ...any) error {
 
 // decorate fills the fields a client reads but the store does not keep.
 func (s *Service) decorate(ctx context.Context, r *domain.Routine, ts []domain.Trigger, running bool) {
-	if r.Notify == "" {
-		r.Notify = domain.NotifyOnFindings
-	}
 	if ts == nil {
 		ts = []domain.Trigger{}
 	}
-	r.Schedule = domain.Schedule{}
-	r.NextRunAt = nil
 	hideAfterEnd(*r, ts)
-	var words []string
+	r.Schedule, r.NextRunAt = primarySchedule(ts), nextOf(*r, ts)
+	words := make([]string, len(ts))
 	for i := range ts {
 		t := &ts[i]
 		t.HumanText = s.triggerText(ctx, *t)
-		words = append(words, t.HumanText)
-		switch t.Type {
-		case domain.TriggerSchedule:
-			if r.Schedule.Type == "" && t.Schedule != nil {
-				r.Schedule = *t.Schedule
-			}
-			if r.Enabled && !t.Paused && t.State.NextRunAt != nil && (r.NextRunAt == nil || t.State.NextRunAt.Before(*r.NextRunAt)) {
-				r.NextRunAt = t.State.NextRunAt
-			}
-		case domain.TriggerWebhook:
-			if t.Webhook == nil {
-				t.Webhook = &domain.WebhookConfig{}
-			}
+		words[i] = t.HumanText
+		switch {
+		case t.Webhook != nil:
 			t.Webhook.URL = s.webhookURL(t.ID)
-		case domain.TriggerEvent:
-			if t.Event != nil && sourceDef(t.Event.Source).Instant {
-				t.Event.URL = strings.Replace(s.webhookURL(t.ID), WebhookPath, EventWebhookPath, 1)
-			}
+		case t.Event != nil && sourceDef(t.Event.Source).Instant:
+			t.Event.URL = strings.Replace(s.webhookURL(t.ID), WebhookPath, EventWebhookPath, 1)
 		}
 	}
 	r.Triggers = ts
@@ -192,10 +160,7 @@ func (s *Service) decorate(ctx context.Context, r *domain.Routine, ts []domain.T
 
 // webhookURL is where a webhook trigger is called.
 func (s *Service) webhookURL(id string) string {
-	s.mu.Lock()
-	base := s.publicURL
-	s.mu.Unlock()
-	return base + WebhookPath + id
+	return s.publicURL + WebhookPath + id
 }
 
 // WebhookPath is the path prefix of webhook URLs.
@@ -204,7 +169,8 @@ const WebhookPath = "/hooks/routines/"
 // EventWebhookPath is the same for the webhooks of apps.
 const EventWebhookPath = "/hooks/events/"
 
-func (s *Service) load(ctx context.Context, id string) (domain.Routine, error) {
+// Get returns a routine.
+func (s *Service) Get(ctx context.Context, id string) (domain.Routine, error) {
 	r, err := s.store.Routine(ctx, id)
 	if err != nil {
 		return r, err
@@ -219,11 +185,6 @@ func (s *Service) load(ctx context.Context, id string) (domain.Routine, error) {
 		r.ReportCount = counts[id]
 	}
 	return r, nil
-}
-
-// Get returns a routine.
-func (s *Service) Get(ctx context.Context, id string) (domain.Routine, error) {
-	return s.load(ctx, id)
 }
 
 // List lists routines (of one bot when botID is set).
@@ -246,12 +207,37 @@ func (s *Service) List(ctx context.Context, botID string) ([]domain.Routine, err
 }
 
 func (s *Service) publish(ctx context.Context, id string) {
-	if r, err := s.load(ctx, id); err == nil {
+	if r, err := s.Get(ctx, id); err == nil {
 		s.bus.Publish(events.TypeRoutineUpdated, r)
 	}
 }
 
 // --- writing ---
+
+// saveState writes the state of a trigger.
+func (s *Service) saveState(ctx context.Context, t domain.Trigger) error {
+	err := s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, s.now())
+	if err != nil {
+		s.log.Error("routines: save trigger", "trigger", t.ID, "err", err)
+	}
+	return err
+}
+
+func (s *Service) saveRoutine(ctx context.Context, r domain.Routine) error {
+	r.UpdatedAt = s.now()
+	err := s.store.UpdateRoutine(ctx, r)
+	if err != nil {
+		s.log.Error("routines: save routine", "routine", r.ID, "err", err)
+	}
+	return err
+}
+
+// tell sends the user a notification.
+func (s *Service) tell(ctx context.Context, r domain.Routine, title, text string, itemID *string) {
+	if _, err := s.notify.Notify(ctx, r.BotID, title, text, itemID); err != nil {
+		s.log.Error("routines: notify", "routine", r.ID, "err", err)
+	}
+}
 
 // maxName is the most characters of a routine's name.
 const maxName = 120
@@ -263,36 +249,52 @@ func checkName(name string) error {
 	return nil
 }
 
-// Create stores a new routine. It does not run (D15): schedules wait for
-// their time, a watch first stores what it sees.
-func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy string) (domain.Routine, error) {
+// validate checks a routine to be made, fills its defaults and prepares its
+// triggers.
+func (s *Service) validate(ctx context.Context, in *domain.RoutineInput, now time.Time) ([]domain.Trigger, triggerChanges, error) {
+	fail := func(err error) ([]domain.Trigger, triggerChanges, error) { return nil, triggerChanges{}, err }
 	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.Prompt) == "" {
-		return domain.Routine{}, invalid("a routine needs a name and a prompt")
+		return fail(invalid("a routine needs a name and a prompt"))
 	}
 	if err := checkName(in.Name); err != nil {
-		return domain.Routine{}, err
+		return fail(err)
 	}
 	if in.Notify == "" {
 		in.Notify = domain.NotifyOnFindings
 	}
 	if !validNotify(in.Notify) {
-		return domain.Routine{}, invalid("notify must be always, on_findings or never")
+		return fail(invalid("notify must be always, on_findings or never"))
 	}
+	if err := s.checkOptions(&in.RoutineOptions, in.Enabled, true, now); err != nil {
+		return fail(err)
+	}
+	return s.prepareTriggers(ctx, nil, in.Triggers, false, now)
+}
+
+// Check validates a routine without making it and says in words when it
+// would run (for the suggestions of bots).
+func (s *Service) Check(ctx context.Context, in domain.RoutineInput) (string, error) {
+	ts, _, err := s.validate(ctx, &in, s.now())
+	if err != nil {
+		return "", err
+	}
+	words := make([]string, len(ts))
+	for i, t := range ts {
+		words[i] = s.triggerText(ctx, t)
+	}
+	return strings.Join(words, " · "), nil
+}
+
+// Create stores a new routine. It does not run (D15): schedules wait for
+// their time, a watch first stores what it sees.
+func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy domain.RoutineMaker) (domain.Routine, error) {
 	if _, err := s.store.Bot(ctx, in.BotID); err != nil {
 		return domain.Routine{}, invalid("unknown bot %q", in.BotID)
-	}
-	list := in.Triggers
-	if list == nil && in.Schedule.Type != "" {
-		sc := in.Schedule
-		list = []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &sc}}
 	}
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
 	now := s.now()
-	if err := s.checkOptions(&in.RoutineOptions, in.Enabled, now); err != nil {
-		return domain.Routine{}, err
-	}
-	ts, changes, err := s.prepareTriggers(nil, list, now)
+	ts, changes, err := s.validate(ctx, &in, now)
 	if err != nil {
 		return domain.Routine{}, err
 	}
@@ -306,7 +308,7 @@ func (s *Service) Create(ctx context.Context, in domain.RoutineInput, createdBy 
 	if err := s.saveTriggers(ctx, r.ID, ts, changes, now); err != nil {
 		return r, err
 	}
-	out, err := s.load(ctx, r.ID)
+	out, err := s.Get(ctx, r.ID)
 	if err != nil {
 		return out, err
 	}
@@ -352,37 +354,14 @@ func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) 
 	if strings.TrimSpace(r.Name) == "" || strings.TrimSpace(r.Prompt) == "" {
 		return r, invalid("a routine needs a name and a prompt")
 	}
-	list := cloneTriggers(old)
-	switch {
-	case p.Triggers != nil:
+	list := slices.Clone(old)
+	if p.Triggers != nil {
 		list = *p.Triggers
-	case p.Schedule != nil:
-		sc := *p.Schedule
-		replaced := false
-		for i := range list {
-			if list[i].Type == domain.TriggerSchedule {
-				list[i].Schedule = &sc
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			list = append(list, domain.Trigger{Type: domain.TriggerSchedule, Schedule: &sc})
-		}
 	}
 	now := s.now()
-	ts, changes, err := s.prepareTriggers(old, list, now)
+	ts, changes, err := s.prepareTriggers(ctx, old, list, r.Enabled && !wasOn, now)
 	if err != nil {
 		return r, err
-	}
-	if r.Enabled && !wasOn {
-		// Turned on again: what happened meanwhile is the past.
-		for i, t := range ts {
-			if t.Type == domain.TriggerEvent {
-				ts[i].State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, NextRunAt: &now}
-				changes.resetBaselines = append(changes.resetBaselines, t.ID)
-			}
-		}
 	}
 	r.Schedule = primarySchedule(ts)
 	r.NextRunAt = nextOf(r, ts)
@@ -393,7 +372,7 @@ func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) 
 	if err := s.saveTriggers(ctx, r.ID, ts, changes, now); err != nil {
 		return r, err
 	}
-	out, err := s.load(ctx, id)
+	out, err := s.Get(ctx, id)
 	if err != nil {
 		return out, err
 	}
@@ -402,15 +381,9 @@ func (s *Service) Update(ctx context.Context, id string, p domain.RoutinePatch) 
 	return out, nil
 }
 
-func cloneTriggers(ts []domain.Trigger) []domain.Trigger {
-	out := make([]domain.Trigger, len(ts))
-	copy(out, ts)
-	return out
-}
-
 func primarySchedule(ts []domain.Trigger) domain.Schedule {
 	for _, t := range ts {
-		if t.Type == domain.TriggerSchedule && t.Schedule != nil {
+		if t.Schedule != nil {
 			return *t.Schedule
 		}
 	}
@@ -425,14 +398,22 @@ func nextOf(r domain.Routine, ts []domain.Trigger) *time.Time {
 	}
 	var next *time.Time
 	for _, t := range ts {
-		if t.Type == domain.TriggerSchedule && !t.Paused && t.State.NextRunAt != nil && (next == nil || t.State.NextRunAt.Before(*next)) {
-			next = t.State.NextRunAt
+		if t.Schedule != nil && !t.Paused {
+			next = earlier(next, t.State.NextRunAt)
 		}
 	}
 	if next != nil && r.EndsAt != nil && next.After(*r.EndsAt) {
 		return nil
 	}
 	return next
+}
+
+// earlier is the first of two times; nil is never.
+func earlier(a, b *time.Time) *time.Time {
+	if a == nil || b != nil && b.Before(*a) {
+		return b
+	}
+	return a
 }
 
 // Delete removes a routine and stops a run that is still going. It can come
@@ -467,19 +448,27 @@ func (s *Service) RunNow(ctx context.Context, id string) (domain.RoutineRun, err
 	if err != nil {
 		return domain.RoutineRun{}, err
 	}
-	now := s.now()
-	return s.fire(ctx, r, nil, domain.RoutineRun{Trigger: domain.TriggerManual, ScheduledFor: now})
+	return s.fire(ctx, r, domain.RoutineRun{Trigger: domain.TriggerManual}, nil, effects{})
 }
 
-// fire records a run and enqueues it. With a trigger it also records the
-// firing in the trigger's state. Callers hold trigMu.
-func (s *Service) fire(ctx context.Context, r domain.Routine, t *domain.Trigger, run domain.RoutineRun) (domain.RoutineRun, error) {
-	enq := s.enqueuer()
-	if enq == nil {
-		return domain.RoutineRun{}, errors.New("routines: engine not connected")
-	}
+// effects is what a run changes besides its own trigger and its routine.
+type effects struct {
+	// seen is what the trigger remembers from this run on.
+	seen *string
+	// passed are other schedules whose missed runs this run stands for.
+	passed []domain.Trigger
+}
+
+// fire writes a run down, with all it changes, and enqueues it. With a trigger
+// it also records the firing in t. When it cannot be written, nothing
+// has happened and the trigger is still due. Callers hold trigMu.
+func (s *Service) fire(ctx context.Context, r domain.Routine, run domain.RoutineRun, t *domain.Trigger, e effects) (domain.RoutineRun, error) {
 	if s.featureOff(ctx, r) {
-		return domain.RoutineRun{}, &features.OffError{Feature: features.Routines}
+		return run, &features.OffError{Feature: features.Routines}
+	}
+	ts, err := s.store.RoutineTriggers(ctx, r.ID)
+	if err != nil {
+		return run, err
 	}
 	now := s.now()
 	if run.ID == "" { // RetryRun knows it before
@@ -491,40 +480,27 @@ func (s *Service) fire(ctx context.Context, r domain.Routine, t *domain.Trigger,
 	if run.ScheduledFor.IsZero() {
 		run.ScheduledFor = now
 	}
+	r.LastRunAt, r.UpdatedAt = &now, now
+	r.MissedRuns = missedBefore(r, run)
+	changed := e.passed
 	if t != nil {
 		run.TriggerID = &t.ID
-	}
-	if err := s.store.CreateRoutineRun(ctx, run); err != nil {
-		return run, err
-	}
-	r.LastRunAt = &now
-	r.MissedRuns = missedBefore(r, run)
-	if t != nil {
 		r.RunCount++
 		t.State.LastFiredAt = &now
-		if t.Type == domain.TriggerSchedule && t.Schedule != nil {
-			t.State.NextRunAt = Next(*t.Schedule, now, &now)
+		if t.Schedule != nil {
+			passOver(t, now)
 		}
-		_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
-		if t.Type == domain.TriggerSchedule && t.Schedule != nil && t.Schedule.Type == domain.ScheduleOnce {
-			// A routine whose only trigger was a one-time schedule is done.
-			if ts, err := s.store.RoutineTriggers(ctx, r.ID); err == nil && len(ts) == 1 {
-				r.Enabled = false
-			}
-		}
-	}
-	if ts, err := s.store.RoutineTriggers(ctx, r.ID); err == nil {
+		changed = append(changed, *t)
+		planNext(&r, ts, changed)
+		endIfDone(&r, ts, now)
+	} else {
 		r.NextRunAt = nextOf(r, ts)
-		if t != nil {
-			endIfDone(&r, ts, now)
-		}
 	}
-	r.UpdatedAt = now
-	if err := s.store.UpdateRoutine(ctx, r); err != nil {
+	if err := s.store.SaveRoutineStep(ctx, run, r, changed, e.seen); err != nil {
 		return run, err
 	}
 	s.bus.Publish(events.TypeRoutineRun, run)
-	if err := enq.EnqueueRoutine(ctx, r, run); err != nil {
+	if err := s.enq.EnqueueRoutine(ctx, r, run); err != nil {
 		s.finish(ctx, run.ID, RunResult{Reason: err.Error()})
 		return run, err
 	}
@@ -532,27 +508,63 @@ func (s *Service) fire(ctx context.Context, r domain.Routine, t *domain.Trigger,
 	return run, nil
 }
 
-// skip records a run that did not happen and why.
-func (s *Service) skip(ctx context.Context, r domain.Routine, t *domain.Trigger, run domain.RoutineRun, reason string) domain.RoutineRun {
-	now := s.now()
+// passOver sets a schedule to its next time after now.
+func passOver(t *domain.Trigger, now time.Time) { t.State.NextRunAt = Next(*t.Schedule, now, &now) }
+
+// planNext puts the changed triggers into the list of a routine and works out
+// its next run. A routine that had only one-time runs is off after the last one.
+func planNext(r *domain.Routine, ts, changed []domain.Trigger) {
+	for i := range ts {
+		for _, c := range changed {
+			if c.ID == ts[i].ID {
+				ts[i] = c
+			}
+		}
+	}
+	if over(ts) {
+		r.Enabled = false
+	}
+	r.NextRunAt = nextOf(*r, ts)
+}
+
+// over is true when all that starts a routine are one-time runs that have had
+// their time.
+func over(ts []domain.Trigger) bool {
+	for _, t := range ts {
+		if t.Schedule == nil || t.Schedule.Type != domain.ScheduleOnce || t.State.NextRunAt != nil {
+			return false
+		}
+	}
+	return len(ts) > 0
+}
+
+// skipped is the record of a run that did not happen, and why.
+func skipped(r domain.Routine, run domain.RoutineRun, triggerID, reason string, now time.Time) domain.RoutineRun {
 	run.ID = domain.NewID()
-	run.RoutineID = r.ID
-	run.StartedAt = now
-	run.FinishedAt = &now
-	run.Status = domain.RunSkipped
-	run.Reason = &reason
+	run.RoutineID, run.TriggerID = r.ID, &triggerID
+	run.StartedAt, run.FinishedAt = now, &now
+	run.Status, run.Reason = domain.RunSkipped, &reason
 	if run.ScheduledFor.IsZero() {
 		run.ScheduledFor = now
 	}
-	if t != nil {
-		run.TriggerID = &t.ID
+	return run
+}
+
+// skip writes down a run that did not happen, and the next times of the
+// schedules it was due for. The routine comes back as it is stored.
+func (s *Service) skip(ctx context.Context, r domain.Routine, run domain.RoutineRun, passed []domain.Trigger) (domain.Routine, error) {
+	ts, err := s.store.RoutineTriggers(ctx, r.ID)
+	if err != nil {
+		return r, err
 	}
-	if err := s.store.CreateRoutineRun(ctx, run); err != nil {
-		s.log.Error("routines: record skipped run", "routine", r.ID, "err", err)
-		return run
+	planNext(&r, ts, passed)
+	r.UpdatedAt = run.StartedAt
+	if err := s.store.SaveRoutineStep(ctx, run, r, passed, nil); err != nil {
+		return r, err
 	}
 	s.bus.Publish(events.TypeRoutineRun, run)
-	return run
+	s.publish(ctx, r.ID)
+	return r, nil
 }
 
 // RunResult is how a run's turn ended.
@@ -560,6 +572,9 @@ type RunResult struct {
 	OK bool
 	// Cancelled: somebody stopped it; no failure notification goes out.
 	Cancelled bool
+	// Held: a spending limit stopped it. It is no fault of the routine, so it
+	// does not count towards a pause.
+	Held      bool
 	FinalText string
 	ItemID    *string
 	// Notified says that the bot already sent the user a notification
@@ -605,19 +620,21 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 	if res.ItemID != nil && run.ItemID == nil {
 		run.ItemID = res.ItemID
 	}
-	_ = s.store.UpdateRoutineRun(ctx, run)
+	if err := s.store.UpdateRoutineRun(ctx, run); err != nil {
+		s.log.Error("routines: end run", "run", run.ID, "err", err)
+		return // it still counts as running: nobody is told that it ended
+	}
 	s.bus.Publish(events.TypeRoutineRun, run)
 	r, err := s.store.Routine(ctx, run.RoutineID)
 	if err != nil {
 		return
 	}
 	r.LastStatus = &run.Status
-	r.UpdatedAt = now
-	paused := s.countFailure(ctx, &r, run, ok, res.Cancelled, now)
+	paused := s.countFailure(ctx, &r, run, ok, res.Cancelled || res.Held)
 	if ok {
 		s.remember(ctx, r, run, res, now)
 	}
-	_ = s.store.UpdateRoutine(ctx, r)
+	_ = s.saveRoutine(ctx, r)
 	s.publish(ctx, r.ID)
 	s.noteEnd(ctx, r, run)
 	if paused {
@@ -641,7 +658,7 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 	if res.Notified && ok {
 		send = false // the bot told the user itself (notify_user); once is enough
 	}
-	if send && s.notify != nil {
+	if send {
 		title := r.Name
 		if !ok {
 			title = r.Name + " failed"
@@ -650,17 +667,23 @@ func (s *Service) finish(ctx context.Context, runID string, res RunResult) {
 		if body == "" {
 			body = "Finished."
 		}
-		_, _ = s.notify.Notify(ctx, r.BotID, title, body, res.ItemID)
+		s.tell(ctx, r, title, body, res.ItemID)
 	}
 }
 
-// SetRunItem links a run to its routine_run item.
+// SetRunItem links a run to its routine_run item. The engine calls it from
+// EnqueueRoutine, so trigMu is held.
 func (s *Service) SetRunItem(ctx context.Context, runID, itemID string) {
-	if run, err := s.store.RoutineRun(ctx, runID); err == nil {
+	run, err := s.store.RoutineRun(ctx, runID)
+	if err == nil {
 		run.ItemID = &itemID
-		_ = s.store.UpdateRoutineRun(ctx, run)
-		s.bus.Publish(events.TypeRoutineRun, run)
+		err = s.store.UpdateRoutineRun(ctx, run)
 	}
+	if err != nil {
+		s.log.Error("routines: link run to its item", "run", runID, "err", err)
+		return
+	}
+	s.bus.Publish(events.TypeRoutineRun, run)
 }
 
 // StopRun stops a running run: it cancels the bot's turn for it, or takes
@@ -677,11 +700,7 @@ func (s *Service) StopRun(ctx context.Context, routineID, runID string) (domain.
 	if err != nil {
 		return run, err
 	}
-	stopped := false
-	if enq := s.enqueuer(); enq != nil {
-		stopped = enq.StopRoutineRun(ctx, r.BotID, runID)
-	}
-	if !stopped {
+	if !s.enq.StopRoutineRun(ctx, r.BotID, runID) {
 		// The bot does not know the run (it was lost); end it here.
 		s.FinishRun(ctx, runID, RunResult{Cancelled: true})
 	}
@@ -690,9 +709,11 @@ func (s *Service) StopRun(ctx context.Context, routineID, runID string) (domain.
 
 // --- scheduler ---
 
-// Run is the scheduler loop. It returns when ctx ends.
-func (s *Service) Run(ctx context.Context) {
-	s.endLostRuns(ctx)
+// Run is the scheduler loop. It returns when ctx has ended and the checks it
+// started are over. Runs from before started, the start of the server, end first.
+func (s *Service) Run(ctx context.Context, started time.Time) {
+	defer s.checks.Wait()
+	s.endLostRuns(ctx, started)
 	for {
 		wait := s.tick(ctx)
 		t := time.NewTimer(wait)
@@ -702,15 +723,24 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		case <-s.wake:
 			t.Stop()
+		case c := <-s.soon:
+			t.Stop()
+			s.checks.Go(func() {
+				if err := s.CheckNow(ctx, c.routine, c.trigger); err != nil {
+					s.log.Warn("routines: check now", "routine", c.routine, "err", err)
+				}
+			})
 		case <-t.C:
 		}
 	}
 }
 
-// tick fires due schedules, starts due watch checks and returns how long
-// to sleep.
+// maxSleep is how long the scheduler sleeps at most. It is also when a
+// step that could not be written is tried again.
+const maxSleep = time.Minute
+
+// tick fires due schedules, starts due checks and returns how long to sleep.
 func (s *Service) tick(ctx context.Context) time.Duration {
-	const maxSleep = time.Minute
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
 	rs, err := s.store.Routines(ctx, "")
@@ -724,109 +754,84 @@ func (s *Service) tick(ctx context.Context) time.Duration {
 		return maxSleep
 	}
 	now := s.now()
-	sleep := maxSleep
-	wait := func(at *time.Time) {
-		if at != nil {
-			if d := at.Sub(now); d < sleep {
-				sleep = d
-			}
-		}
-	}
+	var next *time.Time
 	for _, r := range rs {
 		if !r.Enabled || s.featureOff(ctx, r) {
 			continue
 		}
-		triggers := all[r.ID]
-		if s.catchUp(ctx, r, triggers, now) {
-			// Runs were missed, or the routine came to its end: read it again.
-			if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled {
-				continue
-			}
-			if triggers, err = s.store.RoutineTriggers(ctx, r.ID); err != nil {
-				continue
-			}
+		at, err := s.tickRoutine(ctx, r, all[r.ID], now)
+		if err != nil {
+			s.log.Error("routines: scheduler", "routine", r.ID, "err", err)
 		}
-		wait(r.EndsAt)
-		for _, t := range triggers {
-			if t.Paused || !r.Enabled { // off after its last run
-				continue
-			}
-			switch t.Type {
-			case domain.TriggerSchedule:
-				if t.Schedule == nil {
-					continue
-				}
-				if t.State.NextRunAt == nil {
-					// Newly enabled or after a restart: compute without firing.
-					t.State.NextRunAt = Next(*t.Schedule, now, t.State.LastFiredAt)
-					if t.Schedule.Type == domain.ScheduleOnce && t.Schedule.At != nil && !t.Schedule.At.After(now) && t.State.LastFiredAt == nil {
-						t.State.NextRunAt = t.Schedule.At // a missed one-time run still runs
-					}
-					if t.State.NextRunAt == nil {
-						continue
-					}
-					_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
-				}
-				if !t.State.NextRunAt.After(now) {
-					s.fireScheduled(ctx, r, t)
-					// fire moved the routine row on; read it again for the next trigger.
-					if fresh, err := s.store.Routine(ctx, r.ID); err == nil {
-						r = fresh
-					}
-					wait(t.State.NextRunAt)
-					continue
-				}
-				wait(t.State.NextRunAt)
-			case domain.TriggerWatch:
-				if t.Watch == nil {
-					continue
-				}
-				if t.State.NextRunAt == nil || !t.State.NextRunAt.After(now) {
-					if s.startCheck(ctx, r, t) {
-						next := now.Add(watchEvery(*t.Watch))
-						wait(&next)
-					}
-					continue
-				}
-				wait(t.State.NextRunAt)
-			case domain.TriggerEvent:
-				if t.Event == nil {
-					continue
-				}
-				wait(s.tickEvents(ctx, r, t, now))
-				if fresh, err := s.store.Routine(ctx, r.ID); err == nil {
-					r = fresh // a run may have moved it on
-				}
-			}
+		next = earlier(next, at)
+	}
+	if next == nil {
+		return maxSleep
+	}
+	return min(max(next.Sub(now), 10*time.Millisecond), maxSleep)
+}
+
+// tickRoutine does what is due for one routine and returns when the next
+// thing is. After an error that is not known; the next tick tries again.
+func (s *Service) tickRoutine(ctx context.Context, r domain.Routine, ts []domain.Trigger, now time.Time) (next *time.Time, err error) {
+	caughtUp, err := s.catchUp(ctx, r, ts, now)
+	if err != nil {
+		return nil, err
+	}
+	if caughtUp {
+		if ts, err = s.store.RoutineTriggers(ctx, r.ID); err != nil {
+			return nil, err
 		}
 	}
-	if sleep < 10*time.Millisecond {
-		sleep = 10 * time.Millisecond
+	for _, t := range ts {
+		// What came before may have changed the routine or been its last run.
+		if r, err = s.store.Routine(ctx, r.ID); err != nil || !r.Enabled {
+			return nil, err
+		}
+		if t.Paused {
+			continue
+		}
+		at := t.State.NextRunAt
+		switch {
+		case t.Schedule != nil:
+			if at == nil && t.Schedule.Type != domain.ScheduleOnce {
+				// The time zones of the system could not be read when it was planned.
+				passOver(&t, now)
+				if at = t.State.NextRunAt; at != nil {
+					err = s.saveState(ctx, t)
+				}
+			} else if at != nil && !at.After(now) {
+				at, err = s.fireScheduled(ctx, r, t, now)
+			}
+			if err != nil {
+				return nil, err
+			}
+		case t.Watch != nil:
+			if at == nil || !at.After(now) {
+				at = s.startCheck(ctx, r, t)
+			}
+		case t.Event != nil:
+			at = s.tickEvents(ctx, r, t, now)
+		}
+		next = earlier(next, at)
 	}
-	return sleep
+	return earlier(next, r.EndsAt), nil
 }
 
 // fireScheduled runs a due schedule, or records a skipped run when the
-// last run of the routine is still waiting for the bot.
-func (s *Service) fireScheduled(ctx context.Context, r domain.Routine, t domain.Trigger) {
-	due := *t.State.NextRunAt
-	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: due}
+// last run of the routine is still waiting for the bot. It returns when the
+// schedule is due next.
+func (s *Service) fireScheduled(ctx context.Context, r domain.Routine, t domain.Trigger, now time.Time) (*time.Time, error) {
+	run := domain.RoutineRun{Trigger: domain.TriggerSchedule, ScheduledFor: *t.State.NextRunAt}
+	var err error
 	if s.waitingRun(ctx, r.ID) {
-		now := s.now()
-		t.State.NextRunAt = Next(*t.Schedule, now, &now)
-		_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
-		s.skip(ctx, r, &t, run, "The last run had not started yet: the bot was still busy.")
-		if ts, err := s.store.RoutineTriggers(ctx, r.ID); err == nil {
-			r.NextRunAt = nextOf(r, ts)
-			r.UpdatedAt = now
-			_ = s.store.UpdateRoutine(ctx, r)
-		}
-		s.publish(ctx, r.ID)
-		return
+		passOver(&t, now)
+		run = skipped(r, run, t.ID, "The last run had not started yet: the bot was still busy.", now)
+		_, err = s.skip(ctx, r, run, []domain.Trigger{t})
+	} else {
+		_, err = s.fire(ctx, r, run, &t, effects{})
 	}
-	if _, err := s.fire(ctx, r, &t, run); err != nil {
-		s.log.Error("routines: fire", "routine", r.ID, "err", err)
-	}
+	return t.State.NextRunAt, err
 }
 
 // waitingRun reports whether a run of the routine is queued and has not

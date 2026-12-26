@@ -4,42 +4,12 @@ import Testing
 
 /// Local notifications: which live events become a system notification.
 struct NotificationPolicyTests {
-    static let now = Date(timeIntervalSince1970: 1_800_000_000)
-
-    func ctx(focused: String? = nil, replayed: Bool = false, prefs: NotificationPrefs = NotificationPrefs()) -> NotificationPolicy.Context {
-        NotificationPolicy.Context(now: Self.now, replayed: replayed, focusedBotId: focused, prefs: prefs,
-                                   botName: { ["b1": "Pip", "b2": "Scout"][$0] },
-                                   botIdForThread: { ["t1": "b1", "t2": "b2"][$0] })
-    }
-
-    func item(_ id: String, _ kind: ItemKind, turn: String?, text: String?, thread: String = "t1", data: JSONValue? = nil,
-              at: Date = NotificationPolicyTests.now) -> Item {
-        Item(id: id, threadId: thread, seq: 1, turnId: turn, kind: kind, author: Author(type: kind == .userMessage ? .user : .bot),
-             createdAt: at, status: .done, text: text, data: data)
-    }
-
-    func approval(_ id: String, bot: String = "b1", kind: String = "execute", state: String = "pending", title: String = "Run a command",
-                  preview: String? = "ls -la", at: Date = NotificationPolicyTests.now) -> ApprovalRequest {
-        var json: [String: Any] = ["id": id, "botId": bot, "threadId": "t1", "itemId": "item-" + id, "turnId": "turn1", "title": title,
-                                   "kind": kind, "risk": "low", "options": [], "state": state, "createdAt": RFC3339.format(at)]
-        if let preview { json["preview"] = preview }
-        return decode(json)
-    }
-
     func note(_ id: String, bot: String? = "b1", title: String = "Build is green", body: String = "All 96 tests pass.", read: Bool = false,
-              item: String? = "i9", at: Date = NotificationPolicyTests.now) -> AcornNotification {
+              item: String? = "i9", at: Date = testNow) -> AcornNotification {
         var json: [String: Any] = ["id": id, "title": title, "body": body, "read": read, "createdAt": RFC3339.format(at)]
         if let bot { json["botId"] = bot }
         if let item { json["itemId"] = item }
-        return decode(json)
-    }
-
-    func decode<T: Decodable>(_ json: [String: Any]) -> T {
-        try! AcornJSON.decoder.decode(T.self, from: JSONSerialization.data(withJSONObject: json))
-    }
-
-    func posts(_ actions: [NotificationPolicy.Action]) -> [LocalAlert] {
-        actions.compactMap { if case .post(let a) = $0 { return a } else { return nil } }
+        return try! AcornJSON.decoder.decode(AcornNotification.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     /// A user turn of bot b1 that streams `answer` and completes.
@@ -64,6 +34,13 @@ struct NotificationPolicyTests {
             a.tool = tool
             #expect((posts(p.handle(.approvalRequested(a), ctx())).first?.approvalId != nil) == offers)
         }
+    }
+
+    /// A yes to a website stays, so "Allow Once" would not be true.
+    @Test func aWebsiteHasNoAllowInTheNotification() {
+        var p = NotificationPolicy()
+        let a = posts(p.handle(.approvalRequested(approval("ap2", kind: "site", title: "Allow example.com", preview: "example.com")), ctx()))
+        #expect(a.count == 1 && a.first?.approvalId == nil)
     }
 
     @Test func approvalRequestNotifiesWithActions() {
@@ -219,11 +196,11 @@ struct NotificationPolicyTests {
 
     @Test func nothingOlderThanTwoMinutes() {
         var p = NotificationPolicy()
-        let old = Self.now.addingTimeInterval(-NotificationPolicy.maxAge - 1)
+        let old = testNow.addingTimeInterval(-NotificationPolicy.maxAge - 1)
         #expect(posts(p.handle(.approvalRequested(approval("ap1", at: old)), ctx())).isEmpty)
         #expect(posts(p.handle(.notification(note("n1", at: old)), ctx())).isEmpty)
         #expect(posts(p.handle(.itemCreated(item("err1", .error, turn: nil, text: "x", at: old)), ctx())).isEmpty)
-        let recent = Self.now.addingTimeInterval(-60)
+        let recent = testNow.addingTimeInterval(-60)
         #expect(posts(p.handle(.approvalRequested(approval("ap2", at: recent)), ctx())).count == 1)
     }
 
@@ -250,16 +227,6 @@ struct NotificationPolicyTests {
         #expect(posts(p.handle(.notification(note("n1")), ctx(prefs: prefs))).isEmpty)
     }
 
-    @Test func mutedBotIsQuiet() {
-        var prefs = NotificationPrefs()
-        prefs.setNotifies(false, botId: "b1")
-        var p = NotificationPolicy()
-        #expect(posts(p.handle(.approvalRequested(approval("ap1")), ctx(prefs: prefs))).isEmpty)
-        #expect(posts(p.handle(.approvalRequested(approval("ap2", bot: "b2")), ctx(prefs: prefs))).count == 1)
-        prefs.setNotifies(true, botId: "b1")
-        #expect(posts(p.handle(.approvalRequested(approval("ap3")), ctx(prefs: prefs))).count == 1)
-    }
-
     // MARK: De-duplication
 
     @Test func sameNewsIsPostedOnce() {
@@ -271,7 +238,6 @@ struct NotificationPolicyTests {
         #expect(posts(p.handle(.notification(note("n1")), ctx())).isEmpty)
         #expect(posts(p.handle(.itemCreated(item("err1", .error, turn: nil, text: "x")), ctx())).count == 1)
         #expect(posts(p.handle(.itemUpdated(item("err1", .error, turn: nil, text: "x")), ctx())).isEmpty)
-        #expect(p.hasPosted("approval.ap1"))
     }
 
     @Test func aTurnCompletesOnce() {
@@ -287,7 +253,6 @@ struct NotificationPolicyTests {
         var prefs = NotificationPrefs()
         prefs.answers = false
         prefs.badge = false
-        prefs.setNotifies(false, botId: "b2")
         let back = NotificationPrefs(rawValue: prefs.rawValue)
         #expect(back == prefs)
         // An older or partial value keeps the defaults for what it lacks.

@@ -22,6 +22,8 @@ public enum BotAbility: String, CaseIterable, Hashable, Sendable {
 public enum AccessItem: Hashable, Sendable, Identifiable {
     case ability(BotAbility)
     case mail(String)
+    /// A calendar account on the server.
+    case calendars(String)
     case apple(AppleKind)
     case connection(String)
     case secret(String)
@@ -30,6 +32,7 @@ public enum AccessItem: Hashable, Sendable, Identifiable {
         switch self {
         case .ability(let a): "ability." + a.rawValue
         case .mail(let id): "mail." + id
+        case .calendars(let id): "calendars." + id
         case .apple(let k): "apple." + k.rawValue
         case .connection(let id): "connection." + id
         case .secret(let id): "secret." + id
@@ -40,14 +43,15 @@ public enum AccessItem: Hashable, Sendable, Identifiable {
     public var canBeForAll: Bool {
         switch self {
         case .connection, .secret: true
-        case .ability, .mail, .apple: false
+        case .ability, .mail, .calendars, .apple: false
         }
     }
 }
 
 /// Body and answer of `PUT /api/access`.
 public struct AccessInput: Codable, Hashable, Sendable {
-    public var kind: String
+    public enum Kind: String, Codable, Sendable { case connection, secret }
+    public var kind: Kind
     public var id: String
     public var botId: String?
     public var on: Bool
@@ -79,6 +83,7 @@ extension AcornStore {
         switch item {
         case .ability(let a): bot.permissions[keyPath: a.key]
         case .mail(let id): mail?.account(id)?.botIds.contains(bot.id) ?? false
+        case .calendars(let id): calendarAccounts?.account(id)?.botIds.contains(bot.id) ?? false
         case .apple(let kind): apple?.kinds(of: bot.id).contains(kind) ?? false
         case .connection(let id): connections.first { $0.id == id }.map { AccessRule.connection($0, bot) } ?? false
         case .secret(let id): secrets.first { $0.id == id }.map { AccessRule.secret($0, bot) } ?? false
@@ -92,7 +97,7 @@ extension AcornStore {
         switch item {
         case .connection(let id): connections.first { $0.id == id }.map { $0.botIds == nil } ?? false
         case .secret(let id): secrets.first { $0.id == id }.map { $0.botIds == nil } ?? false
-        case .ability, .mail, .apple: false
+        case .ability, .mail, .calendars, .apple: false
         }
     }
 
@@ -121,23 +126,25 @@ extension AcornStore {
         case .ability(let a):
             for bot in bot.map({ [$0] }) ?? bots where self.bot(bot.id).map({ $0.permissions[keyPath: a.key] != on }) == true {
                 guard var p = self.bot(bot.id)?.permissions else { continue }
-                p[keyPath: a.key] = on
+                if a == .network { p.useInternet(on) } else { p[keyPath: a.key] = on }
                 _ = try await updateBot(bot.id, BotPatch(permissions: p))
             }
         case .mail(let id):
             if let bot { try await setMailAccount(id, bot: bot.id, on: on) } else { try await updateMailAccount(id, MailAccountInput(botIds: on ? bots.map(\.id) : [])) }
+        case .calendars(let id):
+            if let bot { try await setCalendarAccount(id, bot: bot.id, on: on) } else { try await updateCalendarAccount(id, CalendarAccountInput(botIds: on ? bots.map(\.id) : [])) }
         case .apple(let kind):
             for bot in bot.map({ [$0] }) ?? bots {
                 let now = apple?.kinds(of: bot.id) ?? []
                 guard now.contains(kind) != on else { continue }
                 try await setAppleKinds(on ? now.union([kind]) : now.subtracting([kind]), bot: bot.id)
             }
-        case .connection(let id): try await setListAccess("connection", id, bot: bot, on: on)
-        case .secret(let id): try await setListAccess("secret", id, bot: bot, on: on)
+        case .connection(let id): try await setListAccess(.connection, id, bot: bot, on: on)
+        case .secret(let id): try await setListAccess(.secret, id, bot: bot, on: on)
         }
     }
 
-    private func setListAccess(_ kind: String, _ id: String, bot: Bot?, on: Bool) async throws {
+    private func setListAccess(_ kind: AccessInput.Kind, _ id: String, bot: Bot?, on: Bool) async throws {
         takeAccess(try await api.setAccess(AccessInput(kind: kind, id: id, botId: bot?.id, on: on)))
     }
 }

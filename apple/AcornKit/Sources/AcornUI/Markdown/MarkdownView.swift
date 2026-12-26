@@ -1,36 +1,91 @@
+import AcornBlob
+import AcornKit
 import SwiftUI
+
+/// The sizes Markdown is written in.
+enum MarkdownText {
+    case message, body, callout
+    /// A table in a PDF.
+    case print
+    /// A table with many columns on a sheet, which does not scroll.
+    case caption
+
+    var font: Font {
+        switch self {
+        case .message: .acornMessage
+        case .body: .acornBody
+        case .callout: .acornCallout
+        case .print: .system(size: 11)
+        case .caption: .acornCaption
+        }
+    }
+
+    /// The same in points, for AppKit and for formulas.
+    var points: CGFloat {
+        #if os(macOS)
+        switch self {
+        case .message: TextScale.points(MacPoints.message)
+        case .body: TextScale.points(MacPoints.body)
+        case .callout: TextScale.points(MacPoints.callout)
+        case .print: TextScale.points(11)
+        case .caption: TextScale.points(MacPoints.caption)
+        }
+        #else
+        UIFont.preferredFont(forTextStyle: self == .callout ? .callout : self == .caption ? .caption1 : .body).pointSize
+        #endif
+    }
+}
+
+/// The spaces of Markdown text. `MarkdownBlockView` and, for text that can be
+/// selected, `ProseBuilder` both draw with them.
+nonisolated enum MarkdownMetrics {
+    static let lines: CGFloat = 3
+    static let blocks: CGFloat = 10
+    static let items: CGFloat = 5
+    static let blocksInItem: CGFloat = 6
+    static let blocksInQuote: CGFloat = 8
+    static let aboveHeading: CGFloat = 6
+    static let quoteBar: CGFloat = 3
+    static let afterQuoteBar: CGFloat = 10
+    static let afterMarker: CGFloat = 7
+    static let bulletWidth: CGFloat = 10
+    static let numberWidth: CGFloat = 18
+    /// On the Mac. A heading in a chat answer only marks a part: a little
+    /// larger than the text, never a title.
+    static func headingPoints(_ level: Int) -> CGFloat { level == 1 ? 17 : level == 2 ? 15.5 : 14 }
+}
 
 /// Renders chat markdown natively: headings, lists, code blocks with copy,
 /// tables, quotes, links. Parsing is cached per text.
-public struct MarkdownView: View {
-    public var text: String
-    public var font: Font
-    public var color: Color
+struct MarkdownView: View {
+    var text: String
+    var size: MarkdownText
+    var color: Color
     /// Fill the available width (messages) or hug the text (bubbles).
-    public var fills: Bool
+    var fills: Bool
 
-    public init(_ text: String, font: Font = .acornMessage, color: Color = AcornColor.ink, fills: Bool = true) {
+    init(_ text: String, size: MarkdownText = .message, color: Color = AcornColor.ink, fills: Bool = true) {
         self.text = text
-        self.font = font
+        self.size = size
         self.color = color
         self.fills = fills
     }
 
-    public var body: some View {
+    var body: some View {
         let blocks = MarkdownCache.shared.blocks(for: text)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: MarkdownMetrics.blocks) {
             #if os(macOS)
-            if quoteSource != nil {
+            if isMessageText {
                 ForEach(Array(MarkdownBlock.parts(blocks).enumerated()), id: \.offset) { _, part in
                     switch part {
                     case .prose(let blocks):
                         if MathText.mayContain(text), case let found = MarkdownBlock.formulas(in: blocks), !found.isEmpty {
-                            WithFormulas(formulas: found, size: ProseBuilder.size(of: font), color: color) { prose(blocks, $0) }
+                            WithFormulas(formulas: found, size: size.points, color: color) { prose(blocks, $0) }
                         } else {
                             prose(blocks, [:])
                         }
                     case .block(let block):
-                        MarkdownBlockView(block: block, font: font, color: color)
+                        MarkdownBlockView(block: block, size: size, color: color)
                     }
                 }
             } else {
@@ -45,19 +100,19 @@ public struct MarkdownView: View {
 
     #if os(macOS)
     private func prose(_ blocks: [MarkdownBlock], _ drawings: [String: Drawing]) -> some View {
-        ProseText(content: ProseContent(body: .blocks(blocks), size: ProseBuilder.size(of: font), color: color,
+        ProseText(content: ProseContent(body: .blocks(blocks), size: size.points, color: color,
                                         tokens: tokens, links: links, marks: marks, markCurrent: markCurrent, drawings: drawings), fills: fills)
     }
     #endif
 
     private func list(_ blocks: [MarkdownBlock]) -> some View {
         ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-            MarkdownBlockView(block: block, font: font, color: color)
+            MarkdownBlockView(block: block, size: size, color: color)
         }
     }
 
     // Text of a message is drawn by `ProseText`, which can quote a part of it.
-    @Environment(\.quoteSource) private var quoteSource
+    @Environment(\.isMessageText) private var isMessageText
     @Environment(\.messageTokens) private var tokens
     @Environment(\.textLinks) private var links
     @Environment(\.searchMarks) private var marks
@@ -116,25 +171,23 @@ final class MarkdownCache {
 
 struct MarkdownBlockView: View {
     var block: MarkdownBlock
-    var font: Font
+    var size: MarkdownText
     var color: Color
 
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            InlineText(text, font: headingFont(level), color: color)
-                .padding(.top, document ? (level <= 2 ? 6 : 2) : 6)
+            InlineText(text, font: headingFont(level), points: size.points, color: color)
+                .padding(.top, document && level > 2 ? 2 : MarkdownMetrics.aboveHeading)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            if let line = LinkLine(text) {
-                LinkLineView(line: line, font: font, color: color)
-            } else {
-                InlineText(text, font: font, color: color)
-            }
+            InlineText(text, font: size.font, points: size.points, color: color)
+        case .link(let line):
+            LinkLineView(line: line, font: size.font, color: color)
         case .list(let ordered, let start, let items):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: MarkdownMetrics.items) {
                 ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: MarkdownMetrics.afterMarker) {
                         Group {
                             if let checked = item.checked {
                                 Image(systemName: checked ? "checkmark.square.fill" : "square")
@@ -145,48 +198,45 @@ struct MarkdownBlockView: View {
                                 Circle().fill(AcornColor.inkTertiary).frame(width: 5, height: 5).alignmentGuide(.firstTextBaseline) { d in d.height + 1 }
                             }
                         }
-                        .font(font)
-                        .frame(minWidth: ordered ? 18 : 10, alignment: .trailing)
-                        VStack(alignment: .leading, spacing: 6) {
+                        .font(size.font)
+                        .frame(minWidth: ordered ? MarkdownMetrics.numberWidth : MarkdownMetrics.bulletWidth, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: MarkdownMetrics.blocksInItem) {
                             ForEach(Array(item.blocks.enumerated()), id: \.offset) { _, b in
-                                MarkdownBlockView(block: b, font: font, color: color)
+                                MarkdownBlockView(block: b, size: size, color: color)
                             }
                         }
                     }
                 }
             }
-        case .code(let language, let code, _) where language?.lowercased() == PageBlock.language && document && pageData != nil:
-            PageBlockView(code: code)
-        case .code(let language, let code, true) where language?.lowercased() == "mermaid" && draws:
-            MermaidView(source: code)
-        case .code(let language, let code, true) where language?.lowercased() == "chart" && draws && InlineChart(code) != nil:
-            if let chart = InlineChart(code) { InlineChartView(chart: chart) }
-        case .code(let language, let code, true) where HTMLResult.isOne(language) && draws:
-            HTMLResultView(html: code)
+        case .pageBlock(let code):
+            if document, onPage != nil { PageBlockView(code: code) } else { CodeBlockView(code: code, language: PageBlock.language) }
+        case .mermaid(let source):
+            if draws { MermaidView(source: source) } else { CodeBlockView(code: source, language: "mermaid") }
+        case .chart(let chart, let source):
+            if draws { InlineChartView(chart: chart) } else { CodeBlockView(code: source, language: "chart") }
+        case .html(let html):
+            if draws { HTMLResultView(html: html) } else { CodeBlockView(code: html, language: "html") }
         case .code(let language, let code, let closed):
-            CodeBlockView(code: code, language: HTMLResult.isOne(language) ? "html" : language, previews: closed && draws)
+            CodeBlockView(code: code, language: language, previews: closed && draws)
+        case .command(let command):
+            CodeBlockView(code: command, language: nil, wraps: true)
         case .math(let tex):
-            MathBlockView(tex: tex, font: font, color: color)
+            MathBlockView(tex: tex, size: size, color: color)
         case .quote(let blocks):
-            if let command = MarkdownBlock.quotedCode(blocks) {
-                // "> `command`": a command set apart, not a quotation.
-                CodeBlockView(code: command, language: nil, wraps: true)
-            } else {
-                quote(blocks)
-            }
+            quote(blocks)
         case .table(let header, let alignments, let rows):
-            TableBox(header: header, alignments: alignments, rows: rows, font: font)
+            TableBox(header: header, alignments: alignments, rows: rows, size: size)
         case .rule:
             Rectangle().fill(AcornColor.hairline).frame(height: 1).padding(.vertical, 4)
         }
     }
 
     private func quote(_ blocks: [MarkdownBlock]) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5).fill(AcornColor.hairlineStrong).frame(width: 3)
-            VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .top, spacing: MarkdownMetrics.afterQuoteBar) {
+            RoundedRectangle(cornerRadius: 1.5).fill(AcornColor.hairlineStrong).frame(width: MarkdownMetrics.quoteBar)
+            VStack(alignment: .leading, spacing: MarkdownMetrics.blocksInQuote) {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
-                    MarkdownBlockView(block: b, font: font, color: AcornColor.inkSecondary)
+                    MarkdownBlockView(block: b, size: size, color: AcornColor.inkSecondary)
                 }
             }
         }
@@ -197,7 +247,7 @@ struct MarkdownBlockView: View {
     /// user sent or in a log.
     @Environment(\.drawsBlocks) private var draws
     @Environment(\.markdownDocument) private var document
-    @Environment(\.pageData) private var pageData
+    @Environment(PageDataContext.self) private var onPage: PageDataContext?
 
     func headingFont(_ level: Int) -> Font {
         if document {
@@ -208,14 +258,8 @@ struct MarkdownBlockView: View {
             default: return .system(size: 14, weight: .semibold)
             }
         }
-        // In a chat answer a heading only marks a part: a little larger
-        // than the text, never a title.
         #if os(macOS)
-        switch level {
-        case 1: return .system(size: 17, weight: .semibold)
-        case 2: return .system(size: 15.5, weight: .semibold)
-        default: return .system(size: 14, weight: .semibold)
-        }
+        return .system(size: MarkdownMetrics.headingPoints(level), weight: .semibold)
         #else
         switch level {
         case 1: return .system(.title3, weight: .semibold)
@@ -229,10 +273,13 @@ struct MarkdownBlockView: View {
 struct InlineText: View {
     var text: String
     var font: Font
+    /// The size of the formulas in it.
+    var points: CGFloat
     var color: Color
-    init(_ text: String, font: Font, color: Color) {
+    init(_ text: String, font: Font, points: CGFloat, color: Color) {
         self.text = text
         self.font = font
+        self.points = points
         self.color = color
     }
     /// Mentions, skills and a leading command in a user's message.
@@ -248,7 +295,7 @@ struct InlineText: View {
         let marked = tokens.map { $0.highlight(parsed, font: font) } ?? parsed
         let base = marks.map { SearchMarks.apply($0, to: marked, current: markCurrent) } ?? marked
         if MathText.mayContain(text), case let found = base.formulas, !found.isEmpty {
-            WithFormulas(formulas: found, size: MathStyle.size(of: font), color: color) { styled(base.text(with: $0)) }
+            WithFormulas(formulas: found, size: points, color: color) { styled(base.text(with: $0)) }
         } else {
             styled(Text(base))
         }
@@ -258,7 +305,7 @@ struct InlineText: View {
         text
             .font(font)
             .foregroundStyle(color)
-            .lineSpacing(3)
+            .lineSpacing(MarkdownMetrics.lines)
             .tint(AcornColor.accent)
             .fixedSize(horizontal: false, vertical: true)
             .selectableText()
@@ -274,34 +321,22 @@ struct InlineText: View {
 }
 
 /// A code block with language label, copy button and light highlighting.
-public struct CodeBlockView: View {
-    public var code: String
-    public var language: String?
-    public var label: String?
-    public var maxHeight: CGFloat?
-    public var wraps: Bool
+struct CodeBlockView: View {
+    var code: String
+    /// Enables highlighting and is the default label.
+    var language: String?
+    /// Header text; nil shows the language (or nothing).
+    var label: String?
+    /// Long blocks scroll inside this height; short ones fit their text.
+    var maxHeight: CGFloat?
+    /// Wrap long lines instead of scrolling sideways (for prose like mail previews).
+    var wraps = false
     /// HTML can be looked at.
     var previews = false
     @State private var showsPreview = false
     @State private var copied = false
     @State private var viewport: CGFloat = 0
-
-    /// - language: enables highlighting and is the default label.
-    /// - label: header text; nil shows the language (or nothing).
-    /// - maxHeight: long blocks scroll inside this height; short ones fit their text.
-    /// - wraps: wrap long lines instead of scrolling sideways (for prose like mail previews).
-    public init(code: String, language: String?, label: String? = nil, maxHeight: CGFloat? = nil, wraps: Bool = false) {
-        self.init(code: code, language: language, label: label, maxHeight: maxHeight, wraps: wraps, previews: false)
-    }
-
-    init(code: String, language: String?, label: String? = nil, maxHeight: CGFloat? = nil, wraps: Bool = false, previews: Bool) {
-        self.previews = previews && language?.lowercased() == "html"
-        self.code = code
-        self.language = language
-        self.label = label
-        self.maxHeight = maxHeight
-        self.wraps = wraps
-    }
+    @Environment(\.onPaper) private var paper
 
     private var lineCount: Int { code.reduce(1) { $1 == "\n" ? $0 + 1 : $0 } }
     private var isTall: Bool {
@@ -310,8 +345,7 @@ public struct CodeBlockView: View {
     }
 
     private var styled: AttributedString {
-        if let language, !language.isEmpty { return CodeHighlighter.highlight(code, language: language) }
-        return AttributedString(code)
+        language.map { CodeHighlighter.highlight(code, language: $0) } ?? AttributedString(code)
     }
 
     private var title: String? { label ?? language?.lowercased() }
@@ -328,28 +362,31 @@ public struct CodeBlockView: View {
                 .font(iconOnly ? .system(size: 11.5, weight: .medium) : .acornMicro)
                 .foregroundStyle(copied ? AcornColor.moss : AcornColor.inkSecondary)
                 .contentTransition(.symbolEffect(.replace))
+                .fingerSized()
         }
         .buttonStyle(.plain)
         .help("Copy")
         .accessibilityLabel(copied ? "Copied" : "Copy code")
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let title {
                 HStack {
                     Text(title).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
                     Spacer()
-                    if previews {
+                    if previews, !paper, language?.lowercased() == "html" {
                         Button { showsPreview = true } label: { Label("Preview", systemImage: "eye").labelStyle(CopyLabelStyle(iconOnly: false)) }
                             .buttonStyle(.plain).font(.acornMicro).foregroundStyle(AcornColor.inkSecondary).padding(.trailing, 8)
                             .sheet(isPresented: $showsPreview) { HTMLSheet(html: code) }
                     }
-                    copyButton(iconOnly: false)
+                    if !paper { copyButton(iconOnly: false) }
                 }
                 .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
             }
-            if isTall, let maxHeight {
+            if paper {
+                codeText
+            } else if isTall, let maxHeight {
                 // A view that scrolls both ways centres text narrower than
                 // itself; the minimum width keeps short code at the left edge.
                 ScrollView(wraps ? [.vertical] : [.vertical, .horizontal], showsIndicators: true) {
@@ -366,18 +403,18 @@ public struct CodeBlockView: View {
         // No title: no header row; the copy button sits in the corner.
         .padding(.top, title == nil ? 10 : 0)
         .overlay(alignment: .topTrailing) {
-            if title == nil {
+            if title == nil, !paper {
                 copyButton(iconOnly: true).frame(width: 26, height: 24).contentShape(Rectangle()).padding(.top, 5).padding(.trailing, 5)
             }
         }
         .acornSurface(AcornColor.sunken, radius: Radius.m)
     }
 
-    @Environment(\.quoteSource) private var quoteSource
+    @Environment(\.isMessageText) private var isMessageText
 
     @ViewBuilder private var codeBody: some View {
         #if os(macOS)
-        if quoteSource != nil {
+        if isMessageText {
             ProseText(content: ProseContent(body: .code(code, language: language)), fills: wraps)
         } else {
             Text(styled).font(.acornMono).lineSpacing(2.5).selectableText()
@@ -389,26 +426,29 @@ public struct CodeBlockView: View {
 
     private var codeText: some View {
         codeBody
-            .fixedSize(horizontal: !wraps, vertical: true)
-            .frame(maxWidth: wraps ? .infinity : nil, alignment: .leading)
-            .padding(.leading, 12).padding(.trailing, title == nil ? 36 : 12).padding(.bottom, 10)
+            .fixedSize(horizontal: !wraps && !paper, vertical: true)
+            .frame(maxWidth: wraps || paper ? .infinity : nil, alignment: .leading)
+            .padding(.leading, 12).padding(.trailing, title == nil && !paper ? 36 : 12).padding(.bottom, 10)
     }
 }
 
 struct MarkdownTableView: View {
     var header: [String]
-    var alignments: [MarkdownAlignment]
+    var alignments: [TableText.Alignment]
     var rows: [[String]]
-    var font: Font
-    /// Not Markdown and not scrolled: values of a page's table, for a PDF.
+    var size: MarkdownText
+    /// Not Markdown and as wide as the page: values of a page's table, for a PDF.
     var plain = false
-    var scrolls = true
     var cellWidth: CGFloat = 320
     @Environment(\.textLinks) private var links
+    @Environment(\.onPaper) private var paper
 
     var body: some View {
-        if plain { grid } else if !scrolls { grid.fixedSize() } else { ScrollView(.horizontal, showsIndicators: false) { grid.fixedSize() } }
+        if plain || paper { grid } else { grid.fixedSize() }
     }
+
+    /// Many columns on a sheet, which does not scroll.
+    private var tight: Bool { paper && header.count > 6 }
 
     private var grid: some View {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
@@ -418,7 +458,8 @@ struct MarkdownTableView: View {
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
-                    Divider().overlay(AcornColor.hairline).gridCellUnsizedAxes(.horizontal)
+                    // Not a `Divider`: on the iPhone it took ten points here, all gray.
+                    AcornColor.hairline.frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { i, cell in
                             cellView(cell, i, bold: false).modifier(shade(r % 2 == 1 ? AcornColor.sunken.opacity(0.35) : .clear, i))
@@ -429,29 +470,46 @@ struct MarkdownTableView: View {
             .acornClipped(radius: Radius.m)
     }
 
-    private func shade(_ color: Color, _ col: Int) -> CellShade {
-        let a = col < alignments.count ? alignments[col] : .leading
-        return CellShade(color: color, alignment: a == .trailing ? .trailing : a == .center ? .center : .leading)
-    }
+    private func alignment(_ col: Int) -> TableText.Alignment { col < alignments.count ? alignments[col] : .leading }
 
-    func cellView(_ text: String, _ col: Int, bold: Bool) -> some View {
-        let a = col < alignments.count ? alignments[col] : .leading
+    private func shade(_ color: Color, _ col: Int) -> CellShade { CellShade(color: color, alignment: alignment(col).frame) }
+
+    private func cellView(_ text: String, _ col: Int, bold: Bool) -> some View {
+        let alignment = alignment(col)
         return CellWidth(most: plain ? cellWidth : textScaled(cellWidth)) {
             if plain {
                 Text(verbatim: text)
             } else if case let words = links.apply(to: MarkdownCache.shared.attributed(text)), case let found = MathText.mayContain(text) ? words.formulas : [], !found.isEmpty {
-                WithFormulas(formulas: found, size: MathStyle.size(of: font), color: AcornColor.ink) { words.text(with: $0) }
+                WithFormulas(formulas: found, size: size.points, color: AcornColor.ink) { words.text(with: $0) }
             } else {
                 Text(links.apply(to: MarkdownCache.shared.attributed(text)))
             }
         }
-            .font(bold ? font.weight(.semibold) : font)
+            .font(bold ? size.font.weight(.semibold) : size.font)
             .foregroundStyle(AcornColor.ink)
-            .multilineTextAlignment(a == .trailing ? .trailing : a == .center ? .center : .leading)
-            .frame(minWidth: textScaled(60), maxWidth: plain ? cellWidth : nil, alignment: a == .trailing ? .trailing : a == .center ? .center : .leading)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .gridColumnAlignment(a == .trailing ? .trailing : a == .center ? .center : .leading)
+            .multilineTextAlignment(alignment.text)
+            .frame(minWidth: tight ? 0 : textScaled(60), maxWidth: plain ? cellWidth : nil, alignment: alignment.frame)
+            .padding(.horizontal, tight ? 5 : 10).padding(.vertical, 6)
+            .gridColumnAlignment(alignment.column)
             .selectableText()
+    }
+}
+
+private extension TableText.Alignment {
+    var frame: Alignment { Alignment(horizontal: column, vertical: .center) }
+    var column: HorizontalAlignment {
+        switch self {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
+    }
+    var text: TextAlignment {
+        switch self {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
     }
 }
 
@@ -494,9 +552,38 @@ enum CodeHighlighter {
         "new", "do", "fn", "pub", "use", "mut", "impl", "match", "elif", "not", "and", "or", "echo", "then", "fi", "done", "select", "where",
     ]
 
-    static func highlight(_ code: String, language: String?) -> AttributedString {
+    /// Their comments start with "#".
+    private static let hashLanguages: Set<String> = [
+        "python", "py", "sh", "bash", "zsh", "fish", "shell", "console", "ruby", "rb", "perl", "yaml", "yml", "toml", "ini", "r", "dockerfile", "makefile", "make", "cmake",
+        "powershell", "ps1", "elixir", "ex", "exs", "julia", "nix", "hcl", "terraform", "tf", "nginx", "env", "dotenv",
+    ]
+    private static let otherLanguages: Set<String> = [
+        "swift", "go", "javascript", "js", "jsx", "mjs", "typescript", "ts", "tsx", "json", "json5", "jsonc", "jsonl", "c", "h", "cpp", "c++", "hpp", "objc", "objective-c",
+        "cs", "csharp", "c#", "java", "kotlin", "kt", "scala", "groovy", "dart", "rust", "rs", "zig", "php", "lua", "sql", "graphql", "proto",
+        "html", "xml", "svg", "vue", "svelte", "css", "scss", "less",
+    ]
+
+    /// Colours and fonts are the theme's, at the size chosen.
+    private struct Key: Hashable { var code: String; var language: String; var theme: AcornTheme; var scale: CGFloat }
+    @MainActor private static var made: [Key: AttributedString] = [:]
+
+    /// Text, a log or a language that is not known stays as it is: the
+    /// apostrophe of a "don't" would start a string there.
+    @MainActor static func highlight(_ code: String, language: String) -> AttributedString {
+        let language = language.lowercased()
+        guard hashLanguages.contains(language) || otherLanguages.contains(language) else { return AttributedString(code) }
+        let key = Key(code: code, language: language, theme: .current, scale: textScaled(100))
+        if let done = made[key] { return done }
+        let done = colour(code, language: language)
+        // A block that is being written is a new one with each word.
+        if made.count > 200 { made.removeAll() }
+        made[key] = done
+        return done
+    }
+
+    private static func colour(_ code: String, language: String) -> AttributedString {
+        let hashComments = hashLanguages.contains(language)
         var out = AttributedString()
-        let hashComments = ["python", "py", "sh", "bash", "zsh", "shell", "ruby", "rb", "yaml", "yml", "toml", "r"].contains(language?.lowercased() ?? "")
         let chars = Array(code)
         var i = 0
         func append(_ s: String, _ color: Color?) {
@@ -608,26 +695,15 @@ extension MarkdownBlock {
             case .heading(_, let t), .paragraph(let t): MathText.split(t).formulas
             case .list(_, _, let items): items.flatMap { formulas(in: $0.blocks) }
             case .quote(let inner): formulas(in: inner)
-            case .code, .table, .rule, .math: []
+            case .link, .code, .command, .mermaid, .chart, .html, .pageBlock, .table, .rule, .math: []
             }
         }
-    }
-
-    /// The command of a quote that holds nothing but one inline code span
-    /// ("> `git log`"), nil for any other quote.
-    static func quotedCode(_ blocks: [MarkdownBlock]) -> String? {
-        guard blocks.count == 1, case .paragraph(let p) = blocks[0] else { return nil }
-        let t = p.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard t.count > 2, t.first == "`", t.last == "`" else { return nil }
-        let inner = t.dropFirst().dropLast()
-        guard !inner.contains("`"), !inner.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        return String(inner).replacingOccurrences(of: "\n", with: " ")
     }
 }
 
 /// A paragraph that is one web address, maybe after a short lead such as
 /// an emoji: shown as one line, not a raw address broken over lines.
-nonisolated struct LinkLine: Equatable {
+nonisolated struct LinkLine: Hashable {
     var lead: String
     var url: URL
 
@@ -728,7 +804,7 @@ struct LinkLineView: View {
                 Button("Open Link", systemImage: "arrow.up.right.square") { openURL(line.url) }
                 Button("Copy Link", systemImage: "link") { Clipboard.copy(line.url.absoluteString) }
             }
-            .accessibilityLabel(shown.map { "Link: \($0.title), \(line.host)" } ?? "Link: \(line.host)")
+            .accessibilityLabel(shown.map { String(localized: "Link: \($0.title), \(line.host)") } ?? String(localized: "Link: \(line.host)"))
             .accessibilityHint(line.url.absoluteString)
         }
         .frame(maxWidth: textScaled(560), alignment: .leading)

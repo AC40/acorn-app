@@ -4,40 +4,26 @@ import Foundation
 /// Where dictation gets its sound from.
 @MainActor
 protocol DictationInput: AnyObject {
-    /// Starts and calls `onBuffer` on any thread.
-    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws
+    /// Starts and calls `onBuffer` on any thread. `onFailure`: it stopped in
+    /// the middle and gives no more sound.
+    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) throws
     /// Goes on with the microphone that is chosen now.
     func restart() throws
     func stop()
 }
 
-/// The microphone permission.
-public enum MicrophonePermission {
-    public enum Status: Sendable, Equatable { case granted, denied, undetermined }
-
-    @MainActor
-    public static var status: Status {
-        if let s = SpeechStandIn.current {
-            return s.permission == "denied" ? .denied : s.permission == "undetermined" ? .undetermined : .granted
-        }
+extension SystemAudioHardware {
+    func askForMicrophone() async throws {
         switch AVAudioApplication.shared.recordPermission {
-        case .granted: return .granted
-        case .denied: return .denied
-        default: return .undetermined
-        }
-    }
-
-    /// Asks when nobody has asked before.
-    @MainActor
-    static func ask() async throws {
-        switch status {
         case .granted: return
         case .denied: throw SpeechProblem.microphoneDenied
-        case .undetermined:
-            if SpeechStandIn.current != nil { return }
-            if await !AVAudioApplication.requestRecordPermission() { throw SpeechProblem.microphoneDenied }
+        default: if await !AVAudioApplication.requestRecordPermission() { throw SpeechProblem.microphoneDenied }
         }
     }
+
+    func makeInput(for devices: AudioDevices) -> any DictationInput { Microphone(devices: devices) }
+    func makeRecognizer(for locale: Locale, terms: [String]) -> any Recognizer { DeviceRecognizer(locale: locale, terms: terms) }
+    func makePlayer(for url: URL) throws -> any SoundPlayer { try FilePlayer(url) }
 }
 
 /// The real microphone: the one chosen in `AudioDevices`.
@@ -46,12 +32,14 @@ final class Microphone: DictationInput {
     private let devices: AudioDevices
     private var engine: AVAudioEngine?
     private var onBuffer: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    private var onFailure: (@MainActor (any Error) -> Void)?
     private var token: (any NSObjectProtocol)?
 
     init(devices: AudioDevices) { self.devices = devices }
 
-    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
+    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) throws {
         self.onBuffer = onBuffer
+        self.onFailure = onFailure
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
@@ -76,6 +64,7 @@ final class Microphone: DictationInput {
     func stop() {
         close()
         onBuffer = nil
+        onFailure = nil
         #if os(iOS)
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
@@ -86,7 +75,7 @@ final class Microphone: DictationInput {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         #if os(macOS)
-        if devices.inputs.isEmpty { throw SpeechProblem.noMicrophone }
+        if devices.devices(.input).isEmpty { throw SpeechProblem.noMicrophone }
         if let device = devices.resolution(.input).device, var number = SystemAudioHardware.number(of: device.id), let unit = input.audioUnit {
             AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &number, UInt32(MemoryLayout<AudioDeviceID>.size))
         }
@@ -101,8 +90,19 @@ final class Microphone: DictationInput {
         token = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.engine?.isRunning == false else { return }
-                try? self.restart()
+                do { try self.restart() } catch { self.tryAgain() }
             }
+        }
+    }
+
+    /// While a headset comes or goes there can be no microphone for a moment.
+    /// `AudioDevices` hears of the new one a little later, and dictation then
+    /// restarts this by itself. Only what is still silent after that has failed.
+    private func tryAgain() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.engine == nil else { return }
+            do { try self.restart() } catch { self.onFailure?(error) }
         }
     }
 

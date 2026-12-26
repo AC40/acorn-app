@@ -270,8 +270,12 @@ func TestReplayedSubagentStaysSilent(t *testing.T) {
 	setQuiet := func(on bool) { r.mu.Lock(); r.suppress = on; r.mu.Unlock() }
 	setQuiet(true)
 	update("running")
+	r.children["old"].OnUpdate("tool_call", json.RawMessage(`{"toolCallId":"c1","title":"cat big","kind":"execute","status":"completed"}`))
 	update("idle")
 	setQuiet(false)
+	if ids := keptCalls(r); len(ids) != 0 {
+		t.Errorf("tool calls of the past are kept: %v", ids)
+	}
 	update("idle")
 	if got := agentCalls(h, "old"); len(got) != 0 {
 		t.Fatalf("shown again: %+v", got)

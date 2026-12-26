@@ -29,8 +29,8 @@ public enum ConnectionPaste {
 
     /// "Executor" for `https://mcp.executor.sh/mcp`: the name of the site, without `mcp.`, `api.` and the ending.
     public static func name(forURL url: URL) -> String {
-        guard let host = url.host()?.lowercased() else { return "Server" }
-        if host == "localhost" || host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return "Local server" }
+        guard let host = url.host()?.lowercased() else { return String(localized: "Server") }
+        if host == "localhost" || host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return String(localized: "Local server") }
         var labels = host.split(separator: ".").map(String.init)
         if labels.count > 1 { labels.removeLast() }
         // Two-part endings such as co.uk.

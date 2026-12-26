@@ -21,7 +21,7 @@ async def main():
     called.PATIENT = 10
     p = argparse.ArgumentParser(); p.add_argument("--held", action="store_true"); p.add_argument("--repeat", type=int, default=1); a = p.parse_args()
     cases = ([("held", *k) for k in K2] if a.held else [("open", *k) for k in K] + [("old", *k) for k in OLD]) * a.repeat
-    times, cost = [], [0.0]
+    times = []
     async with aiohttp.ClientSession() as http:
         real = called.jev(http, {"model": "typesafe/jev-1.14", "url": "https://openrouter.ai/api/alpha/decisions", "apiKey": open(os.environ["LAB_OPENROUTER_KEY_FILE"]).read().strip()})
         gate = asyncio.Semaphore(8)

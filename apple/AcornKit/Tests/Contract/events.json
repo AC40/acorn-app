@@ -1,0 +1,2045 @@
+{
+ "agent.updated": {
+  "data": {
+   "auth": "ok",
+   "authMethods": [
+    {
+     "description": "Some text",
+     "id": "ID1",
+     "name": "Some text"
+    }
+   ],
+   "description": "Some text",
+   "featured": true,
+   "icon": "Some text",
+   "id": "ID2",
+   "installed": true,
+   "installedVersion": "Some text",
+   "installing": true,
+   "lastError": "Some text",
+   "models": [
+    {
+     "contextWindow": 3,
+     "description": "Some text",
+     "id": "ID3",
+     "name": "Some text",
+     "options": [
+      {
+       "default": "Some text",
+       "id": "ID4",
+       "name": "Some text",
+       "values": [
+        "Some text"
+       ]
+      }
+     ]
+    }
+   ],
+   "name": "Some text",
+   "ready": true,
+   "updateAvailable": true,
+   "updateError": "Some text",
+   "updating": true,
+   "version": "1.0.0"
+  },
+  "seq": 7,
+  "type": "agent.updated"
+ },
+ "apple.updated": {
+  "data": {
+   "bots": {},
+   "devices": [
+    {
+     "awake": true,
+     "deviceId": "ID1",
+     "kinds": {
+      "calendar": {
+       "on": true,
+       "permission": "granted"
+      }
+     },
+     "lastSeenAt": "2026-01-02T03:04:05.678Z",
+     "name": "Mac",
+     "online": false,
+     "platform": "macos"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "apple.updated"
+ },
+ "approval.requested": {
+  "data": {
+   "answer": "Some text",
+   "answers": [
+    {
+     "optionIds": [
+      "ID1"
+     ],
+     "questionId": "ID2",
+     "text": "Some text"
+    }
+   ],
+   "askedAgainAt": "2026-01-02T03:04:05.678Z",
+   "attachments": [
+    {
+     "id": "ID3",
+     "mimeType": "Some text",
+     "name": "Some text",
+     "size": 3,
+     "url": "https://example.com/"
+    }
+   ],
+   "because": {
+    "kind": "preset",
+    "preset": "careful",
+    "ruleId": "ID4",
+    "text": "Some text"
+   },
+   "botId": "ID5",
+   "changes": [
+    {
+     "after": "Some text",
+     "before": "Some text",
+     "label": "Some text"
+    }
+   ],
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "decidedAt": "2026-01-02T03:04:05.678Z",
+   "decidedBy": "Some text",
+   "editable": "Some text",
+   "edited": {
+    "path": "/notes.md"
+   },
+   "edits": [
+    {
+     "after": "Some text",
+     "before": "Some text",
+     "label": "Some text"
+    }
+   ],
+   "endChoices": [
+    {
+     "id": "ID6",
+     "title": "Some text"
+    }
+   ],
+   "expiresAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID7",
+   "input": {
+    "path": "/notes.md"
+   },
+   "itemId": "ID8",
+   "kind": "mcp",
+   "noRule": "Some text",
+   "options": [
+    {
+     "id": "allow_once",
+     "kind": "allow_once",
+     "name": "Some text"
+    }
+   ],
+   "outside": [
+    "Some text"
+   ],
+   "overruledBy": "Some text",
+   "preview": "Some text",
+   "questions": [
+    {
+     "id": "ID9",
+     "multiple": true,
+     "options": [
+      {
+       "id": "allow_once",
+       "kind": "allow_once",
+       "name": "Some text"
+      }
+     ],
+     "text": "Some text"
+    }
+   ],
+   "reason": "Some text",
+   "review": {
+    "decision": "deny",
+    "failed": true,
+    "model": "Some text",
+    "ms": 12,
+    "reason": "Some text"
+   },
+   "risk": "high",
+   "ruleChoices": [
+    {
+     "allBots": true,
+     "detail": "Some text",
+     "id": "ID10",
+     "match": {
+      "exact": true,
+      "kind": "mcp",
+      "pattern": "Some text",
+      "server": "Some text",
+      "tool": "Some text"
+     },
+     "title": "Some text",
+     "wide": true
+    }
+   ],
+   "ruleEnd": "Some text",
+   "ruleId": "ID11",
+   "secretRequest": {
+    "label": "Some text",
+    "name": "Some text",
+    "replaces": true,
+    "url": "https://example.com/"
+   },
+   "server": "Some text",
+   "state": "pending",
+   "suggestion": {
+    "botId": "ID12",
+    "choice": "Some text",
+    "count": 3,
+    "days": 3,
+    "description": "Some text",
+    "id": "ID13",
+    "match": {
+     "exact": true,
+     "kind": "mcp",
+     "pattern": "Some text",
+     "server": "Some text",
+     "tool": "Some text"
+    },
+    "title": "Some text"
+   },
+   "summary": "Some text",
+   "threadId": "ID14",
+   "title": "Some text",
+   "tool": "Some text",
+   "turnId": "ID15",
+   "warnings": [
+    {
+     "kind": "sends",
+     "text": "Some text"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "approval.requested"
+ },
+ "approval.resolved": {
+  "data": {
+   "answer": "Some text",
+   "answers": [
+    {
+     "optionIds": [
+      "ID1"
+     ],
+     "questionId": "ID2",
+     "text": "Some text"
+    }
+   ],
+   "askedAgainAt": "2026-01-02T03:04:05.678Z",
+   "attachments": [
+    {
+     "id": "ID3",
+     "mimeType": "Some text",
+     "name": "Some text",
+     "size": 3,
+     "url": "https://example.com/"
+    }
+   ],
+   "because": {
+    "kind": "preset",
+    "preset": "careful",
+    "ruleId": "ID4",
+    "text": "Some text"
+   },
+   "botId": "ID5",
+   "changes": [
+    {
+     "after": "Some text",
+     "before": "Some text",
+     "label": "Some text"
+    }
+   ],
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "decidedAt": "2026-01-02T03:04:05.678Z",
+   "decidedBy": "Some text",
+   "editable": "Some text",
+   "edited": {
+    "path": "/notes.md"
+   },
+   "edits": [
+    {
+     "after": "Some text",
+     "before": "Some text",
+     "label": "Some text"
+    }
+   ],
+   "endChoices": [
+    {
+     "id": "ID6",
+     "title": "Some text"
+    }
+   ],
+   "expiresAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID7",
+   "input": {
+    "path": "/notes.md"
+   },
+   "itemId": "ID8",
+   "kind": "mcp",
+   "noRule": "Some text",
+   "options": [
+    {
+     "id": "allow_once",
+     "kind": "allow_once",
+     "name": "Some text"
+    }
+   ],
+   "outside": [
+    "Some text"
+   ],
+   "overruledBy": "Some text",
+   "preview": "Some text",
+   "questions": [
+    {
+     "id": "ID9",
+     "multiple": true,
+     "options": [
+      {
+       "id": "allow_once",
+       "kind": "allow_once",
+       "name": "Some text"
+      }
+     ],
+     "text": "Some text"
+    }
+   ],
+   "reason": "Some text",
+   "review": {
+    "decision": "deny",
+    "failed": true,
+    "model": "Some text",
+    "ms": 12,
+    "reason": "Some text"
+   },
+   "risk": "high",
+   "ruleChoices": [
+    {
+     "allBots": true,
+     "detail": "Some text",
+     "id": "ID10",
+     "match": {
+      "exact": true,
+      "kind": "mcp",
+      "pattern": "Some text",
+      "server": "Some text",
+      "tool": "Some text"
+     },
+     "title": "Some text",
+     "wide": true
+    }
+   ],
+   "ruleEnd": "Some text",
+   "ruleId": "ID11",
+   "secretRequest": {
+    "label": "Some text",
+    "name": "Some text",
+    "replaces": true,
+    "url": "https://example.com/"
+   },
+   "server": "Some text",
+   "state": "denied",
+   "suggestion": {
+    "botId": "ID12",
+    "choice": "Some text",
+    "count": 3,
+    "days": 3,
+    "description": "Some text",
+    "id": "ID13",
+    "match": {
+     "exact": true,
+     "kind": "mcp",
+     "pattern": "Some text",
+     "server": "Some text",
+     "tool": "Some text"
+    },
+    "title": "Some text"
+   },
+   "summary": "Some text",
+   "threadId": "ID14",
+   "title": "Some text",
+   "tool": "Some text",
+   "turnId": "ID15",
+   "warnings": [
+    {
+     "kind": "sends",
+     "text": "Some text"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "approval.resolved"
+ },
+ "backups.changed": {
+  "data": {},
+  "seq": 7,
+  "type": "backups.changed"
+ },
+ "bot.commands": {
+  "data": {
+   "botId": "ID1",
+   "commands": [
+    {
+     "description": "Shorten",
+     "hint": "what",
+     "name": "compact"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "bot.commands"
+ },
+ "bot.context": {
+  "data": {
+   "botId": "ID1",
+   "context": {
+    "at": "2026-01-02T03:04:05.678Z",
+    "usedTokens": 100,
+    "windowTokens": 1000
+   }
+  },
+  "seq": 7,
+  "type": "bot.context"
+ },
+ "bot.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "bot.deleted"
+ },
+ "bot.status": {
+  "data": {
+   "botId": "ID1",
+   "status": {
+    "answers": [
+     {
+      "detail": "Some text",
+      "doing": "reading",
+      "state": "thinking",
+      "turnId": "ID2"
+     }
+    ],
+    "beside": [
+     {
+      "routineId": "ID3",
+      "routineName": "Some text",
+      "runId": "ID4",
+      "turnId": "ID5",
+      "waiting": true
+     }
+    ],
+    "canSteer": true,
+    "currentTurnId": "ID6",
+    "detail": "Some text",
+    "doing": "writing",
+    "free": true,
+    "queue": [
+     "Some text"
+    ],
+    "queueLength": 3,
+    "state": "working"
+   }
+  },
+  "seq": 7,
+  "type": "bot.status"
+ },
+ "bot.updated": {
+  "data": {
+   "approvalPreset": "balanced",
+   "avatar": {
+    "colors": [
+     "#AABBCC"
+    ],
+    "emoji": "Some text",
+    "seed": 7,
+    "shape": "pine"
+   },
+   "brain": {
+    "agentId": "claude-acp",
+    "kind": "acp",
+    "model": "Some text",
+    "options": {
+     "key": "Some text"
+    }
+   },
+   "connectionIds": [
+    "ID1"
+   ],
+   "context": {
+    "at": "2026-01-02T03:04:05.678Z",
+    "usedTokens": 3,
+    "windowTokens": 3
+   },
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "fallback": {
+    "brain": {
+     "agentId": "claude-acp",
+     "kind": "acp",
+     "model": "Some text",
+     "options": {
+      "key": "Some text"
+     }
+    },
+    "mode": "own"
+   },
+   "fallbackNow": {
+    "brain": {
+     "agentId": "claude-acp",
+     "kind": "acp",
+     "model": "Some text",
+     "options": {
+      "key": "Some text"
+     }
+    },
+    "cause": "limit",
+    "until": "2026-01-02T03:04:05.678Z"
+   },
+   "handle": "Some text",
+   "id": "ID2",
+   "instructions": "Some text",
+   "lastActivityAt": "2026-01-02T03:04:05.678Z",
+   "lastItemPreview": "Some text",
+   "lastReadSeq": 3,
+   "limits": {
+    "cpu": 3,
+    "disk": 3,
+    "diskStop": true,
+    "memory": 3,
+    "processes": 3
+   },
+   "name": "Some text",
+   "permissions": {
+    "internet": "sites",
+    "manageBots": true,
+    "messageBots": true,
+    "network": true,
+    "shell": true,
+    "sites": [
+     "Some text"
+    ],
+    "useComputer": true
+   },
+   "role": "Some text",
+   "secretIds": [
+    "ID3"
+   ],
+   "status": {
+    "answers": [
+     {
+      "detail": "Some text",
+      "doing": "reading",
+      "state": "thinking",
+      "turnId": "ID4"
+     }
+    ],
+    "beside": [
+     {
+      "routineId": "ID5",
+      "routineName": "Some text",
+      "runId": "ID6",
+      "turnId": "ID7",
+      "waiting": true
+     }
+    ],
+    "canSteer": true,
+    "currentTurnId": "ID8",
+    "detail": "Some text",
+    "doing": "writing",
+    "free": true,
+    "queue": [
+     "Some text"
+    ],
+    "queueLength": 3,
+    "state": "working"
+   },
+   "threadId": "ID9",
+   "unreadCount": 3,
+   "updatedAt": "2026-01-02T03:04:05.678Z",
+   "voice": {
+    "id": "ID10",
+    "name": "Some text",
+    "provider": "Some text",
+    "system": "Some text",
+    "systemName": "Some text"
+   }
+  },
+  "seq": 7,
+  "type": "bot.updated"
+ },
+ "calendars.updated": {
+  "data": {
+   "accounts": [
+    {
+     "botIds": [
+      "ID1"
+     ],
+     "calendars": [
+      {
+       "color": "Some text",
+       "id": "ID2",
+       "name": "Some text",
+       "readOnly": true,
+       "shared": true
+      }
+     ],
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "defaultCalendar": "Some text",
+     "id": "ID3",
+     "name": "Some text",
+     "provider": "Some text",
+     "server": "Some text",
+     "status": {
+      "checkedAt": "2026-01-02T03:04:05.678Z",
+      "message": "Some text",
+      "state": "sign_in"
+     },
+     "user": "Some text"
+    }
+   ],
+   "providers": [
+    {
+     "id": "ID4",
+     "name": "Some text",
+     "passwordUrl": "https://example.com/",
+     "server": "Some text",
+     "steps": [
+      "Some text"
+     ],
+     "userLabel": "Some text"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "calendars.updated"
+ },
+ "channel.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "channel.deleted"
+ },
+ "channel.updated": {
+  "data": {
+   "botId": "ID1",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "email": {
+    "accountAddress": "Some text",
+    "allowedSenders": [
+     "Some text"
+    ],
+    "botAddresses": [
+     "Some text"
+    ],
+    "clientId": "ID2",
+    "clientSecretSecret": "Some text",
+    "dataCenter": "Some text",
+    "delivered": 3,
+    "folder": "Some text",
+    "fromAddress": "Some text",
+    "fromNote": "Some text",
+    "lastSkippedFrom": "Some text",
+    "mailAccountId": "ID3",
+    "matchAll": true,
+    "move": true,
+    "movedAtStart": 3,
+    "pollSeconds": 3,
+    "provider": "Some text",
+    "refreshTokenSecret": "Some text",
+    "skipped": 3,
+    "watchFolder": "Some text"
+   },
+   "enabled": true,
+   "id": "ID4",
+   "kind": "telegram",
+   "name": "Some text",
+   "slack": {
+    "appTokenSecret": "Some text",
+    "botName": "Some text",
+    "botTokenSecret": "Some text",
+    "linkCode": "Some text",
+    "linkExpiresAt": "2026-01-02T03:04:05.678Z",
+    "mirrorAll": true,
+    "notifyAllBots": true,
+    "openUrl": "https://example.com/",
+    "sendApprovals": true,
+    "sendNotifications": true,
+    "team": "Some text",
+    "user": {
+     "id": "ID5",
+     "linkedAt": "2026-01-02T03:04:05.678Z",
+     "name": "Some text"
+    }
+   },
+   "status": {
+    "checkedAt": "2026-01-02T03:04:05.678Z",
+    "lastMessageAt": "2026-01-02T03:04:05.678Z",
+    "message": "Some text",
+    "state": "connected"
+   },
+   "telegram": {
+    "botName": "Some text",
+    "botUsername": "Some text",
+    "chats": [
+     {
+      "id": "ID6",
+      "linkedAt": "2026-01-02T03:04:05.678Z",
+      "name": "Some text"
+     }
+    ],
+    "linkCode": "Some text",
+    "linkExpiresAt": "2026-01-02T03:04:05.678Z",
+    "linkUrl": "https://example.com/",
+    "mirrorAll": true,
+    "notifyAllBots": true,
+    "sendApprovals": true,
+    "sendNotifications": true,
+    "tokenSecret": "Some text"
+   },
+   "updatedAt": "2026-01-02T03:04:05.678Z"
+  },
+  "seq": 7,
+  "type": "channel.updated"
+ },
+ "chat_list.updated": {
+  "data": {
+   "chats": {},
+   "pins": [
+    "ID1"
+   ],
+   "sections": []
+  },
+  "seq": 7,
+  "type": "chat_list.updated"
+ },
+ "chief.updated": {
+  "data": {
+   "botId": "ID1"
+  },
+  "seq": 7,
+  "type": "chief.updated"
+ },
+ "computer.cancel": {
+  "data": {
+   "requestId": "ID1"
+  },
+  "seq": 7,
+  "type": "computer.cancel"
+ },
+ "computer.request": {
+  "data": {
+   "action": "screenshot",
+   "botId": "ID1",
+   "botName": "Some text",
+   "params": {
+    "display": 1
+   },
+   "requestId": "ID2",
+   "threadId": "ID3"
+  },
+  "seq": 7,
+  "type": "computer.request"
+ },
+ "connection.updated": {
+  "data": {
+   "args": [
+    "Some text"
+   ],
+   "auth": "oauth",
+   "botIds": [
+    "ID1"
+   ],
+   "command": "Some text",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "env": [
+    {
+     "name": "Some text",
+     "secretRef": "Some text",
+     "value": "Some text"
+    }
+   ],
+   "headers": [
+    {
+     "name": "Some text",
+     "secretRef": "Some text",
+     "value": "Some text"
+    }
+   ],
+   "id": "ID2",
+   "lastError": "Some text",
+   "name": "Some text",
+   "status": "needs_auth",
+   "tools": [
+    {
+     "description": "Some text",
+     "destructive": true,
+     "name": "Some text",
+     "readOnly": true
+    }
+   ],
+   "transport": "http",
+   "updatedAt": "2026-01-02T03:04:05.678Z",
+   "url": "https://example.com/"
+  },
+  "seq": 7,
+  "type": "connection.updated"
+ },
+ "deleted.changed": {
+  "data": {},
+  "seq": 7,
+  "type": "deleted.changed"
+ },
+ "favorite_models.updated": {
+  "data": {
+   "favorites": [
+    {
+     "agentId": "fake",
+     "kind": "acp",
+     "model": "m"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "favorite_models.updated"
+ },
+ "features.updated": {
+  "data": {
+   "off": [
+    "voice"
+   ]
+  },
+  "seq": 7,
+  "type": "features.updated"
+ },
+ "group.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "group.deleted"
+ },
+ "group.status": {
+  "data": {
+   "groupId": "ID1",
+   "status": {
+    "botId": "ID2",
+    "currentTurnId": "ID3",
+    "detail": "Some text",
+    "doing": "reading",
+    "queueLength": 3,
+    "state": "working"
+   }
+  },
+  "seq": 7,
+  "type": "group.status"
+ },
+ "group.updated": {
+  "data": {
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID1",
+   "lastActivityAt": "2026-01-02T03:04:05.678Z",
+   "lastItemPreview": "Some text",
+   "lastReadSeq": 3,
+   "maxAnswers": 3,
+   "memberIds": [
+    "ID2"
+   ],
+   "name": "Some text",
+   "status": {
+    "botId": "ID3",
+    "currentTurnId": "ID4",
+    "detail": "Some text",
+    "doing": "reading",
+    "queueLength": 3,
+    "state": "working"
+   },
+   "threadId": "ID5",
+   "unreadCount": 3,
+   "updatedAt": "2026-01-02T03:04:05.678Z"
+  },
+  "seq": 7,
+  "type": "group.updated"
+ },
+ "hello": {
+  "data": {
+   "bootId": "ID1",
+   "deviceId": "ID2",
+   "eventSeq": 7,
+   "restoreId": "backup",
+   "rights": "all",
+   "serverTime": "2026-01-02T03:04:05.678Z"
+  },
+  "type": "hello"
+ },
+ "item.created": {
+  "data": {
+   "author": {
+    "id": "ID1",
+    "name": "Some text",
+    "type": "bot"
+   },
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "data": {
+    "attachments": [
+     {
+      "id": "ID2",
+      "mimeType": "Some text",
+      "name": "Some text",
+      "size": 3,
+      "url": "https://example.com/"
+     }
+    ],
+    "call": "Some text",
+    "clientId": "ID3",
+    "editedAt": "2026-01-02T03:04:05.678Z",
+    "mentions": [
+     {
+      "id": "ID4",
+      "kind": "bot",
+      "label": "Some text"
+     }
+    ],
+    "others": "Some text",
+    "prepared": true,
+    "quotes": [
+     {
+      "author": {
+       "id": "ID5",
+       "name": "Some text",
+       "type": "bot"
+      },
+      "comment": "Some text",
+      "excerpt": "Some text",
+      "file": {
+       "fromLine": 3,
+       "name": "Some text",
+       "path": "Some text",
+       "root": "Some text",
+       "toLine": 3
+      },
+      "itemId": "ID6",
+      "quote": "Some text",
+      "seq": 3
+     }
+    ],
+    "replyTo": {
+     "author": {
+      "id": "ID7",
+      "name": "Some text",
+      "type": "bot"
+     },
+     "excerpt": "Some text",
+     "itemId": "ID8",
+     "quote": "Some text",
+     "seq": 3
+    },
+    "source": {
+     "cc": "Some text",
+     "channelId": "ID9",
+     "date": "2026-01-02T03:04:05.678Z",
+     "from": "Some text",
+     "fromAddress": "Some text",
+     "fromUser": true,
+     "kind": "email",
+     "messageId": "ID10",
+     "ref": "Some text",
+     "subject": "Some text",
+     "to": "Some text"
+    },
+    "steered": true,
+    "voice": true
+   },
+   "id": "ID11",
+   "kind": "user_message",
+   "reactions": [
+    {
+     "author": {
+      "id": "ID12",
+      "name": "Some text",
+      "type": "bot"
+     },
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "emoji": "👍"
+    }
+   ],
+   "seq": 3,
+   "status": "done",
+   "text": "Some text",
+   "threadId": "ID13",
+   "turnId": "ID14",
+   "updatedAt": "2026-01-02T03:04:05.678Z"
+  },
+  "seq": 7,
+  "type": "item.created"
+ },
+ "item.delta": {
+  "data": {
+   "itemId": "ID1",
+   "seq": 2,
+   "textDelta": "Some text",
+   "threadId": "ID2"
+  },
+  "seq": 7,
+  "type": "item.delta"
+ },
+ "item.updated": {
+  "data": {
+   "author": {
+    "id": "ID1",
+    "name": "Some text",
+    "type": "bot"
+   },
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "data": {
+    "agent": {
+     "id": "ID2",
+     "name": "Some text",
+     "parent": "Some text",
+     "prompt": "Some text",
+     "result": "Some text",
+     "state": "done",
+     "stepCount": 3,
+     "steps": [
+      {
+       "id": "ID3",
+       "kind": "read",
+       "status": "completed",
+       "title": "Some text"
+      }
+     ],
+     "type": "Some text"
+    },
+    "canStop": true,
+    "checked": "allowed",
+    "diff": {
+     "newText": "Some text",
+     "oldText": "Some text",
+     "path": "Some text"
+    },
+    "endedAt": "2026-01-02T03:04:05.678Z",
+    "input": {
+     "path": "/notes.md"
+    },
+    "kind": "edit",
+    "locations": [
+     {
+      "line": 3,
+      "path": "Some text"
+     }
+    ],
+    "output": "Some text",
+    "server": "Some text",
+    "startedAt": "2026-01-02T03:04:05.678Z",
+    "status": "completed",
+    "stopped": true,
+    "title": "Some text",
+    "tool": "Some text",
+    "toolCallId": "ID4"
+   },
+   "id": "ID5",
+   "kind": "tool_call",
+   "reactions": [
+    {
+     "author": {
+      "id": "ID6",
+      "name": "Some text",
+      "type": "bot"
+     },
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "emoji": "👍"
+    }
+   ],
+   "seq": 3,
+   "status": "done",
+   "text": "Some text",
+   "threadId": "ID7",
+   "turnId": "ID8",
+   "updatedAt": "2026-01-02T03:04:05.678Z"
+  },
+  "seq": 7,
+  "type": "item.updated"
+ },
+ "login.updated": {
+  "data": {
+   "agentId": "ID1",
+   "id": "ID2",
+   "inputPrompt": "Some text",
+   "message": "Some text",
+   "needsInput": true,
+   "output": "Some text",
+   "startedAt": "2026-01-02T03:04:05.678Z",
+   "state": "waiting_user",
+   "url": "https://example.com/",
+   "userCode": "Some text"
+  },
+  "seq": 7,
+  "type": "login.updated"
+ },
+ "mail.updated": {
+  "data": {
+   "accounts": [
+    {
+     "address": "Some text",
+     "auth": "password",
+     "botIds": [
+      "ID1"
+     ],
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "fromName": "Some text",
+     "hint": "Some text",
+     "id": "ID2",
+     "imap": {
+      "host": "Some text",
+      "port": 3,
+      "security": "tls"
+     },
+     "mails": 3,
+     "name": "Some text",
+     "provider": "Some text",
+     "sending": "on",
+     "smtp": {
+      "host": "Some text",
+      "port": 3,
+      "security": "tls"
+     },
+     "status": {
+      "checked": "2026-01-02T03:04:05.678Z",
+      "code": "Some text",
+      "done": 3,
+      "message": "Some text",
+      "state": "ok",
+      "total": 3
+     },
+     "updatedAt": "2026-01-02T03:04:05.678Z",
+     "user": "Some text"
+    }
+   ],
+   "channels": true,
+   "keepChoices": [
+    3
+   ],
+   "keepDays": 3,
+   "microsoft": {
+    "clientId": "ID3",
+    "fixed": true,
+    "ready": true,
+    "redirect": "Some text",
+    "tenant": "Some text"
+   }
+  },
+  "seq": 7,
+  "type": "mail.updated"
+ },
+ "meeting.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "meeting.deleted"
+ },
+ "meeting.segments": {
+  "data": {
+   "meetingId": "ID1",
+   "removed": [
+    "ID2"
+   ],
+   "rev": 3,
+   "segments": [
+    {
+     "edited": true,
+     "endMs": 3,
+     "final": true,
+     "id": "ID3",
+     "speakerId": "ID4",
+     "startMs": 3,
+     "text": "Some text"
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "meeting.segments"
+ },
+ "meeting.updated": {
+  "data": {
+   "app": "Some text",
+   "audio": {
+    "bytes": 3,
+    "contentType": "Some text"
+   },
+   "botId": "ID1",
+   "cardItemId": "ID2",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "detail": "Some text",
+   "durationMs": 1200,
+   "endedAt": "2026-01-02T03:04:05.678Z",
+   "eventId": "ID3",
+   "id": "ID4",
+   "joinAt": "2026-01-02T03:04:05.678Z",
+   "notes": {
+    "actions": [
+     {
+      "done": true,
+      "due": "Some text",
+      "given": true,
+      "id": "ID5",
+      "mine": true,
+      "owner": "Some text",
+      "text": "Some text"
+     }
+    ],
+    "chapters": [
+     {
+      "atMs": 3,
+      "title": "Some text"
+     }
+    ],
+    "edited": true,
+    "markdown": "Some text",
+    "problem": {
+     "canRetry": true,
+     "code": "Some text",
+     "hint": "Some text",
+     "message": "Some text"
+    },
+    "state": "ready",
+    "summary": "Some text",
+    "updatedAt": "2026-01-02T03:04:05.678Z"
+   },
+   "pausedMs": 3,
+   "platform": "meet",
+   "problem": {
+    "canRetry": true,
+    "code": "Some text",
+    "hint": "Some text",
+    "message": "Some text"
+   },
+   "source": "bot",
+   "speakers": [
+    {
+     "here": true,
+     "id": "ID6",
+     "isMe": true,
+     "kind": "Some text",
+     "label": "Some text",
+     "name": "Some text",
+     "named": true
+    }
+   ],
+   "startedAt": "2026-01-02T03:04:05.678Z",
+   "state": "done",
+   "title": "Some text",
+   "transcript": {
+    "language": "en",
+    "problem": {
+     "canRetry": true,
+     "code": "Some text",
+     "hint": "Some text",
+     "message": "Some text"
+    },
+    "segments": 3,
+    "source": "scribe",
+    "state": "final"
+   },
+   "updatedAt": "2026-01-02T03:04:05.678Z",
+   "url": "https://example.com/"
+  },
+  "seq": 7,
+  "type": "meeting.updated"
+ },
+ "meetings.setup": {
+  "data": {
+   "cal": {
+    "connected": true,
+    "problem": {
+     "canRetry": true,
+     "code": "Some text",
+     "hint": "Some text",
+     "message": "Some text"
+    }
+   },
+   "feeds": [
+    {
+     "id": "ID1",
+     "kind": "feed",
+     "name": "Some text",
+     "problem": "Some text",
+     "readAt": "2026-01-02T03:04:05.678Z"
+    }
+   ],
+   "joiner": {
+    "canInstall": true,
+    "command": "Some text",
+    "hint": "Some text",
+    "message": "Some text",
+    "own": true,
+    "platforms": {
+     "meet": true,
+     "teams": true,
+     "webex": true,
+     "zoom": false
+    },
+    "progress": 1.5,
+    "seats": {
+     "busy": 3,
+     "total": 3
+    },
+    "state": "ready",
+    "step": "Some text",
+    "url": "https://example.com/",
+    "version": "1.0.0"
+   },
+   "settings": {
+    "allBotsRead": true,
+    "announce": "Some text",
+    "autoJoin": true,
+    "autoJoinOnly": "with_others",
+    "backUpAudio": true,
+    "botId": "ID2",
+    "joinName": "Some text",
+    "language": "Some text",
+    "notesStyle": "Some text",
+    "offerOnMac": true,
+    "waitMinutes": 3,
+    "writeNotes": true
+   },
+   "storage": {
+    "bytes": 3,
+    "meetings": 3
+   },
+   "transcriber": {
+    "message": "Some text",
+    "state": "ready"
+   }
+  },
+  "seq": 7,
+  "type": "meetings.setup"
+ },
+ "meetings.upcoming": {
+  "data": {},
+  "seq": 7,
+  "type": "meetings.upcoming"
+ },
+ "notification": {
+  "data": {
+   "body": "Some text",
+   "botId": "ID1",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID2",
+   "itemId": "ID3",
+   "read": true,
+   "returnedAt": "2026-01-02T03:04:05.678Z",
+   "snoozedUntil": "2026-01-02T03:04:05.678Z",
+   "title": "Some text"
+  },
+  "seq": 7,
+  "type": "notification"
+ },
+ "notification.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "notification.deleted"
+ },
+ "notification.updated": {
+  "data": {
+   "body": "Some text",
+   "botId": "ID1",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID2",
+   "itemId": "ID3",
+   "read": true,
+   "returnedAt": "2026-01-02T03:04:05.678Z",
+   "snoozedUntil": "2026-01-02T03:04:05.678Z",
+   "title": "Some text"
+  },
+  "seq": 7,
+  "type": "notification.updated"
+ },
+ "page.action": {
+  "data": {
+   "detail": "Some text",
+   "finishedAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID1",
+   "key": "Some text",
+   "kind": "message",
+   "pageId": "ID2",
+   "startedAt": "2026-01-02T03:04:05.678Z",
+   "state": "done"
+  },
+  "seq": 7,
+  "type": "page.action"
+ },
+ "page.data": {
+  "data": {
+   "botId": "ID1",
+   "change": {
+    "author": {
+     "id": "ID2",
+     "name": "Some text",
+     "type": "bot"
+    },
+    "collectionId": "ID3",
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "details": [
+     {
+      "column": "Some text",
+      "from": "Some text",
+      "row": "Some text",
+      "rowId": "ID4",
+      "to": "Some text"
+     }
+    ],
+    "id": "ID5",
+    "kind": "update",
+    "rev": 3,
+    "rows": 3,
+    "summary": "Some text",
+    "undoOf": "Some text",
+    "undoneBy": "Some text",
+    "via": "page"
+   },
+   "collection": {
+    "botId": "ID6",
+    "columns": [
+     {
+      "deleted": true,
+      "id": "ID7",
+      "name": "Some text",
+      "options": [
+       {
+        "color": "Some text",
+        "deleted": true,
+        "id": "ID8",
+        "name": "Some text"
+       }
+      ],
+      "type": "number",
+      "unit": "Some text",
+      "was": [
+       "Some text"
+      ]
+     }
+    ],
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "deleted": true,
+    "id": "ID9",
+    "name": "Some text",
+    "pageId": "ID10",
+    "rev": 3,
+    "rowCount": 3,
+    "title": "Some text",
+    "updatedAt": "2026-01-02T03:04:05.678Z"
+   },
+   "pageId": "ID11",
+   "reload": true,
+   "removed": [
+    "Some text"
+   ],
+   "rows": [
+    {
+     "cells": {
+      "key": "Some text"
+     },
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "id": "ID12",
+     "position": 1.5,
+     "updatedAt": "2026-01-02T03:04:05.678Z",
+     "updatedBy": {
+      "id": "ID13",
+      "name": "Some text",
+      "type": "bot"
+     },
+     "version": 3
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "page.data"
+ },
+ "page.deleted": {
+  "data": {
+   "botId": "ID1",
+   "id": "ID2",
+   "name": "list"
+  },
+  "seq": 7,
+  "type": "page.deleted"
+ },
+ "page.updated": {
+  "data": {
+   "botId": "ID1",
+   "content": "Some text",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "excerpt": "Some text",
+   "format": "markdown",
+   "id": "ID2",
+   "name": "Some text",
+   "size": 3,
+   "title": "Some text",
+   "updatedAt": "2026-01-02T03:04:05.678Z",
+   "updatedBy": "bot",
+   "version": 3
+  },
+  "seq": 7,
+  "type": "page.updated"
+ },
+ "pong": {
+  "data": {},
+  "type": "pong"
+ },
+ "resync": {
+  "data": {
+   "eventSeq": 7
+  },
+  "type": "resync"
+ },
+ "routine.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "routine.deleted"
+ },
+ "routine.run": {
+  "data": {
+   "detail": "Some text",
+   "finishedAt": "2026-01-02T03:04:05.678Z",
+   "id": "ID1",
+   "itemId": "ID2",
+   "itemSeq": 3,
+   "missed": 3,
+   "reason": "Some text",
+   "routineId": "ID3",
+   "scheduledFor": "2026-01-02T03:04:05.678Z",
+   "startedAt": "2026-01-02T03:04:05.678Z",
+   "status": "ok",
+   "trigger": "schedule",
+   "triggerId": "ID4"
+  },
+  "seq": 7,
+  "type": "routine.run"
+ },
+ "routine.updated": {
+  "data": {
+   "beside": true,
+   "botId": "ID1",
+   "brain": {
+    "agentId": "claude-acp",
+    "kind": "acp",
+    "model": "Some text",
+    "options": {
+     "key": "Some text"
+    }
+   },
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "createdBy": "bot",
+   "enabled": true,
+   "endedAt": "2026-01-02T03:04:05.678Z",
+   "endedReason": "runs",
+   "endsAt": "2026-01-02T03:04:05.678Z",
+   "humanSchedule": "Some text",
+   "id": "ID2",
+   "lastRunAt": "2026-01-02T03:04:05.678Z",
+   "lastStatus": "ok",
+   "maxRuns": 3,
+   "missed": "tell",
+   "missedRuns": {
+    "count": 3,
+    "first": "2026-01-02T03:04:05.678Z",
+    "itemId": "ID3",
+    "last": "2026-01-02T03:04:05.678Z"
+   },
+   "name": "Some text",
+   "nextRunAt": "2026-01-02T03:04:05.678Z",
+   "notify": "on_findings",
+   "prompt": "Some text",
+   "remember": true,
+   "reportCount": 3,
+   "runCount": 3,
+   "running": true,
+   "schedule": {
+    "at": "2026-01-02T03:04:05.678Z",
+    "cron": "Some text",
+    "everySeconds": 3,
+    "timezone": "Europe/Berlin",
+    "type": "cron"
+   },
+   "triggers": [
+    {
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "event": {
+      "accountId": "ID4",
+      "events": [
+       "Some text"
+      ],
+      "filters": [
+       {
+        "field": "Some text",
+        "op": "contains",
+        "values": [
+         "Some text"
+        ]
+       }
+      ],
+      "folder": "Some text",
+      "leadMinutes": 3,
+      "repos": [
+       "Some text"
+      ],
+      "signed": true,
+      "source": "github",
+      "url": "https://example.com/"
+     },
+     "humanText": "Some text",
+     "id": "ID5",
+     "paused": true,
+     "schedule": {
+      "at": "2026-01-02T03:04:05.678Z",
+      "cron": "Some text",
+      "everySeconds": 3,
+      "timezone": "Europe/Berlin",
+      "type": "cron"
+     },
+     "state": {
+      "failures": 3,
+      "groupUntil": "2026-01-02T03:04:05.678Z",
+      "hasBaseline": true,
+      "lastChangeAt": "2026-01-02T03:04:05.678Z",
+      "lastCheckAt": "2026-01-02T03:04:05.678Z",
+      "lastError": "Some text",
+      "lastFiredAt": "2026-01-02T03:04:05.678Z",
+      "nextRunAt": "2026-01-02T03:04:05.678Z",
+      "pausedItemId": "ID6",
+      "pausedReason": "Some text",
+      "waiting": 3
+     },
+     "type": "schedule",
+     "watch": {
+      "everySeconds": 3,
+      "postNoChanges": true,
+      "source": {
+       "arguments": {
+        "path": "/notes.md"
+       },
+       "command": "Some text",
+       "connectionId": "ID7",
+       "contains": "Some text",
+       "kind": "url",
+       "path": "Some text",
+       "selector": "Some text",
+       "tool": "Some text",
+       "url": "https://example.com/"
+      }
+     },
+     "webhook": {
+      "keyHint": "Some text",
+      "signed": true,
+      "url": "https://example.com/"
+     }
+    },
+    {
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "event": {
+      "accountId": "ID8",
+      "events": [
+       "Some text"
+      ],
+      "filters": [
+       {
+        "field": "Some text",
+        "op": "contains",
+        "values": [
+         "Some text"
+        ]
+       }
+      ],
+      "folder": "Some text",
+      "leadMinutes": 3,
+      "repos": [
+       "Some text"
+      ],
+      "signed": true,
+      "source": "github",
+      "url": "https://example.com/"
+     },
+     "humanText": "Some text",
+     "id": "ID9",
+     "paused": true,
+     "schedule": {
+      "at": "2026-01-02T03:04:05.678Z",
+      "cron": "Some text",
+      "everySeconds": 3,
+      "timezone": "Europe/Berlin",
+      "type": "cron"
+     },
+     "state": {
+      "failures": 3,
+      "groupUntil": "2026-01-02T03:04:05.678Z",
+      "hasBaseline": true,
+      "lastChangeAt": "2026-01-02T03:04:05.678Z",
+      "lastCheckAt": "2026-01-02T03:04:05.678Z",
+      "lastError": "Some text",
+      "lastFiredAt": "2026-01-02T03:04:05.678Z",
+      "nextRunAt": "2026-01-02T03:04:05.678Z",
+      "pausedItemId": "ID10",
+      "pausedReason": "Some text",
+      "waiting": 3
+     },
+     "type": "webhook",
+     "watch": {
+      "everySeconds": 3,
+      "postNoChanges": true,
+      "source": {
+       "arguments": {
+        "path": "/notes.md"
+       },
+       "command": "Some text",
+       "connectionId": "ID11",
+       "contains": "Some text",
+       "kind": "url",
+       "path": "Some text",
+       "selector": "Some text",
+       "tool": "Some text",
+       "url": "https://example.com/"
+      }
+     },
+     "webhook": {
+      "keyHint": "Some text",
+      "signed": true,
+      "url": "https://example.com/"
+     }
+    },
+    {
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "event": {
+      "accountId": "ID12",
+      "events": [
+       "Some text"
+      ],
+      "filters": [
+       {
+        "field": "Some text",
+        "op": "contains",
+        "values": [
+         "Some text"
+        ]
+       }
+      ],
+      "folder": "Some text",
+      "leadMinutes": 3,
+      "repos": [
+       "Some text"
+      ],
+      "signed": true,
+      "source": "github",
+      "url": "https://example.com/"
+     },
+     "humanText": "Some text",
+     "id": "ID13",
+     "paused": true,
+     "schedule": {
+      "at": "2026-01-02T03:04:05.678Z",
+      "cron": "Some text",
+      "everySeconds": 3,
+      "timezone": "Europe/Berlin",
+      "type": "cron"
+     },
+     "state": {
+      "failures": 3,
+      "groupUntil": "2026-01-02T03:04:05.678Z",
+      "hasBaseline": true,
+      "lastChangeAt": "2026-01-02T03:04:05.678Z",
+      "lastCheckAt": "2026-01-02T03:04:05.678Z",
+      "lastError": "Some text",
+      "lastFiredAt": "2026-01-02T03:04:05.678Z",
+      "nextRunAt": "2026-01-02T03:04:05.678Z",
+      "pausedItemId": "ID14",
+      "pausedReason": "Some text",
+      "waiting": 3
+     },
+     "type": "watch",
+     "watch": {
+      "everySeconds": 3,
+      "postNoChanges": true,
+      "source": {
+       "arguments": {
+        "path": "/notes.md"
+       },
+       "command": "Some text",
+       "connectionId": "ID15",
+       "contains": "Some text",
+       "kind": "url",
+       "path": "Some text",
+       "selector": "Some text",
+       "tool": "Some text",
+       "url": "https://example.com/"
+      }
+     },
+     "webhook": {
+      "keyHint": "Some text",
+      "signed": true,
+      "url": "https://example.com/"
+     }
+    },
+    {
+     "createdAt": "2026-01-02T03:04:05.678Z",
+     "event": {
+      "accountId": "ID16",
+      "events": [
+       "Some text"
+      ],
+      "filters": [
+       {
+        "field": "Some text",
+        "op": "contains",
+        "values": [
+         "Some text"
+        ]
+       }
+      ],
+      "folder": "Some text",
+      "leadMinutes": 3,
+      "repos": [
+       "Some text"
+      ],
+      "signed": true,
+      "source": "github",
+      "url": "https://example.com/"
+     },
+     "humanText": "Some text",
+     "id": "ID17",
+     "paused": true,
+     "schedule": {
+      "at": "2026-01-02T03:04:05.678Z",
+      "cron": "Some text",
+      "everySeconds": 3,
+      "timezone": "Europe/Berlin",
+      "type": "cron"
+     },
+     "state": {
+      "failures": 3,
+      "groupUntil": "2026-01-02T03:04:05.678Z",
+      "hasBaseline": true,
+      "lastChangeAt": "2026-01-02T03:04:05.678Z",
+      "lastCheckAt": "2026-01-02T03:04:05.678Z",
+      "lastError": "Some text",
+      "lastFiredAt": "2026-01-02T03:04:05.678Z",
+      "nextRunAt": "2026-01-02T03:04:05.678Z",
+      "pausedItemId": "ID18",
+      "pausedReason": "Some text",
+      "waiting": 3
+     },
+     "type": "event",
+     "watch": {
+      "everySeconds": 3,
+      "postNoChanges": true,
+      "source": {
+       "arguments": {
+        "path": "/notes.md"
+       },
+       "command": "Some text",
+       "connectionId": "ID19",
+       "contains": "Some text",
+       "kind": "url",
+       "path": "Some text",
+       "selector": "Some text",
+       "tool": "Some text",
+       "url": "https://example.com/"
+      }
+     },
+     "webhook": {
+      "keyHint": "Some text",
+      "signed": true,
+      "url": "https://example.com/"
+     }
+    }
+   ],
+   "updatedAt": "2026-01-02T03:04:05.678Z"
+  },
+  "seq": 7,
+  "type": "routine.updated"
+ },
+ "server.disk": {
+  "data": {
+   "free": 3,
+   "level": "ok",
+   "total": 3,
+   "warnBelow": 3
+  },
+  "seq": 7,
+  "type": "server.disk"
+ },
+ "side.updated": {
+  "data": {
+   "botId": "ID1",
+   "side": {
+    "botId": "ID2",
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "id": "ID3",
+    "status": {
+     "answers": [
+      {
+       "detail": "Some text",
+       "doing": "reading",
+       "state": "thinking",
+       "turnId": "ID4"
+      }
+     ],
+     "beside": [
+      {
+       "routineId": "ID5",
+       "routineName": "Some text",
+       "runId": "ID6",
+       "turnId": "ID7",
+       "waiting": true
+      }
+     ],
+     "canSteer": true,
+     "currentTurnId": "ID8",
+     "detail": "Some text",
+     "doing": "writing",
+     "free": true,
+     "queue": [
+      "Some text"
+     ],
+     "queueLength": 3,
+     "state": "working"
+    },
+    "threadId": "ID9"
+   }
+  },
+  "seq": 7,
+  "type": "side.updated"
+ },
+ "skills.changed": {
+  "data": {
+   "action": "created",
+   "name": "haiku"
+  },
+  "seq": 7,
+  "type": "skills.changed"
+ },
+ "task.deleted": {
+  "data": {
+   "id": "ID1"
+  },
+  "seq": 7,
+  "type": "task.deleted"
+ },
+ "task.updated": {
+  "data": {
+   "activity": "Some text",
+   "approvalId": "ID1",
+   "batchId": "ID2",
+   "botId": "ID3",
+   "brain": {
+    "agentId": "claude-acp",
+    "kind": "acp",
+    "model": "Some text",
+    "options": {
+     "key": "Some text"
+    }
+   },
+   "canSteer": true,
+   "cardItemId": "ID4",
+   "createdAt": "2026-01-02T03:04:05.678Z",
+   "error": "Some text",
+   "exitCode": 3,
+   "finishedAt": "2026-01-02T03:04:05.678Z",
+   "groupId": "ID5",
+   "id": "ID6",
+   "kind": "agent",
+   "prompt": "Some text",
+   "report": "all",
+   "result": "Some text",
+   "resumes": 3,
+   "startedAt": "2026-01-02T03:04:05.678Z",
+   "startedBy": "bot",
+   "state": "done",
+   "steps": 3,
+   "stoppedBy": "user",
+   "threadId": "ID7",
+   "timeoutMinutes": 3,
+   "title": "Some text",
+   "updatedAt": "2026-01-02T03:04:05.678Z",
+   "withChat": true,
+   "workerId": "ID8"
+  },
+  "seq": 7,
+  "type": "task.updated"
+ },
+ "turn.completed": {
+  "data": {
+   "botId": "ID1",
+   "inputItemId": "ID2",
+   "status": "completed",
+   "threadId": "ID3",
+   "trigger": "user",
+   "turnId": "ID4"
+  },
+  "seq": 7,
+  "type": "turn.completed"
+ },
+ "turn.started": {
+  "data": {
+   "botId": "ID1",
+   "forUser": true,
+   "inputItemId": "ID2",
+   "threadId": "ID3",
+   "trigger": "user",
+   "turnId": "ID4"
+  },
+  "seq": 7,
+  "type": "turn.started"
+ },
+ "usage.limits": {
+  "data": {
+   "providers": [
+    {
+     "balances": [
+      {
+       "currency": "USD",
+       "label": "Some text",
+       "limit": 1.5,
+       "remaining": 1.5,
+       "used": 1.5
+      }
+     ],
+     "checkedAt": "2026-01-02T03:04:05.678Z",
+     "error": "Some text",
+     "hint": "Some text",
+     "id": "ID1",
+     "kind": "acp",
+     "monthSpendUsd": 1.5,
+     "name": "Some text",
+     "plan": "Some text",
+     "status": "ok",
+     "windows": [
+      {
+       "id": "ID2",
+       "kind": "session",
+       "label": "Some text",
+       "resetsAt": "2026-01-02T03:04:05.678Z",
+       "usedPercent": 1.5,
+       "windowMinutes": 3
+      }
+     ]
+    }
+   ]
+  },
+  "seq": 7,
+  "type": "usage.limits"
+ }
+}

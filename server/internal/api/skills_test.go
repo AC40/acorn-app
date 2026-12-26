@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"acorn/internal/app"
 	"acorn/internal/domain"
 	"acorn/internal/events"
 	"acorn/internal/runtime"
@@ -17,7 +18,16 @@ import (
 const apiSkill = "---\nname: haiku\ndescription: Answer in a haiku.\n---\n\nWrite 5-7-5.\n"
 
 func TestSkillsAPI(t *testing.T) {
-	h := newHarness(t, nil)
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/acme/limerick/SKILL.md" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("---\nname: limerick\ndescription: Answer in a limerick.\n---\nAABBA.\n"))
+	}))
+	defer srv.Close()
+	h := newHarnessWith(t, nil, app.Options{SkillsClient: srv.Client()})
 	sub, _, _, _ := h.app.Bus.Subscribe(0, 4096)
 	defer sub.Close()
 
@@ -53,15 +63,6 @@ func TestSkillsAPI(t *testing.T) {
 	h.do("PUT", "/api/skills/missing", map[string]any{"content": strings.Replace(apiSkill, "name: haiku", "name: missing", 1)}, 404, nil)
 
 	// By URL, over https only.
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/acme/limerick/SKILL.md" {
-			http.NotFound(w, r)
-			return
-		}
-		_, _ = w.Write([]byte("---\nname: limerick\ndescription: Answer in a limerick.\n---\nAABBA.\n"))
-	}))
-	defer srv.Close()
-	h.app.Skills.HTTPClient = srv.Client()
 	h.do("POST", "/api/skills", map[string]any{"url": srv.URL + "/acme/limerick/SKILL.md"}, 201, &sk)
 	if sk.Name != "limerick" {
 		t.Fatalf("by url %+v", sk)
@@ -97,6 +98,7 @@ func TestSkillsAPI(t *testing.T) {
 }
 
 func TestCommandsAndMentionsAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.fake.Commands = []runtime.Command{{Name: "compact", Description: "Compact the context"},
 		{Name: "review", Description: "Review changes", Hint: domain.Ptr("what to review")}}

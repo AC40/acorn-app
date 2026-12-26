@@ -12,6 +12,8 @@ struct FeedbackDraft: Equatable {
     var contact = ""
     /// A JPEG that is ready to send.
     var picture: Data?
+    /// What the user has read and added.
+    var diagnostics: String?
 
     var canSend: Bool {
         let n = text.trimmingCharacters(in: .whitespacesAndNewlines).count
@@ -20,24 +22,24 @@ struct FeedbackDraft: Equatable {
 
     func report(_ about: FeedbackReport.About) -> FeedbackReport {
         let contact = contact.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FeedbackReport(kind: kind, text: text.trimmingCharacters(in: .whitespacesAndNewlines), contact: contact.isEmpty ? nil : contact, app: about, picture: picture)
+        return FeedbackReport(kind: kind, text: text.trimmingCharacters(in: .whitespacesAndNewlines), contact: contact.isEmpty ? nil : contact, app: about, picture: picture, diagnostics: diagnostics)
     }
 }
 
 extension FeedbackReport.Kind {
     var title: String {
         switch self {
-        case .problem: "Problem"
-        case .idea: "Idea"
-        case .praise: "I Like This"
+        case .problem: String(localized: "Problem")
+        case .idea: String(localized: "Idea")
+        case .praise: String(localized: "I Like This")
         }
     }
 
     var question: String {
         switch self {
-        case .problem: "What happened, and what did you expect?"
-        case .idea: "What would make Acorn better?"
-        case .praise: "What do you like?"
+        case .problem: String(localized: "What happened, and what did you expect?")
+        case .idea: String(localized: "What would make Acorn better?")
+        case .praise: String(localized: "What do you like?")
         }
     }
 }
@@ -51,6 +53,7 @@ struct FeedbackSheet: View {
     @State private var sent = false
     @State private var error: AcornError?
     @State private var picking = false
+    @State private var showsDiagnostics = false
     #if os(iOS)
     @State private var photo: PhotosPickerItem?
     #endif
@@ -65,20 +68,14 @@ struct FeedbackSheet: View {
     private var root: AppModel { app.root }
 
     private var about: FeedbackReport.About {
-        #if os(macOS)
-        let device = "Mac"
-        #else
-        let device = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
-        #endif
-        return .init(version: "\(DeviceFacts.appVersion) (\(DeviceFacts.build))", system: "\(DeviceFacts.systemName) \(DeviceFacts.systemVersion)",
-                     device: device, server: root.store?.serverInfo?.version)
+        .current(server: root.store?.serverInfo?.version)
     }
 
     var body: some View {
         if sent {
-            SheetScaffold("Send Feedback", size: Self.size, cancelTitle: nil, confirm: SheetConfirm("Done") { dismiss() }) { thanks }
+            SheetScaffold(String(localized: "Send Feedback"), size: Self.size, cancelTitle: nil, confirm: SheetConfirm(String(localized: "Done")) { dismiss() }) { thanks }
         } else {
-            SheetScaffold("Send Feedback", size: Self.size, confirm: SheetConfirm(sending ? "Sending…" : "Send", disabled: sending || !root.feedbackDraft.canSend, action: send)) {
+            SheetScaffold(String(localized: "Send Feedback"), size: Self.size, confirm: SheetConfirm(sending ? String(localized: "Sending…") : String(localized: "Send"), disabled: sending || !root.feedbackDraft.canSend, action: send)) {
                 ScrollView { form.padding(24) }
             }
         }
@@ -103,7 +100,7 @@ struct FeedbackSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             // On top: below, it could be out of sight.
             if let error { ErrorMessageView(error).transition(.reveal) }
-            SegmentedChoice("Kind of feedback", selection: $root.feedbackDraft.kind, options: FeedbackReport.Kind.allCases) { $0.title }
+            SegmentedChoice(String(localized: "Kind of feedback"), selection: $root.feedbackDraft.kind, options: FeedbackReport.Kind.allCases) { $0.title }
             // Return makes a new line here; it does not send.
             TextEditor(text: $root.feedbackDraft.text)
                 .font(.acornBody).scrollContentBackground(.hidden)
@@ -117,15 +114,17 @@ struct FeedbackSheet: View {
                     }
                 }
                 .padding(10)
-                .acornSurface(stroke: writing ? AcornColor.accent.opacity(0.5) : AcornColor.hairline)
+                .acornField(isFocused: writing, radius: Radius.l)
                 .accessibilityLabel(draft.kind.question)
                 .accessibilityIdentifier("feedback.text")
             if draft.text.count > FeedbackReport.maxText {
                 Text("That is \(draft.text.count - FeedbackReport.maxText) characters too long.").font(.acornCaption).foregroundStyle(AcornColor.rust)
             }
             picture(draft.picture)
-            SettingsGroup(footer: "Sent with it: \(about.line). No chats, no names, and not the address of your server.") {
-                LabeledField("Reply to") {
+            diagnostics(draft)
+            SettingsGroup(footer: (draft.diagnostics == nil ? String(localized: "Sent with it: \(about.line).") : String(localized: "Sent with it: \(about.line), and the diagnostics."))
+                + " " + String(localized: "No chats, no names, and not the address of your server.")) {
+                LabeledField(String(localized: "Reply to")) {
                     TextField("Reply to", text: $root.feedbackDraft.contact, prompt: Text("Name or email (optional)").foregroundStyle(AcornColor.inkTertiary)).textFieldStyle(.plain).font(.acornBody).autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
@@ -134,8 +133,12 @@ struct FeedbackSheet: View {
                 }
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: error)
-        .animation(Motion.gentle(Motion.standard), value: draft.picture)
+        .animation(Motion.standard, value: error)
+        .animation(Motion.standard, value: draft.picture)
+        .animation(Motion.standard, value: draft.diagnostics)
+        .sheet(isPresented: $showsDiagnostics) {
+            DiagnosticsSheet(text: draft.diagnostics, isAdded: draft.diagnostics != nil) { root.feedbackDraft.diagnostics = $0 }
+        }
         .onAppear { writing = true }
         #if os(macOS)
         .onDisappear { if !root.showsFeedback { root.feedbackWindow = nil } }
@@ -185,6 +188,22 @@ struct FeedbackSheet: View {
         }
     }
 
+    /// Only a problem needs them, and only a server has them.
+    @ViewBuilder private func diagnostics(_ draft: FeedbackDraft) -> some View {
+        if draft.diagnostics != nil {
+            HStack(spacing: 10) {
+                Label("Diagnostics are added", systemImage: "checkmark.circle.fill").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Spacer(minLength: 4)
+                Button("Show") { showsDiagnostics = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Show the diagnostics")
+                Button("Remove") { root.feedbackDraft.diagnostics = nil }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Remove the diagnostics")
+            }
+        } else if draft.kind == .problem, root.store != nil {
+            Button("Add Diagnostics…", systemImage: "doc.text.magnifyingglass") { showsDiagnostics = true }
+                .buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("feedback.diagnostics")
+                .accessibilityHint("Shows a text about the state of the server before it is added")
+        }
+    }
+
     private func add(_ url: URL) {
         let open = url.startAccessingSecurityScopedResource()
         defer { if open { url.stopAccessingSecurityScopedResource() } }
@@ -193,7 +212,7 @@ struct FeedbackSheet: View {
 
     private func add(_ data: Data?) {
         guard let jpeg = data.flatMap(Self.small) else {
-            error = AcornError(code: "picture", message: "Couldn't read that picture.", hint: "Choose another one.")
+            error = AcornError(code: "picture", message: String(localized: "Couldn't read that picture."), hint: String(localized: "Choose another one."))
             return
         }
         error = nil
@@ -253,15 +272,23 @@ enum WindowPicture {
 struct HelpAcornGroup: View {
     var numbers = UsageNumbers.shared
     @State private var writes = false
+    @State private var showsNews = false
 
     var body: some View {
-        SettingsGroup("Help Acorn") {
-            SettingsRow(icon: "bubble.left.and.exclamationmark.bubble.right", title: "Send Feedback", subtitle: "Tell us what is broken, missing or good. You need no account.") {
+        SettingsGroup(String(localized: "Help Acorn")) {
+            if ReleaseNotes.current != nil {
+                SettingsRow(icon: AppAction.whatsNew.symbol, title: String(localized: "What's New"), subtitle: String(localized: "What changed in this version.")) {
+                    Button("Read…") { showsNews = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.whatsNew")
+                }
+                .sheet(isPresented: $showsNews) { WhatsNewSheet() }
+                RowDivider(inset: 52)
+            }
+            SettingsRow(icon: "bubble.left.and.exclamationmark.bubble.right", title: String(localized: "Send Feedback"), subtitle: String(localized: "Tell us what is broken, missing or good. You need no account.")) {
                 Button("Write…") { writes = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.feedback")
             }
             if numbers.isAvailable {
                 RowDivider(inset: 52)
-                SettingsRow(icon: "chart.bar", title: "Share anonymous numbers", subtitle: "Which version of Acorn, of the system, and which parts are in use. Never what you write or who you are.") {
+                SettingsRow(icon: "chart.bar", title: String(localized: "Share anonymous numbers"), subtitle: String(localized: "Which version of Acorn, of the system, and which parts are in use. Never what you write or who you are.")) {
                     Toggle("Share anonymous numbers", isOn: Binding(get: { numbers.shares == true }, set: { numbers.share($0) }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 }

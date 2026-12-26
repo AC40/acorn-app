@@ -42,7 +42,17 @@ struct ThreadRowView: View, Equatable {
     /// thread's own bot. Bot messages keep the thread's bot (their view names
     /// the other one itself).
     func author(of item: Item) -> Bot {
-        guard item.kind != .botMessage, item.author.type == .bot, let id = item.author.id, id != bot.id, let b = authors[id] else { return bot }
+        guard item.kind != .botMessage, item.author.type == .bot, let id = item.author.id, id != bot.id, !authors.isEmpty else { return bot }
+        return authors[id] ?? Self.formerMember(id: id, name: item.author.name, standIn: bot)
+    }
+
+    /// A bot that has left the group, or was deleted: the name its items
+    /// carry and a plain avatar, never the group's name and the lead's face.
+    nonisolated static func formerMember(id: String, name: String?, standIn: Bot) -> Bot {
+        var b = standIn
+        b.id = id
+        b.name = name ?? String(localized: "A bot")
+        b.avatar = Avatar(colors: ["#A4988B", "#75695D", "#C9BBA9"], seed: id.unicodeScalars.reduce(0) { $0 &+ Int($1.value) })
         return b
     }
 }
@@ -64,11 +74,6 @@ extension Bot {
     }
 }
 
-extension EnvironmentValues {
-    /// The group whose thread is shown, nil in a bot's own thread.
-    @Entry var threadGroup: BotGroup? = nil
-}
-
 enum ThreadMetrics {
     #if os(macOS)
     static let avatar: CGFloat = 26
@@ -85,13 +90,13 @@ struct ItemView: View {
     var item: Item
     var bot: Bot
     var showsAvatar: Bool
-    @Environment(\.threadTask) private var task
+    @Environment(\.threadKind) private var kind
 
     var body: some View {
         switch item.payload {
         case .userMessage(let data):
             VStack(alignment: .trailing, spacing: 4) {
-                if item.isFromSide { SideCaption() }
+                if data.side != nil { SideCaption() }
                 UserMessageView(item: item, data: data, bot: bot)
             }
             .messageChrome(item, bot: bot, trailing: true)
@@ -109,8 +114,8 @@ struct ItemView: View {
                 .padding(.leading, ThreadMetrics.contentInset)
         case .plan(let plan):
             PlanCard(plan: plan).padding(.leading, ThreadMetrics.contentInset)
-        case .botMessage where task != nil:
-            TaskOrderView(item: item, isFirst: item.text == task?.prompt)
+        case .botMessage where kind.task != nil:
+            TaskOrderView(item: item, isFirst: item.text == kind.task?.prompt)
         case .botMessage(let data):
             BotMessageView(item: item, data: data, bot: bot)
                 .modifier(MessageLinks(item: item, bot: bot))
@@ -130,7 +135,7 @@ struct ItemView: View {
             TurnErrorCard(item: item, data: data, recovery: data.recovery!)
                 .padding(.leading, ThreadMetrics.contentInset)
         case .error(let data):
-            ErrorMessageView(AcornError(code: data.code ?? "error", message: item.text ?? "Something went wrong.", hint: data.hint))
+            ErrorMessageView(AcornError(code: data.code ?? "error", message: item.text ?? String(localized: "Something went wrong."), hint: data.hint))
                 .padding(.leading, ThreadMetrics.contentInset)
         case .turnSummary(let data):
             TurnSummaryView(data: data, stopped: item.status == .cancelled).padding(.leading, ThreadMetrics.contentInset)
@@ -206,14 +211,43 @@ struct RowAvatar: View {
     }
 }
 
+/// Who speaks: the bot's name, on the iPhone with its avatar before it (the
+/// Mac has the avatar in the column beside the row).
+struct SpeakerLine: View {
+    var bot: Bot
+    var turn: String?
+    var isTyping = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            #if !os(macOS)
+            RowAvatar(bot: bot, turn: turn, isTyping: isTyping)
+            #endif
+            Text(bot.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+        }
+        // VoiceOver can go from speaker to speaker.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Lays out a bot-authored row with the bot's avatar on the left (Mac).
+/// In a group's thread the first row of each member's run, whatever it is
+/// (thinking, steps, an answer, the typing dots), starts with `SpeakerLine`:
+/// the members take turns, and only the name tells them apart.
 struct BotRowFrame<Content: View>: View {
     var bot: Bot
     var showsAvatar: Bool
     /// The turn the row belongs to (`RowAvatar`).
     var turn: String?
     var isTyping = false
+    /// Whether the row starts with `SpeakerLine`. Nil: in a group, at the
+    /// start of a run.
+    var namesSpeaker: Bool? = nil
     @ViewBuilder var content: Content
+    @Environment(\.threadKind) private var kind
+
+    private var speaks: Bool { namesSpeaker ?? (showsAvatar && kind.group != nil) }
 
     var body: some View {
         #if os(macOS)
@@ -227,12 +261,28 @@ struct BotRowFrame<Content: View>: View {
                 }
             }
             .frame(width: ThreadMetrics.avatar, height: ThreadMetrics.avatar)
+            stack(spacing: 4)
+        }
+        }
+        .padding(.top, startsTurnInGroup ? Self.turnGap : 0)
+        #else
+        stack(spacing: 6)
+            .padding(.top, startsTurnInGroup ? Self.turnGap : 0)
+        #endif
+    }
+
+    /// Room above a member that takes over from another: their rows stand apart.
+    static var turnGap: CGFloat { 6 }
+    private var startsTurnInGroup: Bool { speaks && kind.group != nil }
+
+    /// The content keeps its place in the stack whether the name is there or
+    /// not, so a thought that is open stays open.
+    private func stack(spacing: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            if speaks { SpeakerLine(bot: bot, turn: turn, isTyping: isTyping) }
             NoGuides { content.frame(maxWidth: .infinity, alignment: .leading) }
         }
-        }
-        #else
-        content.frame(maxWidth: .infinity, alignment: .leading)
-        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -284,13 +334,10 @@ struct MessageTokens: Equatable {
             ranges.append(slash..<end)
         }
         for r in ranges {
-            let lo = plain.distance(from: plain.startIndex, to: r.lowerBound)
-            let len = plain.distance(from: r.lowerBound, to: r.upperBound)
-            let start = a.characters.index(a.startIndex, offsetBy: lo)
-            let end = a.characters.index(start, offsetBy: len)
-            a[start..<end].foregroundColor = AcornColor.accent
-            a[start..<end].font = font.weight(.semibold)
-            if let url = links[String(plain[r])] { a[start..<end].link = url }
+            let place = a.range(r, of: plain)
+            a[place].foregroundColor = AcornColor.accent
+            a[place].font = font.weight(.semibold)
+            if let url = links[String(plain[r])] { a[place].link = url }
         }
         return a
     }
@@ -328,7 +375,7 @@ struct UserMessageView: View {
             if let text = item.text, !text.isEmpty {
                 FoldableMarkdown(text: text, item: item, limit: .message, fills: false)
                     .environment(\.textLinks, TextLinks(bots: focus?.handles ?? [:]))
-                    .environment(\.linkPreviews, !item.id.hasPrefix("local-") && bot.permissions.network)
+                    .environment(\.linkPreviews, !item.isLocal && bot.permissions.network)
                     .environment(\.messageTokens, MessageTokens(text: text, mentions: data.mentions, skills: store.skills))
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(AcornColor.userBubble, in: BubbleShape())
@@ -346,10 +393,13 @@ struct UserMessageView: View {
                 if data.source?.kind == .telegram {
                     Image(systemName: "paperplane.fill").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
                     Text("via Telegram ·")
+                } else if data.source?.kind == .slack {
+                    Image(systemName: "number").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
+                    Text("via Slack ·")
                 }
                 if let send = item.localSend {
                     UnsentFooter(item: item, send: send)
-                } else if item.id.hasPrefix("local-") {
+                } else if item.isLocal {
                     Text("Sending…")
                 } else {
                     Text(item.createdAt, format: .dateTime.hour().minute())
@@ -362,8 +412,8 @@ struct UserMessageView: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
         // Lighter until the server has it; a refused one is there to be read.
-        .opacity(item.id.hasPrefix("local-") && item.localSend?.stage != .failed ? 0.75 : 1)
-        .readsAsMessage(from: "You", at: item.createdAt)
+        .opacity(item.isLocal && item.localSend?.stage != .failed ? 0.75 : 1)
+        .readsAsMessage(from: String(localized: "You"), at: item.createdAt)
     }
 }
 
@@ -385,7 +435,7 @@ struct EmailMessageView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(subject).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("From " + sender).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
+                        Text(String(localized: "From \(sender)")).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
                         if let to = recipients {
                             Text(to).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle)
                         }
@@ -432,12 +482,12 @@ struct EmailMessageView: View {
         }
     }
 
-    var subject: String { source.subject.flatMap { $0.isEmpty ? nil : $0 } ?? "(no subject)" }
-    var sender: String { source.from.flatMap { $0.isEmpty ? nil : $0 } ?? source.fromAddress ?? "unknown sender" }
+    var subject: String { source.subject.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "(no subject)") }
+    var sender: String { source.from.flatMap { $0.isEmpty ? nil : $0 } ?? source.fromAddress ?? String(localized: "unknown sender") }
     var recipients: String? {
         var parts: [String] = []
-        if let to = source.to, !to.isEmpty { parts.append("To " + to) }
-        if let cc = source.cc, !cc.isEmpty { parts.append("Cc " + cc) }
+        if let to = source.to, !to.isEmpty { parts.append(String(localized: "To \(to)")) }
+        if let cc = source.cc, !cc.isEmpty { parts.append(String(localized: "Cc \(cc)")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
     var isLong: Bool {
@@ -456,24 +506,11 @@ struct AssistantMessageView: View {
     var item: Item
     var bot: Bot
     var showsAvatar: Bool
-    @Environment(\.threadGroup) private var group
+    @Environment(\.threadKind) private var kind
 
     var body: some View {
-        BotRowFrame(bot: bot, showsAvatar: showsAvatar, turn: item.turnId) {
+        BotRowFrame(bot: bot, showsAvatar: showsAvatar, turn: item.turnId, namesSpeaker: namesSpeaker) {
             VStack(alignment: .leading, spacing: 6) {
-                #if os(macOS)
-                // In a group the name says which member speaks.
-                if showsAvatar, group != nil {
-                    Text(bot.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
-                }
-                #else
-                if showsAvatar {
-                    HStack(spacing: 7) {
-                        RowAvatar(bot: bot, turn: item.turnId)
-                        Text(bot.name).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
-                    }
-                }
-                #endif
                 if let routine = item.besideRoutineName { BesideAnswerLabel(name: routine) }
                 if let text = item.text, text.trimmingCharacters(in: .whitespacesAndNewlines) == "NOTHING_TO_REPORT" {
                     // The answer of a routine run that found nothing. It is a
@@ -484,7 +521,7 @@ struct AssistantMessageView: View {
                 } else if item.status == .streaming {
                     TypingDots().padding(.vertical, 6)
                 }
-                if let told = item.toldId, group == nil { ToldFeedbackRow(botId: bot.id, toldId: told) }
+                if let told = item.toldId, kind.group == nil { ToldFeedbackRow(botId: bot.id, toldId: told) }
                 if item.status == .cancelled {
                     Label("Stopped", systemImage: "stop.circle").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                 }
@@ -494,6 +531,17 @@ struct AssistantMessageView: View {
             .padding(.bottom, item.besideRoutineName == nil ? 0 : 8)
         }
         .readsAsMessage(from: bot.name, at: item.createdAt)
+    }
+
+    /// In a group the frame names the member (`BotRowFrame`). In a bot's own
+    /// thread the iPhone names the bot above an answer, which has no avatar
+    /// beside it there.
+    private var namesSpeaker: Bool? {
+        #if os(macOS)
+        nil
+        #else
+        kind.group == nil ? showsAvatar : nil
+        #endif
     }
 }
 
@@ -516,7 +564,7 @@ struct ThinkingView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle").font(.system(size: 10, weight: .semibold))
                     if streaming {
-                        ShimmerText(text: "Thinking…")
+                        ShimmerText(text: String(localized: "Thinking…"))
                     } else {
                         Text(label).font(.acornCaption.weight(.medium))
                     }
@@ -530,7 +578,7 @@ struct ThinkingView: View {
             if expanded, !texts.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(texts.enumerated()), id: \.offset) { _, text in
-                        MarkdownView(text, font: .acornCallout, color: AcornColor.inkSecondary)
+                        MarkdownView(text, size: .callout, color: AcornColor.inkSecondary)
                     }
                 }
                     .padding(.leading, 10)
@@ -545,7 +593,7 @@ struct ThinkingView: View {
     var label: String {
         // Time spent thinking: the thoughts together, not the tool calls between them.
         let s = Int(items.reduce(0) { $0 + $1.updatedAt.timeIntervalSince($1.createdAt) }.rounded())
-        return s >= 2 ? "Thought for \(s)s" : "Thought briefly"
+        return s >= 2 ? String(localized: "Thought for \(s)s") : String(localized: "Thought briefly")
     }
 }
 
@@ -571,14 +619,13 @@ struct ShimmerText: View {
 
 struct AttachmentStrip: View {
     var attachments: [AttachmentRef]
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
         let pictures = attachments.filter(\.isImage), others = attachments.filter { !$0.isImage }
         VStack(alignment: .trailing, spacing: 6) {
             if !pictures.isEmpty { PictureStrip(pictures: pictures) }
             // In lines: many files at once are wider than a message.
-            if !others.isEmpty { FlowRow(spacing: 6, alignment: .trailing) { ForEach(others) { AttachmentChip(attachment: $0) } } }
+            if !others.isEmpty { FlowLayout(alignment: .trailing) { ForEach(others) { AttachmentChip(attachment: $0) } } }
         }
     }
 }
@@ -587,14 +634,16 @@ struct AttachmentChip: View {
     var attachment: AttachmentRef
     @Environment(AcornStore.self) private var store
     @State private var previewURL: URL?
+    @State private var loading = false
 
     var body: some View {
-        Button {
-            Task { previewURL = try? await FilePreviewLoader.load(attachment: attachment, api: store.api) }
-        } label: {
+        Button(action: open) {
             HStack(spacing: 6) {
+                // In the place of the symbol: the chip keeps its width.
                 Image(systemName: FileIcon.symbol(name: attachment.name, mime: attachment.mimeType, isDir: false))
                     .foregroundStyle(AcornColor.accent)
+                    .opacity(loading ? 0 : 1)
+                    .overlay { if loading { ProgressView().controlSize(.mini).accessibilityLabel("Loading") } }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(attachment.name).font(.acornCaption.weight(.medium)).lineLimit(1)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
@@ -604,7 +653,16 @@ struct AttachmentChip: View {
             .acornSurface(radius: Radius.m)
         }
         .buttonStyle(.plain)
+        .disabled(loading)
         .filePreview($previewURL)
+    }
+
+    private func open() {
+        loading = true
+        Task {
+            do { previewURL = try await FilePreviewLoader.load(attachment: attachment, api: store.api) } catch { store.report(error) }
+            loading = false
+        }
     }
 }
 
@@ -628,8 +686,8 @@ struct BotMessageView: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
-                    Image(systemName: outgoing ? "arrow.up.right" : "arrow.down.left").font(.system(size: 9, weight: .bold))
-                    Text(outgoing ? "\(bot.name) → \(other?.name ?? "another bot")" : "\(other?.name ?? item.author.name ?? "A bot") → \(bot.name)")
+                    Image(systemName: outgoing ? "arrow.up.right" : "arrow.down.left").font(.system(size: 9, weight: .bold)).accessibilityHidden(true)
+                    Text(verbatim: outgoing ? "\(bot.name) → \(other?.name ?? String(localized: "another bot"))" : "\(other?.name ?? item.author.name ?? String(localized: "A bot")) → \(bot.name)")
                         .font(.acornCaption.weight(.semibold))
                     if data.expectsReply {
                         Text("· waiting for reply").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
@@ -638,7 +696,7 @@ struct BotMessageView: View {
                     Text(item.createdAt, format: .dateTime.hour().minute()).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                 }
                 .foregroundStyle(AcornColor.inkSecondary)
-                if let text = item.text { FoldableMarkdown(text: text, item: item, limit: .message, font: .acornBody) }
+                if let text = item.text { FoldableMarkdown(text: text, item: item, limit: .message, size: .body) }
             }
             .padding(12)
             .acornSurface(tint.opacity(0.09), stroke: tint.opacity(0.28))
@@ -647,7 +705,7 @@ struct BotMessageView: View {
             }
         }
         .padding(.leading, outgoing ? ThreadMetrics.contentInset + 24 : 0)
-        .readsAsMessage(from: outgoing ? "\(bot.name) to \(other?.name ?? "another bot")" : "\(other?.name ?? item.author.name ?? "A bot") to \(bot.name)", at: item.createdAt)
+        .readsAsMessage(from: outgoing ? String(localized: "\(bot.name) to \(other?.name ?? String(localized: "another bot"))") : String(localized: "\(other?.name ?? item.author.name ?? String(localized: "A bot")) to \(bot.name)"), at: item.createdAt)
     }
 }
 
@@ -656,11 +714,7 @@ struct BotMessageView: View {
 struct DayDivider: View {
     var date: Date
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
-            Text(label).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).fixedSize()
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
-        }
+        LabeledRule { Text(label).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).fixedSize() }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -674,85 +728,27 @@ struct HandoffDivider: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
+        LabeledRule {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.triangle.swap").font(.system(size: 10, weight: .semibold)).foregroundStyle(AcornColor.accent)
                 Text(label).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
             }
             .fixedSize(horizontal: false, vertical: true)
             .layoutPriority(1) // the text takes the width it needs; the rules share the rest
-            Rectangle().fill(AcornColor.hairline).frame(height: 1)
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
     }
 
     var label: String {
         let modelOptions = store.models(for: data.toBrain).first { $0.id == data.toBrain.model }?.options ?? []
-        return Self.label(
-            data,
+        return data.label(
             text: item.text,
             sourceName: { store.sourceName(for: $0) },
             modelName: { store.modelName(for: $0) },
             modelOptions: modelOptions
         )
-    }
-
-    static func label(
-        _ data: HandoffData,
-        text: String? = nil,
-        sourceName: (Brain) -> String,
-        modelName: (Brain) -> String?,
-        modelOptions: [ModelOption] = []
-    ) -> String {
-        // A fallback says more: why, until when, and that it costs money.
-        if data.mode == .fallback || data.mode == .fallbackEnd, let text, !text.isEmpty { return text }
-        let carried = switch data.mode {
-        case .native: "same session"
-        case .summary: "context carried over"
-        case .transcript: "recent messages carried over"
-        case .fallback: "while it is out"
-        case .fallbackEnd: "back to its own brain"
-        }
-        let sameSource = data.fromBrain.sameSource(as: data.toBrain)
-        if sameSource && data.fromBrain.model == data.toBrain.model {
-            let name = modelName(data.toBrain) ?? sourceName(data.toBrain)
-            let changes = optionChanges(from: data.fromBrain.options, to: data.toBrain.options, known: modelOptions)
-            if !changes.isEmpty {
-                let line = "\(name) · \(changes.joined(separator: ", "))"
-                return data.mode == .native ? line : "\(line) · \(carried)"
-            }
-            return "\(name) · \(carried)"
-        }
-        let from = sameSource ? (modelName(data.fromBrain) ?? sourceName(data.fromBrain)) : sourceName(data.fromBrain)
-        let to = sameSource ? (modelName(data.toBrain) ?? sourceName(data.toBrain)) : sourceName(data.toBrain)
-        if from == to { return "\(to) · \(carried)" }
-        return "Switched from \(from) to \(to) · \(carried)"
-    }
-
-    private static func optionChanges(from: [String: String]?, to: [String: String]?, known: [ModelOption]) -> [String] {
-        let fromMap = from ?? [:], toMap = to ?? [:]
-        let byId = Dictionary(known.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let changed = Set(fromMap.keys).union(toMap.keys).filter { fromMap[$0] != toMap[$0] }
-        var ordered: [String] = []
-        var seen: Set<String> = []
-        for opt in known where changed.contains(opt.id) && seen.insert(opt.id).inserted {
-            ordered.append(opt.id)
-        }
-        ordered.append(contentsOf: changed.filter { !seen.contains($0) }.sorted())
-        return ordered.map { key in
-            let opt = byId[key]
-            let name = opt?.name ?? BrainNames.prettify(key)
-            let fallback = opt?.default.flatMap { $0.isEmpty ? nil : $0 }
-            let oldVal = fromMap[key].flatMap { $0.isEmpty ? nil : $0 } ?? fallback
-            let newVal = toMap[key].flatMap { $0.isEmpty ? nil : $0 } ?? fallback
-            let newLabel = newVal.map { BrainPicker.optionLabel($0) } ?? "Default"
-            if let oldVal, oldVal != newVal {
-                return "\(name): \(BrainPicker.optionLabel(oldVal)) → \(newLabel)"
-            }
-            return "\(name): \(newLabel)"
-        }
     }
 }
 
@@ -770,7 +766,8 @@ struct SystemNote: View {
         .multilineTextAlignment(.center)
         .padding(.vertical, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((data.level == .error ? "Error: " : data.level == .warning ? "Warning: " : "") + (item.text ?? ""))
+        .accessibilityLabel((data.level == .error ? String(localized: "Error:") + " " : data.level == .warning ? String(localized: "Warning:") + " " : "") + (item.text ?? ""))
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -800,7 +797,7 @@ struct TurnSummaryView: View {
         if display.summaryTime {
             p.append(DurationWords.short(Double(data.durationMs) / 1000))
         }
-        if display.summaryTools, data.toolCalls > 0 { p.append(data.toolCalls.counted("tool")) }
+        if display.summaryTools, data.toolCalls > 0 { p.append(data.toolCalls == 1 ? String(localized: "1 tool") : String(localized: "\(data.toolCalls) tools")) }
         if display.summaryModel, let brain = data.brain { p.append(modelName(brain)) }
         if display.summaryTokens, let u = data.usage { p.append((u.inputTokens + u.outputTokens).tokens) }
         return p

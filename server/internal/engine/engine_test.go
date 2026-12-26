@@ -5,158 +5,22 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"acorn/internal/approvals"
-	"acorn/internal/auth"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/events"
-	"acorn/internal/files"
 	"acorn/internal/memory"
-	"acorn/internal/routines"
 	"acorn/internal/runtime"
-	"acorn/internal/store"
 	"acorn/internal/threads"
 	"acorn/internal/usertz"
 )
 
-type env struct {
-	t     *testing.T
-	ctx   context.Context
-	store *store.Store
-	bus   *events.Bus
-	appr  *approvals.Service
-	eng   *engine.Engine
-	fake  *fakeruntime.Factory
-	other *fakeruntime.Factory
-}
-
-// sink records what the engine reports about routine runs.
-type sink struct {
-	mu     sync.Mutex
-	finals []string
-	oks    []bool
-}
-
-func (s *sink) SetRunItem(ctx context.Context, runID, itemID string) {}
-func (s *sink) FinishRun(ctx context.Context, runID string, res routines.RunResult) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.finals, s.oks = append(s.finals, res.FinalText), append(s.oks, res.OK)
-}
-func (s *sink) last() (string, int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.finals) == 0 {
-		return "", 0
-	}
-	return s.finals[len(s.finals)-1], len(s.finals)
-}
-
-func newEnv(t *testing.T, script fakeruntime.Script) *env {
-	t.Helper()
-	return newEnvWith(t, script, nil)
-}
-
-func newEnvWith(t *testing.T, script fakeruntime.Script, routines engine.RoutineSink, opts ...func(dir string, d *engine.Deps)) *env {
-	t.Helper()
-	return newEnvCfg(t, script, routines, engine.Config{}, opts...)
-}
-
-func newEnvCfg(t *testing.T, script fakeruntime.Script, routines engine.RoutineSink, cfg engine.Config, opts ...func(dir string, d *engine.Deps)) *env {
-	t.Helper()
-	ctx := context.Background()
-	dir := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bus := events.NewBus(8192)
-	w := threads.New(st, bus)
-	appr := approvals.New(st, bus, w, nil)
-	appr.DefaultTimeout = 5 * time.Second
-	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script, SummaryText: "SUMMARY FROM OLD BRAIN"}
-	other := &fakeruntime.Factory{Kind: "api", AgentID: "other"}
-	deps := engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr, Memory: memory.New(st),
-		Files: files.New(dir), Tokens: auth.NewBotTokens([]byte("k"), st)}
-	if routines != nil {
-		deps.Routines = routines
-	}
-	for _, o := range opts {
-		o(dir, &deps)
-	}
-	cfg.BaseURL, cfg.CancelGrace = "http://127.0.0.1:7777", time.Second
-	eng := engine.New(deps, cfg)
-	eng.Register(fake)
-	eng.Register(other)
-	if err := eng.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { eng.Stop(); st.Close() })
-	return &env{t: t, ctx: ctx, store: st, bus: bus, appr: appr, eng: eng, fake: fake, other: other}
-}
-
-func (e *env) bot(handle string, perms domain.BotPermissions) domain.Bot {
-	e.t.Helper()
-	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Handle: handle, Name: strings.ToUpper(handle[:1]) + handle[1:], ThreadID: domain.NewID(),
-		Brain: domain.Brain{Kind: "acp", AgentID: "fake", Model: "m1"}, Permissions: perms,
-		ApprovalPreset: domain.PresetBalanced, CreatedAt: now, UpdatedAt: now}
-	if err := e.store.CreateBot(e.ctx, b); err != nil {
-		e.t.Fatal(err)
-	}
-	return b
-}
-
-func (e *env) items(b domain.Bot) []domain.Item {
-	items, _, err := e.store.ListItems(e.ctx, b.ThreadID, 0, 0, 500)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return items
-}
-
-func (e *env) waitFor(what string, cond func() bool) {
-	e.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	e.t.Fatalf("timed out waiting for %s", what)
-}
-
-func kinds(items []domain.Item) []string {
-	var out []string
-	for _, it := range items {
-		out = append(out, it.Kind)
-	}
-	return out
-}
-
-func (e *env) idle(b domain.Bot) bool {
-	st := e.eng.StatusOf(b)
-	return st.State == domain.StateIdle && st.QueueLength == 0 && st.CurrentTurnID == nil
-}
-
-func count(items []domain.Item, kind string) int {
-	n := 0
-	for _, it := range items {
-		if it.Kind == kind {
-			n++
-		}
-	}
-	return n
-}
-
 func TestTurnProducesItemsAndConfig(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	b := e.bot("ada", domain.BotPermissions{})
 	sub, _, _, _ := e.bus.Subscribe(0, 4096)
@@ -206,11 +70,12 @@ func TestTurnProducesItemsAndConfig(t *testing.T) {
 }
 
 func TestQueueRemoveAndCancel(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, fakeruntime.WaitForCancel)
 	b := e.bot("bea", domain.BotPermissions{})
 	first, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "long task"})
 	// The brain has the prompt, so the cancel below is not lost before it.
-	e.waitFor("running", func() bool { return e.eng.CurrentTurn(b.ID) != "" && len(e.promptTexts()) == 1 })
+	e.waitFor("running", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(e.promptTexts()) == 1 })
 	second, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "second"})
 	third, _ := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "third"})
 	if st := e.eng.StatusOf(b); st.QueueLength != 2 {
@@ -219,10 +84,10 @@ func TestQueueRemoveAndCancel(t *testing.T) {
 	if it, _ := e.store.Item(e.ctx, second.ID); it.Status != domain.ItemQueued {
 		t.Fatalf("second status %s", it.Status)
 	}
-	if err := e.eng.RemoveQueued(e.ctx, b.ID, second.ID); err != nil {
+	if err := e.eng.RemoveQueued(e.ctx, domain.ChatSession(b.ID), second.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.eng.RemoveQueued(e.ctx, b.ID, first.ID); err != engine.ErrNotQueued {
+	if err := e.eng.RemoveQueued(e.ctx, domain.ChatSession(b.ID), first.ID); err != engine.ErrNotQueued {
 		t.Fatalf("removing running message: %v", err)
 	}
 	if it, _ := e.store.Item(e.ctx, second.ID); it.Status != domain.ItemCancelled {
@@ -235,7 +100,7 @@ func TestQueueRemoveAndCancel(t *testing.T) {
 	e.waitFor("third running", func() bool {
 		it, _ := e.store.Item(e.ctx, third.ID)
 		// ...and its brain has started to answer.
-		return it.Status == domain.ItemDone && e.eng.CurrentTurn(b.ID) != "" && count(e.items(b), domain.KindAssistantMessage) == 2
+		return it.Status == domain.ItemDone && e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && count(e.items(b), domain.KindAssistantMessage) == 2
 	})
 	e.eng.Cancel(e.ctx, b.ID)
 	e.waitFor("idle", func() bool { return e.idle(b) })
@@ -258,6 +123,7 @@ func TestQueueRemoveAndCancel(t *testing.T) {
 }
 
 func TestBrainSwitchHandoff(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	b := e.bot("cy", domain.BotPermissions{})
 	e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "remember the blue door"})
@@ -320,7 +186,33 @@ func TestBrainSwitchHandoff(t *testing.T) {
 	}
 }
 
+// The summary of the old brain stands in one item only. When that cannot be
+// saved, the bot stays with the session that still knows the chat.
+func TestBrainSwitchThatCannotKeepTheSummaryIsTakenBack(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	b := e.bot("cy", domain.BotPermissions{})
+	e.talk(b, "remember the blue door")
+	old := e.fake.Last()
+	e.inStore("CREATE TRIGGER refuse BEFORE INSERT ON items WHEN NEW.kind = 'compaction' BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	if _, err := e.eng.SwitchBrain(e.ctx, b.ID, domain.Brain{Kind: "api", Provider: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor("a word about it", func() bool { return count(e.items(b), domain.KindSystem) == 1 })
+	if now, err := e.store.Bot(e.ctx, b.ID); err != nil || now.Brain.AgentID != "fake" {
+		t.Fatalf("the bot runs on %+v (%v)", now.Brain, err)
+	}
+	e.talk(b, "what door?")
+	if e.other.Last() != nil || e.fake.Last() != old || old.Closed() || len(old.Prompts()) != 2 {
+		t.Fatal("the session that knows the door is gone")
+	}
+	if count(e.items(b), domain.KindHandoff) != 0 {
+		t.Fatal("the chat shows a switch")
+	}
+}
+
 func TestTranscriptFallback(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	e.fake.SummaryText = ""
 	b := e.bot("dee", domain.BotPermissions{})
@@ -369,6 +261,7 @@ func botScript(eng **engine.Engine) fakeruntime.Script {
 }
 
 func TestBotToBotReplyRouting(t *testing.T) {
+	t.Parallel()
 	var engPtr *engine.Engine
 	e := newEnv(t, botScript(&engPtr))
 	engPtr = e.eng
@@ -407,7 +300,30 @@ func TestBotToBotReplyRouting(t *testing.T) {
 	}
 }
 
+func TestReplyToADeletedBotFails(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	e := newEnv(t, fakeruntime.Gate(release))
+	a := e.bot("alice", domain.BotPermissions{MessageBots: true})
+	b := e.bot("bob", domain.BotPermissions{MessageBots: true})
+	if _, err := e.eng.SendBotMessage(e.ctx, a.ID, "bob", "what is the answer?", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.DeleteBot(e.ctx, a.ID, domain.Now(), domain.BotTrash{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.eng.BotReply(e.ctx, b.ID, e.items(b)[0].ID, "42"); err == nil {
+		t.Error("the reply was said to be sent")
+	}
+	if n := count(e.items(b), domain.KindBotMessage); n != 1 {
+		t.Errorf("bob's thread shows %d messages, want only the question", n)
+	}
+	close(release)
+	e.waitFor("the end", func() bool { return e.idle(b) })
+}
+
 func TestHopLimitStopsLoops(t *testing.T) {
+	t.Parallel()
 	var engPtr *engine.Engine
 	// Every bot that receives a message asks the other one back.
 	loop := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -437,6 +353,7 @@ func TestHopLimitStopsLoops(t *testing.T) {
 }
 
 func TestApprovalsAskAllowAlways(t *testing.T) {
+	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "rm -rf build", Kind: "delete", Input: json.RawMessage(`{"command":"rm -rf build"}`)}
 	e := newEnv(t, fakeruntime.ToolWithPermission(tc))
 	b := e.bot("eve", domain.BotPermissions{})
@@ -480,6 +397,7 @@ func TestApprovalsAskAllowAlways(t *testing.T) {
 }
 
 func TestApprovalDenyAndCancelWhileWaiting(t *testing.T) {
+	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "Delete file", Kind: "delete"}
 	e := newEnv(t, fakeruntime.ToolWithPermission(tc))
 	b := e.bot("fay", domain.BotPermissions{})
@@ -509,6 +427,7 @@ func TestApprovalDenyAndCancelWhileWaiting(t *testing.T) {
 }
 
 func TestReadAllowedByPreset(t *testing.T) {
+	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "Read file", Kind: "read"}
 	e := newEnv(t, fakeruntime.ToolWithPermission(tc))
 	b := e.bot("gus", domain.BotPermissions{})
@@ -523,110 +442,79 @@ func TestReadAllowedByPreset(t *testing.T) {
 }
 
 func TestRestartRequeuesQueuedMessages(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	st, _ := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
-	defer st.Close()
-	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Handle: "hal", Name: "Hal", ThreadID: domain.NewID(),
-		Brain: domain.Brain{Kind: "acp", AgentID: "fake"}, CreatedAt: now, UpdatedAt: now}
-	st.CreateBot(ctx, b)
-	txt := "left over"
-	it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(), Status: domain.ItemQueued,
-		Text: &txt, Data: json.RawMessage(`{"attachments":[],"voice":false}`)}
-	st.CreateItem(ctx, &it)
-
-	bus := events.NewBus(100)
-	w := threads.New(st, bus)
-	eng := engine.New(engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: approvals.New(st, bus, w, nil),
-		Memory: memory.New(st), Files: files.New(dir)}, engine.Config{BaseURL: "http://x"})
-	eng.Register(&fakeruntime.Factory{})
-	if err := eng.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer eng.Stop()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		items, _, _ := st.ListItems(ctx, b.ThreadID, 0, 0, 50)
-		if count(items, domain.KindTurnSummary) == 1 {
-			return
+	t.Parallel()
+	var b domain.Bot
+	s := startSrv(t, t.TempDir(), nil, nil, func(s *srv) {
+		b = s.bot("hal", domain.BotPermissions{})
+		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(), Status: domain.ItemQueued,
+			Text: domain.Ptr("left over"), Data: json.RawMessage(`{"attachments":[],"voice":false}`)}
+		if err := s.store.CreateItem(s.ctx, &it); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(10 * time.Millisecond)
+	})
+	t.Cleanup(s.stop)
+	s.waitFor("the turn", func() bool { return count(s.items(b), domain.KindTurnSummary) == 1 })
+	if p := fakeruntime.PromptText(s.fake.Last().Prompts()[0]); !strings.HasSuffix(p, "left over") {
+		t.Fatalf("prompt %q", p)
 	}
-	t.Fatal("queued message was not run after restart")
 }
 
 // A mail or a webhook does not come again: a run that waited for the bot
 // when the server stopped runs after the restart.
 func TestRestartKeepsWaitingRoutineRuns(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	st, _ := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
-	defer st.Close()
+	t.Parallel()
 	now := domain.Now()
-	b := domain.Bot{ID: domain.NewID(), Handle: "hal", Name: "Hal", ThreadID: domain.NewID(),
-		Brain: domain.Brain{Kind: "acp", AgentID: "fake"}, CreatedAt: now, UpdatedAt: now}
-	st.CreateBot(ctx, b)
-	add := func(name string, enabled, beside bool) domain.RoutineRun {
-		r := domain.Routine{ID: domain.NewID(), BotID: b.ID, Name: name, Prompt: "prompt " + name, Enabled: enabled, Notify: "never", CreatedAt: now, UpdatedAt: now}
-		r.Beside = beside
-		if err := st.CreateRoutine(ctx, r); err != nil {
-			t.Fatal(err)
+	var b domain.Bot
+	var chat, beside, off domain.RoutineRun
+	s := startSrv(t, t.TempDir(), nil, nil, func(s *srv) {
+		b = s.bot("hal", domain.BotPermissions{})
+		add := func(name string, enabled, beside bool) domain.RoutineRun {
+			r := domain.Routine{ID: domain.NewID(), BotID: b.ID, Name: name, Prompt: "prompt " + name, Enabled: enabled, Notify: "never", CreatedAt: now, UpdatedAt: now}
+			r.Beside = beside
+			if err := s.store.CreateRoutine(s.ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			run := domain.RoutineRun{ID: domain.NewID(), RoutineID: r.ID, StartedAt: now, ScheduledFor: now, Status: domain.RunRunning, Trigger: domain.TriggerWebhook}
+			if err := s.store.CreateRoutineRun(s.ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindRoutineRun, Author: threads.RoutineAuthor(r.ID, name), Status: domain.ItemQueued, Text: &r.Prompt,
+				Data: domain.MustJSON(domain.RoutineRunData{RoutineID: r.ID, RoutineName: name, ScheduledFor: now, RunID: run.ID, Trigger: run.Trigger, Beside: beside, Context: domain.Ptr("the call " + name)})}
+			if err := s.store.CreateItem(s.ctx, &it); err != nil {
+				t.Fatal(err)
+			}
+			return run
 		}
-		run := domain.RoutineRun{ID: domain.NewID(), RoutineID: r.ID, StartedAt: now, ScheduledFor: now, Status: domain.RunRunning, Trigger: domain.TriggerWebhook}
-		if err := st.CreateRoutineRun(ctx, run); err != nil {
-			t.Fatal(err)
-		}
-		it := domain.Item{ThreadID: b.ThreadID, Kind: domain.KindRoutineRun, Author: threads.RoutineAuthor(r.ID, name), Status: domain.ItemQueued, Text: &r.Prompt,
-			Data: domain.MustJSON(domain.RoutineRunData{RoutineID: r.ID, RoutineName: name, ScheduledFor: now, RunID: run.ID, Trigger: run.Trigger, Beside: beside, Context: domain.Ptr("the call " + name)})}
-		st.CreateItem(ctx, &it)
-		return run
-	}
-	chat, beside, off := add("chat", true, false), add("beside", true, true), add("off", false, false)
-	bus := events.NewBus(100)
-	w := threads.New(st, bus)
-	eng := engine.New(engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: approvals.New(st, bus, w, nil),
-		Memory: memory.New(st), Files: files.New(dir)}, engine.Config{BaseURL: "http://x"})
-	f := &fakeruntime.Factory{}
-	eng.Register(f)
-	if err := eng.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer eng.Stop()
-	if !eng.RunRestored(chat.ID) || !eng.RunRestored(beside.ID) || eng.RunRestored(off.ID) {
+		chat, beside, off = add("chat", true, false), add("beside", true, true), add("off", false, false)
+	})
+	t.Cleanup(s.stop)
+	if !s.eng.RunRestored(chat.ID) || !s.eng.RunRestored(beside.ID) || s.eng.RunRestored(off.ID) {
 		t.Fatal("wrong runs restored")
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		items, _, _ := st.ListItems(ctx, b.ThreadID, 0, 0, 50)
-		if count(items, domain.KindTurnSummary) == 2 {
-			var said, cancelled int
-			for _, it := range items {
-				if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "the call ") {
-					said++
-				}
-				if it.Kind == domain.KindRoutineRun && it.Status == domain.ItemCancelled {
-					cancelled++
-				}
-			}
-			if said != 2 || cancelled != 1 {
-				t.Fatalf("said %d cancelled %d", said, cancelled)
-			}
-			return
+	s.waitFor("the runs", func() bool { return count(s.items(b), domain.KindTurnSummary) == 2 })
+	var said, cancelled int
+	for _, it := range s.items(b) {
+		if it.Kind == domain.KindAssistantMessage && strings.Contains(domain.Deref(it.Text), "the call ") {
+			said++
 		}
-		time.Sleep(10 * time.Millisecond)
+		if it.Kind == domain.KindRoutineRun && it.Status == domain.ItemCancelled {
+			cancelled++
+		}
 	}
-	t.Fatal("waiting runs were not run after the restart")
+	if said != 2 || cancelled != 1 {
+		t.Fatalf("said %d cancelled %d", said, cancelled)
+	}
 }
 
 func TestOfflineStatusWithoutRuntime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	b := e.bot("ivy", domain.BotPermissions{})
 	b.Brain = domain.Brain{Kind: "acp", AgentID: "missing"}
 	if st := e.eng.StatusOf(b); st.State != domain.StateOffline {
 		t.Fatalf("state %s", st.State)
 	}
-	e.store.UpdateBot(e.ctx, b)
+	e.store.UpdateBot(e.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil })
 	e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "hi"})
 	e.waitFor("error item", func() bool { return count(e.items(b), domain.KindError) == 1 })
 	for _, it := range e.items(b) {
@@ -640,19 +528,10 @@ func TestOfflineStatusWithoutRuntime(t *testing.T) {
 	}
 }
 
-func (e *env) lastAssistant(b domain.Bot) string {
-	items := e.items(b)
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Kind == domain.KindAssistantMessage {
-			return domain.Deref(items[i].Text)
-		}
-	}
-	return ""
-}
-
 // A change to the bot's abilities reopens the session (resuming it), so the
 // brain gets its new tools and prompt; an unchanged bot keeps its session.
 func TestAbilityChangeReopensSession(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	e.fake.Resume = true
 	b := e.bot("ada", domain.BotPermissions{MessageBots: true})
@@ -674,7 +553,7 @@ func TestAbilityChangeReopensSession(t *testing.T) {
 	}
 
 	b.Permissions.ManageBots = true
-	if err := e.store.UpdateBot(e.ctx, b); err != nil {
+	if err := e.store.UpdateBot(e.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	send("three", 3)
@@ -693,9 +572,30 @@ func TestAbilityChangeReopensSession(t *testing.T) {
 	}
 }
 
+// A core memory the user adds reaches a bot whose session is open.
+func TestUserMemoryReachesTheOpenSession(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	e.fake.Resume = true
+	b := e.bot("ada", domain.BotPermissions{})
+	e.talk(b, "hi")
+	ms := memory.New(e.store, threads.New(e.store, e.bus))
+	if _, err := ms.Save(e.ctx, b.ID, domain.MemoryCore, "The user likes tea.", "user"); err != nil {
+		t.Fatal(err)
+	}
+	e.talk(b, "hi")
+	if n := len(e.fake.Runtimes()); n != 2 {
+		t.Fatalf("%d sessions", n)
+	}
+	if !strings.Contains(e.fake.Last().Config().SystemPrompt, "likes tea") {
+		t.Fatal("the bot does not know it")
+	}
+}
+
 // After an update of the agent, the next message opens the session again on the
 // new version and resumes it; until then the open session is left alone.
 func TestAgentUpdateReopensSession(t *testing.T) {
+	t.Parallel()
 	var version atomic.Value
 	version.Store("1.0.0")
 	e := newEnvCfg(t, nil, nil, engine.Config{BrainVersion: func(runtime.Brain) string { return version.Load().(string) }})
@@ -725,15 +625,16 @@ func TestAgentUpdateReopensSession(t *testing.T) {
 	}
 }
 
-// Stop while the brain is still starting must not crash (review finding 2).
+// Stop while the brain is still starting must not crash.
 func TestCancelWhileBrainStarts(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	e.fake.OpenDelay = 1500 * time.Millisecond
 	b := e.bot("slow", domain.BotPermissions{})
 	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	e.waitFor("turn started", func() bool { return e.eng.CurrentTurn(b.ID) != "" })
+	e.waitFor("turn started", func() bool { return e.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" })
 	if !e.eng.Cancel(e.ctx, b.ID) {
 		t.Fatal("cancel returned false")
 	}
@@ -758,7 +659,7 @@ func say(pieces ...string) fakeruntime.Script {
 func (e *env) runRoutine(b domain.Bot, notify string) {
 	e.t.Helper()
 	r := domain.Routine{ID: domain.NewID(), RoutineInput: domain.RoutineInput{BotID: b.ID, Name: "Disk check", Prompt: "Check the disk.",
-		Schedule: domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 3600}, Notify: notify}}
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: domain.ScheduleInterval, EverySeconds: 3600}}}, Notify: notify}}
 	run := domain.RoutineRun{ID: domain.NewID(), RoutineID: r.ID, ScheduledFor: domain.Now()}
 	if err := e.eng.EnqueueRoutine(e.ctx, r, run); err != nil {
 		e.t.Fatal(err)
@@ -768,6 +669,7 @@ func (e *env) runRoutine(b domain.Bot, notify string) {
 // A run that has nothing to report leaves no message, no unread mark and
 // no preview, however the sentinel is cut into pieces or wrapped.
 func TestSilentRoutineRunShowsNothing(t *testing.T) {
+	t.Parallel()
 	for name, pieces := range map[string][]string{
 		"plain":   {"NOTHING_TO_REPORT"},
 		"pieces":  {"NOTH", "ING_TO_", "REPORT"},
@@ -802,7 +704,7 @@ func TestSilentRoutineRunShowsNothing(t *testing.T) {
 					if ev.Type != events.TypeItemCreated && ev.Type != events.TypeItemUpdated && ev.Type != events.TypeItemDelta {
 						continue
 					}
-					if strings.Contains(string(raw), "NOTH") && !strings.Contains(string(raw), domain.KindRoutineRun) {
+					if strings.Contains(string(raw), "NOTH") && !strings.Contains(string(raw), string(domain.KindRoutineRun)) {
 						t.Errorf("event %s carries the sentinel: %s", ev.Type, raw)
 					}
 					continue
@@ -816,6 +718,7 @@ func TestSilentRoutineRunShowsNothing(t *testing.T) {
 
 // Text next to the sentinel stays in the thread, but it is not news.
 func TestSilentRoutineRunWithTextStaysQuiet(t *testing.T) {
+	t.Parallel()
 	sk := &sink{}
 	e := newEnvWith(t, say("Disk is at 41%.\n\n", "NOTHING_TO_REPORT"), sk)
 	b := e.bot("ria", domain.BotPermissions{})
@@ -835,6 +738,7 @@ func TestSilentRoutineRunWithTextStaysQuiet(t *testing.T) {
 
 // A run with a finding is a normal new message.
 func TestRoutineFindingIsUnread(t *testing.T) {
+	t.Parallel()
 	sk := &sink{}
 	e := newEnvWith(t, say("Disk is at ", "97%. Free some space."), sk)
 	b := e.bot("ria", domain.BotPermissions{})
@@ -856,6 +760,7 @@ func TestRoutineFindingIsUnread(t *testing.T) {
 
 // What the user writes with a denial reaches the brain in the same turn.
 func TestDenialNoteIsSentToTheBrain(t *testing.T) {
+	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "rm -rf cache", Kind: "delete", Input: json.RawMessage(`{"command":"rm -rf cache"}`)}
 	ask := fakeruntime.ToolWithPermission(tc)
 	e := newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -898,6 +803,7 @@ func TestDenialNoteIsSentToTheBrain(t *testing.T) {
 
 // The prompt tells the bot how to work and what time it is for the user.
 func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t, nil)
 	b := e.bot("ada", domain.BotPermissions{})
 	if err := usertz.Set(e.ctx, e.store, "Europe/Berlin"); err != nil {
@@ -922,4 +828,26 @@ func TestPromptHasWorkGuideAndUserTime(t *testing.T) {
 	if got := domain.Deref(e.items(b)[0].Text); got != "hello" {
 		t.Errorf("user item %q", got)
 	}
+}
+
+// The restart finds the work to go on with by the record of its turn.
+func TestTurnWithoutARecordDoesNotRun(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, nil)
+	b := e.bot("cy", domain.BotPermissions{})
+	e.inStore("CREATE TRIGGER refuse BEFORE INSERT ON turns BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	msg := e.say(b, "pay the bill")
+	e.waitFor("the error", func() bool { return count(e.items(b), domain.KindError) == 1 && e.eng.StatusOf(b).CurrentTurnID == nil })
+	if len(e.fake.Runtimes()) != 0 {
+		t.Fatal("the brain worked in a turn that no restart can find")
+	}
+	if it, err := e.store.Item(e.ctx, msg.ID); err != nil || it.Status != domain.ItemDone {
+		t.Fatalf("the message is %s (%v)", it.Status, err)
+	}
+	if d := e.last(b, domain.KindError).Data; !strings.Contains(string(d), `"canRetry":false`) {
+		t.Fatalf("the error offers to try again, which cannot work: %s", d)
+	}
+	e.inStore("DROP TRIGGER refuse")
+	e.say(b, "pay the rent")
+	e.waitFor("the answer", func() bool { return strings.Contains(e.lastAssistant(b), "pay the rent") })
 }

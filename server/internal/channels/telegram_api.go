@@ -4,9 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"html"
 	"io"
+	"net"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,13 +23,6 @@ type tgClient struct {
 	token string
 	// silent messages arrive without a sound or a banner.
 	silent bool
-}
-
-// quiet returns a client whose messages arrive silently when on is set.
-func (c *tgClient) quiet(on bool) *tgClient {
-	q := *c
-	q.silent = on
-	return &q
 }
 
 // tgError is an error answer of the Bot API.
@@ -46,6 +44,45 @@ type tgResponse struct {
 	Parameters  struct {
 		RetryAfter int `json:"retry_after"`
 	} `json:"parameters"`
+}
+
+// tgWaits is how long a message waits before it is tried again.
+var tgWaits = []time.Duration{time.Second, 4 * time.Second, 15 * time.Second, 40 * time.Second}
+
+// tryAgain says how long to wait before a message is sent once more: Telegram
+// asked for a break, was not reachable, or had a fault of its own. It never
+// says so when the message may have arrived already.
+func tryAgain(err error, wait time.Duration) (time.Duration, bool) {
+	var te *tgError
+	var dial *net.OpError
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &te) && te.Code == 429:
+		after := time.Duration(te.RetryAfter) * time.Second
+		return max(after, wait), after <= 2*time.Minute
+	case errors.As(err, &te):
+		return wait, te.Code >= 500
+	}
+	return wait, errors.As(err, &dns) || errors.As(err, &dial) && dial.Op == "dial"
+}
+
+// deliver is call for what the user must get: it does not give up at once.
+func (c *tgClient) deliver(ctx context.Context, method string, params any, out any) error {
+	for i := 0; ; i++ {
+		err := c.call(ctx, method, params, out)
+		if err == nil || i == len(tgWaits) {
+			return err
+		}
+		wait, again := tryAgain(err, tgWaits[i])
+		if !again {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
 }
 
 // call posts params as JSON to a method and decodes the result into out.
@@ -86,12 +123,20 @@ func scrubToken(err error, token string) error {
 	if token == "" || !strings.Contains(err.Error(), token) {
 		return err
 	}
-	return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), token, "<token>"))
+	return hidden{strings.ReplaceAll(err.Error(), token, "<token>"), err}
 }
+
+// hidden is an error with a text that shows no token.
+type hidden struct {
+	text string
+	err  error
+}
+
+func (h hidden) Error() string { return h.text }
+func (h hidden) Unwrap() error { return h.err }
 
 type tgUser struct {
 	ID        int64  `json:"id"`
-	IsBot     bool   `json:"is_bot"`
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Username  string `json:"username"`
@@ -109,6 +154,21 @@ func (u tgUser) display() string {
 		return fmt.Sprint(u.ID)
 	}
 	return name
+}
+
+// tgPlace is a chat, or a message in it (0: none).
+func tgPlace(chat, message int64) place {
+	p := place{Chat: strconv.FormatInt(chat, 10)}
+	if message != 0 {
+		p.Message = strconv.FormatInt(message, 10)
+	}
+	return p
+}
+
+// tgNumber is the number that Telegram gave to a chat or a message.
+func tgNumber(s string) int64 {
+	n, _ := strconv.ParseInt(s, 10, 64)
+	return n
 }
 
 type tgChat struct {
@@ -129,8 +189,6 @@ func (c tgChat) display() string {
 
 type tgPhotoSize struct {
 	FileID   string `json:"file_id"`
-	Width    int    `json:"width"`
-	Height   int    `json:"height"`
 	FileSize int64  `json:"file_size"`
 }
 
@@ -139,7 +197,6 @@ type tgFileRef struct {
 	FileName string `json:"file_name"`
 	MimeType string `json:"mime_type"`
 	FileSize int64  `json:"file_size"`
-	Duration int    `json:"duration"`
 }
 
 type tgMessage struct {
@@ -160,9 +217,16 @@ type tgMessage struct {
 	ForwardOrigin json.RawMessage `json:"forward_origin"`
 }
 
+// sender names who sent it, or the chat.
+func (m *tgMessage) sender() string {
+	if m.From != nil {
+		return m.From.display()
+	}
+	return m.Chat.display()
+}
+
 type tgCallback struct {
 	ID      string     `json:"id"`
-	From    tgUser     `json:"from"`
 	Message *tgMessage `json:"message"`
 	Data    string     `json:"data"`
 }
@@ -189,7 +253,7 @@ func (c *tgClient) getMe(ctx context.Context) (tgUser, error) {
 }
 
 // tgPollTimeout is the long-poll time of getUpdates in seconds.
-var tgPollTimeout = 50
+const tgPollTimeout = 50
 
 func (c *tgClient) getUpdates(ctx context.Context, offset int64) ([]tgUpdate, error) {
 	var ups []tgUpdate
@@ -198,41 +262,63 @@ func (c *tgClient) getUpdates(ctx context.Context, offset int64) ([]tgUpdate, er
 	return ups, err
 }
 
-// sendMessage sends text (HTML when html is set) and returns the message id.
-func (c *tgClient) sendMessage(ctx context.Context, chatID int64, text string, html bool, kb *tgKeyboard, replyTo int64) (int64, error) {
-	p := map[string]any{"chat_id": chatID, "text": text, "link_preview_options": map[string]any{"is_disabled": true}}
+// say sends text as it is.
+func (c *tgClient) say(ctx context.Context, to place, text string) error {
+	_, err := c.sendMessage(ctx, to, text, false, nil)
+	return err
+}
+
+// sendMessage sends text (HTML when asHTML is set) and returns where it stands.
+func (c *tgClient) sendMessage(ctx context.Context, to place, text string, asHTML bool, kb *tgKeyboard) (place, error) {
+	p := map[string]any{"chat_id": tgNumber(to.Chat), "text": text, "link_preview_options": map[string]any{"is_disabled": true}}
 	if c.silent {
 		p["disable_notification"] = true
 	}
-	if html {
+	if asHTML {
 		p["parse_mode"] = "HTML"
 	}
 	if kb != nil {
 		p["reply_markup"] = kb
 	}
-	if replyTo != 0 {
-		p["reply_parameters"] = map[string]any{"message_id": replyTo, "allow_sending_without_reply": true}
-	}
 	var m tgMessage
-	err := c.call(ctx, "sendMessage", p, &m)
-	return m.MessageID, err
+	err := c.deliver(ctx, "sendMessage", p, &m)
+	return tgPlace(tgNumber(to.Chat), m.MessageID), err
 }
 
-func (c *tgClient) editMessage(ctx context.Context, chatID, messageID int64, text string, kb *tgKeyboard) error {
-	p := map[string]any{"chat_id": chatID, "message_id": messageID, "text": text, "parse_mode": "HTML",
-		"link_preview_options": map[string]any{"is_disabled": true}}
-	if kb != nil {
-		p["reply_markup"] = kb
+// sendMarkdown sends Markdown as Telegram HTML, in parts that are short
+// enough. A part Telegram cannot parse goes out as plain text.
+func (c *tgClient) sendMarkdown(ctx context.Context, to place, md string) error {
+	for _, part := range splitForTelegram(md) {
+		_, err := c.sendMessage(ctx, to, part.html, true, nil)
+		var te *tgError
+		if errors.As(err, &te) && te.Code == 400 {
+			_, err = c.sendMessage(ctx, to, part.plain, false, nil)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	err := c.call(ctx, "editMessageText", p, nil)
-	if e, ok := err.(*tgError); ok && strings.Contains(e.Description, "message is not modified") {
+	return nil
+}
+
+func (c *tgClient) sendCard(ctx context.Context, to place, card *card) (place, error) {
+	return c.sendMessage(ctx, to, card.html(), true, tgButtons(card.buttons))
+}
+
+// closeCard changes the text of a sent message and takes its buttons away.
+func (c *tgClient) closeCard(ctx context.Context, at place, card *card) error {
+	p := map[string]any{"chat_id": tgNumber(at.Chat), "message_id": tgNumber(at.Message), "text": card.html(), "parse_mode": "HTML",
+		"link_preview_options": map[string]any{"is_disabled": true}, "reply_markup": tgKeyboard{InlineKeyboard: [][]tgButton{}}}
+	err := c.deliver(ctx, "editMessageText", p, nil)
+	var e *tgError
+	if errors.As(err, &e) && strings.Contains(e.Description, "message is not modified") {
 		return nil
 	}
 	return err
 }
 
-func (c *tgClient) typing(ctx context.Context, chatID int64) error {
-	return c.call(ctx, "sendChatAction", map[string]any{"chat_id": chatID, "action": "typing"}, nil)
+func (c *tgClient) typing(ctx context.Context, to place) error {
+	return c.call(ctx, "sendChatAction", map[string]any{"chat_id": tgNumber(to.Chat), "action": "typing"}, nil)
 }
 
 func (c *tgClient) answerCallback(ctx context.Context, id, text string) error {
@@ -257,7 +343,6 @@ const maxTelegramFile = 20 << 20
 func (c *tgClient) download(ctx context.Context, fileID string) ([]byte, string, error) {
 	var f struct {
 		FilePath string `json:"file_path"`
-		FileSize int64  `json:"file_size"`
 	}
 	if err := c.call(ctx, "getFile", map[string]any{"file_id": fileID}, &f); err != nil {
 		return nil, "", err
@@ -265,8 +350,6 @@ func (c *tgClient) download(ctx context.Context, fileID string) ([]byte, string,
 	if f.FilePath == "" {
 		return nil, "", fmt.Errorf("Telegram did not give the file (it may be larger than 20 MB)")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.base+"/file/bot"+c.token+"/"+f.FilePath, nil)
 	if err != nil {
 		return nil, "", err
@@ -287,4 +370,44 @@ func (c *tgClient) download(ctx context.Context, fileID string) ([]byte, string,
 		return nil, "", fmt.Errorf("the file is larger than 20 MB")
 	}
 	return b, f.FilePath, nil
+}
+
+func (c *tgClient) human(err error) string { return tgHuman(err) }
+
+// tgLooks are the tags of the looks of a card.
+var tgLooks = map[look]string{bold: "b", italic: "i", code: "code", block: "pre", quote: "blockquote"}
+
+// html is a card as Telegram takes it.
+func (c *card) html() string {
+	var b strings.Builder
+	for _, s := range c.spans {
+		text, tag := html.EscapeString(s.text), tgLooks[s.look]
+		if s.look.ownLines() {
+			b.WriteString("\n")
+		}
+		switch s.look {
+		case plain:
+			b.WriteString(text)
+		case longQuote:
+			b.WriteString("<blockquote expandable>" + text + "</blockquote>")
+		default:
+			b.WriteString("<" + tag + ">" + text + "</" + tag + ">")
+		}
+	}
+	return b.String()
+}
+
+// tgButtons puts the buttons in rows of two, and the one that says no below.
+func tgButtons(bs []button) *tgKeyboard {
+	kb := &tgKeyboard{}
+	for row := range slices.Chunk(bs[:len(bs)-1], 2) {
+		var keys []tgButton
+		for _, b := range row {
+			keys = append(keys, tgButton{Text: b.text, CallbackData: b.data})
+		}
+		kb.InlineKeyboard = append(kb.InlineKeyboard, keys)
+	}
+	no := bs[len(bs)-1]
+	kb.InlineKeyboard = append(kb.InlineKeyboard, []tgButton{{Text: no.text, CallbackData: no.data}})
+	return kb
 }

@@ -8,28 +8,39 @@ enum ApprovalWords {
         // "Always allow" from a person stores both the person and the new rule.
         let person = req.decidedBy.flatMap { $0.isEmpty || $0 == "rule" ? nil : $0 }
         // `decidedBy` names the device or channel ("iPhone", "Telegram").
-        let who = person.map { $0 == ApprovalRequest.safetyCheck ? " by the safety check" : " on \($0)" } ?? (req.ruleId != nil ? " by a rule" : "")
+        func with(_ verb: String) -> String {
+            if let person { return person == ApprovalRequest.safetyCheck ? String(localized: "\(verb) by the safety check") : String(localized: "\(verb) on \(person)") }
+            return req.ruleId != nil ? String(localized: "\(verb) by a rule") : verb
+        }
         switch req.state {
-        case .allowed where req.overruledBy?.isEmpty == false: return "Allowed anyway on \(req.overruledBy!)"
-        case .denied where req.isBlockedByCheck: return "Stopped by the safety check"
-        case .allowed where req.isSecretRequest: return "Saved\(who)"
-        case .allowed where req.isQuestion: return "Answered\(who)"
-        case .allowed where !req.edits.isEmpty: return "Allowed with your changes\(who)"
-        case .allowed: return (person != nil && req.ruleId != nil ? "Always allowed" : "Allowed") + who
+        case .allowed where req.overruledBy?.isEmpty == false: return String(localized: "Allowed anyway on \(req.overruledBy!)")
+        case .denied where req.isBlockedByCheck: return String(localized: "Stopped by the safety check")
+        case .allowed where req.isSecretRequest: return with(String(localized: "Saved"))
+        case .allowed where req.isQuestion: return with(String(localized: "Answered"))
+        case .allowed where !req.edits.isEmpty: return with(String(localized: "Allowed with your changes"))
+        case .allowed: return with(person != nil && req.ruleId != nil ? always(req) : String(localized: "Allowed"))
         case .denied:
-            let verb = req.isPermission ? "Denied" : req.isQuestion ? "Dismissed" : "Not now"
-            if let note = req.answer, !note.isEmpty { return "\(verb)\(who): “\(note)”" }
-            return verb + who
-        case .answered: return "Answered"
-        case .expired: return req.askedAgainAt == nil ? "Expired" : "Expired, asked again"
-        case .cancelled: return req.askedAgainAt == nil ? "Canceled" : "Canceled, asked again"
-        case .pending: return "Waiting"
+            let verb = req.isPermission ? String(localized: "Denied") : req.isQuestion ? String(localized: "Dismissed") : String(localized: "Not now")
+            if let note = req.answer, !note.isEmpty { return String(localized: "\(with(verb)): “\(note)”") }
+            return with(verb)
+        case .expired: return req.askedAgainAt == nil ? String(localized: "Expired") : String(localized: "Expired, asked again")
+        case .cancelled: return req.askedAgainAt == nil ? String(localized: "Canceled") : String(localized: "Canceled, asked again")
+        case .pending: return String(localized: "Waiting")
+        }
+    }
+
+    private static func always(_ req: ApprovalRequest) -> String {
+        switch req.ruleEnd {
+        case nil: return String(localized: "Always allowed")
+        case "hour": return String(localized: "Allowed for 1 hour")
+        case "today": return String(localized: "Allowed for today")
+        default: return String(localized: "Allowed until this is done")
         }
     }
 
     /// "Gmail › Send message".
     static func toolName(_ req: ApprovalRequest) -> String {
-        guard let tool = req.tool, !tool.isEmpty else { return "Input" }
+        guard let tool = req.tool, !tool.isEmpty else { return String(localized: "Input") }
         guard let server = req.server, !server.isEmpty else { return ToolTitle.humanize(tool) }
         return "\(ToolTitle.humanize(server, titleCase: true)) › \(ToolTitle.humanize(tool))"
     }
@@ -58,6 +69,30 @@ struct ApprovalSentence: View {
             return ask.replaces ? Text("\(name) needs a new value for \(Text(ask.name).font(.acornMono))") : Text("\(name) needs the secret \(Text(ask.name).font(.acornMono))")
         }
         return Text("\(name) wants to \(request.wish)")
+    }
+}
+
+/// The command, file or address of a request.
+struct ApprovalPreviewBlock: View {
+    var request: ApprovalRequest
+    var preview: String
+
+    private var isScript: Bool { request.tool == "computer_applescript" }
+
+    var body: some View {
+        // Wrapped, also a command: nothing to allow may hide behind the right edge.
+        CodeBlockView(code: request.isCommand ? preview : ToolTitle.shortPath(preview), language: request.isCommand && !isScript ? "sh" : nil,
+                      label: label, maxHeight: 220, wraps: true)
+    }
+
+    private var label: String {
+        if isScript { return String(localized: "Script") }
+        if request.isCommand { return String(localized: "Command") }
+        switch request.kind {
+        case .edit, .read, .delete, .move, .search: return String(localized: "File (document)", defaultValue: "File")
+        case .fetch: return String(localized: "Address")
+        default: return String(localized: "Details")
+        }
     }
 }
 
@@ -104,11 +139,11 @@ struct ApprovalReviewNote: View {
     }
 
     static func verdict(_ r: ApprovalReview) -> String {
-        if r.failed { return "The safety check could not judge this." }
+        if r.failed { return String(localized: "The safety check could not judge this.") }
         switch r.decision {
-        case .allow: return "The safety check would allow it."
-        case .deny: return "The safety check would stop it."
-        case .ask: return "The safety check is not sure."
+        case .allow: return String(localized: "The safety check would allow it.")
+        case .deny: return String(localized: "The safety check would stop it.")
+        case .ask: return String(localized: "The safety check is not sure.")
         }
     }
     static func symbol(_ r: ApprovalReview) -> String {
@@ -128,7 +163,7 @@ struct ApprovalWarnings: View {
                 ForEach(request.warnings, id: \.self) { ApprovalWarningPill(warning: $0) }
             }
             .accessibilityElement(children: .contain)
-        } else if !request.hasDetails || request.risk == .high {
+        } else if request.risk == .high {
             RiskBadge(request.risk)
         }
     }
@@ -180,8 +215,8 @@ struct ApprovalExpiryLabel: View {
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 label(ApprovalExpiry.text(request.expiresAt, now: context.date) ?? "", close: ApprovalExpiry.isClose(request.expiresAt, now: context.date))
             }
-        } else if request.hasDetails || request.isSecretRequest {
-            label("Open until you answer", close: false)
+        } else if !request.isQuestion {
+            label(String(localized: "Open until you answer"), close: false)
         }
     }
 
@@ -208,12 +243,12 @@ struct ApprovalBecauseLink: View {
         if let because = request.because {
             let text = Text(because.text)
             switch because.kind {
-            case .rule:
+            case .rule where store.maySetUp:
                 Button { openRule(because.ruleId) } label: { link(text) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the rule")
                     .sheet(item: $rule) { RuleSheet(rule: $0, botId: $0.botId) }
-            case .preset where app != nil:
+            case .preset where app != nil && store.maySetUp:
                 Button { app?.botSettings = .init(botId: request.botId, section: .permissions) } label: { link(text) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens how often this bot asks")
@@ -230,7 +265,7 @@ struct ApprovalBecauseLink: View {
         Task {
             if !store.rules.contains(where: { $0.id == id }) { await store.loadRules() }
             rule = store.rules.first { $0.id == id }
-            if rule == nil { store.report(AcornError(code: "not_found", message: "That rule is gone.", hint: "It was deleted after the bot asked.")) }
+            if rule == nil { store.report(AcornError(code: "not_found", message: String(localized: "That rule is gone."), hint: String(localized: "It was deleted after the bot asked."))) }
         }
     }
 }
@@ -240,6 +275,7 @@ struct ApprovalField: View {
     var prompt: String
     @Binding var text: String
     var lines: ClosedRange<Int>
+    @FocusState private var types: Bool
 
     init(_ prompt: String, text: Binding<String>, lines: ClosedRange<Int> = 1...1) {
         self.prompt = prompt
@@ -252,8 +288,10 @@ struct ApprovalField: View {
             .textFieldStyle(.plain)
             .lineLimit(lines)
             .font(.acornCallout)
+            .focused($types)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .acornSurface(AcornColor.sunken, radius: Radius.s)
+            .typesWhenTapped($types)
             .accessibilityLabel(prompt)
     }
 }
@@ -269,8 +307,10 @@ struct AlwaysAllowPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("What may \(scope?.allBots == true ? "every bot" : bot) do without asking?").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
+            Text("What may \(scope?.allBots == true ? String(localized: "every bot") : bot) do without asking?").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
             RuleChoiceList(choices: request.ruleChoices, bot: bot, isCommand: request.isCommand, scope: $scope)
+            RuleEndPicker(choices: request.endChoices, scope: $scope)
+            RulePreviewLine(input: scope?.previewInput(request.ruleChoices, bot: request.botId))
             HStack(spacing: 8) {
                 Button("Allow and Remember") {
                     if let scope { confirm(scope) }
@@ -309,8 +349,8 @@ struct RuleChoiceList: View {
                 }
             }
             .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
-            if choices.first(where: { $0.id == scope?.choice })?.allBots == true {
-                SegmentedChoice("For", selection: Binding(get: { scope?.allBots == true }, set: { scope?.allBots = $0 }), options: [false, true]) { $0 ? "All bots" : "Only \(bot)" }
+            if choices.first(where: { $0.id == scope?.choice })?.allBots == true, scope?.end != RuleEndChoice.task {
+                SegmentedChoice(String(localized: "For"), selection: Binding(get: { scope?.allBots == true }, set: { scope?.allBots = $0 }), options: [false, true]) { $0 ? String(localized: "All bots") : String(localized: "Only \(bot)") }
                 .fixedSize()
                 .accessibilityLabel("Which bots the rule is for")
             }
@@ -320,7 +360,7 @@ struct RuleChoiceList: View {
 
     private func row(_ c: RuleChoice) -> some View {
         let on = c.id == scope?.choice
-        return Button { scope = RuleScope(choice: c.id, allBots: c.allBots && scope?.allBots == true) } label: {
+        return Button { scope = RuleScope(choice: c.id, allBots: c.allBots && scope?.allBots == true, end: scope?.end) } label: {
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 14))
                     .foregroundStyle(on ? AcornColor.accent : AcornColor.inkTertiary)

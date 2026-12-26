@@ -4,94 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"acorn/internal/acp"
-	"acorn/internal/approvals"
-	"acorn/internal/auth"
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
-	"acorn/internal/events"
-	"acorn/internal/files"
-	"acorn/internal/memory"
 	"acorn/internal/native"
-	"acorn/internal/routines"
 	"acorn/internal/runtime"
-	"acorn/internal/store"
-	"acorn/internal/threads"
 )
-
-// srv is a server that can be stopped and started again on the same data.
-type srv struct {
-	*env
-	dir      string
-	routines *routines.Service
-}
-
-func startSrv(t *testing.T, dir string, script fakeruntime.Script, cfg func(*engine.Config), prep func(*srv)) *srv {
-	t.Helper()
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(dir, "a.db"), store.NewDevSealer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	bus := events.NewBus(8192)
-	w := threads.New(st, bus)
-	appr := approvals.New(st, bus, w, nil)
-	appr.DefaultTimeout = 5 * time.Second
-	s := &srv{dir: dir, env: &env{t: t, ctx: ctx, store: st, bus: bus, appr: appr,
-		fake:  &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script, SummaryText: "SUMMARY FROM OLD BRAIN", Resume: true, SetModelOK: true},
-		other: &fakeruntime.Factory{Kind: "api", AgentID: "other"}}}
-	s.routines = routines.New(st, bus, nil, nil)
-	c := engine.Config{BaseURL: "http://127.0.0.1:7777", CancelGrace: time.Second, ResumeDelay: 20 * time.Millisecond, ResumeStart: 10 * time.Millisecond}
-	if cfg != nil {
-		cfg(&c)
-	}
-	s.eng = engine.New(engine.Deps{Store: st, Bus: bus, Writer: w, Approvals: appr, Memory: memory.New(st), Files: files.New(dir),
-		Tokens: auth.NewBotTokens([]byte("k"), st), Routines: s.routines}, c)
-	s.routines.SetEnqueuer(s.eng)
-	s.eng.Register(s.fake)
-	s.eng.Register(s.other)
-	if prep != nil {
-		prep(s)
-	}
-	if err := s.eng.Start(ctx); err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-func (s *srv) stop() { s.eng.Stop(); s.store.Close() }
-
-func newSrv(t *testing.T, script fakeruntime.Script, cfg func(*engine.Config)) *srv {
-	s := startSrv(t, t.TempDir(), script, cfg, nil)
-	t.Cleanup(s.stop)
-	return s
-}
-
-func (e *env) say(b domain.Bot, text string) {
-	e.t.Helper()
-	if _, err := e.eng.SendUserMessage(e.ctx, b.ID, engine.MessageInput{Text: text}); err != nil {
-		e.t.Fatal(err)
-	}
-}
-
-func (e *env) last(b domain.Bot, kind string) domain.Item {
-	e.t.Helper()
-	items := e.items(b)
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Kind == kind {
-			return items[i]
-		}
-	}
-	e.t.Fatalf("no %s in %v", kind, kinds(items))
-	return domain.Item{}
-}
 
 func recovery(t *testing.T, it domain.Item) domain.Recovery {
 	t.Helper()
@@ -124,6 +49,7 @@ func mailThenFail(err error) (fakeruntime.Script, *atomic.Int32) {
 }
 
 func TestTryAgainGoesOnWhereItStopped(t *testing.T) {
+	t.Parallel()
 	script, turns := mailThenFail(errors.New("boom"))
 	s := newSrv(t, script, nil)
 	b := s.bot("ada", domain.BotPermissions{})
@@ -160,6 +86,7 @@ func TestTryAgainGoesOnWhereItStopped(t *testing.T) {
 }
 
 func TestErrorCauses(t *testing.T) {
+	t.Parallel()
 	reset := time.Now().Add(time.Hour).Truncate(time.Second)
 	for name, c := range map[string]struct {
 		err   error
@@ -196,10 +123,17 @@ func TestErrorCauses(t *testing.T) {
 	}
 }
 
+// hoursLater is a clock that runs ahead.
+func hoursLater(h int) func(*engine.Config) {
+	return func(c *engine.Config) {
+		c.Now = func() time.Time { return domain.Now().Add(time.Duration(h) * time.Hour) }
+	}
+}
+
 func TestResumeAtResetHappensOnceAndSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	reset := time.Now().Add(3 * time.Second)
-	script, _ := mailThenFail(quotaError(reset))
+	script, _ := mailThenFail(quotaError(time.Now().Add(time.Hour)))
 	s := startSrv(t, dir, script, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	s.say(b, "work")
@@ -222,41 +156,35 @@ func TestResumeAtResetHappensOnceAndSurvivesARestart(t *testing.T) {
 	s.stop()
 
 	var n atomic.Int32
-	s = startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
+	counted := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		n.Add(1)
 		return fakeruntime.Echo(ctx, r, req)
-	}, nil, nil)
-	defer func() { s.stop() }()
+	}
+	s = startSrv(t, dir, counted, nil, nil)
+	time.Sleep(100 * time.Millisecond)
+	s.stop()
 	if n.Load() != 0 {
 		t.Fatal("went on before the reset")
 	}
+	s = startSrv(t, dir, counted, hoursLater(2), nil)
 	s.waitFor("resumed", func() bool { return count(s.items(b), domain.KindTurnSummary) == 1 && s.idle(b) })
-	if time.Now().Before(reset) {
-		t.Fatal("went on before the reset")
-	}
-	time.Sleep(100 * time.Millisecond)
-	if n.Load() != 1 {
-		t.Fatalf("ran %d times", n.Load())
-	}
 	if recovery(t, s.last(b, domain.KindError)).State != domain.RecoveryResumed {
 		t.Fatal("not marked as resumed")
 	}
 	if sys := s.last(b, domain.KindSystem); !strings.Contains(*sys.Text, "limit is over") {
 		t.Fatalf("no line about it: %s", *sys.Text)
 	}
-	// A third start does nothing more.
 	s.stop()
-	s = startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
-		n.Add(1)
-		return runtime.TurnResult{}, nil
-	}, nil, nil)
+	s = startSrv(t, dir, counted, hoursLater(2), nil)
 	time.Sleep(100 * time.Millisecond)
+	s.stop()
 	if n.Load() != 1 {
-		t.Fatalf("ran again after a restart (%d)", n.Load())
+		t.Fatalf("ran %d times", n.Load())
 	}
 }
 
 func TestAutoResumeSetting(t *testing.T) {
+	t.Parallel()
 	var n atomic.Int32
 	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		if n.Add(1) == 1 {
@@ -294,6 +222,7 @@ func cutOff(t *testing.T, dir string, tool runtime.ToolCall) domain.Bot {
 }
 
 func TestTurnGoesOnAfterRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	b := cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Read notes", Kind: "read", Status: "in_progress"})
 	s := startSrv(t, dir, fakeruntime.Echo, nil, nil)
@@ -311,7 +240,31 @@ func TestTurnGoesOnAfterRestart(t *testing.T) {
 	}
 }
 
+// The claim of a turn that goes on is a small state in the database. The work
+// of the user does not get lost when that cannot be written or taken away.
+func TestTurnGoesOnAfterRestartWithoutItsClaim(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]string{
+		"not written":    "BEFORE INSERT ON settings WHEN NEW.key LIKE 'turn_restart:%'",
+		"not taken away": "BEFORE DELETE ON settings WHEN OLD.key LIKE 'turn_restart:%'",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			b := cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Read notes", Kind: "read", Status: "in_progress"})
+			s := startSrv(t, dir, fakeruntime.Echo, nil, func(s *srv) {
+				s.inStore("CREATE TRIGGER refuse " + refuse + " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+			})
+			defer s.stop()
+			s.waitFor("the answer", func() bool { return count(s.items(b), domain.KindTurnSummary) == 1 })
+			if p := s.promptTexts(); len(p) != 1 || !strings.Contains(p[0], "do the work") || !strings.Contains(p[0], "Send mail to Bob: completed") {
+				t.Fatalf("prompts %q", p)
+			}
+		})
+	}
+}
+
 func TestUnclearActionAsksAfterRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	b := cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Pay the bill", Kind: "mcp", Server: "bank", Tool: "pay", Status: "in_progress"})
 	s := startSrv(t, dir, fakeruntime.Echo, nil, nil)
@@ -335,7 +288,39 @@ func TestUnclearActionAsksAfterRestart(t *testing.T) {
 	}
 }
 
+// Not to know what ran is not the same as that nothing ran.
+func TestWorkThatCannotBeReadAsksAfterRestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Pay the bill", Kind: "mcp", Server: "bank", Tool: "pay", Status: "in_progress"})
+	s := startSrv(t, dir, fakeruntime.Echo, nil, func(s *srv) {
+		s.inStore("UPDATE items SET created_at = 'unreadable' WHERE kind = 'tool_call'")
+	})
+	defer s.stop()
+	s.waitFor("a card or an answer", func() bool {
+		var n int
+		s.readStore("SELECT COUNT(*) FROM items WHERE kind IN ('error', 'turn_summary')", &n)
+		return n == 1
+	})
+	if len(s.fake.Runtimes()) != 0 {
+		t.Fatalf("went on although nobody knows what ran:\n%s", s.promptTexts()[0])
+	}
+	var card, hint string
+	s.readStore("SELECT id, data FROM items WHERE kind = 'error'", &card, &hint)
+	if !strings.Contains(hint, "could not read") {
+		t.Fatalf("card %s", hint)
+	}
+	if _, err := s.eng.RetryTurn(s.ctx, card); err != nil {
+		t.Fatal(err)
+	}
+	s.waitFor("the prompt", func() bool { return len(s.promptTexts()) == 1 })
+	if p := s.promptTexts()[0]; strings.Contains(p, "No action had run yet") || !strings.Contains(p, "not known what already ran") {
+		t.Fatalf("prompt:\n%s", p)
+	}
+}
+
 func TestSecondRestartDoesNotLoop(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	b := cutOff(t, dir, runtime.ToolCall{ID: "1", Title: "Read notes", Kind: "read", Status: "completed"})
 	s := startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -344,7 +329,7 @@ func TestSecondRestartDoesNotLoop(t *testing.T) {
 		return runtime.TurnResult{}, ctx.Err()
 	}, nil, nil)
 	s.waitFor("second turn", func() bool {
-		return s.eng.CurrentTurn(b.ID) != "" && len(s.fake.Runtimes()) == 1 && len(s.fake.Last().Prompts()) == 1
+		return s.eng.CurrentTurn(domain.ChatSession(b.ID)) != "" && len(s.fake.Runtimes()) == 1 && len(s.fake.Last().Prompts()) == 1
 	})
 	s.stop()
 	s = startSrv(t, dir, fakeruntime.Echo, nil, nil)
@@ -359,6 +344,7 @@ func TestSecondRestartDoesNotLoop(t *testing.T) {
 }
 
 func TestRetryInGroupAndRoutine(t *testing.T) {
+	t.Parallel()
 	var fail atomic.Bool
 	fail.Store(true)
 	s := newSrv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -368,7 +354,7 @@ func TestRetryInGroupAndRoutine(t *testing.T) {
 		return fakeruntime.Echo(ctx, r, req)
 	}, nil)
 	a, b := s.bot("ada", domain.BotPermissions{}), s.bot("bea", domain.BotPermissions{})
-	g, err := s.eng.CreateGroup(s.ctx, domain.GroupInput{Name: domain.Ptr("Team"), MemberIDs: []string{a.ID, b.ID}})
+	g, err := s.groups.Create(s.ctx, domain.GroupInput{Name: domain.Ptr("Team"), MemberIDs: []string{a.ID, b.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +364,7 @@ func TestRetryInGroupAndRoutine(t *testing.T) {
 	inGroup := domain.Bot{ThreadID: g.ThreadID}
 	s.waitFor("group error", func() bool { return count(s.items(inGroup), domain.KindError) == 1 })
 	rt, err := s.routines.Create(s.ctx, domain.RoutineInput{BotID: b.ID, Name: "News", Prompt: "Read the news",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 86400}}, "user")
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 86400}}}}, "user")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,9 +394,40 @@ func TestRetryInGroupAndRoutine(t *testing.T) {
 	}
 }
 
+// "Try again" in a group on a message from before the member's last answer:
+// its turn still shows the message.
+func TestRetryOfAnOlderGroupMessageShowsIt(t *testing.T) {
+	t.Parallel()
+	var failed atomic.Bool
+	s := newSrv(t, func(_ context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
+		if strings.Contains(fakeruntime.PromptText(req), "for lunch") && !failed.Swap(true) {
+			return runtime.TurnResult{}, errors.New("boom")
+		}
+		r.Say("ok")
+		return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
+	}, nil)
+	g := s.group(s.bot("ada", domain.BotPermissions{}), s.bot("bea", domain.BotPermissions{}))
+	inGroup := domain.Bot{ThreadID: g.ThreadID}
+	s.sendGroup(g, engine.MessageInput{Text: "@bea hello"})
+	s.waitAnswers(g, 1)
+	s.sendGroup(g, engine.MessageInput{Text: "@ada what is for lunch?"})
+	s.waitFor("the error", func() bool { return count(s.items(inGroup), domain.KindError) == 1 && s.groupIdle(g) })
+	s.sendGroup(g, engine.MessageInput{Text: "@ada good morning"})
+	s.waitAnswers(g, 2)
+	if _, err := s.eng.RetryTurn(s.ctx, s.last(inGroup, domain.KindError).ID); err != nil {
+		t.Fatal(err)
+	}
+	s.waitAnswers(g, 3)
+	ps := s.fake.Last().Prompts()
+	if p := fakeruntime.PromptText(ps[len(ps)-1]); len(ps) != 2 || !strings.Contains(p, "what is for lunch?") {
+		t.Fatalf("prompt %d: %q", len(ps), p)
+	}
+}
+
 // "Try again" on a routine run that still waits for the bot when the server
 // stops: it runs once after the restart and knows what it did before.
 func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	var news atomic.Int32
 	s := startSrv(t, dir, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -423,7 +440,7 @@ func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
 	}, nil, nil)
 	b := s.bot("ada", domain.BotPermissions{})
 	rt, err := s.routines.Create(s.ctx, domain.RoutineInput{BotID: b.ID, Name: "News", Prompt: "Read the news",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 86400}}, "user")
+		Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 86400}}}}, "user")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,5 +474,43 @@ func TestRetriedRunThatWaitsSurvivesARestartOnce(t *testing.T) {
 	}
 	if r := recovery(t, s.last(b, domain.KindError)); r.State != domain.RecoveryResumed {
 		t.Fatalf("state %s", r.State)
+	}
+}
+
+// A run beside the chat that a restart cut off has a card with "Continue". Its
+// routine says nothing more about it, also when two routines share a name.
+func TestLostRunHasOneCard(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := startSrv(t, dir, fakeruntime.Gate(nil), nil, nil)
+	b := s.bot("ada", domain.BotPermissions{})
+	for range 2 {
+		rt, err := s.routines.Create(s.ctx, domain.RoutineInput{BotID: b.ID, Name: "News", Prompt: "Read the news", Notify: domain.NotifyNever,
+			RoutineOptions: domain.RoutineOptions{Beside: true}, Triggers: []domain.Trigger{{Type: domain.TriggerSchedule, Schedule: &domain.Schedule{Type: "interval", EverySeconds: 86400}}}}, "user")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.routines.RunNow(s.ctx, rt.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.waitFor("both runs", func() bool { return len(s.promptTexts()) == 2 })
+	s.stop()
+	s = startSrv(t, dir, fakeruntime.Echo, nil, nil)
+	defer s.stop()
+	ctx, end := context.WithCancel(s.ctx)
+	var loop sync.WaitGroup
+	loop.Go(func() { s.routines.Run(ctx, time.Now()) })
+	defer loop.Wait()
+	defer end()
+	s.waitFor("the runs are over", func() bool {
+		runs, err := s.store.RunningRoutineRuns(s.ctx)
+		return err == nil && len(runs) == 0
+	})
+	if n := count(s.items(b), domain.KindError); n != 2 {
+		t.Errorf("%d cards", n)
+	}
+	if n := count(s.items(b), domain.KindSystem); n != 0 {
+		t.Errorf("%d more notes: %q", n, domain.Deref(s.last(b, domain.KindSystem).Text))
 	}
 }

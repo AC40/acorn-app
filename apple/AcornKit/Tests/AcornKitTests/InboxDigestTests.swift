@@ -66,6 +66,12 @@ nonisolated private struct RecordingTransport: HTTPTransport {
     let posted: Posted
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         if request.httpMethod == "POST" { await posted.add(request.url!.lastPathComponent, request.httpBody) }
+        // Two items of routine runs: one in the bot's own thread, one in a group.
+        let threads = ["/api/items/run1": "thr_pip", "/api/items/run2": "thr_group"]
+        if let thread = threads[request.url!.path] {
+            return (Data(#"{"id":"run","threadId":"\#(thread)","seq":1,"kind":"routine_run","author":{"type":"system"},"createdAt":"2026-12-21T08:00:00Z","updatedAt":"2026-12-21T08:00:00Z","status":"done","data":{}}"#.utf8),
+                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
         return try await QueuedEchoTransport().send(request)
     }
 }
@@ -84,6 +90,7 @@ struct InboxReplyTests {
         let store = AcornStore(account: Fixtures.account, transport: RecordingTransport(posted: posted))
         await store.refreshAll()
         try await store.reply(to: note(item: "run1"), text: "A lot", settling: ["n1", "n0"])
+        await store.outbox.flush()
         #expect(await posted.strings("messages", "text") == ["A lot"])
         let ref = await posted.reply("messages")
         #expect(ref["itemId"] == "run1")
@@ -91,11 +98,13 @@ struct InboxReplyTests {
         #expect(await posted.strings("read", "ids") == ["n1", "n0"])
     }
 
-    @Test func aNoteWithoutAMessageIsNamedInTheReply() async throws {
+    /// Nothing to point at: no item, one of a group's thread, one the server does not have.
+    @Test(arguments: [nil, "run2", "gone"]) func aNoteWithoutAMessageIsNamedInTheReply(item: String?) async throws {
         let posted = Posted()
         let store = AcornStore(account: Fixtures.account, transport: RecordingTransport(posted: posted))
         await store.refreshAll()
-        try await store.reply(to: note(item: nil), text: "A lot")
+        try await store.reply(to: note(item: item), text: "A lot")
+        await store.outbox.flush()
         #expect(await posted.strings("messages", "text") == ["> Check-in\n\nA lot"])
         #expect(await posted.strings("read", "ids") == ["n1"])
     }

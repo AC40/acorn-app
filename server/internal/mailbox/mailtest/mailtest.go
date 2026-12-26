@@ -5,11 +5,14 @@ package mailtest
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -38,12 +41,14 @@ type Server struct {
 	conns   map[net.Conn]bool
 	down    bool
 	noMove  bool
+	full    bool
 	logins  atomic.Int32
 	smtp    string
 	got     []Sent
 	refuse  string
 	busy    string
 	il, sl  net.Listener
+	tls     *tls.Config // STARTTLS of SMTP, once TLS was called
 }
 
 // Sent is a mail the SMTP server took.
@@ -70,7 +75,21 @@ type box struct {
 	validity uint32
 	next     uint32
 	mails    []*memory.Message
+	refusal  *imap.StatusResp // the answer to opening it, when it is refused
+	damage   map[uint32]Damage
 }
+
+// Damage is what the server gets wrong with one mail.
+type Damage int
+
+const (
+	// NoStructure: the server does not say what parts the mail has.
+	NoStructure Damage = iota + 1
+	// NoParts: the server does not hand out single parts.
+	NoParts
+	// Unreadable: every answer with the mail breaks off before it.
+	Unreadable
+)
 
 // New starts the servers; they end with the test.
 func New(t testing.TB) *Server {
@@ -95,6 +114,43 @@ func New(t testing.TB) *Server {
 	go s.accept(s.sl, s.serveSMTP)
 	t.Cleanup(func() { s.il.Close(); s.sl.Close(); im.Close(); s.Break() })
 	return s
+}
+
+// TLSPorts are the ports of the servers that TLS starts.
+type TLSPorts struct {
+	IMAP, IMAPStart, SMTP, SMTPStart int
+	// Roots knows the certificate of these servers; the system does not.
+	Roots *x509.CertPool
+}
+
+// TLS starts the same servers a second time: with TLS from the start, and
+// with STARTTLS.
+func (s *Server) TLS(t testing.TB) TLSPorts {
+	hs := httptest.NewTLSServer(nil) // for its certificate
+	defer hs.Close()
+	conf := &tls.Config{Certificates: hs.TLS.Certificates}
+	s.mu.Lock()
+	s.tls = conf
+	s.mu.Unlock()
+	listen := func(serve func(net.Listener)) int {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		go serve(l)
+		return l.Addr().(*net.TCPAddr).Port
+	}
+	im := server.New(struct{ backend.Backend }{s}) // hides Updates: the first server reads them
+	im.AllowInsecureAuth, im.ErrorLog, im.TLSConfig = true, quiet{}, conf
+	t.Cleanup(func() { im.Close() })
+	out := TLSPorts{Roots: x509.NewCertPool()}
+	out.Roots.AddCert(hs.Certificate())
+	out.IMAP = listen(func(l net.Listener) { _ = im.Serve(tls.NewListener(l, conf)) })
+	out.IMAPStart = listen(func(l net.Listener) { _ = im.Serve(l) })
+	out.SMTP = listen(func(l net.Listener) { s.accept(tls.NewListener(l, conf), s.serveSMTP) })
+	out.SMTPStart = listen(func(l net.Listener) { s.accept(l, s.serveSMTP) })
+	return out
 }
 
 type quiet struct{}
@@ -171,6 +227,9 @@ func (s *Server) Down(v bool) {
 
 // NoMove hides the MOVE command.
 func (s *Server) NoMove() { s.mu.Lock(); s.noMove = true; s.mu.Unlock() }
+
+// Full makes the server take no copies: the mailbox is full.
+func (s *Server) Full(v bool) { s.mu.Lock(); s.full = v; s.mu.Unlock() }
 
 // Busy makes sign-ins fail with a text ("" = normal).
 func (s *Server) Busy(text string) { s.mu.Lock(); s.busy = text; s.mu.Unlock() }
@@ -257,6 +316,24 @@ func (u *User) Renumber(name string) {
 		b.mails[i] = &c
 	}
 	b.next = uint32(len(b.mails) + 1)
+}
+
+// Refuse makes opening a folder fail with a "no" and its code.
+func (u *User) Refuse(folder, code, text string) {
+	u.s.mu.Lock()
+	defer u.s.mu.Unlock()
+	u.boxes[folder].refusal = &imap.StatusResp{Type: imap.StatusRespNo, Code: imap.StatusRespCode(code), Info: text}
+}
+
+// Damage makes the server fail with one mail.
+func (u *User) Damage(folder string, uid uint32, d Damage) {
+	u.s.mu.Lock()
+	defer u.s.mu.Unlock()
+	b := u.boxes[folder]
+	if b.damage == nil {
+		b.damage = map[uint32]Damage{}
+	}
+	b.damage[uid] = d
 }
 
 // Put adds a mail. raw may have plain newlines.
@@ -422,6 +499,9 @@ func (v *view) Info() (*imap.MailboxInfo, error) {
 
 func (v *view) Status(items []imap.StatusItem) (*imap.MailboxStatus, error) {
 	defer v.lock()()
+	if v.b.refusal != nil {
+		return nil, &imap.ErrStatusResp{Resp: v.b.refusal}
+	}
 	st := imap.NewMailboxStatus(v.b.name, items)
 	st.PermanentFlags = []string{"\\*"}
 	st.Messages, st.UidNext, st.UidValidity = uint32(len(v.b.mails)), v.b.next, v.b.validity
@@ -446,18 +526,34 @@ func (v *view) each(uid bool, set *imap.SeqSet, f func(i int, m *memory.Message)
 func (v *view) ListMessages(uid bool, set *imap.SeqSet, items []imap.FetchItem, ch chan<- *imap.Message) error {
 	defer close(ch)
 	var out []*imap.Message
+	var broken error
 	unlock := v.lock()
 	v.each(uid, set, func(i int, m *memory.Message) {
-		if f, err := m.Fetch(uint32(i+1), items); err == nil {
-			f.Flags = slices.Clone(f.Flags)
-			out = append(out, f)
+		damage := v.b.damage[m.Uid]
+		if damage == Unreadable {
+			broken = errors.New("internal fault")
 		}
+		f, err := m.Fetch(uint32(i+1), items)
+		if err != nil || broken != nil {
+			return
+		}
+		f.Flags = slices.Clone(f.Flags)
+		if damage == NoStructure {
+			delete(f.Items, imap.FetchBodyStructure)
+		}
+		for sec := range f.Body {
+			if damage == NoParts && len(sec.Path) > 0 {
+				delete(f.Body, sec)
+				delete(f.Items, sec.FetchItem())
+			}
+		}
+		out = append(out, f)
 	})
 	unlock()
 	for _, m := range out {
 		ch <- m
 	}
-	return nil
+	return broken
 }
 
 func (v *view) SearchMessages(uid bool, crit *imap.SearchCriteria) (ids []uint32, err error) {
@@ -500,7 +596,10 @@ func (v *view) CopyMessages(uid bool, set *imap.SeqSet, dest string) error {
 	defer v.lock()()
 	d := v.b.u.boxes[dest]
 	if d == nil {
-		return backend.ErrNoSuchMailbox
+		return &imap.ErrStatusResp{Resp: &imap.StatusResp{Type: imap.StatusRespNo, Code: imap.CodeTryCreate, Info: "No such mailbox"}}
+	}
+	if v.b.u.s.full {
+		return errors.New("over quota")
 	}
 	v.each(uid, set, func(_ int, m *memory.Message) { d.add(m.Body, m.Date, m.Flags) })
 	return nil
@@ -526,6 +625,7 @@ func (v *view) Expunge() error {
 // --- SMTP ---
 
 func (s *Server) serveSMTP(c net.Conn) {
+	_, secure := c.(*tls.Conn)
 	r := bufio.NewReader(c)
 	say := func(l string) { _, _ = io.WriteString(c, l+"\r\n") }
 	read := func() (string, bool) {
@@ -540,12 +640,20 @@ func (s *Server) serveSMTP(c net.Conn) {
 			return
 		}
 		s.mu.Lock()
-		mode, refuse := s.smtp, s.refuse
+		mode, refuse, conf := s.smtp, s.refuse, s.tls
 		s.mu.Unlock()
 		up := strings.ToUpper(l)
 		switch {
 		case strings.HasPrefix(up, "EHLO"):
-			say("250-mail.test\r\n250-8BITMIME\r\n250-SMTPUTF8\r\n250 AUTH PLAIN XOAUTH2")
+			say("250-mail.test")
+			if conf != nil && !secure {
+				say("250-STARTTLS")
+			}
+			say("250-8BITMIME\r\n250-SMTPUTF8\r\n250 AUTH PLAIN XOAUTH2")
+		case up == "STARTTLS" && conf != nil && !secure:
+			say("220 go on")
+			c, secure = tls.Server(c, conf), true
+			r.Reset(c)
 		case strings.HasPrefix(up, "AUTH "):
 			f := strings.Fields(l)
 			raw, _ := base64.StdEncoding.DecodeString(f[len(f)-1])

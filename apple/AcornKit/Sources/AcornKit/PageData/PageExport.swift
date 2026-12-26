@@ -44,7 +44,7 @@ public enum PageExport {
         case .buttons(let list): return ["*" + list.map { "[\($0.label)]" }.joined(separator: " ") + "*"]
         case .invalid: return ["```" + PageBlock.language] + code.components(separatedBy: "\n") + ["```"]
         case .view(let spec):
-            guard let t = table(spec.data), !t.info.deleted else { return ["*" + (spec.title ?? spec.data ?? "Table") + ": no data*"] }
+            guard let t = table(spec.data), !t.info.deleted else { return ["*" + String(localized: "\(spec.title ?? spec.data ?? String(localized: "Table")): no data") + "*"] }
             let plan = DataViewPlan(spec, t.info)
             var lines: [String] = []
             if let title = spec.title { lines += ["**" + escape(title) + "**", ""] }
@@ -64,8 +64,8 @@ public enum PageExport {
     }
 
     /// Comma-separated values, readable by Numbers and Excel.
-    public static func csv(_ info: PageCollection, _ rows: [PageDataRow], columns: [PageColumn]? = nil) -> String {
-        let columns = columns ?? info.liveColumns
+    public static func csv(_ info: PageCollection, _ rows: [PageDataRow]) -> String {
+        let columns = info.liveColumns
         func field(_ s: String) -> String {
             // A text that a spreadsheet would run as a formula gets a quote mark.
             var s = s

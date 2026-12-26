@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"acorn/internal/domain"
 )
 
 // OpenRouterReader reads the key's limit and the account's credits.
@@ -54,7 +56,7 @@ func (o *OpenRouterReader) Read(ctx context.Context) (Limits, error) {
 	}
 	l := Limits{Status: "ok"}
 	if key.Data.IsFreeTier {
-		l.Plan = ptr("Free")
+		l.Plan = domain.Ptr("Free")
 	}
 	var credits struct {
 		Data struct {

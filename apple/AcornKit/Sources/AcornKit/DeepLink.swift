@@ -41,45 +41,26 @@ public enum DeepLink: Hashable, Sendable {
         let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
         let query = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         let host = url.host?.lowercased() ?? ""
-        let pathParts = url.path.split(separator: "/").map(String.init)
-        switch host {
+        let id = url.path.split(separator: "/").first.map(String.init)
+        let item = query["item"].flatMap { $0.isEmpty ? nil : $0 }
+        let link: DeepLink? = switch host {
         case "pair":
-            guard let raw = query["url"], let server = ServerAddress.normalize(raw) else { return nil }
-            let code = query["code"].flatMap(Self.pairingCode)
-            self = .pair(server: server, code: code)
-        case "bot":
-            guard let id = pathParts.first else { return nil }
-            let item = query["item"].flatMap { $0.isEmpty ? nil : $0 }
-            self = .bot(id, item: item)
-        case "group":
-            guard let id = pathParts.first else { return nil }
-            self = .group(id, item: query["item"].flatMap { $0.isEmpty ? nil : $0 })
-        case "approval":
-            guard let id = pathParts.first else { return nil }
-            self = .approval(id)
-        case "inbox":
-            self = .inbox
-        case "oauth-done":
-            self = .oauthDone(connectionId: query["connection"])
-        case "page":
-            guard let id = pathParts.first else { return nil }
-            self = .page(id)
-        case "task":
-            guard let id = pathParts.first else { return nil }
-            self = .task(id)
-        case "meeting":
-            guard let id = pathParts.first else { return nil }
-            self = .meeting(id, atMs: query["at"].flatMap { Int($0) }.map { max(0, $0) })
-        case "meetings":
-            self = .meetings
-        case "routine":
-            guard let id = pathParts.first else { return nil }
-            self = .routine(id)
-        case "routines":
-            self = .routines
-        default:
-            return nil
+            query["url"].flatMap(ServerAddress.normalize).map { .pair(server: $0, code: query["code"].flatMap(Self.pairingCode)) }
+        case "bot": id.map { .bot($0, item: item) }
+        case "group": id.map { .group($0, item: item) }
+        case "approval": id.map { .approval($0) }
+        case "inbox": .inbox
+        case "oauth-done": .oauthDone(connectionId: query["connection"])
+        case "page": id.map { .page($0) }
+        case "task": id.map { .task($0) }
+        case "meeting": id.map { .meeting($0, atMs: query["at"].flatMap { Int($0) }.map { max(0, $0) }) }
+        case "meetings": .meetings
+        case "routine": id.map { .routine($0) }
+        case "routines": .routines
+        default: nil
         }
+        guard let link else { return nil }
+        self = link
     }
 
     /// A code as the server takes it, or nil: 6 digits ("123 456" too), or the

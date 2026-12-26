@@ -1,30 +1,17 @@
 package routines
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
-
-	"github.com/andybalholm/cascadia"
-	"golang.org/x/net/html"
 
 	"acorn/internal/appsources"
 	"acorn/internal/domain"
 	"acorn/internal/outside"
+	"acorn/internal/sourcetext"
 )
 
 // WatchEnv runs the checks that need a bot's world (implemented by the app).
@@ -37,53 +24,60 @@ type WatchEnv interface {
 	// CallTool calls a tool of one of the bot's connections through the
 	// gateway (with its approvals) and returns the result as text.
 	CallTool(ctx context.Context, botID, connectionID, tool string, args json.RawMessage) (string, error)
+	// WebClient is base for the pages of a bot: it keeps to the websites that
+	// the user chose for the bot.
+	WebClient(botID string, base *http.Client) *http.Client
 }
 
 // Watch limits.
 const (
 	// MaxWatchFailures in a row pause a watch.
 	MaxWatchFailures = 5
-	// maxWatchText is the most text a check keeps.
-	maxWatchText = 256 << 10
-	// maxFetch is the most a page fetch reads.
-	maxFetch = 4 << 20
 	// maxDiff is the longest change text a run gets.
 	maxDiff         = 6000
 	checkTimeout    = 2 * time.Minute
 	mcpCheckTimeout = 35 * time.Minute // a tool call may wait for an approval
 )
 
-// startCheck starts a check of a due watch unless one is running. The next
-// check is set right away so the scheduler does not start it twice.
-// Callers hold trigMu.
-func (s *Service) startCheck(ctx context.Context, r domain.Routine, t domain.Trigger) bool {
+// claim marks a trigger as being checked. It returns false when it is already.
+func (s *Service) claim(triggerID string) (release func(), ok bool) {
 	s.inMu.Lock()
-	if s.inflight[t.ID] {
-		s.inMu.Unlock()
-		return false
+	defer s.inMu.Unlock()
+	if s.inflight[triggerID] {
+		return nil, false
 	}
-	s.inflight[t.ID] = true
-	s.inMu.Unlock()
-	now := s.now()
-	next := now.Add(checkEvery(t))
-	t.State.NextRunAt = &next
-	_ = s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
-	go func() {
-		defer func() {
-			s.inMu.Lock()
-			delete(s.inflight, t.ID)
-			s.inMu.Unlock()
-		}()
-		s.checkTrigger(ctx, r, t)
-	}()
-	return true
+	s.inflight[triggerID] = true
+	return func() {
+		s.inMu.Lock()
+		defer s.inMu.Unlock()
+		delete(s.inflight, triggerID)
+	}, true
 }
 
-func checkEvery(t domain.Trigger) time.Duration {
-	if t.Event != nil {
-		return appsources.Every(*t.Event)
+// startCheck starts a check of a due watch or event trigger unless one is
+// running, and returns the time of the next one. That time is written first,
+// so the scheduler does not start the check twice. Callers hold trigMu.
+func (s *Service) startCheck(ctx context.Context, r domain.Routine, t domain.Trigger) *time.Time {
+	release, ok := s.claim(t.ID)
+	if !ok {
+		return nil
 	}
-	return watchEvery(*t.Watch)
+	var next time.Time
+	if t.Event != nil {
+		next = s.now().Add(appsources.Every(*t.Event))
+	} else {
+		next = s.now().Add(watchEvery(*t.Watch))
+	}
+	t.State.NextRunAt = &next
+	if s.saveState(ctx, t) != nil {
+		release()
+		return nil
+	}
+	s.checks.Go(func() {
+		defer release()
+		s.checkTrigger(ctx, r, t)
+	})
+	return &next
 }
 
 func (s *Service) checkTrigger(ctx context.Context, r domain.Routine, t domain.Trigger) {
@@ -94,46 +88,52 @@ func (s *Service) checkTrigger(ctx context.Context, r domain.Routine, t domain.T
 	s.check(ctx, r, t)
 }
 
+// checkAsk names a trigger the user wants checked now.
+type checkAsk struct{ routine, trigger string }
+
+// CheckSoon has the scheduler start a check of a watch or event trigger. The
+// check may take long (a tool call can wait for an approval) and ends with
+// the scheduler; its result arrives as routine.updated.
+func (s *Service) CheckSoon(ctx context.Context, routineID, triggerID string) error {
+	if _, err := s.store.Routine(ctx, routineID); err != nil {
+		return err
+	}
+	select {
+	case s.soon <- checkAsk{routineID, triggerID}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // CheckNow runs one check of a watch or event trigger and waits for it (tests and
-// "Check now").
+// CheckSoon).
 func (s *Service) CheckNow(ctx context.Context, routineID, triggerID string) error {
-	s.trigMu.Lock()
 	r, err := s.store.Routine(ctx, routineID)
 	if err != nil {
-		s.trigMu.Unlock()
 		return err
 	}
 	t, err := s.store.RoutineTrigger(ctx, triggerID)
-	s.trigMu.Unlock()
 	if err != nil || t.RoutineID != routineID || t.Watch == nil && t.Event == nil {
-		return fmt.Errorf("%w: this trigger checks nothing", ErrInvalid)
+		return invalid("this trigger checks nothing")
 	}
-	s.inMu.Lock()
-	if s.inflight[t.ID] {
-		s.inMu.Unlock()
-		return nil
+	if release, ok := s.claim(t.ID); ok {
+		defer release()
+		s.checkTrigger(ctx, r, t)
 	}
-	s.inflight[t.ID] = true
-	s.inMu.Unlock()
-	defer func() {
-		s.inMu.Lock()
-		delete(s.inflight, t.ID)
-		s.inMu.Unlock()
-	}()
-	s.checkTrigger(ctx, r, t)
 	return nil
 }
 
 // check reads the source, compares it with the baseline and starts a run
 // when it changed. The first check only stores the baseline.
 func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger) {
-	w := *t.Watch
+	src := t.Watch.Source
 	timeout := checkTimeout
-	if w.Source.Kind == domain.WatchMCP {
+	if src.Kind == domain.WatchMCP {
 		timeout = mcpCheckTimeout
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
-	text, readErr := s.readSource(cctx, r.BotID, w.Source)
+	text, readErr := s.readSource(cctx, r.BotID, src)
 	cancel()
 	if ctx.Err() != nil {
 		return
@@ -142,92 +142,77 @@ func (s *Service) check(ctx context.Context, r domain.Routine, t domain.Trigger)
 	s.trigMu.Lock()
 	defer s.trigMu.Unlock()
 	// The trigger may have changed or gone while the check ran.
-	cur, err := s.store.RoutineTrigger(ctx, t.ID)
-	if err != nil || cur.Watch == nil || sourceKey(cur.Watch) != sourceKey(&w) {
+	source := sourceKey(t.Watch)
+	t, err := s.store.RoutineTrigger(ctx, t.ID)
+	if err != nil || t.Watch == nil || sourceKey(t.Watch) != source {
 		return
 	}
-	r, err = s.store.Routine(ctx, r.ID)
-	if err != nil {
+	if r, err = s.store.Routine(ctx, r.ID); err != nil {
 		return
 	}
 	now := s.now()
-	st := cur.State
-	st.LastCheckAt = &now
-	if st.NextRunAt == nil {
-		next := now.Add(watchEvery(*cur.Watch))
-		st.NextRunAt = &next
-	}
-	label := s.sourceLabel(ctx, w.Source)
+	t.State.LastCheckAt = &now
+	defer func() { s.publish(ctx, r.ID) }()
 	if readErr != nil {
-		msg := domain.Truncate(strings.TrimSpace(readErr.Error()), 400)
-		st.LastError = &msg
-		st.Failures++
-		paused := cur.Paused
-		if st.Failures >= MaxWatchFailures && !paused {
-			paused = true
-			reason := fmt.Sprintf("Paused after %d failed checks in a row. Last error: %s", st.Failures, msg)
-			st.PausedReason = &reason
-			if s.notify != nil {
-				_, _ = s.notify.Notify(ctx, r.BotID, r.Name+": watch paused", reason, nil)
-			}
+		s.watchFailed(ctx, r, t, readErr)
+		return
+	}
+	t.State.LastError, t.State.Failures = nil, 0
+	old, err := s.store.TriggerBaseline(ctx, t.ID)
+	if err != nil {
+		s.log.Error("routines: read what a watch saw", "trigger", t.ID, "err", err)
+		return
+	}
+	label := s.sourceLabel(ctx, src)
+	if first := !t.State.HasBaseline; first || sourcetext.Same(old, text) {
+		t.State.HasBaseline = true
+		if err := s.store.SaveTriggerCheck(ctx, t.ID, t.Paused, t.State, text, now); err != nil {
+			s.log.Error("routines: save what a watch saw", "trigger", t.ID, "err", err)
+			return
 		}
-		_ = s.store.UpdateTriggerState(ctx, cur.ID, paused, st, now)
-		s.publish(ctx, r.ID)
-		return
-	}
-	st.LastError = nil
-	st.Failures = 0
-	if !st.HasBaseline {
-		st.HasBaseline = true
-		_ = s.store.SetTriggerBaseline(ctx, cur.ID, text)
-		_ = s.store.UpdateTriggerState(ctx, cur.ID, cur.Paused, st, now)
-		s.publish(ctx, r.ID)
-		return
-	}
-	old, _ := s.store.TriggerBaseline(ctx, cur.ID)
-	if old == text {
-		_ = s.store.UpdateTriggerState(ctx, cur.ID, cur.Paused, st, now)
-		if w.PostNoChanges {
-			if enq := s.enqueuer(); enq != nil {
-				_ = enq.PostRoutineNote(ctx, r.BotID, "watch_no_change", fmt.Sprintf("%s: no changes in %s.", r.Name, label))
-			}
+		if !first && t.Watch.PostNoChanges {
+			_ = s.enq.PostRoutineNote(ctx, r.BotID, "watch_no_change", fmt.Sprintf("%s: no changes in %s.", r.Name, label))
 		}
-		s.publish(ctx, r.ID)
 		return
 	}
-	diff, added, removed := lineDiff(old, text, maxDiff)
-	st.LastChangeAt = &now
-	_ = s.store.SetTriggerBaseline(ctx, cur.ID, text)
-	_ = s.store.UpdateTriggerState(ctx, cur.ID, cur.Paused, st, now)
-	cur.State = st
-	detail := changeDetail(added, removed)
-	ctxText := "What changed in " + label + " since the last check (lines with - are gone, lines with + are new):\n" +
-		outside.Wrap(ctx, outside.Source{Kind: "watch", Label: label}, diff)
-	run := domain.RoutineRun{Trigger: domain.TriggerWatch, Detail: &detail, Context: ctxText}
-	if !r.Enabled || cur.Paused {
+	t.State.LastChangeAt = &now
+	if !r.Enabled || t.Paused || s.featureOff(ctx, r) {
+		// No run, so the old text stays: the change is news when it is on again.
+		_ = s.saveState(ctx, t)
 		return
 	}
-	if _, err := s.fire(ctx, r, &cur, run); err != nil {
+	diff, added, removed := sourcetext.Diff(old, text, maxDiff)
+	run := domain.RoutineRun{Trigger: domain.TriggerWatch, Detail: domain.Ptr(changeDetail(added, removed)),
+		Context: "What changed in " + label + " since the last check (lines with - are gone, lines with + are new):\n" +
+			outside.Wrap(label, diff)}
+	if _, err := s.fire(ctx, r, run, &t, effects{seen: &text}); err != nil {
 		s.log.Error("routines: fire watch", "routine", r.ID, "err", err)
 	}
 }
 
-func changeDetail(added, removed int) string {
-	lines := func(n int) string {
-		if n == 1 {
-			return "1 line"
-		}
-		return fmt.Sprintf("%d lines", n)
+// watchFailed counts a failed check and pauses the watch after too many.
+func (s *Service) watchFailed(ctx context.Context, r domain.Routine, t domain.Trigger, readErr error) {
+	msg := domain.Truncate(strings.TrimSpace(readErr.Error()), 400)
+	t.State.LastError = &msg
+	t.State.Failures++
+	pause := t.State.Failures >= MaxWatchFailures && !t.Paused
+	if pause {
+		t.Paused = true
+		t.State.PausedReason = domain.Ptr(fmt.Sprintf("Paused after %d failed checks in a row. Last error: %s", t.State.Failures, msg))
 	}
+	if s.saveState(ctx, t) == nil && pause {
+		s.tell(ctx, r, r.Name+": watch paused", *t.State.PausedReason, nil)
+	}
+}
+
+func changeDetail(added, removed int) string {
 	switch {
 	case added > 0 && removed > 0:
-		return lines(added) + " added, " + lines(removed) + " removed"
+		return count(added, "line") + " added, " + count(removed, "line") + " removed"
 	case added > 0:
-		return lines(added) + " added"
-	case removed > 0:
-		return lines(removed) + " removed"
+		return count(added, "line") + " added"
 	}
-	return "Changed"
+	return count(removed, "line") + " removed"
 }
 
 // readSource reads what a watch looks at, as text.
@@ -236,30 +221,18 @@ func (s *Service) readSource(ctx context.Context, botID string, src domain.Watch
 	var err error
 	switch src.Kind {
 	case domain.WatchURL:
-		text, err = s.fetchText(ctx, src.URL, src.Selector)
+		text, err = sourcetext.Page(ctx, s.env.WebClient(botID, s.client), src.URL, src.Selector)
 	case domain.WatchCommand:
-		env := s.watchEnv()
-		if env == nil {
-			return "", errors.New("this server cannot run commands for watches")
-		}
-		text, err = env.RunCommand(ctx, botID, src.Command)
+		text, err = s.env.RunCommand(ctx, botID, src.Command)
 	case domain.WatchFile:
-		env := s.watchEnv()
-		if env == nil {
-			return "", errors.New("this server cannot read bot files for watches")
-		}
 		var home string
-		if home, err = env.BotHome(ctx, botID); err == nil {
-			text, err = readHomePath(home, src.Path)
+		if home, err = s.env.BotHome(ctx, botID); err == nil {
+			text, err = sourcetext.Path(ctx, home, src.Path)
 		}
 	case domain.WatchMCP:
-		env := s.watchEnv()
-		if env == nil {
-			return "", errors.New("this server cannot call connection tools for watches")
-		}
-		text, err = env.CallTool(ctx, botID, src.ConnectionID, src.Tool, src.Arguments)
+		text, err = s.env.CallTool(ctx, botID, src.ConnectionID, src.Tool, src.Arguments)
 		if err == nil {
-			text = prettyJSON(text)
+			text = sourcetext.JSON(text)
 		}
 	default:
 		return "", fmt.Errorf("unknown source kind %q", src.Kind)
@@ -267,332 +240,5 @@ func (s *Service) readSource(ctx context.Context, botID string, src domain.Watch
 	if err != nil {
 		return "", err
 	}
-	text = normalizeText(text)
-	if src.Contains != "" {
-		text = keepLines(text, src.Contains)
-	}
-	if len(text) > maxWatchText {
-		text = cutUTF8(text, maxWatchText)
-	}
-	return text, nil
-}
-
-// fetchText gets a page as text: HTML is turned into its visible text
-// (only the part the selector picks, when set); JSON is pretty-printed.
-func (s *Service) fetchText(ctx context.Context, rawURL, selector string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", "Acorn-Watch/1.0")
-	req.Header.Set("Accept", "text/html,application/json,text/plain;q=0.9,*/*;q=0.5")
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("could not load the page: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", fmt.Errorf("the page answered %s", resp.Status)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetch))
-	if err != nil {
-		return "", fmt.Errorf("could not read the page: %v", err)
-	}
-	ct, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	isHTML := ct == "text/html" || ct == "application/xhtml+xml" ||
-		(ct == "" && bytes.Contains(bytes.ToLower(body[:min(len(body), 512)]), []byte("<html")))
-	if isHTML {
-		return htmlText(body, selector)
-	}
-	if selector != "" {
-		return "", fmt.Errorf("the page is not HTML (%s), so the CSS selector cannot be used", ct)
-	}
-	if !utf8.Valid(body) {
-		sum := sha256.Sum256(body)
-		return fmt.Sprintf("(binary content, %s, sha256 %s)", sizeText(len(body)), hex.EncodeToString(sum[:8])), nil
-	}
-	return prettyJSON(string(body)), nil
-}
-
-func prettyJSON(s string) string {
-	b := bytes.TrimSpace([]byte(s))
-	if !json.Valid(b) {
-		return s
-	}
-	var out bytes.Buffer
-	if json.Indent(&out, b, "", "  ") != nil {
-		return s
-	}
-	return out.String()
-}
-
-var skipTags = map[string]bool{"script": true, "style": true, "noscript": true, "template": true, "svg": true, "head": true, "iframe": true}
-
-var blockTags = map[string]bool{"p": true, "div": true, "li": true, "ul": true, "ol": true, "br": true, "tr": true, "table": true,
-	"h1": true, "h2": true, "h3": true, "h4": true, "h5": true, "h6": true, "section": true, "article": true, "header": true,
-	"footer": true, "nav": true, "main": true, "aside": true, "pre": true, "blockquote": true, "dt": true, "dd": true, "dl": true,
-	"hr": true, "form": true, "fieldset": true, "figure": true, "figcaption": true, "td": true, "th": true, "body": true, "title": true}
-
-// htmlText returns the visible text of a page, or of the elements a CSS
-// selector picks.
-func htmlText(body []byte, selector string) (string, error) {
-	doc, err := html.Parse(bytes.NewReader(body))
-	if err != nil {
-		return "", fmt.Errorf("could not read the page: %v", err)
-	}
-	if selector == "" {
-		return nodeText(doc), nil
-	}
-	sel, err := cascadia.ParseGroup(selector)
-	if err != nil {
-		return "", fmt.Errorf("the CSS selector %q is not valid: %v", selector, err)
-	}
-	nodes := cascadia.QueryAll(doc, sel)
-	if len(nodes) == 0 {
-		return "", fmt.Errorf("the CSS selector %q matched nothing on the page", selector)
-	}
-	parts := make([]string, 0, len(nodes))
-	for _, n := range nodes {
-		parts = append(parts, nodeText(n))
-	}
-	return strings.Join(parts, "\n"), nil
-}
-
-func nodeText(n *html.Node) string {
-	var b strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		switch n.Type {
-		case html.TextNode:
-			// Whitespace only marks a gap between words; lines are
-			// tidied below.
-			b.WriteString(" " + strings.Join(strings.Fields(n.Data), " ") + " ")
-			return
-		case html.ElementNode:
-			if skipTags[n.Data] {
-				return
-			}
-		}
-		block := n.Type == html.ElementNode && blockTags[n.Data]
-		if block {
-			b.WriteString("\n")
-		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-		if block {
-			b.WriteString("\n")
-		}
-	}
-	walk(n)
-	lines := strings.Split(b.String(), "\n")
-	for i, l := range lines {
-		lines[i] = strings.Join(strings.Fields(l), " ")
-	}
-	return strings.Join(lines, "\n")
-}
-
-// normalizeText trims lines and drops empty ones, so that layout noise is
-// not a change.
-func normalizeText(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	lines := strings.Split(s, "\n")
-	out := lines[:0]
-	for _, l := range lines {
-		l = strings.TrimSpace(l)
-		if l != "" {
-			out = append(out, l)
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-func keepLines(s, contains string) string {
-	needle := strings.ToLower(contains)
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if strings.Contains(strings.ToLower(l), needle) {
-			out = append(out, l)
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-// readHomePath reads a file, or lists a folder, inside home. Symlinks
-// that lead out of home are refused.
-func readHomePath(home, rel string) (string, error) {
-	homeReal, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		return "", fmt.Errorf("the bot's home folder is missing")
-	}
-	p := filepath.Join(homeReal, filepath.FromSlash(rel))
-	real, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("%s does not exist", rel)
-		}
-		return "", err
-	}
-	if real != homeReal && !strings.HasPrefix(real, homeReal+string(filepath.Separator)) {
-		return "", fmt.Errorf("%s leads outside the bot's home folder", rel)
-	}
-	info, err := os.Stat(real)
-	if err != nil {
-		return "", err
-	}
-	if !info.IsDir() {
-		return fileText(real, info)
-	}
-	// A folder: one line per entry (path, size, time), up to 3 levels.
-	var lines []string
-	_ = filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || path == real {
-			return nil
-		}
-		r, _ := filepath.Rel(real, path)
-		if strings.Count(r, string(filepath.Separator)) >= 3 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if len(lines) >= 2000 {
-			return filepath.SkipAll
-		}
-		fi, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			lines = append(lines, filepath.ToSlash(r)+"/")
-		} else {
-			lines = append(lines, fmt.Sprintf("%s  %s  %s", filepath.ToSlash(r), sizeText(int(fi.Size())), fi.ModTime().UTC().Format("2006-01-02 15:04")))
-		}
-		return nil
-	})
-	sort.Strings(lines)
-	if len(lines) == 0 {
-		return "(empty folder)", nil
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-func fileText(p string, info fs.FileInfo) (string, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, maxWatchText+1))
-	if err != nil {
-		return "", err
-	}
-	if !utf8.Valid(b) {
-		h := sha256.New()
-		if _, err := f.Seek(0, io.SeekStart); err == nil {
-			_, _ = io.Copy(h, f)
-		}
-		return fmt.Sprintf("(binary file, %s, sha256 %s)", sizeText(int(info.Size())), hex.EncodeToString(h.Sum(nil)[:8])), nil
-	}
-	return string(b), nil
-}
-
-// lineDiff is a short line diff of two texts: "- " for lines that are gone,
-// "+ " for new ones, "@@ line N" before each block. It is cut at max bytes.
-func lineDiff(oldText, newText string, max int) (string, int, int) {
-	a := splitLines(oldText)
-	b := splitLines(newText)
-	pre := 0
-	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
-		pre++
-	}
-	suf := 0
-	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
-		suf++
-	}
-	am, bm := a[pre:len(a)-suf], b[pre:len(b)-suf]
-	type op struct {
-		kind byte // ' ', '-', '+'
-		text string
-		line int // line in the new text
-	}
-	var ops []op
-	if len(am)*len(bm) <= 4_000_000 {
-		// Longest common subsequence.
-		n, m := len(am), len(bm)
-		dp := make([][]int32, n+1)
-		for i := range dp {
-			dp[i] = make([]int32, m+1)
-		}
-		for i := n - 1; i >= 0; i-- {
-			for j := m - 1; j >= 0; j-- {
-				if am[i] == bm[j] {
-					dp[i][j] = dp[i+1][j+1] + 1
-				} else if dp[i+1][j] >= dp[i][j+1] {
-					dp[i][j] = dp[i+1][j]
-				} else {
-					dp[i][j] = dp[i][j+1]
-				}
-			}
-		}
-		i, j := 0, 0
-		for i < n || j < m {
-			switch {
-			case i < n && j < m && am[i] == bm[j]:
-				ops = append(ops, op{' ', am[i], pre + j + 1})
-				i++
-				j++
-			case j < m && (i == n || dp[i][j+1] >= dp[i+1][j]):
-				ops = append(ops, op{'+', bm[j], pre + j + 1})
-				j++
-			default:
-				ops = append(ops, op{'-', am[i], pre + j + 1})
-				i++
-			}
-		}
-	} else {
-		for _, l := range am {
-			ops = append(ops, op{'-', l, pre + 1})
-		}
-		for j, l := range bm {
-			ops = append(ops, op{'+', l, pre + j + 1})
-		}
-	}
-	var out strings.Builder
-	added, removed, hidden := 0, 0, 0
-	inBlock := false
-	for _, o := range ops {
-		switch o.kind {
-		case ' ':
-			inBlock = false
-			continue
-		case '+':
-			added++
-		case '-':
-			removed++
-		}
-		if out.Len() > max {
-			hidden++
-			continue
-		}
-		if !inBlock {
-			fmt.Fprintf(&out, "@@ line %d\n", o.line)
-			inBlock = true
-		}
-		out.WriteByte(o.kind)
-		out.WriteByte(' ')
-		out.WriteString(domain.Truncate(o.text, 500))
-		out.WriteByte('\n')
-	}
-	if hidden > 0 {
-		fmt.Fprintf(&out, "(… %d more changed lines not shown)\n", hidden)
-	}
-	return strings.TrimRight(out.String(), "\n"), added, removed
-}
-
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, "\n")
+	return sourcetext.Tidy(text, src.Contains), nil
 }

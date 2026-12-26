@@ -23,7 +23,7 @@ final class PageBridgeHost: NSObject, WKScriptMessageHandlerWithReply, WKScriptM
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard message.name == PageBridge.handler, message.frameInfo.isMainFrame, let session else { return (nil, "Not available.") }
+        guard message.name == PageBridge.handler, message.frameInfo.isMainFrame, let session else { return (nil, String(localized: "Not available.")) }
         do {
             let data = Data(try await session.handle(message.body).compactJSON.utf8)
             return (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed), nil)

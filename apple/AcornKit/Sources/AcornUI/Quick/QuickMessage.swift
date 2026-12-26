@@ -11,6 +11,10 @@ final class QuickMessage {
     /// Where the last message stands.
     enum Phase: Equatable {
         case writing, sending
+        /// The server cannot be reached; the message goes out by itself later.
+        case offline
+        /// The server refused it.
+        case refused
         /// The bot does something else first.
         case waiting
         case working, answered
@@ -20,10 +24,8 @@ final class QuickMessage {
 
     var text = ""
     private(set) var botId: String?
-    /// The message that was sent last, and to whom.
-    private(set) var sent: Item?
-    private(set) var sentBotId: String?
-    private(set) var isSending = false
+    /// The message that was sent last.
+    private(set) var sent: OutgoingMessage?
     private(set) var error: AcornError?
     /// The answer was on screen when it was complete.
     private(set) var wasSeen = false
@@ -59,34 +61,34 @@ final class QuickMessage {
 
     func send(_ store: AcornStore) {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, !isSending, var target = bot(in: store) else { return }
+        guard !body.isEmpty, var target = bot(in: store) else { return }
         if let (other, rest) = Self.addressee(body, bots: store.bots) {
             target = other
             body = rest
             choose(other.id)
         }
-        let typed = text
-        isSending = true
         error = nil
         wasSeen = false
-        Task {
-            defer { isSending = false }
-            let thread = store.thread(for: target)
-            if !thread.loaded { await thread.loadInitial() }
-            do {
-                let item = try await thread.send(text: body)
-                sent = item
-                sentBotId = target.id
-                if text == typed { text = "" }
-            } catch { self.error = AcornError.from(error) }
+        let thread = store.thread(for: target)
+        do { sent = try thread.post(MessageDraft(text: body)) } catch {
+            self.error = AcornError.from(error)
+            return
         }
+        text = ""
+        if !thread.loaded { Task { await thread.loadInitial() } }
+    }
+
+    /// The message in its thread: this device's copy, then the server's.
+    func item(in store: AcornStore) -> Item? {
+        guard let sent, let bot = store.bot(sent.ownerId) else { return nil }
+        return store.thread(for: bot).items.first { $0.clientId == sent.id }
     }
 
     /// What the bot said and did since the message, without its steps.
     func answers(in store: AcornStore) -> [Item] {
-        guard let sent, let bot = store.bot(sentBotId) else { return [] }
+        guard let item = item(in: store), let bot = store.bot(sent?.ownerId) else { return [] }
         let thread = store.thread(for: bot)
-        guard let from = thread.items.firstIndex(where: { $0.id == sent.id }) else { return [] }
+        guard let from = thread.items.firstIndex(where: { $0.id == item.id }) else { return [] }
         let after = thread.items[(from + 1)...]
         // The next message of the user starts something else.
         let own = after.prefix { $0.kind != .userMessage || $0.status == .queued }
@@ -94,18 +96,23 @@ final class QuickMessage {
     }
 
     func approvals(in store: AcornStore) -> [ApprovalRequest] {
-        guard let bot = store.bot(sentBotId) else { return [] }
+        guard let bot = store.bot(sent?.ownerId) else { return [] }
         return store.pendingApprovals.filter { $0.threadId == bot.threadId }
     }
 
     func phase(in store: AcornStore) -> Phase {
-        if isSending { return .sending }
-        guard let sent, let bot = store.bot(sentBotId) else { return .writing }
+        guard let item = item(in: store), let bot = store.bot(sent?.ownerId) else { return .writing }
+        switch item.localSend?.stage {
+        case .uploading, .sending: return .sending
+        case .waiting: return .offline
+        case .failed: return .refused
+        case nil: break
+        }
+        if item.status == .queued { return .waiting }
         let thread = store.thread(for: bot)
-        if thread.item(sent.id)?.status == .queued { return .waiting }
         let answers = answers(in: store)
         if answers.contains(where: { $0.status == .streaming }) { return .working }
-        guard let from = thread.items.firstIndex(where: { $0.id == sent.id }) else { return .writing }
+        guard let from = thread.items.firstIndex(where: { $0.id == item.id }) else { return .writing }
         let ended = thread.items[from...].contains { $0.kind == .turnSummary || $0.kind == .error }
         if !ended, bot.status.state.isBusy || answers.isEmpty { return .working }
         return answers.isEmpty ? .stopped : .answered
@@ -113,7 +120,7 @@ final class QuickMessage {
 
     /// The panel shows a complete answer: it counts as read.
     func markSeen(in store: AcornStore) {
-        guard phase(in: store) == .answered, let bot = store.bot(sentBotId) else { return }
+        guard phase(in: store) == .answered, let bot = store.bot(sent?.ownerId) else { return }
         wasSeen = true
         store.thread(for: bot).markRead()
     }
@@ -124,7 +131,6 @@ final class QuickMessage {
 
     func clear() {
         sent = nil
-        sentBotId = nil
         error = nil
         wasSeen = false
     }
@@ -146,14 +152,11 @@ public final class QuickMessageCenter {
     }
 
     /// The bot whose answer the user is reading in the panel.
-    public var visibleBotId: String? { panel?.isVisible == true && app?.isLocked != true ? message.sentBotId : nil }
+    public var visibleBotId: String? { panel?.isVisible == true && app?.isLocked != true ? message.sent?.ownerId : nil }
 
     public func toggle() {
         if let panel, panel.isVisible { close() } else if let app { open(app) }
     }
-
-    /// False in the tools that take pictures: the panel comes to the front.
-    public static var isAllowed = true
 
     public func open(_ app: AppModel) {
         guard Self.isAllowed else { return }
@@ -167,13 +170,34 @@ public final class QuickMessageCenter {
     }
 
     /// The keyboard back to the panel, after the question of the app lock.
-    func takeKeys() { if let panel, panel.isVisible { panel.makeKeyAndOrderFront(nil) } }
+    private func takeKeys() { if let panel, panel.isVisible { panel.makeKeyAndOrderFront(nil) } }
 
     public func close() { panel?.orderOut(nil) }
 
+    private func makePanel(_ app: AppModel) -> QuickPanel {
+        let panel = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: QuickPanel.size.width, height: QuickPanel.size.height),
+                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.contentView = NSHostingView(rootView: QuickMessageView(
+            message: message, isVisible: { [weak self] in self?.visibleBotId != nil }, takeKeys: { [weak self] in self?.takeKeys() },
+            close: { [weak self] in self?.close() }, reshaped: { [weak panel] in panel?.invalidateShadow() }).environment(app))
+        panel.onResign = { [weak self] in
+            // The question of the app lock takes the keyboard: the panel waits for the answer.
+            guard self?.app?.system?.lock.isAsking != true else { return }
+            self?.close()
+        }
+        return panel
+    }
+}
+
+/// For the tools that take pictures, which never show the panel itself: it comes to the front.
+@_spi(Tools)
+extension QuickMessageCenter {
+    public static var isAllowed = true
+
     /// What the panel shows, for a window of a tool.
     public func content(_ app: AppModel) -> some View {
-        QuickMessageView(message: message, close: {}, reshaped: {}).environment(app).frame(width: QuickPanel.size.width, height: QuickPanel.size.height)
+        QuickMessageView(message: message, isVisible: { false }, takeKeys: {}, close: {}, reshaped: {})
+            .environment(app).frame(width: QuickPanel.size.width, height: QuickPanel.size.height)
     }
 
     /// Types and sends as the panel does.
@@ -181,20 +205,6 @@ public final class QuickMessageCenter {
         if let bot { message.choose(bot) }
         message.text = text
         if let store { message.send(store) }
-    }
-
-    private func makePanel(_ app: AppModel) -> QuickPanel {
-        let panel = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: QuickPanel.size.width, height: QuickPanel.size.height),
-                               styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.contentView = NSHostingView(rootView: QuickMessageView(message: message, close: { [weak self] in self?.close() }) { [weak panel] in
-            panel?.invalidateShadow()
-        }.environment(app))
-        panel.onResign = { [weak self] in
-            // The question of the app lock takes the keyboard: the panel waits for the answer.
-            guard self?.app?.system?.lock.isAsking != true else { return }
-            self?.close()
-        }
-        return panel
     }
 }
 
@@ -215,8 +225,8 @@ final class QuickPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
-        title = "Quick Message"
-        setAccessibilityLabel("Quick message to a bot")
+        title = String(localized: "Quick Message")
+        setAccessibilityLabel(String(localized: "Quick message to a bot"))
     }
 
     override var canBecomeKey: Bool { true }

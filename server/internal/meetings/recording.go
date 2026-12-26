@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/store"
 )
 
@@ -33,10 +34,10 @@ type RecordingRequest struct {
 // the same meeting, so a device can ask again after a lost answer.
 func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meeting, error) {
 	if !slices.Contains([]string{domain.MeetingMac, domain.MeetingRoom, domain.MeetingFile}, req.Source) {
-		return domain.Meeting{}, fault(400, "invalid", "source must be mac, room or file.", "")
+		return domain.Meeting{}, httpx.Invalid("source must be mac, room or file.", "")
 	}
 	if len(req.ClientID) < 8 || len(req.ClientID) > 100 || strings.HasPrefix(req.ClientID, "cal:") {
-		return domain.Meeting{}, fault(400, "invalid", "clientId is missing.", "")
+		return domain.Meeting{}, httpx.Invalid("clientId is missing.", "")
 	}
 	s.makeMu.Lock()
 	defer s.makeMu.Unlock()
@@ -49,11 +50,12 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 	if err != nil {
 		return domain.Meeting{}, err
 	}
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
+	title, app := strings.TrimSpace(req.Title), domain.Truncate(strings.TrimSpace(req.App), 80)
+	auto := title == ""
+	if auto {
 		title = map[string]string{domain.MeetingMac: "Recorded call", domain.MeetingRoom: "Recorded talk", domain.MeetingFile: "Recording"}[req.Source]
-		if req.App != "" {
-			title = "Call in " + domain.Truncate(req.App, 60)
+		if app != "" {
+			title = "Call in " + app
 		}
 	}
 	at := s.Now()
@@ -64,16 +66,16 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 		return domain.Meeting{}, errOff()
 	}
 	r := s.newRecord(bot.ID, title, req.Source)
-	r.App, r.StartedAt, r.ClientID = domain.Truncate(strings.TrimSpace(req.App), 80), &at, req.ClientID
+	r.App, r.StartedAt, r.ClientID, r.Work.AutoTitle = app, &at, req.ClientID, auto
 	r.State, r.Detail, r.Transcript.State, r.Transcript.Source = domain.MeetingLive, "Recording", domain.PartLive, domain.TranscriptDevice
 	r.Transcript.Language = language2(req.Language)
 	if req.Source == domain.MeetingFile {
 		r.State, r.Detail, r.Transcript.State, r.Transcript.Source = domain.MeetingProcessing, "Sending the file", domain.PartNone, ""
 	}
 	// The call may be in the calendar: then its title and people are known.
-	if req.Source == domain.MeetingMac && strings.TrimSpace(req.Title) == "" {
+	if req.Source == domain.MeetingMac && auto {
 		if c, ok := s.callAt(ctx, at); ok {
-			r.Title, r.EventID, r.Work.People, r.Work.EventEnd = c.Title, c.ID, c.People, &c.End
+			r.Title, r.Work.AutoTitle, r.EventID, r.Work.People, r.Work.EventEnd = c.Title, false, c.ID, c.People, &c.End
 		}
 	}
 	if r, err = s.create(ctx, r); err != nil {
@@ -87,9 +89,11 @@ func (s *Service) Record(ctx context.Context, req RecordingRequest) (domain.Meet
 
 // callAt finds the one call that the calendar has at a time.
 func (s *Service) callAt(ctx context.Context, at time.Time) (call, bool) {
-	s.upcoming.mu.Lock()
-	c := s.copyOf(ctx)
-	s.upcoming.mu.Unlock()
+	c, err := s.calendar(ctx)
+	if err != nil {
+		s.Log.Error("meetings: read the calendar", "err", err)
+		return call{}, false
+	}
 	var hits []call
 	for _, x := range c.Calls {
 		if !x.Declined && at.After(x.Start.Add(-10*time.Minute)) && at.Before(x.End) {
@@ -119,67 +123,34 @@ func (s *Service) AddSegments(ctx context.Context, id string, in []DeviceSegment
 		return err
 	}
 	if r.Source == domain.MeetingBot || r.Source == domain.MeetingCal {
-		return fault(409, "not_a_recording", "This call is not recorded by a device.", "")
+		return httpx.Err(409, "not_a_recording", "This call is not recorded by a device.", "")
 	}
 	if domain.MeetingEnded(r.State) || r.Transcript.Source == domain.TranscriptScribe {
 		return nil // late lines of the device: the better transcript is there
 	}
 	if len(in) > 500 {
-		return fault(400, "invalid", "At most 500 lines at a time.", "")
+		return httpx.Invalid("At most 500 lines at a time.", "")
 	}
-	ids := map[string]string{}
-	if _, err := s.change(ctx, id, func(r *store.MeetingRecord) error {
-		for _, g := range in {
-			label := "others"
-			if g.Speaker == "me" {
-				label = "me"
-			}
-			sp := speakerFor(&r.Meeting, label, nil)
-			ids[label] = sp.ID
-			if !sp.Named {
-				switch {
-				case label == "me":
-					sp.Name, sp.IsMe = "Me", true
-				case r.Source == domain.MeetingRoom:
-					sp.Name = "Speaker"
-				default:
-					sp.Name = "Others"
-				}
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	var segs []domain.MeetingSegment
 	for _, g := range in {
-		label := "others"
-		if g.Speaker == "me" {
-			label = "me"
-		}
 		if g.Key == "" || len(g.Key) > 100 || g.StartMs < 0 {
-			return fault(400, "invalid", "A line needs a key and a time.", "")
+			return httpx.Invalid("A line needs a key and a time.", "")
 		}
-		segs = append(segs, domain.MeetingSegment{Key: "d:" + g.Key, SpeakerID: ids[label], StartMs: g.StartMs, EndMs: max(g.EndMs, g.StartMs), Text: domain.Truncate(strings.TrimSpace(g.Text), 5000), Final: g.Final})
+		if g.Speaker != domain.SpeakerMe && g.Speaker != domain.SpeakerOthers {
+			return httpx.Invalid("speaker must be me or others.", "")
+		}
 	}
-	c, err := s.putSegments(ctx, id, segs, false)
-	if err != nil {
-		return err
-	}
-	_, err = s.change(ctx, id, func(r *store.MeetingRecord) error {
-		r.Transcript.Segments = c.Count
+	_, err = s.writeLines(ctx, id, false, func(r *store.MeetingRecord) (segs []domain.MeetingSegment, _ error) {
+		for _, g := range in {
+			segs = append(segs, domain.MeetingSegment{Key: "d:" + g.Key, SpeakerID: speakerFor(r, g.Speaker, g.Speaker, nil).ID, StartMs: g.StartMs, EndMs: max(g.EndMs, g.StartMs),
+				Text: domain.Truncate(strings.TrimSpace(g.Text), 5000), Final: g.Final})
+		}
 		if r.State == domain.MeetingLive && r.StartedAt != nil {
 			s.count(r)
 		}
-		return nil
+		return segs, nil
 	})
 	return err
 }
-
-// errOffset: the upload goes on elsewhere.
-type errOffset struct{ received int64 }
-
-func (e errOffset) Error() string { return "wrong offset" }
 
 func validPart(p string) bool { return p == PartMix || p == PartMe || p == PartOthers }
 
@@ -192,7 +163,7 @@ func (s *Service) Received(ctx context.Context, id, part string) (int64, error) 
 		return 0, err
 	}
 	if !validPart(part) {
-		return 0, fault(400, "invalid", "The part must be mix, me or others.", "")
+		return 0, httpx.Invalid("The part must be mix, me or others.", "")
 	}
 	if p, ok := r.Work.Parts[part]; ok {
 		return p.Bytes, nil
@@ -212,13 +183,13 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	}
 	switch {
 	case !validPart(part):
-		return 0, fault(400, "invalid", "The part must be mix, me or others.", "")
+		return 0, httpx.Invalid("The part must be mix, me or others.", "")
 	case r.Source == domain.MeetingBot || r.Source == domain.MeetingCal:
-		return 0, fault(409, "not_a_recording", "This call is not recorded by a device.", "")
+		return 0, httpx.Err(409, "not_a_recording", "This call is not recorded by a device.", "")
 	case s.PartPath(id, part, contentType) == "":
-		return 0, fault(415, "unknown_type", "Acorn does not know this kind of audio.", "Use M4A, MP3, WAV, FLAC, OGG, WebM, MP4 or MOV.")
+		return 0, httpx.Err(415, "unknown_type", "Acorn does not know this kind of audio.", "Use M4A, MP3, WAV, FLAC, OGG, WebM, MP4 or MOV.")
 	case total <= 0 || total > maxPart || offset < 0 || offset > total:
-		return 0, fault(400, "invalid", "The size of the file is not possible.", "At most 4 GB.")
+		return 0, httpx.Invalid("The size of the file is not possible.", "At most 4 GB.")
 	}
 	defer s.lock("upload:" + id + part)()
 	if r, err = s.Store.Meeting(ctx, id); err != nil {
@@ -227,8 +198,8 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	if p, ok := r.Work.Parts[part]; ok && p.Bytes == total {
 		return total, nil // all there: a repeated request
 	}
-	if offset == 0 && total > 0 {
-		if err := roomLeft(s.DataDir, total); err != nil {
+	if offset == 0 {
+		if err := s.roomLeft(total); err != nil {
 			return 0, err
 		}
 	}
@@ -241,7 +212,9 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 		have = st.Size()
 	}
 	if offset > have {
-		return have, errOffset{have}
+		f := httpx.Err(409, "wrong_offset", "The upload goes on at another place.", "")
+		f.Details = map[string]any{"received": have}
+		return have, f
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -258,7 +231,7 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	}
 	if n > maxChunk || at > total {
 		_ = f.Truncate(have)
-		return have, fault(413, "too_large", "Too much was sent at once.", "At most 8 MB a request.")
+		return have, httpx.Err(413, "too_large", "Too much was sent at once.", "At most 8 MB a request.")
 	}
 	if at < have && offset == 0 {
 		// A new recording under the same name starts from the front.
@@ -277,6 +250,7 @@ func (s *Service) Upload(ctx context.Context, id, part, contentType string, offs
 	if err := os.Rename(path, s.PartPath(id, part, contentType)); err != nil {
 		return at, err
 	}
+	s.setup.forgetStorage()
 	_, err = s.change(ctx, id, func(r *store.MeetingRecord) error {
 		if r.Work.Parts == nil {
 			r.Work.Parts = map[string]store.MeetingPart{}
@@ -294,10 +268,6 @@ type FinishRequest struct {
 	EndedAt    *time.Time       `json:"endedAt"`
 }
 
-type errMissing struct{ parts []string }
-
-func (e errMissing) Error() string { return "missing: " + strings.Join(e.parts, ", ") }
-
 // Finish closes a recording; the work on it begins.
 func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (domain.Meeting, error) {
 	r, err := s.Store.Meeting(ctx, id)
@@ -305,23 +275,25 @@ func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (dom
 		return r.Meeting, err
 	}
 	if r.Source == domain.MeetingBot || r.Source == domain.MeetingCal {
-		return r.Meeting, fault(409, "not_a_recording", "This call is not recorded by a device.", "")
+		return r.Meeting, httpx.Err(409, "not_a_recording", "This call is not recorded by a device.", "")
 	}
 	if r.Audio != nil && r.State != domain.MeetingLive && r.State != domain.MeetingPaused {
 		return r.Meeting, nil // asked twice
 	}
-	missing := errMissing{}
 	if _, ok := req.Parts[PartMix]; !ok {
-		return r.Meeting, fault(400, "invalid", "parts must hold mix.", "")
+		return r.Meeting, httpx.Invalid("parts must hold mix.", "")
 	}
+	var missing []string
 	for p, n := range req.Parts {
 		if have, ok := r.Work.Parts[p]; !ok || have.Bytes != n {
-			missing.parts = append(missing.parts, p)
+			missing = append(missing, p)
 		}
 	}
-	if len(missing.parts) > 0 {
-		slices.Sort(missing.parts)
-		return r.Meeting, missing
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		f := httpx.Err(409, "audio_missing", "The audio is not complete yet.", "Send the rest first.")
+		f.Details = map[string]any{"parts": missing}
+		return r.Meeting, f
 	}
 	r, err = s.change(ctx, id, func(r *store.MeetingRecord) error {
 		for p := range r.Work.Parts {
@@ -350,7 +322,7 @@ func (s *Service) Finish(ctx context.Context, id string, req FinishRequest) (dom
 
 // closeStale ends recordings whose device has been silent for half a day.
 func (s *Service) closeStale(ctx context.Context) {
-	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Open: true})
+	open, err := s.Store.Meetings(ctx, store.MeetingFilter{Phase: store.OpenMeetings})
 	if err != nil {
 		return
 	}

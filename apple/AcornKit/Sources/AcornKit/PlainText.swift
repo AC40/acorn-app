@@ -2,25 +2,45 @@ import Foundation
 
 /// One-line plain text from markdown, for list previews and notifications.
 public enum PlainText {
+    /// The lines made so far: lists ask for the same ones each time they are drawn.
+    /// (An `NSCache` may be used from any thread, and empties itself when memory is short.)
+    nonisolated(unsafe) private static let made: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 1000
+        return cache
+    }()
+
     public static func fromMarkdown(_ markdown: String) -> String {
+        let key = markdown as NSString
+        if let line = made.object(forKey: key) { return line as String }
+        let line = line(from: markdown)
+        made.setObject(line as NSString, forKey: key)
+        return line
+    }
+
+    private static func line(from markdown: String) -> String {
         var lines: [String] = []
         var tableLines: [String] = []
-        var inFence = false
+        var fence: CodeFence?
         /// Set inside a block that the thread draws: its source says nothing here.
         var drawing: String?
         for raw in MathText.readable(markdown).split(separator: "\n", omittingEmptySubsequences: false) {
             var line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") || line.hasPrefix("~~~") {
-                inFence.toggle()
-                drawing = inFence ? drawn(line.drop { $0 == "`" || $0 == "~" }.prefix { !$0.isWhitespace }.lowercased()) : nil
+            if let open = fence, open.closes(line) {
+                (fence, drawing) = (nil, nil)
+                continue
+            }
+            if fence == nil, let opened = CodeFence(line) {
+                fence = opened
+                drawing = drawn(opened.info.prefix { !$0.isWhitespace }.lowercased())
                 if let drawing { lines.append(drawing) }
                 continue
             }
             if drawing != nil {
-                if drawing == "Chart", let title = line.wholeMatch(of: /title:\s*(.+)/)?.1 { lines[lines.count - 1] = "Chart: \(title)" }
+                if drawing == drawn("chart"), let title = line.wholeMatch(of: /title:\s*(.+)/)?.1 { lines[lines.count - 1] = String(localized: "Chart: \(title)") }
                 continue
             }
-            if !inFence, line.hasPrefix("|") {
+            if fence == nil, line.hasPrefix("|") {
                 // A table row: keep the cells, drop the |---|---| rule.
                 let cells = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
                 if cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { continue }
@@ -29,7 +49,7 @@ public enum PlainText {
                 tableLines.append(cells.joined(separator: " · "))
                 continue
             }
-            if !inFence {
+            if fence == nil {
                 while line.hasPrefix("#") { line.removeFirst() }
                 for bullet in ["- ", "* ", "+ ", "> "] where line.hasPrefix(bullet) { line.removeFirst(2) }
             }
@@ -49,8 +69,8 @@ public enum PlainText {
 
     private static func drawn(_ language: String) -> String? {
         switch language {
-        case "chart": "Chart"
-        case "mermaid": "Diagram"
+        case "chart": String(localized: "Chart")
+        case "mermaid": String(localized: "Diagram")
         case "html": "HTML"
         default: nil
         }

@@ -151,10 +151,10 @@ public enum SnoozeChoice: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .hour: "For 1 Hour"
-        case .tonight: "Until Tonight"
-        case .tomorrow: "Until Tomorrow"
-        case .monday: "Until Monday"
+        case .hour: String(localized: "For 1 Hour")
+        case .tonight: String(localized: "Until Tonight")
+        case .tomorrow: String(localized: "Until Tomorrow")
+        case .monday: String(localized: "Until Monday")
         }
     }
 
@@ -231,7 +231,7 @@ public struct ChatLayout: Equatable, Sendable {
         }
         let order = Dictionary(list.pins.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         if let pinned = byPart[.pinned] {
-            parts.append(Part(kind: .pinned, title: "Pinned", folded: false, entries: pinned.sorted { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }))
+            parts.append(Part(kind: .pinned, title: String(localized: "Pinned"), folded: false, entries: pinned.sorted { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }))
         }
         for s in list.sections {
             let entries = byPart[.section(s.id)] ?? []
@@ -239,9 +239,9 @@ public struct ChatLayout: Equatable, Sendable {
             if entries.isEmpty, unreadOnly { continue }
             parts.append(Part(kind: .section(s.id), title: s.name, folded: s.folded && !unreadOnly, entries: entries))
         }
-        parts.append(Part(kind: .rest, title: "Bots", folded: false, entries: byPart[.rest] ?? []))
+        parts.append(Part(kind: .rest, title: String(localized: "Bots"), folded: false, entries: byPart[.rest] ?? []))
         if let hidden = byPart[.hidden] {
-            parts.append(Part(kind: .hidden, title: "Hidden", folded: !showsHidden, entries: hidden))
+            parts.append(Part(kind: .hidden, title: String(localized: "Hidden"), folded: !showsHidden, entries: hidden))
         }
     }
 

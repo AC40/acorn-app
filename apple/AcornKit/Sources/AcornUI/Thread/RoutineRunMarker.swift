@@ -15,10 +15,10 @@ struct RoutineRunMarker: View {
                 Button { Motion.toggle(opening: !expanded) { expanded.toggle() } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "clock.arrow.circlepath").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.sky)
-                        Text(data.routineName.isEmpty ? "Routine" : data.routineName).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                        Text(data.routineName.isEmpty ? String(localized: "Routine") : data.routineName).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.ink)
                             .lineLimit(1)
                         if data.beside {
-                            BesideRunState(botId: bot.id, runId: data.runId ?? "", rest: item.status == .queued ? "waits for its turn" : item.status == .cancelled ? "was stopped" : ranAt)
+                            BesideRunState(botId: bot.id, runId: data.runId ?? "", rest: item.status == .queued ? String(localized: "waits for its turn") : item.status == .cancelled ? String(localized: "was stopped") : ranAt)
                         } else {
                             Text(ranAt).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         }
@@ -50,8 +50,8 @@ struct RoutineRunMarker: View {
     private var ranAt: String {
         let at = data.scheduledFor ?? item.createdAt
         // The server was off at the time: say when it really ran.
-        if item.createdAt.timeIntervalSince(at) > 180 { return "ran late, at " + item.createdAt.formatted(date: .omitted, time: .shortened) }
-        return "ran at " + at.formatted(date: .omitted, time: .shortened)
+        if item.createdAt.timeIntervalSince(at) > 180 { return String(localized: "ran late, at \(item.createdAt.formatted(date: .omitted, time: .shortened))")}
+        return String(localized: "ran at \(at.formatted(date: .omitted, time: .shortened))")
     }
 }
 

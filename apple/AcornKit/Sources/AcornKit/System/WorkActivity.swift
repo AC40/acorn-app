@@ -21,6 +21,7 @@ public struct WorkState: Codable, Hashable, Sendable {
     public var phase: Phase
     /// Nil when the app lock hides content.
     public var chatId: String?
+    @Lenient public var isGroup: Bool
     public var name: String?
     public var avatar: Avatar?
     /// What it does now, or how it ended.
@@ -31,9 +32,10 @@ public struct WorkState: Codable, Hashable, Sendable {
     /// Other bots that work too.
     public var others: Int
 
-    public init(phase: Phase, chatId: String?, name: String?, avatar: Avatar?, detail: String?, approvalId: String? = nil, startedAt: Date, seenAt: Date = Date(), others: Int = 0) {
+    public init(phase: Phase, chatId: String?, isGroup: Bool = false, name: String?, avatar: Avatar?, detail: String?, approvalId: String? = nil, startedAt: Date, seenAt: Date = Date(), others: Int = 0) {
         self.phase = phase
         self.chatId = chatId
+        self.isGroup = isGroup
         self.name = name
         self.avatar = avatar
         self.detail = detail
@@ -48,7 +50,7 @@ public struct WorkState: Codable, Hashable, Sendable {
 
     public var link: DeepLink {
         if let approvalId { return .approval(approvalId) }
-        if let chatId { return .bot(chatId) }
+        if let chatId { return isGroup ? .group(chatId) : .bot(chatId) }
         return .inbox
     }
 
@@ -62,7 +64,7 @@ public struct WorkState: Codable, Hashable, Sendable {
         let approval = approvals.first { $0.chatId == c.id }
         let same = previous?.chatId == c.id || hides
         let start = (same ? previous?.startedAt : nil) ?? startedAt(c) ?? now
-        return WorkState(phase: c.state == .waiting ? .waiting : .working, chatId: hides ? nil : c.id, name: hides ? nil : c.name,
+        return WorkState(phase: c.state == .waiting ? .waiting : .working, chatId: hides ? nil : c.id, isGroup: !hides && c.isGroup, name: hides ? nil : c.name,
                          avatar: hides ? nil : c.avatars.first, detail: hides ? nil : (approval?.line ?? c.detail), approvalId: approval?.id,
                          startedAt: start, seenAt: now, others: busy.count - 1)
     }

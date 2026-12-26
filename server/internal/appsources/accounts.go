@@ -9,19 +9,15 @@ import (
 	"acorn/internal/appevents"
 	"acorn/internal/domain"
 	"acorn/internal/store"
+	"acorn/internal/vault"
 )
 
 // AccountInput connects an app.
 type AccountInput struct {
 	Source string `json:"source"`
-	// Secret is the password or token; SecretID a stored secret instead.
+	// Secret is the token; SecretID a stored secret instead.
 	Secret   string `json:"secret"`
 	SecretID string `json:"secretId"`
-	// Mailbox. Host, port and user are only needed for unknown providers.
-	Address string `json:"address"`
-	User    string `json:"user"`
-	Host    string `json:"host"`
-	Port    int    `json:"port"`
 }
 
 // Options are choices for the editor.
@@ -35,21 +31,18 @@ type Options struct {
 }
 
 // Connect signs in and stores the account. A sign-in to the same place
-// replaces the old one, so its triggers go on with the new password.
+// replaces the old one, so its triggers go on with the new key.
 func (s *Service) Connect(ctx context.Context, in AccountInput) (domain.EventAccount, error) {
 	a := domain.EventAccount{ID: domain.NewID(), Source: in.Source, CreatedAt: s.Now()}
-	if in.Source == appevents.Email {
-		if s.Mail == nil {
-			return a, errNoMail
-		}
-		return s.Mail.ConnectMail(ctx, in.Address, in.User, in.Secret, strings.TrimSpace(in.Host), in.Port)
-	}
 	secret := strings.TrimSpace(in.Secret)
 	plain := secret
 	if in.SecretID != "" {
 		x, err := s.Store.Secret(ctx, in.SecretID)
-		if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			return a, invalid("The saved secret is not there any more.")
+		}
+		if err != nil {
+			return a, err
 		}
 		a.SecretID, a.Hint, secret = x.ID, x.Name, ""
 		if plain, err = s.Store.EventAccountSecret(ctx, a); err != nil {
@@ -102,9 +95,6 @@ func (s *Service) Options(ctx context.Context, accountID string) (Options, error
 		return o, err
 	}
 	if a.Source == appevents.Email {
-		if s.Mail == nil {
-			return o, errNoMail
-		}
 		o.Folders, err = s.Mail.MailFolders(ctx, a.ID)
 		return o, err
 	}
@@ -133,20 +123,24 @@ func (s *Service) AccountName(ctx context.Context, id string) string {
 	return a.Name
 }
 
-// secret returns the password or token of an account; "" for none.
+// secret returns the password or token of an account; "" for none. Only what
+// the user can repair by a new sign-in is an ErrSignIn.
 func (s *Service) secret(ctx context.Context, accountID string) (string, error) {
 	if accountID == "" {
 		return "", nil
 	}
 	a, err := s.Store.EventAccount(ctx, accountID)
-	if err != nil {
+	if errors.Is(err, store.ErrNotFound) {
 		return "", fmt.Errorf("the account was removed from Acorn: %w", appevents.ErrSignIn)
 	}
-	v, err := s.Store.EventAccountSecret(ctx, a)
 	if err != nil {
+		return "", err
+	}
+	v, err := s.Store.EventAccountSecret(ctx, a)
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, vault.ErrWrongKey) || errors.Is(err, vault.ErrCorrupt) {
 		return "", fmt.Errorf("the stored key of %s cannot be read: %w", a.Name, appevents.ErrSignIn)
 	}
-	return v, nil
+	return v, err
 }
 
 // Disconnect forgets an account.
@@ -155,8 +149,8 @@ func (s *Service) Disconnect(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if a.Source == appevents.Email && s.Mail != nil {
-		return s.Mail.DeleteMail(ctx, id)
+	if a.Source == appevents.Email {
+		return s.Mail.Delete(ctx, id)
 	}
 	return s.Store.DeleteEventAccount(ctx, id)
 }

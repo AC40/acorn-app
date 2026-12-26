@@ -23,11 +23,6 @@ public final class MeetingRecorder {
     /// Changes about ten times a second while it records. Views are not told
     /// (`@ObservationIgnored`): the meter reads it when it draws.
     @ObservationIgnored public private(set) var levels = RecorderLevels()
-    /// The microphone is muted at the device. nil: the system does not know.
-    /// A mute button inside a call app is not told to other apps.
-    public private(set) var isMuted: Bool?
-    /// The microphone in use, by name, once it changed.
-    public private(set) var microphoneName: String?
     /// What the user should know now.
     public private(set) var notices: [RecorderNotice] = []
     /// The live transcript so far, in the order of time.
@@ -42,14 +37,16 @@ public final class MeetingRecorder {
     @ObservationIgnored private var callSound: (any SoundSource)?
     @ObservationIgnored private var beat: Task<Void, Never>?
     @ObservationIgnored private var preparing: Task<Void, Never>?
+    /// Passes the lines of the transcript on; ends with its last one.
+    @ObservationIgnored private var showing: Task<Void, Never>?
     @ObservationIgnored private var listeners: [UUID: AsyncStream<RecorderEvent>.Continuation] = [:]
     @ObservationIgnored private var judge = SilenceJudge()
     @ObservationIgnored private var soundPermission = RecorderPermission.unknown
-    @ObservationIgnored private var tried: [SoundOrigin: Double] = [:]
+    @ObservationIgnored private var tried: [SoundOrigin: (at: Double, wait: Double)] = [:]
     @ObservationIgnored private var resumedAt = 0.0
     @ObservationIgnored private var tokens: [any NSObjectProtocol] = []
-    /// Start, pause, resume and stop wait for each other.
-    @ObservationIgnored private var isChanging = false
+    /// The last of the changes (start, pause, resume, stop) that were asked for.
+    @ObservationIgnored private var lastChange: Task<Void, Never>?
     /// Keeps the Mac from falling asleep by itself in the middle of a talk.
     @ObservationIgnored private var awake: (any NSObjectProtocol)?
     @ObservationIgnored private var beats = 0
@@ -98,54 +95,54 @@ public final class MeetingRecorder {
     /// Recordings that Acorn did not get to finish, or did not send. Not the
     /// one that is open now.
     public func unfinished() -> [StoredRecording] {
-        let open = session == nil ? nil : request?.id
-        return store.all().filter { $0.id != open }
+        store.all().filter { $0.id != request?.id }
     }
 
     /// Makes the files of a recording that was cut off (also: gives them again).
     public func finish(_ id: String) async throws -> FinishedRecording {
-        if session != nil, request?.id == id { throw RecorderProblem.busy }
+        if request?.id == id { throw RecorderProblem.busy }
         return try await store.finish(id)
     }
 
     /// Deletes a recording from this device: the server has it, or nobody wants it.
     public func remove(_ id: String) {
-        if session != nil, request?.id == id { return }
+        if request?.id == id { return }
         store.remove(id)
     }
 
-    /// The language the live transcript would use here.
-    public static func liveLanguage(_ wanted: Locale? = nil) async -> LiveLanguage { await LiveTranscript.language(wanted) }
-    /// Downloads Apple's model of a language (`liveLanguage` said it needs that).
-    public static func download(_ language: Locale) async throws { try await LiveTranscript.install(language) }
+    /// Runs a change after those that were asked for before it.
+    private func inTurn<T: Sendable>(_ change: @escaping @MainActor () async throws -> T) -> Task<T, any Error> {
+        let task = Task { [lastChange] in
+            await lastChange?.value
+            return try await change()
+        }
+        lastChange = Task { _ = await task.result }
+        return task
+    }
 
     // MARK: Start
 
     /// Starts. Asks for permissions that nobody was asked for yet. Throws a
     /// `RecorderProblem`, and then `state` is `failed` with the same.
     public func start(_ request: RecordingRequest) async throws {
-        guard session == nil, !isChanging, state != .finishing else { throw RecorderProblem.busy }
-        isChanging = true
-        defer { isChanging = false }
+        guard self.request == nil else { throw RecorderProblem.busy }
+        self.request = request
         notices = []
         segments = []
         levels = RecorderLevels()
-        isMuted = nil
-        microphoneName = nil
         judge = SilenceJudge()
         tried = [:]
-        self.request = request
-        do { try await open(request) } catch {
-            microphone?.stop()
-            callSound?.stop()
-            (microphone, callSound) = (nil, nil)
-            if let session { await session.drop(); self.session = nil; store.remove(request.id) }
-            transcript = nil
-            self.request = nil
-            let p = error as? RecorderProblem ?? .microphoneFailed(error.localizedDescription)
-            become(.failed(p))
-            throw p
-        }
+        try await inTurn { [self] in
+            do { try await open(request) } catch {
+                letGo()
+                preparing?.cancel()
+                if let session { await session.drop(); store.remove(request.id) }
+                clear()
+                let p = error as? RecorderProblem ?? .microphoneFailed(error.localizedDescription)
+                become(.failed(p))
+                throw p
+            }
+        }.value
     }
 
     private func open(_ request: RecordingRequest) async throws {
@@ -156,7 +153,7 @@ public final class MeetingRecorder {
         if sound != nil, hardware is SystemHardware { throw RecorderProblem.onlyOnMac }
         #endif
         let mic = await hardware.microphonePermission(ask: true)
-        if mic != .denied { microphone = hardware.microphone(request.microphone, for: sound) }
+        if mic != .denied { microphone = hardware.microphone(for: sound) }
         if let sound {
             soundPermission = await hardware.soundPermission(ask: true)
             // One of both is worth recording; without any there is nothing.
@@ -170,7 +167,7 @@ public final class MeetingRecorder {
 
         let started = Date()
         if request.liveTranscript { await prepareTranscript(request) }
-        let session = try RecordingSession(id: request.id, startedAt: started, room: request.kind == .room, info: request.info, store: store, transcript: transcript) { [weak self] l in
+        let session = try RecordingSession(id: request.id, startedAt: started, room: request.kind == .room, store: store, transcript: transcript) { [weak self] l in
             Task { @MainActor in self?.show(l) }
         } onProblem: { [weak self] p in
             Task { @MainActor in self?.diskFailed(p) }
@@ -184,7 +181,7 @@ public final class MeetingRecorder {
         if let callSound {
             do { try listen(callSound, .others) } catch {
                 // The user's own words are worth keeping. It is tried again.
-                tell(.soundLost, error as? RecorderProblem ?? .soundFailed(error.localizedDescription))
+                tell(.soundLost, .sound(error))
                 if microphone == nil { throw error }
             }
         }
@@ -211,64 +208,78 @@ public final class MeetingRecorder {
     private func prepareTranscript(_ request: RecordingRequest) async {
         switch await LiveTranscript.language(request.language) {
         case .ready(let locale):
-            let t = LiveTranscript(locale: locale, room: request.kind == .room) { [weak self] s in
-                Task { @MainActor in self?.show(s) }
-            } onProblem: { [weak self] detail in
-                Task { @MainActor in self?.noTranscript("The live transcript stopped. (\(detail))") }
+            let t = LiveTranscript(locale: locale, room: request.kind == .room) { [weak self] detail in
+                Task { @MainActor in self?.noTranscript(String(localized: "The live transcript stopped. (\(detail))")) }
             }
             transcript = t
+            showing = Task { [weak self, lines = t.lines] in for await l in lines { self?.show(l) } }
             preparing = Task { [weak self] in
-                do { try await t.start() } catch { self?.noTranscript("The live transcript could not start. (\(error.localizedDescription))") }
+                do { try await t.start() } catch { self?.noTranscript(String(localized: "The live transcript could not start. (\(error.localizedDescription))")) }
             }
         case .needsDownload(let l):
-            noTranscript("There is no live transcript: \(Self.name(l)) is not downloaded on this device.")
+            noTranscript(String(localized: "There is no live transcript: \(Self.name(l)) is not downloaded on this device."))
         case .unsupported:
-            noTranscript("There is no live transcript: this device can't write down \(Self.name(request.language ?? Locale.current)).")
+            noTranscript(String(localized: "There is no live transcript: this device can't write down \(Self.name(request.language ?? Locale.current))."))
         }
     }
 
-    private static func name(_ l: Locale) -> String { Locale(identifier: "en").localizedString(forIdentifier: l.identifier) ?? l.identifier }
+    private static func name(_ l: Locale) -> String { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en").localizedString(forIdentifier: l.identifier) ?? l.identifier }
 
     private func noTranscript(_ text: String) {
-        tell(RecorderNotice(kind: .noTranscript, text: text, hint: "The recording goes on. The full transcript is made afterwards."))
+        tell(RecorderNotice(kind: .noTranscript, text: text, hint: String(localized: "The recording goes on. The full transcript is made afterwards.")))
     }
 
     // MARK: Pause and go on
 
     public func pause() async { await pause(.user) }
 
-    private func pause(_ reason: PauseReason) async {
-        guard state == .recording, let session, !isChanging else { return }
-        isChanging = true
-        defer { isChanging = false }
-        let now = hardware.clock.now()
-        become(.paused(reason))
-        await session.pause(at: now, reason: reason, clock: hardware.clock)
-        // After an interruption the microphone is closed already, and it still
-        // has to tell when the phone call is over.
-        if reason != .interrupted { microphone?.stop() }
-        callSound?.stop()
-        levels = RecorderLevels()
+    // Pausing cannot fail: only the queue of changes knows errors.
+    private func pause(_ reason: PauseReason) async { _ = await pausing(reason).result }
+
+    @discardableResult
+    private func pausing(_ reason: PauseReason) -> Task<Void, any Error> {
+        inTurn { [self] in
+            guard state == .recording, let session else { return }
+            let now = hardware.clock.now()
+            become(.paused(reason))
+            await session.pause(at: now, clock: hardware.clock)
+            // After an interruption the microphone is closed already, and it still
+            // has to tell when the phone call is over.
+            if reason != .interrupted { microphone?.stop() }
+            callSound?.stop()
+            levels = RecorderLevels()
+        }
     }
 
-    /// Goes on after a pause of any kind.
+    /// Goes on after a pause of any kind. When the microphone does not start,
+    /// the pause goes on and a notice says why.
     public func resume() async throws {
-        guard case .paused = state, let session, !isChanging else { return }
-        isChanging = true
-        defer { isChanging = false }
-        let now = hardware.clock.now()
-        session.begin(at: now)
-        resumedAt = now
-        do {
-            if let microphone { try listen(microphone, .me) }
-        } catch {
-            // Still a pause; the user or the end of the phone call tries again.
-            await session.pause(at: now, reason: .interrupted, clock: hardware.clock)
+        do { try await resuming { if case .paused = $0 { true } else { false } }.value } catch {
+            tell(.microphoneLost, error as? RecorderProblem ?? .microphoneFailed(error.localizedDescription))
             throw error
         }
-        if let callSound { do { try listen(callSound, .others) } catch { tell(.soundLost, error as? RecorderProblem ?? .soundFailed("")) } }
-        end(.interrupted)
-        become(.recording)
+    }
+
+    /// Goes on when the pause, once its turn has come, is one of these.
+    @discardableResult
+    private func resuming(_ from: @escaping @MainActor (RecorderState) -> Bool) -> Task<Void, any Error> {
+        inTurn { [self] in
+            guard from(state), let session else { return }
+            let now = hardware.clock.now()
+            session.begin(at: now)
+            resumedAt = now
+            tried = [:]
+            do {
+                if let microphone { try listen(microphone, .me) }
+            } catch {
+                // Still a pause; the user or the end of the phone call tries again.
+                await session.pause(at: now, clock: hardware.clock)
+                throw error
+            }
+            if let callSound { do { try listen(callSound, .others) } catch { tell(.soundLost, .sound(error)) } }
+            end(.interrupted)
+            become(.recording)
+        }
     }
 
     // MARK: Stop
@@ -279,23 +290,24 @@ public final class MeetingRecorder {
     public func stop() async throws -> FinishedRecording {
         if let ending { return try await ending.value }
         guard state.isActive, session != nil, let id = request?.id else { throw RecorderProblem.notRecording }
-        let task = Task { try await close(id) }
+        let task = inTurn { [self] in try await close(id) }
         ending = task
         defer { ending = nil }
         return try await task.value
     }
 
     private func close(_ id: String) async throws -> FinishedRecording {
+        // It was discarded while this waited.
+        guard state.isActive else { throw RecorderProblem.notRecording }
         let now = hardware.clock.now()
-        while isChanging { try? await Task.sleep(for: .milliseconds(20)) }
         become(.finishing)
         beat?.cancel()
         preparing?.cancel()
         var problem: RecorderProblem?
         do { try await session?.end(at: now, clock: hardware.clock) } catch { problem = .disk(error) }
         letGo()
-        // Lines that were just written reach the app and the file first.
-        await Task.yield()
+        // The last lines reach the app before it hears that this is over.
+        await showing?.value
         do {
             let done = try await store.finish(id)
             clear()
@@ -313,20 +325,20 @@ public final class MeetingRecorder {
     /// Stops and deletes what was recorded.
     public func discard() async {
         guard state.isActive, ending == nil, let id = request?.id else { return }
-        while isChanging { try? await Task.sleep(for: .milliseconds(20)) }
-        isChanging = true
-        defer { isChanging = false }
-        beat?.cancel()
-        preparing?.cancel()
-        letGo()
-        await session?.drop()
-        clear()
-        store.remove(id)
-        become(.idle)
+        _ = await inTurn { [self] in
+            guard state.isActive else { return }
+            beat?.cancel()
+            preparing?.cancel()
+            letGo()
+            // First, so that a look at the devices that is on its way opens none again.
+            let session = session
+            self.session = nil
+            await session?.drop()
+            clear()
+            store.remove(id)
+            become(.idle)
+        }.result
     }
-
-    /// Back to `idle` after `failed`.
-    public func dismissProblem() { if case .failed = state { become(.idle) } }
 
     private func letGo() {
         microphone?.stop()
@@ -342,6 +354,8 @@ public final class MeetingRecorder {
     private func clear() {
         session = nil
         transcript = nil
+        showing?.cancel()
+        showing = nil
         request = nil
         startedAt = nil
     }
@@ -352,32 +366,27 @@ public final class MeetingRecorder {
         guard state.isActive else { return }
         switch news {
         case .device(let name):
-            microphoneName = name
             end(.microphoneLost)
-            tell(RecorderNotice(kind: .microphoneChanged, text: "Acorn records with \(name.isEmpty ? "another microphone" : name) now."))
-        case .muted(let m): isMuted = m
+            tell(RecorderNotice(kind: .microphoneChanged, text: name.isEmpty ? String(localized: "Acorn records with another microphone now.") : String(localized: "Acorn records with \(name) now.")))
         case .interrupted:
             guard state == .recording else { return }
-            tell(RecorderNotice(kind: .interrupted, text: "The recording is paused: something else uses the microphone.", hint: "It goes on by itself afterwards. If not, tap Resume."))
-            Task { await pause(.interrupted) }
+            tell(RecorderNotice(kind: .interrupted, text: String(localized: "The recording is paused: something else uses the microphone."), hint: String(localized: "It goes on by itself afterwards. If not, tap Resume.")))
+            pausing(.interrupted)
         case .interruptionOver:
-            Task {
-                // The pause may still be on its way.
-                while isChanging { try? await Task.sleep(for: .milliseconds(20)) }
-                if state == .paused(.interrupted) { try? await resume() }
-            }
+            // When it fails the pause goes on, and the notice says what to do.
+            resuming { $0 == .paused(.interrupted) }
         case .lost:
             if origin == .me {
-                tell(RecorderNotice(kind: .microphoneLost, text: "The microphone is gone.", hint: callSound == nil ? "Connect one, and the recording goes on." : "The call is still recorded. Connect one, and you are heard again."))
-            }
-        case .appQuit: tell(RecorderNotice(kind: .callAppQuit, text: "The app of the call was closed.", hint: "Stop the recording if the call is over."))
+                tell(RecorderNotice(kind: .microphoneLost, text: String(localized: "The microphone is gone."), hint: callSound == nil ? String(localized: "Connect one, and the recording goes on.") : String(localized: "The call is still recorded. Connect one, and you are heard again.")))
+            } else { tell(.soundLost, .soundFailed(String(localized: "Acorn tries again."))) }
+        case .appQuit: tell(RecorderNotice(kind: .callAppQuit, text: String(localized: "The app of the call was closed."), hint: String(localized: "Stop the recording if the call is over.")))
         case .appBack: end(.callAppQuit)
         }
     }
 
     /// Twice a second.
     private func tick() async {
-        guard state == .recording, let session, !isChanging else { return }
+        guard state == .recording, let session else { return }
         let now = hardware.clock.now()
         session.tick(now: now)
 
@@ -385,12 +394,12 @@ public final class MeetingRecorder {
         if free < Self.stopBelow { return diskFailed(.diskFull) }
         if free < Self.warnBelow {
             if !notices.contains(where: { $0.kind == .diskLow }) {
-                tell(RecorderNotice(kind: .diskLow, text: "The disk is almost full.", hint: "The recording stops soon. Delete some files to go on."))
+                tell(RecorderNotice(kind: .diskLow, text: String(localized: "The disk is almost full."), hint: String(localized: "The recording stops soon. Delete some files to go on.")))
             }
         } else { end(.diskLow) }
 
         // A device that says nothing for three seconds is opened again, with
-        // more patience each time.
+        // more patience each time: up to half a minute.
         for (source, origin) in [(microphone, SoundOrigin.me), (callSound, .others)] {
             guard let source else { continue }
             if source.health.waiting { continue }
@@ -399,17 +408,17 @@ public final class MeetingRecorder {
                 if origin == .me { end(.microphoneLost) } else { end(.soundLost) }
                 continue
             }
-            let since = max(session.lastSound(from: origin) ?? 0, resumedAt, tried[origin] ?? 0)
-            guard now - since >= 3 else { continue }
-            tried[origin] = now
+            let (at, wait) = tried[origin] ?? (0, 3)
+            guard now - max(session.lastSound(from: origin) ?? 0, resumedAt, at) >= wait else { continue }
+            tried[origin] = (now, min(wait * 2, 30))
             do { try source.restart() } catch {
-                if origin == .me { hear(.lost, .me) } else { tell(.soundLost, error as? RecorderProblem ?? .soundFailed("")) }
+                if origin == .me { hear(.lost, .me) } else { tell(.soundLost, .sound(error)) }
             }
         }
 
         // The user allowed it in the meantime.
         beats += 1
-        if callSound == nil, case .call(let sound) = request?.kind, beats % 6 == 0, await hardware.soundPermission(ask: false) == .granted, state == .recording, !isChanging {
+        if callSound == nil, case .call(let sound) = request?.kind, beats % 6 == 0, await hardware.soundPermission(ask: false) == .granted, state == .recording, self.session === session {
             soundPermission = .granted
             if let source = try? hardware.callSound(sound) {
                 callSound = source
@@ -424,14 +433,14 @@ public final class MeetingRecorder {
             case .fine: end(.soundRefused); end(.soundSilent)
             case .refused: tell(.soundRefused, .soundDenied)
             case .suspicious:
-                tell(RecorderNotice(kind: .soundSilent, text: "Acorn hears only silence from the call.", hint: "If people are talking, allow Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, then stop and start the recording.", settingsURL: RecorderProblem.soundDenied.settingsURL))
+                tell(RecorderNotice(kind: .soundSilent, text: String(localized: "Acorn hears only silence from the call."), hint: String(localized: "If people are talking, allow Acorn in System Settings › Privacy & Security › Screen & System Audio Recording, then stop and start the recording."), settingsURL: RecorderProblem.soundDenied.settingsURL))
             }
         }
     }
 
     private func diskFailed(_ p: RecorderProblem) {
         guard state.isActive, ending == nil else { return }
-        tell(RecorderNotice(kind: .stoppedDiskFull, text: p == .diskFull ? "The recording stopped: the disk is full." : "The recording stopped: it could not be saved.", hint: "What was recorded until now is kept."))
+        tell(RecorderNotice(kind: .stoppedDiskFull, text: p == .diskFull ? String(localized: "The recording stopped: the disk is full.") : String(localized: "The recording stopped: it could not be saved."), hint: String(localized: "What was recorded until now is kept.")))
         Task { _ = try? await stop() }
     }
 
@@ -454,9 +463,7 @@ public final class MeetingRecorder {
         Task {
             for wait in [0.5, 2, 5] {
                 try? await Task.sleep(for: .seconds(wait))
-                while isChanging { try? await Task.sleep(for: .milliseconds(20)) }
-                guard state == .paused(.sleep) || state == .paused(.interrupted) else { return }
-                do { try await resume(); return } catch { continue }
+                do { return try await resuming { $0 == .paused(.sleep) || $0 == .paused(.interrupted) }.value } catch { continue }
             }
         }
     }
@@ -508,9 +515,6 @@ public final class MeetingRecorder {
         notices.removeAll { $0.kind == kind }
         send(.noticeOver(kind))
     }
-
-    /// The user has read it.
-    public func dismiss(_ kind: RecorderNotice.Kind) { end(kind) }
 
     private func send(_ e: RecorderEvent) { for l in listeners.values { l.yield(e) } }
 }

@@ -10,7 +10,7 @@ Acorn for Mac requires **macOS 26** and runs natively on both Apple silicon and 
 curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install-mac-app.sh | bash
 ```
 
-This downloads the latest release, verifies its SHA-256 checksum, installs `Acorn.app` into `/Applications`, and opens it.
+This downloads the latest release, checks its signature, installs `Acorn.app` into `/Applications`, and opens it.
 
 ### Option 2: Download the DMG manually
 
@@ -27,11 +27,12 @@ shasum -a 256 ~/Downloads/Acorn-mac.dmg
 ## Connect to Your Server
 
 - **Have a pairing link?** Open it in Safari or paste it directly into Acorn's address field.
+- **No server yet?** **Look Around First** opens Acorn with made-up bots. Nothing leaves your Mac, and nothing is kept.
 - **Running your own server?** Run `acorn pair` on the server and enter the address and 6-digit code. See [Self-Hosting](SELF-HOSTING.md).
 
 ## Updates
 
-Acorn checks GitHub Releases once a day and shows available updates in **Settings › About**. Click **Update Now**—updates are only applied if signed by the same developer identity. You can turn off daily update checks on the same screen.
+Acorn checks GitHub Releases once a day and shows available updates in **Settings › About**. Click **Update Now**—updates are only applied if the release is signed with Acorn's key and the app by the same developer identity. You can turn off daily update checks on the same screen.
 
 ## Install on iPhone
 

@@ -19,7 +19,7 @@ public struct QuotedFile: Codable, Hashable, Sendable {
     }
 
     /// "line 4" or "lines 4–9".
-    public var lines: String { toLine <= fromLine ? "line \(fromLine)" : "lines \(fromLine)–\(toLine)" }
+    public var lines: String { toLine <= fromLine ? String(localized: "line \(fromLine)") : String(localized: "lines \(fromLine)–\(toLine)") }
 }
 
 /// One passage a message quotes, with the user's comment on it: a part of a

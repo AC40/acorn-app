@@ -29,10 +29,13 @@ type fakeZoho struct {
 	folders      []zFolder
 	msgs         map[string]*zMsg
 	nextID       int64
-	moves        []string // "msgID→folderID"
 	sends        []map[string]any
 	reads        map[string][]string // msgID → "header"/"content"/… reads
+	broken       string              // paths with this in them fail
+	onAttachment func()              // runs before a file is sent
 }
+
+func (f *fakeZoho) breakAt(part string) { f.mu.Lock(); f.broken = part; f.mu.Unlock() }
 
 type zFolder struct {
 	ID, Name, Type string
@@ -46,7 +49,8 @@ type zMsg struct {
 	FromName string
 	To, Cc   string
 	Subject  string
-	Headers  string // extra raw header lines
+	Trace    string // header lines that Zoho puts on top
+	Headers  string // extra raw header lines of the sender
 	Body     string // HTML
 	Atts     map[string][]byte
 }
@@ -80,6 +84,18 @@ func (f *fakeZoho) add(folder string, m zMsg) string {
 	}
 	f.msgs[m.ID] = &m
 	return m.ID
+}
+
+// folder is the id of the folder with a name, "" when there is none.
+func (f *fakeZoho) folder(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, x := range f.folders {
+		if x.Name == name {
+			return x.ID
+		}
+	}
+	return ""
 }
 
 func (f *fakeZoho) folderOf(id string) string {
@@ -159,6 +175,10 @@ func (f *fakeZoho) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := p[3:]
+	if f.broken != "" && strings.Contains(r.URL.Path+r.Method, f.broken) {
+		f.json(w, 500, map[string]any{"errorCode": "INTERNAL"})
+		return
+	}
 	switch {
 	case len(rest) == 1 && rest[0] == "folders" && r.Method == "GET":
 		var out []map[string]any
@@ -226,7 +246,6 @@ func (f *fakeZoho) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			m.Folder = in.DestFolderID.String()
-			f.moves = append(f.moves, id.String()+"→"+m.Folder)
 		}
 		f.json(w, 200, nil)
 	case len(rest) == 4 && rest[0] == "folders" && rest[2] == "messages" || len(rest) == 6 && rest[4] == "attachments":
@@ -237,6 +256,9 @@ func (f *fakeZoho) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.reads[m.ID] = append(f.reads[m.ID], rest[len(rest)-1])
 		if len(rest) == 6 {
+			if f.onAttachment != nil {
+				f.onAttachment()
+			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			_, _ = w.Write(m.Atts[rest[5]])
 			return
@@ -251,11 +273,11 @@ func (f *fakeZoho) serve(w http.ResponseWriter, r *http.Request) {
 		f.reads[m.ID] = append(f.reads[m.ID], rest[4])
 		switch rest[4] {
 		case "header":
-			hdr := fmt.Sprintf("Date: Thu, 18 Dec 2026 10:00:00 +0100\r\nFrom: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nMessage-Id: <%s@mail.example>\r\n", m.FromName, m.From, m.To, m.Subject, m.ID)
+			hdr := m.Trace + "Received: from mail.example (mail.example [192.0.2.1])\r\n\tby mx.zohomail.eu with SMTPS id 1; Thu, 18 Dec 2026 10:00:01 +0100\r\n" + m.Headers
+			hdr += fmt.Sprintf("Date: Thu, 18 Dec 2026 10:00:00 +0100\r\nFrom: %s <%s>\r\nTo: %s\r\nSubject: %s\r\nMessage-Id: <%s@mail.example>\r\n", m.FromName, m.From, m.To, m.Subject, m.ID)
 			if m.Cc != "" {
 				hdr += "Cc: " + m.Cc + "\r\n"
 			}
-			hdr += m.Headers
 			f.json(w, 200, map[string]any{"headerContent": hdr, "messageId": json.Number(m.ID)})
 		case "content":
 			f.json(w, 200, map[string]any{"content": m.Body, "messageId": json.Number(m.ID)})

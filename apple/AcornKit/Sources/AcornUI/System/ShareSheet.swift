@@ -19,6 +19,9 @@ public final class ShareSheetModel {
         case kept(String)
         /// The server said no.
         case refused(String, hint: String?)
+
+        /// The same during the whole upload: only another page is animated.
+        var page: Phase { if case .sending = self { .sending(0) } else { self } }
     }
 
     public private(set) var phase = Phase.loading
@@ -60,7 +63,7 @@ public final class ShareSheetModel {
 
     /// - extract: reads the shared things into the stage.
     public func start(_ extract: @escaping (ShareOutbox.Stage) async -> ShareContent) async {
-        guard let account = SharedAccount.active(in: space, credentials: credentials) else {
+        guard let account = try? SharedAccount.active(in: space, credentials: credentials) else {
             phase = .signedOut
             return
         }
@@ -81,7 +84,7 @@ public final class ShareSheetModel {
     }
 
     public func unlock() async {
-        lock.show(locked: true)
+        lock.followSharedLock()
         await lock.unlock()
         if !lock.isLocked { await opened() }
     }
@@ -91,7 +94,7 @@ public final class ShareSheetModel {
         recents = outbox.recents
         if let saved: ShareChats = space.read(.chats), saved.accountId == account.id { show(saved.chats) }
         phase = .ready
-        let api = APIClient(baseURL: account.serverURL, token: account.token, transport: transport)
+        let api = APIClient(account: account, transport: transport)
         do {
             async let groups = try? api.groups()
             async let list = try? api.chatList()
@@ -140,15 +143,20 @@ public final class ShareSheetModel {
     // MARK: Send
 
     public func send() {
-        guard canSend, let account, let stage, let chat = chats.first(where: { $0.id == chosen }) else { return }
-        let item = ShareItem(id: stage.id, accountId: account.id, chat: chat, text: content.message(note: note), files: content.files)
-        // On disk first: from here nothing can lose it.
-        do { try outbox.save(item, from: stage) } catch {
+        guard canSend, let account, let chat = chats.first(where: { $0.id == chosen }) else { return }
+        do {
+            // None yet when there was no room on the disk as the sheet opened.
+            let stage = try stage ?? outbox.stage()
+            self.stage = stage // the next try and Cancel need it when saving fails
+            let item = ShareItem(id: stage.id, accountId: account.id, chat: chat, text: content.message(note: note), files: content.files)
+            // On disk first: from here nothing can lose it.
+            try outbox.save(item, from: stage)
+            itemId = item.id
+        } catch {
             content.problems = [AcornError.from(error).message]
             return
         }
-        self.stage = nil
-        itemId = item.id
+        stage = nil
         outbox.noteUse(of: chat.id)
         attempt()
     }
@@ -184,10 +192,11 @@ public final class ShareSheetModel {
         close()
     }
 
-    public var chosenName: String { chats.first { $0.id == chosen }?.name ?? "the bot" }
+    public var chosenName: String { chats.first { $0.id == chosen }?.name ?? String(localized: "the bot") }
 
+    #if DEBUG
     /// For pictures.
-    public func show(_ phase: Phase, content: ShareContent, chats: [GlanceChat], recents: ShareRecents = ShareRecents(), offline: Bool = false) {
+    func show(_ phase: Phase, content: ShareContent, chats: [GlanceChat], recents: ShareRecents = ShareRecents(), offline: Bool = false) {
         self.content = content
         self.recents = recents
         self.chats = []
@@ -196,6 +205,7 @@ public final class ShareSheetModel {
         self.phase = phase
         if phase == .locked { lock.show(locked: true) }
     }
+    #endif
 }
 
 public struct ShareSheetView: View {
@@ -210,20 +220,11 @@ public struct ShareSheetView: View {
             Rectangle().fill(AcornColor.hairline).frame(height: 1)
             page.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(solid.ignoresSafeArea())
+        // It stands alone: a see-through page would show the other app.
+        .background(SolidPage().ignoresSafeArea())
         .tint(AcornColor.accent)
-        .animation(Motion.gentle(Motion.quick), value: phaseName)
+        .animation(Motion.quick, value: model.phase.page)
     }
-
-    /// The sheet stands alone: a see-through page would show the other app.
-    private var solid: some View {
-        ZStack {
-            if AcornTheme.current.isTranslucent { Rectangle().fill(AcornTheme.quietPage) }
-            AcornColor.canvas
-        }
-    }
-
-    private var phaseName: String { String(describing: model.phase).prefix { $0 != "(" }.description }
 
     private var bar: some View {
         ZStack {
@@ -251,20 +252,20 @@ public struct ShareSheetView: View {
     @ViewBuilder private var page: some View {
         switch model.phase {
         case .loading: ProgressView().controlSize(.regular).accessibilityLabel("Loading")
-        case .signedOut: EmptyStateView(symbol: "server.rack", title: "Not connected", message: "Open Acorn and connect it to your server. Then you can share to your bots.")
+        case .signedOut: EmptyStateView(symbol: "server.rack", title: String(localized: "Not connected"), message: String(localized: "Open Acorn and connect it to your server. Then you can share to your bots."))
         case .locked: AppLockScreen(lock: model.lock) { await model.unlock() }
         case .ready: form
         case .sending(let p): sending(p)
-        case .sent: EmptyStateView(symbol: "checkmark", title: "Sent", message: "\(model.chosenName) has it.")
+        case .sent: EmptyStateView(symbol: "checkmark", title: String(localized: "Sent"), message: String(localized: "\(model.chosenName) has it."))
         case .kept(let why):
-            EmptyStateView(symbol: "tray.and.arrow.up", title: "Kept for later", message: (why.isEmpty ? "" : why + " ") + "Acorn sends it to \(model.chosenName) when it can reach the server.") {
+            EmptyStateView(symbol: "tray.and.arrow.up", title: String(localized: "Kept for later"), message: (why.isEmpty ? "" : why + " ") + String(localized: "Acorn sends it to \(model.chosenName) when it can reach the server.")) {
                 HStack(spacing: Space.s) {
                     Button("Delete") { model.delete() }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
                     Button("Try Again") { model.attempt() }.buttonStyle(.acornPrimary(small: true))
                 }
             }
         case .refused(let why, let hint):
-            EmptyStateView(symbol: "exclamationmark.circle", title: "Not sent", message: [why, hint].compactMap { $0 }.joined(separator: " ")) {
+            EmptyStateView(symbol: "exclamationmark.circle", title: String(localized: "Not sent"), message: [why, hint].compactMap { $0 }.joined(separator: " ")) {
                 HStack(spacing: Space.s) {
                     Button("Delete") { model.delete() }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
                     Button("Try Again") { model.attempt() }.buttonStyle(.acornPrimary(small: true))
@@ -328,8 +329,8 @@ public struct ShareSheetView: View {
                 .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
         }
         let s = model.sections
-        if !s.recent.isEmpty { group("Recent", s.recent) }
-        if !s.others.isEmpty { group(s.recent.isEmpty ? "Bots" : "All Bots", s.others) }
+        if !s.recent.isEmpty { group(String(localized: "Recent"), s.recent) }
+        if !s.others.isEmpty { group(s.recent.isEmpty ? String(localized: "Bots") : String(localized: "All Bots"), s.others) }
         if s.recent.isEmpty, s.others.isEmpty { Text("No bot with this name.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(.vertical, Space.s) }
     }
 
@@ -463,12 +464,12 @@ struct WaitingShares: View {
 
     var body: some View {
         if let hub = app.system, !hub.waiting.isEmpty {
-            SettingsGroup("Shared, not sent yet") {
+            SettingsGroup(String(localized: "Shared, not sent yet")) {
                 ForEach(Array(hub.waiting.enumerated()), id: \.element.id) { i, item in
                     if i > 0 { RowDivider(inset: 52) }
                     let busy = hub.sending.contains(item.id)
                     SettingsRow(icon: item.files.isEmpty ? "text.bubble" : "paperclip", iconTint: item.isWaiting ? AcornColor.accent : AcornColor.rust, title: item.title,
-                                subtitle: "To \(item.chatName) · " + (busy ? "Sending…" : item.problem?.message ?? "Waits for the server")) {
+                                subtitle: String(localized: "To \(item.chatName)") + " · " + (busy ? String(localized: "Sending…") : item.problem?.message ?? String(localized: "Waits for the server"))) {
                         if busy { ProgressView().controlSize(.small) } else {
                             HStack(spacing: Space.xs) {
                                 Button("Send") { Task { await hub.send(item.id) } }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Send to \(item.chatName)")

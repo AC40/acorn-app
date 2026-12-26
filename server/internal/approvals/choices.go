@@ -37,13 +37,13 @@ type choice struct {
 
 // requestOf rebuilds what the rule matcher sees from a stored request.
 func requestOf(r domain.ApprovalRequest) Request {
-	return Request{BotID: r.BotID, Kind: r.Kind, Server: r.Server, Tool: r.Tool, Title: r.Title,
-		Input: r.Input, Preview: domain.Deref(r.Preview)}
+	return Request{BotID: r.BotID, ThreadID: r.ThreadID, TurnID: r.TurnID, Kind: r.Kind, Server: r.Server, Tool: r.Tool, Title: r.Title,
+		Class: r.Class, Input: r.Input, Preview: domain.Deref(r.Preview)}
 }
 
 // runsShell reports whether the preview of a request is a shell command.
 func runsShell(req Request) bool {
-	return req.Kind == "execute" || (req.Tool == "computer_shell" && (req.Server == "" || req.Server == "acorn"))
+	return req.Kind == KindExecute || req.Class.Effect == domain.RunsShell
 }
 
 // allChoices lists the possible rules for a request, narrow to wide.
@@ -56,7 +56,7 @@ func allChoices(r domain.ApprovalRequest) []choice {
 	}
 	var out []choice
 	switch {
-	case r.Kind == KindQuestion, r.Kind == KindSecretRequest:
+	case noRules(r.Kind):
 		return nil
 	case r.Kind == KindSecret:
 		// Only the same secrets (and the same command, if any): a rule for
@@ -73,7 +73,7 @@ func allChoices(r domain.ApprovalRequest) []choice {
 		c := exact(title, m.Pattern, m)
 		c.standard = true
 		out = append(out, c)
-	case IsEmailTool(r.Server, r.Tool) && subject != "":
+	case r.Class.SendsEmail() && subject != "":
 		// Only mail to the same recipients: a rule for the tool alone would
 		// let the bot mail anyone from now on.
 		c := exact("Emails to exactly these people", "email to "+subject,
@@ -83,7 +83,7 @@ func allChoices(r domain.ApprovalRequest) []choice {
 	case runsShell(req):
 		m := domain.RuleMatch{Kind: r.Kind}
 		where := ""
-		if r.Kind != "execute" {
+		if r.Kind != KindExecute {
 			m.Server, m.Tool, where = r.Server, r.Tool, " on your computer"
 		}
 		line := subject
@@ -116,11 +116,11 @@ func allChoices(r domain.ApprovalRequest) []choice {
 				Detail: "Also files in the folders inside it.", Match: domain.RuleMatch{Kind: r.Kind, Pattern: dir + "/*"}},
 				what: "files in " + short, standard: own})
 		}
-		if words := map[string]string{"edit": "Any file change", "read": "Reading any file"}[r.Kind]; words != "" {
+		if words := map[string]string{KindEdit: "Any file change", KindRead: "Reading any file"}[r.Kind]; words != "" {
 			out = append(out, choice{RuleChoice: domain.RuleChoice{ID: ChoiceKind, Title: words, Wide: true,
 				Detail: "Every file the bot can reach.", Match: domain.RuleMatch{Kind: r.Kind}}, what: strings.ToLower(words)})
 		}
-	case r.Kind == "fetch" && subject != "":
+	case r.Kind == KindFetch && subject != "":
 		c := exact("Only this address", subject, domain.RuleMatch{Kind: r.Kind, Pattern: subject})
 		c.standard = true
 		out = append(out, c)
@@ -138,7 +138,7 @@ func allChoices(r domain.ApprovalRequest) []choice {
 		}
 		// A script is its own subject, like a command: "any script" is not
 		// what one click on "always" may mean.
-		script := r.Tool == "computer_applescript"
+		script := r.Class.Effect == domain.RunsCode
 		if subject != "" {
 			em := m
 			em.Pattern = subject
@@ -154,11 +154,11 @@ func allChoices(r domain.ApprovalRequest) []choice {
 			out = append(out, c)
 		}
 		where := ""
-		if r.Server != "" && r.Server != "acorn" {
+		if !ownServer(r.Server) {
 			where = " in " + r.Server
 		}
 		out = append(out, choice{RuleChoice: domain.RuleChoice{ID: ChoiceTool, Title: "“" + toolWords(r.Tool) + "”" + where + ", with any input",
-			Wide: script || r.Tool == "bot_delete", Match: m}, what: what, standard: !script || subject == ""})
+			Wide: script || r.Class.Effect == domain.Deletes && r.Class.Asks == domain.Always, Match: m}, what: what, standard: !script || subject == ""})
 	default:
 		pattern := subject
 		if pattern == "" {
@@ -187,11 +187,11 @@ var wrapsCommands = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash
 // commandPrefix is the program of a simple command with its subcommand
 // ("git push"), "" when a rule for it would make no sense or be too wide.
 func commandPrefix(line string) string {
-	parts, unsafe := SplitCommand(line)
-	if unsafe || len(parts) != 1 || parts[0] != strings.TrimSpace(line) {
+	shell := readShell(line)
+	if shell.unsafe || len(shell.commands) != 1 || shell.parts[0] != strings.TrimSpace(line) {
 		return ""
 	}
-	words := strings.Fields(line)
+	words := texts(shell.commands[0])
 	if len(words) < 2 || !plainWord(words[0]) || strings.Contains(words[0], "=") {
 		return ""
 	}
@@ -247,12 +247,15 @@ func siteOf(raw string) string {
 	return site
 }
 
-func (c choice) rule(botID *string, action string) domain.ApprovalRule {
-	verb := "Always allow"
-	if action == domain.ActionDeny {
-		verb = "Always deny"
+func (c choice) rule(botID *string, action domain.RuleAction, ends *domain.RuleEnds) domain.ApprovalRule {
+	verb := map[domain.RuleAction]string{domain.ActionDeny: "Deny", domain.ActionAsk: "Ask"}[action]
+	if verb == "" {
+		verb = "Allow"
 	}
-	return domain.ApprovalRule{ID: domain.NewID(), BotID: botID, Match: c.Match, Action: action,
+	if ends == nil {
+		verb = "Always " + strings.ToLower(verb)
+	}
+	return domain.ApprovalRule{ID: domain.NewID(), BotID: botID, Match: c.Match, Action: action, Ends: ends,
 		Description: fmt.Sprintf("%s: %s", verb, domain.Truncate(oneLine(c.what), 80)), CreatedAt: domain.Now()}
 }
 
@@ -271,7 +274,7 @@ func allowChoices(r domain.ApprovalRequest, rules []domain.ApprovalRule) ([]choi
 	var out []choice
 	covers, hasStandard := false, false
 	for _, c := range allChoices(r) {
-		rule := c.rule(&r.BotID, domain.ActionAllow)
+		rule := c.rule(&r.BotID, domain.ActionAllow, nil)
 		if !ruleMatches(rule, req) {
 			if c.ID == ChoiceExact {
 				break // no narrow rule can cover it: do not offer only wide ones
@@ -282,7 +285,7 @@ func allowChoices(r domain.ApprovalRequest, rules []domain.ApprovalRule) ([]choi
 		if !wins(rules, rule, req) {
 			continue
 		}
-		c.AllBots = !strings.HasPrefix(domain.Deref(r.Preview), botFolder(r)) && wins(rules, c.rule(nil, domain.ActionAllow), req)
+		c.AllBots = !inBotFolder(r) && wins(rules, c.rule(nil, domain.ActionAllow, nil), req)
 		hasStandard = hasStandard || c.standard
 		out = append(out, c)
 	}
@@ -300,13 +303,10 @@ func allowChoices(r domain.ApprovalRequest, rules []domain.ApprovalRule) ([]choi
 	return nil, "No rule can cover this."
 }
 
-// botFolder is the bot's own folder when the request is about a file in it
-// (a rule for all bots makes no sense there), else a text no path starts with.
-func botFolder(r domain.ApprovalRequest) string {
-	if m := botHomePath.FindStringSubmatch(domain.Deref(r.Preview)); m != nil && IsFileKind(r.Kind) {
-		return m[1]
-	}
-	return "\x00"
+// inBotFolder: the request is about a file in the bot's own folder. A rule for
+// all bots makes no sense there.
+func inBotFolder(r domain.ApprovalRequest) bool {
+	return IsFileKind(r.Kind) && botHomePath.MatchString(domain.Deref(r.Preview))
 }
 
 // exactMatches is ruleMatches for a rule with Exact set.
@@ -331,16 +331,15 @@ func exactMatches(r domain.ApprovalRule, req Request) bool {
 		}
 		return SecretSubject(names, command) == m.Pattern || (!allow && subject == m.Pattern)
 	case runsShell(req):
-		parts, unsafe := SplitCommand(subject)
-		if allow {
-			// D19 holds here too: the same words with $(…) in them can be
-			// another command tomorrow.
-			return !unsafe && len(parts) > 0 && subject == m.Pattern
+		if !allow {
+			return startsWhat(subject, func(c string) bool { return c == m.Pattern })
 		}
-		for _, p := range parts {
-			if p == m.Pattern {
-				return true
-			}
+		if subject != m.Pattern {
+			return false
+		}
+		// The same words with $(…) in them can be another command tomorrow.
+		if shell := readShell(subject); shell.unsafe || len(shell.parts) == 0 {
+			return false
 		}
 	}
 	return subject == m.Pattern

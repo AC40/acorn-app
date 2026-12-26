@@ -31,7 +31,7 @@ public enum DataCells {
         case (.number, .number(let n)): return number(n, unit: column.unit)
         case (.date, .string(let s)): return date(s, now: now)
         case (.link, .string(let s)): return linkLabel(s)
-        case (.checkbox, _): return value == true ? "Yes" : "No"
+        case (.checkbox, _): return value == true ? String(localized: "Yes") : String(localized: "No")
         default: return text(column, value)
         }
     }
@@ -80,6 +80,19 @@ public enum DataCells {
         return (date, parts.count == 2)
     }
 
+    /// A date as cells store it, so that the two compare: "2026-12-22 9:30"
+    /// is "2026-12-22T09:30". nil when it is none.
+    static func storedDate(_ typed: String) -> String? {
+        let s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        // With a zone, it is a moment; cells have the user's clock.
+        if let moment = RFC3339.parse(s) { return dayTime(moment) }
+        guard let m = s.wholeMatch(of: /(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2})(?::[0-5]\d)?)?/) else { return nil }
+        var stored = String(m.1)
+        if let time = m.2 { stored += (time.count == 4 ? "T0" : "T") + time }
+        guard let (date, _) = parseDate(stored), day(date) == m.1 else { return nil }
+        return stored
+    }
+
     public static func day(_ date: Date) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -116,29 +129,31 @@ public enum DataCells {
     public static func parse(_ column: PageColumn, _ typed: String, locale: Locale = .current) throws(Invalid) -> JSONValue? {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { return nil }
-        guard t.count <= 10_000 else { throw Invalid(message: "This is too long for a cell.") }
+        guard t.count <= 10_000 else { throw Invalid(message: String(localized: "This is too long for a cell.")) }
         switch column.type {
         case .text: return .string(typed)
         case .person: return .string(t.split(whereSeparator: \.isWhitespace).joined(separator: " "))
         case .number:
-            guard let n = parseNumber(t, unit: column.unit, locale: locale) else { throw Invalid(message: "Enter a number.") }
+            guard let n = parseNumber(t, unit: column.unit, locale: locale) else { throw Invalid(message: String(localized: "Enter a number.")) }
             return .number(n)
         case .checkbox:
             switch t.lowercased() {
+            case String(localized: "Yes").lowercased(): return true
+            case String(localized: "No").lowercased(): return nil
             case "yes", "true", "x", "1", "done": return true
             case "no", "false", "0": return nil
-            default: throw Invalid(message: "Enter yes or no.")
+            default: throw Invalid(message: String(localized: "Enter yes or no."))
             }
         case .date:
-            guard parseDate(t) != nil else { throw Invalid(message: "Enter a date like \(day(.now)).") }
-            return .string(t)
+            guard let d = storedDate(t) else { throw Invalid(message: String(localized: "Enter a date like \(day(.now)).")) }
+            return .string(d)
         case .choice:
             guard let o = column.options.first(where: { $0.id == t }) ?? column.liveOptions.first(where: { fold($0.name) == fold(t) }) else {
-                throw Invalid(message: "Choose one of the choices.")
+                throw Invalid(message: String(localized: "Choose one of the choices."))
             }
             return .string(o.id)
         case .link:
-            guard let l = cleanLink(t) else { throw Invalid(message: "Enter a web address or an email address.") }
+            guard let l = cleanLink(t) else { throw Invalid(message: String(localized: "Enter a web address or an email address.")) }
             return .string(l)
         }
     }
@@ -190,7 +205,7 @@ public enum DataCells {
                 if !t.isEmpty { return t }
             }
         }
-        return "Empty row"
+        return String(localized: "Empty row")
     }
 
     /// The column whose cell names a row.

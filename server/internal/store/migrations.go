@@ -253,14 +253,14 @@ CREATE TABLE uploads (
 	// and tool-call titles; filled from the items there are) and reactions
 	`
 CREATE VIRTUAL TABLE items_fts USING fts5(body, tokenize='unicode61 remove_diacritics 2', prefix='2 3');
-INSERT INTO items_fts(rowid, body) SELECT rowid, ` + ftsBody("") + ` FROM items WHERE ` + ftsWhen("") + `;
-CREATE TRIGGER items_fts_ai AFTER INSERT ON items WHEN ` + ftsWhen("new.") + ` BEGIN
-	INSERT INTO items_fts(rowid, body) VALUES (new.rowid, ` + ftsBody("new.") + `);
+INSERT INTO items_fts(rowid, body) SELECT rowid, CASE WHEN kind = 'files' THEN TRIM(COALESCE(text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.files') f), '')) WHEN kind != 'tool_call' THEN text WHEN json_valid(data) THEN json_extract(data, '$.title') END FROM items WHERE kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND status != 'streaming';
+CREATE TRIGGER items_fts_ai AFTER INSERT ON items WHEN new.kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND new.status != 'streaming' BEGIN
+	INSERT INTO items_fts(rowid, body) VALUES (new.rowid, CASE WHEN new.kind = 'files' THEN TRIM(COALESCE(new.text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(new.data) THEN new.data ELSE '{}' END, '$.files') f), '')) WHEN new.kind != 'tool_call' THEN new.text WHEN json_valid(new.data) THEN json_extract(new.data, '$.title') END);
 END;
 CREATE TRIGGER items_fts_au AFTER UPDATE OF kind, status, text, data ON items
 WHEN old.text IS NOT new.text OR old.data IS NOT new.data OR old.status IS NOT new.status OR old.kind IS NOT new.kind BEGIN
 	DELETE FROM items_fts WHERE rowid = old.rowid;
-	INSERT INTO items_fts(rowid, body) SELECT new.rowid, ` + ftsBody("new.") + ` WHERE ` + ftsWhen("new.") + `;
+	INSERT INTO items_fts(rowid, body) SELECT new.rowid, CASE WHEN new.kind = 'files' THEN TRIM(COALESCE(new.text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(new.data) THEN new.data ELSE '{}' END, '$.files') f), '')) WHEN new.kind != 'tool_call' THEN new.text WHEN json_valid(new.data) THEN json_extract(new.data, '$.title') END WHERE new.kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND new.status != 'streaming';
 END;
 CREATE TRIGGER items_fts_ad AFTER DELETE ON items BEGIN
 	DELETE FROM items_fts WHERE rowid = old.rowid;
@@ -341,8 +341,8 @@ ALTER TABLE threads ADD COLUMN group_id TEXT;
 	safetyMigration,
 	// fallback brains and side questions (turns.go)
 	turnsMigration,
-	// the own voice of a bot
-	migrationBotVoice,
+	// the own voice of a bot (domain.BotVoice, NULL = the one from Settings)
+	`ALTER TABLE bots ADD COLUMN voice TEXT;`,
 	// Finds the message an app already sent under its own id, so that a
 	// repeat after a lost answer adds nothing.
 	`CREATE INDEX items_client ON items(thread_id, json_extract(data, '$.clientId')) WHERE kind = 'user_message' AND json_valid(data);`,
@@ -398,30 +398,45 @@ END;`,
 	`ALTER TABLE work_items ADD COLUMN claim_state TEXT NOT NULL DEFAULT '';`,
 	// chief of staff: the open work list can be switched off on its own
 	`ALTER TABLE chiefs ADD COLUMN work_list INTEGER NOT NULL DEFAULT 1;`,
+	// who changed a piece of work last: the chat hears only of what others did
+	`ALTER TABLE work_items ADD COLUMN changed_by TEXT NOT NULL DEFAULT '';`,
+	// what voice calls heard and said (usage)
+	`ALTER TABLE usage_records ADD COLUMN audio_seconds REAL NOT NULL DEFAULT 0;
+	 ALTER TABLE usage_records ADD COLUMN characters INTEGER NOT NULL DEFAULT 0;`,
+	// rules that end (rule_ends.go)
+	approvalsMigration,
+	// what the programs of a bot may take (JSON; NULL = as for all bots)
+	`ALTER TABLE bots ADD COLUMN limits TEXT;`,
+	// what the tool of a request can do (domain.ToolClass)
+	classMigration,
+	// earlier values of a memory as fields
+	pastMigration,
+	// who wrote what a session, a routine run or a piece of work goes back to
+	sourcesMigration,
 }
 
-// searchKinds are the item kinds message search finds.
+// searchKinds are the item kinds message search finds. A new kind also needs
+// a migration that makes the triggers of items_fts again.
 var searchKinds = []string{"user_message", "assistant_message", "bot_message", "routine_run", "tool_call", "files", "page"}
 
-// ftsWhen is the SQL condition for an item that belongs in items_fts
-// (p is "" or "new."). Streaming text is indexed once it is complete.
-func ftsWhen(p string) string {
-	return p + `kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND ` +
-		p + `status != 'streaming'`
-}
-
-// ftsBody is the indexed text of an item: the title of a tool call, the
-// caption and file names of files a bot sent, the text of everything else
-// (a page card's text is the page title).
-func ftsBody(p string) string {
-	return `CASE WHEN ` + p + `kind = 'files' THEN TRIM(COALESCE(` + p + `text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(` + p + `data) THEN ` + p + `data ELSE '{}' END, '$.files') f), ''))` +
-		` WHEN ` + p + `kind != 'tool_call' THEN ` + p + `text WHEN json_valid(` + p + `data) THEN json_extract(` + p + `data, '$.title') END`
-}
+// approvalsMigration: rules that end by themselves, the rules Acorn has
+// suggested, and what a device may do.
+const approvalsMigration = `
+ALTER TABLE approval_rules ADD COLUMN ends TEXT;
+ALTER TABLE approval_rules ADD COLUMN ended_at INTEGER;
+CREATE TABLE rule_suggestions (
+	id          TEXT PRIMARY KEY,
+	bot_id      TEXT NOT NULL,
+	offered_at  INTEGER NOT NULL,
+	declined_at INTEGER
+);
+ALTER TABLE devices ADD COLUMN rights TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE pairing_codes ADD COLUMN rights TEXT NOT NULL DEFAULT 'all';
+`
 
 // pagesMigration adds pages with their versions, and indexes files and
-// page cards for message search (the triggers are made again with the
-// kinds of today).
-var pagesMigration = `
+// page cards for message search.
+const pagesMigration = `
 CREATE TABLE pages (
 	id         TEXT PRIMARY KEY,
 	bot_id     TEXT NOT NULL,
@@ -449,18 +464,18 @@ CREATE TABLE page_versions (
 );
 DROP TRIGGER items_fts_ai;
 DROP TRIGGER items_fts_au;
-CREATE TRIGGER items_fts_ai AFTER INSERT ON items WHEN ` + ftsWhen("new.") + ` BEGIN
-	INSERT INTO items_fts(rowid, body) VALUES (new.rowid, ` + ftsBody("new.") + `);
+CREATE TRIGGER items_fts_ai AFTER INSERT ON items WHEN new.kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND new.status != 'streaming' BEGIN
+	INSERT INTO items_fts(rowid, body) VALUES (new.rowid, CASE WHEN new.kind = 'files' THEN TRIM(COALESCE(new.text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(new.data) THEN new.data ELSE '{}' END, '$.files') f), '')) WHEN new.kind != 'tool_call' THEN new.text WHEN json_valid(new.data) THEN json_extract(new.data, '$.title') END);
 END;
 CREATE TRIGGER items_fts_au AFTER UPDATE OF kind, status, text, data ON items
 WHEN old.text IS NOT new.text OR old.data IS NOT new.data OR old.status IS NOT new.status OR old.kind IS NOT new.kind BEGIN
 	DELETE FROM items_fts WHERE rowid = old.rowid;
-	INSERT INTO items_fts(rowid, body) SELECT new.rowid, ` + ftsBody("new.") + ` WHERE ` + ftsWhen("new.") + `;
+	INSERT INTO items_fts(rowid, body) SELECT new.rowid, CASE WHEN new.kind = 'files' THEN TRIM(COALESCE(new.text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(new.data) THEN new.data ELSE '{}' END, '$.files') f), '')) WHEN new.kind != 'tool_call' THEN new.text WHEN json_valid(new.data) THEN json_extract(new.data, '$.title') END WHERE new.kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND new.status != 'streaming';
 END;
-INSERT INTO items_fts(rowid, body) SELECT rowid, ` + ftsBody("") + ` FROM items WHERE kind IN ('files', 'page') AND ` + ftsWhen("") + `;
+INSERT INTO items_fts(rowid, body) SELECT rowid, CASE WHEN kind = 'files' THEN TRIM(COALESCE(text, '') || ' ' || COALESCE((SELECT group_concat(json_extract(f.value, '$.name'), ' ') FROM json_each(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.files') f), '')) WHEN kind != 'tool_call' THEN text WHEN json_valid(data) THEN json_extract(data, '$.title') END FROM items WHERE kind IN ('files', 'page') AND kind IN ('user_message', 'assistant_message', 'bot_message', 'routine_run', 'tool_call', 'files', 'page') AND status != 'streaming';
 `
 
-func (s *Store) migrate(ctx context.Context) error {
+func (s *Store) migrate(ctx context.Context, migrations []string) error {
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`); err != nil {
 		return fmt.Errorf("migrate: %w", err)
 	}

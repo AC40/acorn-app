@@ -13,9 +13,6 @@ struct ReadingBar: View {
     private static let target: CGFloat = 30
     #endif
 
-    /// Something to show: an answer that is read, or why that failed.
-    static func isShown(_ center: SpeechCenter) -> Bool { center.reading != nil }
-
     var body: some View {
         let reader = center.reader
         VStack(spacing: 0) {
@@ -32,7 +29,7 @@ struct ReadingBar: View {
                 .accessibilityIdentifier("reading.toggle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(reader.title)'s answer").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
-                    Text(reader.voiceName.isEmpty ? "Getting the voice…" : reader.voiceName)
+                    Text(reader.voiceName.isEmpty ? String(localized: "Getting the voice…") : reader.voiceName)
                         .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +98,7 @@ struct ReadingSlot: View {
         Group {
             if !isMain {
                 EmptyView()
-            } else if ReadingBar.isShown(center) {
+            } else if center.reading != nil {
                 ReadingBar(center: center).acornFloating().transition(.reveal)
             } else if center.sampleProblem == nil, let p = center.reader.problem {
                 HStack(alignment: .top, spacing: 6) {
@@ -113,8 +110,8 @@ struct ReadingSlot: View {
             }
         }
         .threadWidth(beyond: 40)
-        .animation(Motion.gentle(Motion.standard), value: center.reading == nil)
-        .animation(Motion.gentle(Motion.standard), value: center.reader.note)
+        .animation(Motion.standard, value: center.reading == nil)
+        .animation(Motion.standard, value: center.reader.note)
     }
 }
 
@@ -150,7 +147,7 @@ extension AppModel {
         if center.reading != nil { center.reader.toggle(); return true }
         guard let store, let chat = selectedBot ?? selectedGroup.map({ store.standIn(for: $0) }) else { return false }
         guard let last = store.thread(for: chat).items.last(where: ReadAloudButton.fits) else {
-            notice = Notice(text: "No answer to read yet", symbol: "speaker.wave.2")
+            notice = Notice(text: String(localized: "No answer to read yet"), symbol: "speaker.wave.2")
             return true
         }
         center.read(last, bot: chat, store: store)

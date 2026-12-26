@@ -6,17 +6,6 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// The Swift files of AcornUI; empty on a device, where they are not there.
-private func sources(_ folder: String = "AcornKit/Sources/AcornUI") -> [(name: String, text: String)] {
-    var root = URL(fileURLWithPath: #filePath)
-    for _ in 0..<4 { root.deleteLastPathComponent() }
-    root.appendPathComponent(folder)
-    let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
-    return files.filter { $0.pathExtension == "swift" }.compactMap { f in
-        (try? String(contentsOf: f, encoding: .utf8)).map { (String(f.path.dropFirst(root.path.count + 1)), $0) }
-    }
-}
-
 @Suite("Search in Settings")
 @MainActor
 struct SettingsCatalogTests {
@@ -29,11 +18,13 @@ struct SettingsCatalogTests {
         let zoom = SettingsCatalog.search("zoom", in: SettingsCatalog.entries(mac: true)).map(\.title)
         #expect(zoom.contains("Text size") && zoom.contains("Zoom"))
         #expect(first("telegram") == "Telegram")
+        #expect(first("slack") == "Slack")
         #expect(first("gmail") == "Mail accounts")
         #expect(first("mail") == "Mail accounts")
         #expect(first("this mac") == "Let bots use this Mac")
         #expect(SettingsCatalog.search("apple data", in: SettingsCatalog.entries(mac: true)).prefix(3).map(\.title).contains("Apple apps"))
         #expect(first("restore") != nil)
+        #expect(first("ntfy") == "ntfy")
         #expect(first("global hotkey") == "Quick message from any app")
         #expect(first("mcp") != nil)
         #expect(first("silence", mac: false) != nil)
@@ -60,40 +51,66 @@ struct SettingsCatalogTests {
     }
 
     /// A renamed row would leave a hit that glows nowhere.
-    @Test func everyEntryPointsAtARowThatExists() {
+    @Test(.readsTheSource) func everyEntryPointsAtARowThatExists() throws {
         // The Mac app itself brings the page of this Mac, the voice package the names of the devices.
-        let text = (sources().filter { $0.name != "Settings/SettingsCatalog.swift" } + sources("Apps") + sources("AcornModules/Sources"))
+        let text = try (SourceFiles.swift().filter { $0.name != "Settings/SettingsCatalog.swift" } + SourceFiles.swift(in: "Apps") + SourceFiles.swift(in: "AcornModules/Sources"))
             .map(\.text).joined(separator: "\n")
-        guard !text.isEmpty else { return }
         for e in SettingsCatalog.entries(mac: true) + SettingsCatalog.entries(mac: false) {
-            guard case .settings(let t) = e.place else { continue }
-            for title in [t.group, t.row].compactMap({ $0 }) {
+            let (page, titles) = switch e.place {
+            case .settings(let t): (t.section.rawValue, [t.group, t.row])
+            case .bot(let s, let row): (s.rawValue, [row])
+            }
+            for title in titles.compactMap({ $0 }) {
                 let exists = text.contains("\"\(title)\"")
-                #expect(exists, "\(t.section.rawValue): “\(title)” is not in the app")
+                #expect(exists, "\(page): “\(title)” is not in the app")
             }
         }
     }
 
     /// Rows that say something or belong to a list, not settings of their own.
-    static let notSettings: Set<String> = ["Version", "Host", "Up for", "Disk", "Use a downloaded backup", "Try it"]
+    static let notSettings: Set<String> = [
+        "Version", "Host", "Up for", "Disk", "Use a downloaded backup", "Try it", "The server is setting up voice mode",
+        // Shown while something is so, in place of a setting or above it.
+        "The update waits until the bots are done", "The update did not work", "No other place yet", "The other server shows a new key", "Automatic backups are off",
+        // What to know about your voice, on the sheet that teaches it.
+        "Who said what", "Your yes", "It can be wrong",
+        // Your account in the sheet that sets up Slack.
+        "Your Slack account",
+        // A build without computer control says so here.
+        "Computer control",
+        // Their entries are there in a build that can send the numbers and has release notes, which this one cannot and has not.
+        "Share anonymous numbers", "What's New",
+        // Only the iPhone has it, and there it has an entry.
+        "Show as phone calls",
+        // The two rows that every channel begins with.
+        "On", "Bot",
+        // Says who may write by mail when nobody else was let in: the row "Only from" has an entry.
+        "Only from you",
+        // What the iPhone app needs, one by one: the group "What it needs" has an entry.
+        "Xcode", "Developer Mode", "Apple account", "iPhone", "Trust your account on the iPhone",
+    ]
+
+    /// Files that use the row outside the pages of Settings.
+    static let otherPlaces: Set<String> = ["Meetings/MeetingTranscriptView.swift", "Speech/CallSetupSheet.swift", "Speech/BotVoiceGroup.swift", "Settings/BotAccessSection.swift",
+                                           "Bots/BotFileViews.swift", "Bots/MemoryImportView.swift"]
 
     /// A new row without an entry could not be found.
-    @Test func everyRowOfASettingsPageIsFound() throws {
-        let pages = ["Screens/SettingsView.swift", "Screens/NotificationSettings.swift", "Screens/MailSettings.swift", "Screens/SafetySettingsView.swift", "Speech/VoiceSettings.swift",
-                     "Settings/BackupSettings.swift", "Quick/QuickMessageView.swift", "Turns/FallbackSettings.swift",
-                     "System/AppLockViews.swift", "System/WorkActivityViews.swift", "Meetings/MeetingSettingsView.swift"]
+    @Test(.readsTheSource) func everyRowOfASettingsPageIsFound() throws {
         let known = Set((SettingsCatalog.entries(mac: true) + SettingsCatalog.entries(mac: false)).flatMap { e -> [String] in
-            guard case .settings(let t) = e.place else { return [e.title] }
-            return [e.title, t.row, t.group].compactMap { $0 }
+            switch e.place {
+            case .settings(let t): return [e.title, t.row, t.group].compactMap { $0 }
+            // The title alone would open the page and light no row.
+            case .bot(_, let row): return [row].compactMap { $0 }
+            }
         })
-        let row = /SettingsRow\((?:icon: [^,]+, iconTint: [^,]+, )?title: "([^"\\]+)"/
-        var missing: [String] = []
-        for file in sources() where pages.contains(file.name) {
+        let files = try SourceFiles.swift()
+        #expect(Self.otherPlaces.isSubset(of: files.map(\.name)))
+        let row = /(?:SettingsRow\((?:icon: [^,]+, )?(?:iconTint: [^,]+, )?title: |ChoiceRow\()"([^"\\]+)"/
+        for file in files where !Self.otherPlaces.contains(file.name) {
             for m in file.text.matches(of: row) where !known.contains(String(m.1)) && !Self.notSettings.contains(String(m.1)) {
-                missing.append("\(file.name): \(m.1)")
+                Issue.record("No entry in SettingsCatalog: \(m.1) in \(file.name)")
             }
         }
-        #expect(missing.isEmpty, "No entry in SettingsCatalog: \(missing.joined(separator: "; "))")
     }
 }
 
@@ -127,12 +144,33 @@ struct FileListingTests {
 
     @Test func aFileHasOneKind() throws {
         for (name, mime, kind) in [("a.PDF", "", FileKind.documents), ("a.csv", "text/plain", .tables), ("a.swift", "text/plain", .code), ("photo", "image/png", .images),
-                                   ("song", "audio/mpeg", .media), ("a.tar.gz", "", .archives)] {
+                                   ("song", "audio/mpeg", .media), ("a.tar.gz", "", .archives),
+                                   ("a.ts", "video/mp2t", .code), ("a.xlsx", "", .tables), ("a.txt", "", .documents)] {
             let e = try entry(name, mime: mime)
             #expect(FileKind.allCases.filter { $0.contains(e) } == [kind], "\(name)")
         }
         let folder = try entry("a.pdf", dir: true)
         #expect(!FileKind.documents.contains(folder))
+    }
+
+    @Test func theIconSaysTheKind() {
+        func icon(_ name: String, _ mime: String = "") -> String { FileIcon.symbol(name: name, mime: mime, isDir: false) }
+        for kind in FileKind.allCases where kind != .media {
+            for ending in kind.extensions where ending != "pdf" { #expect(icon("a." + ending) == kind.symbol, "\(ending)") }
+        }
+        #expect(icon("a.pdf") != FileKind.documents.symbol)
+        #expect(icon("a.mp3") == icon("song", "audio/mpeg") && icon("a.mov") == icon("clip", "video/mp4"))
+        #expect(icon("a.mp3") != icon("a.mov"))
+        #expect(icon("a.unknown") == "doc")
+    }
+
+    @Test func theFilesOfABotOpenInItsFolder() {
+        let app = AppModel(store: Fixtures.store())
+        app.showFiles(in: .bot("bot_pip"))
+        #expect(app.filesTarget?.root == .bot("bot_pip") && app.filesTarget?.path == "/")
+        #expect(app.selection == .library(.files))
+        app.showInFiles(FileSource(root: "shared", path: "/a/b.txt"))
+        #expect(app.filesTarget?.root == .shared && app.filesTarget?.path == "/a")
     }
 }
 
@@ -162,6 +200,19 @@ struct TextChangesTests {
         #expect(c.rows.first == .skipped(13) && c.rows.last == .skipped(12))
     }
 
+    @Test func aVersionSaysWhatItDidToTheOneBefore() async {
+        func version(_ n: Int, _ text: String, restored: Int? = nil) -> InstructionVersion {
+            .init(version: n, text: text, author: .init(kind: .user), restoredFrom: restored, createdAt: Date(timeIntervalSince1970: 0))
+        }
+        let list = await InstructionHistoryGroup.Entry.list([version(3, "a", restored: 1), version(2, "a\nb"), version(1, "a")])
+        #expect(list.map(\.change) == ["Brought back version 1", "1 line added", "First version"])
+    }
+
+    @Test func aMemoryThatStartsWithUntilIsNotADate() {
+        #expect(LearnedCard.words(.memory("until noon the office is closed")) == "Before: until noon the office is closed")
+        #expect(LearnedCard.words(.past("until 3 Mar 2027: ends at 15:00")) == "Until 3 Mar 2027: ends at 15:00")
+    }
+
     @Test func nothingIsLost() {
         let a = "one\ntwo\n\nthree  four\n", b = "one\n2\nthree four\nfive"
         let c = TextChanges(from: a, to: b)
@@ -181,11 +232,11 @@ struct TextScaleTests {
 
     /// `.title2` and the like keep the system's size on the Mac: text that
     /// does not follow ⌘+.
-    @Test func everyFontFollowsTheTextSize() {
+    @Test(.readsTheSource) func everyFontFollowsTheTextSize() throws {
         let fixed = /\.font\(\.(largeTitle|title|title2|title3|headline|subheadline|body|callout|footnote|caption|caption2)\b/
         var found: [String] = []
         // The iPhone has the system's text size, so its own views may use them. Widgets have a fixed size.
-        for f in sources() where !["Root/PhoneViews.swift", "Tasks/TaskPanel.swift", "System/WidgetViews.swift", "System/WorkActivityViews.swift"].contains(f.name) {
+        for f in try SourceFiles.swift() where !["Root/PhoneViews.swift", "Design/PhoneNative.swift", "Tasks/TaskPanel.swift", "System/WidgetViews.swift", "System/WidgetApprovals.swift", "System/WorkActivityViews.swift"].contains(f.name) {
             for (n, line) in f.text.components(separatedBy: "\n").enumerated() where line.firstMatch(of: fixed) != nil { found.append("\(f.name):\(n + 1)") }
         }
         #expect(found.isEmpty, "Use .acornBody and the like, or .system(size:): \(found.joined(separator: ", "))")
@@ -195,35 +246,6 @@ struct TextScaleTests {
 @Suite("Increase Contrast", .serialized)
 @MainActor
 struct ContrastTests {
-    typealias RGB = (r: Double, g: Double, b: Double, a: Double)
-
-    func resolve(_ c: Color, dark: Bool) -> RGB {
-        var e = EnvironmentValues()
-        e.colorScheme = dark ? .dark : .light
-        #if os(macOS)
-        var out: RGB = (0, 0, 0, 1)
-        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
-            let n = NSColor(c).usingColorSpace(.sRGB)!
-            out = (n.redComponent, n.greenComponent, n.blueComponent, n.alphaComponent)
-        }
-        return out
-        #else
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(c).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (r, g, b, a)
-        #endif
-    }
-
-    func luminance(_ c: RGB) -> Double {
-        func l(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-        return 0.2126 * l(c.r) + 0.7152 * l(c.g) + 0.0722 * l(c.b)
-    }
-
-    func ratio(_ a: RGB, _ b: RGB) -> Double {
-        let x = luminance(a), y = luminance(b)
-        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
-    }
-
     @Test func textReachesSevenToOne() {
         let theme = AcornTheme.current
         AcornContrast.forced = true
@@ -232,12 +254,12 @@ struct ContrastTests {
             AcornTheme.current = t
             for dark in [false, true] {
                 for (ground, back) in [("canvas", AcornColor.canvas), ("pane", AcornColor.pane), ("surface", AcornColor.surface), ("raised", AcornColor.raised)] {
-                    let b = resolve(back, dark: dark)
-                    #expect(b.a == 1, "\(t) \(ground) lets something through")
+                    let b = ColorReading(back, dark: dark)
+                    #expect(b.alpha == 1, "\(t) \(ground) lets something through")
                     for (name, c, least) in [("ink", AcornColor.ink, 12.0), ("inkSecondary", AcornColor.inkSecondary, 7), ("inkTertiary", AcornColor.inkTertiary, 7),
                                              ("moss", AcornColor.moss, 5.5), ("amber", AcornColor.amber, 5.5), ("rust", AcornColor.rust, 5.5),
                                              ("sky", AcornColor.sky, 5.5), ("plum", AcornColor.plum, 5.5)] {
-                        let r = ratio(resolve(c, dark: dark), b)
+                        let r = ColorReading(c, dark: dark).contrast(to: b)
                         #expect(r >= least, "\(t) \(dark ? "dark" : "light"): \(name) on \(ground) is \(r)")
                     }
                 }
@@ -250,8 +272,7 @@ struct ContrastTests {
         AcornContrast.forced = false
         AcornTheme.current = .acorn
         defer { AcornContrast.forced = nil; AcornTheme.current = theme }
-        let c = resolve(AcornColor.canvas, dark: false)
-        #expect(abs(c.r - 0xFA / 255.0) < 0.01 && abs(c.b - 0xF2 / 255.0) < 0.01)
+        #expect(ColorReading(AcornColor.canvas).hex == "#FAF7F2")
     }
 }
 
@@ -323,6 +344,21 @@ struct QuickMessageTests {
         #expect(q.setting == before, "a key that cannot work is not kept")
     }
 
+    @Test func aTakenKeyLeavesTheOldOne() {
+        let keys = FakeKeys(), d = defaults(), q = QuickKey(defaults: d)
+        keys.taken = [40]
+        q.start(system: keys) {}
+        let new = KeyCombo("k", [.control, .option])
+        #expect(q.set(new, keyCode: 40)?.contains("Another app") == true)
+        #expect(q.setting == .standard && q.isActive && keys.registered?.0 == 49)
+        #expect(QuickKey(defaults: d).setting == .standard)
+        // While keys are recorded the old one rests, also after a refusal.
+        q.pause()
+        #expect(q.set(new, keyCode: 40) != nil && keys.registered == nil)
+        q.resume()
+        #expect(q.isActive && keys.registered?.0 == 49)
+    }
+
     @Test func theSystemsListIsRead() {
         let list: [[String: Any]] = [["kHISymbolicHotKeyCode": 49, "kHISymbolicHotKeyModifiers": 256, "kHISymbolicHotKeyEnabled": true],
                                      ["kHISymbolicHotKeyCode": 49, "kHISymbolicHotKeyModifiers": 4096, "kHISymbolicHotKeyEnabled": false]]
@@ -344,6 +380,109 @@ struct QuickMessageTests {
         #expect(q.bot(in: store)?.id == store.bots.first?.id && q.phase(in: store) == .writing)
         q.step(1, in: store)
         #expect(q.bot(in: store)?.id == store.bots[1].id)
+    }
+
+    /// The made-up server, which cannot be reached or refuses a message.
+    nonisolated struct TakesNoMessage: HTTPTransport {
+        var refuses: Bool
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard request.httpMethod == "POST", request.url!.path.hasSuffix("/messages") else { return try await FixtureTransport().send(request) }
+            guard refuses else { throw URLError(.cannotConnectToHost) }
+            return (Data(#"{"error":{"code":"invalid_input","message":"No."}}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @Test(arguments: [false, true]) func aMessageThatDoesNotGoOutSaysSo(refused: Bool) async throws {
+        let store = AcornStore(account: Fixtures.account, transport: TakesNoMessage(refuses: refused))
+        await store.refreshAll()
+        let q = QuickMessage(defaults: defaults())
+        q.text = " hello "
+        q.send(store)
+        #expect(q.text.isEmpty && q.phase(in: store) == .sending)
+        await store.outbox.flush()
+        #expect(q.phase(in: store) == (refused ? .refused : .offline))
+        #expect(q.item(in: store)?.text == "hello")
+        store.outbox.delete(try #require(q.sent).id)
+        #expect(q.phase(in: store) == .writing)
+    }
+
+    /// Takes a message as the server does, waiting or not.
+    private nonisolated struct Echo: HTTPTransport {
+        var status: String
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let url = request.url!
+            guard request.httpMethod == "POST", url.path.hasSuffix("/messages") else { return try await FixtureTransport().send(request) }
+            let sent = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            let item: [String: Any] = ["id": "mine", "threadId": url.pathComponents[3], "seq": 9000, "kind": "user_message", "author": ["type": "user"],
+                                       "createdAt": "2026-12-18T12:00:00Z", "updatedAt": "2026-12-18T12:00:00Z", "status": status, "text": sent?["text"] ?? "",
+                                       "data": ["attachments": [], "voice": false, "clientId": sent?["clientId"] ?? ""]]
+            return (try JSONSerialization.data(withJSONObject: item), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    /// A message to the first bot, sent, and a way to say what the bot does then.
+    private func sent(_ status: String = "done") async throws -> (QuickMessage, AcornStore, (ItemKind, ItemStatus, String?) -> Void, (BotState) -> Void) {
+        let store = AcornStore(account: Fixtures.account, transport: Echo(status: status))
+        await store.refreshAll()
+        let bot = try #require(store.bots.first), q = QuickMessage(defaults: defaults())
+        func state(_ s: BotState) {
+            var now = bot.status
+            now.state = s
+            store.apply(.botStatus(BotStatusEvent(botId: bot.id, status: now)))
+        }
+        var seq = 9000
+        func item(_ kind: ItemKind, _ status: ItemStatus, _ text: String?) {
+            seq += 1
+            store.apply(.itemCreated(Item(id: "i\(seq)", threadId: bot.threadId, seq: seq, kind: kind, author: Author(type: kind == .userMessage ? .user : .bot),
+                                          createdAt: Date(), status: status, text: text)))
+        }
+        state(status == "queued" ? .working : .idle)
+        q.text = "what is new?"
+        q.send(store)
+        #expect(q.phase(in: store) == .sending)
+        await store.outbox.flush()
+        #expect(q.item(in: store)?.id == "mine" && q.text.isEmpty)
+        return (q, store, item, state)
+    }
+
+    @Test func anAnswerIsReadOnlyWhenItIsComplete() async throws {
+        let (q, store, item, state) = try await sent()
+        state(.working)
+        #expect(q.phase(in: store) == .working)
+        item(.assistantMessage, .done, "I look.")
+        #expect(q.phase(in: store) == .working, "the bot goes on after its first words")
+        item(.assistantMessage, .streaming, "Three th")
+        q.markSeen(in: store)
+        q.open()
+        #expect(q.sent != nil, "half an answer is not read")
+        store.apply(.itemUpdated(Item(id: "i9002", threadId: q.item(in: store)?.threadId ?? "", seq: 9002, kind: .assistantMessage, author: Author(type: .bot),
+                                      createdAt: Date(), status: .done, text: "Three things.")))
+        item(.turnSummary, .done, nil)
+        state(.idle)
+        #expect(q.phase(in: store) == .answered && q.answers(in: store).map(\.text) == ["I look.", "Three things."])
+        // What the user writes in the chat later is not part of it.
+        item(.userMessage, .done, "And now?")
+        item(.assistantMessage, .done, "Something else.")
+        #expect(q.answers(in: store).count == 2 && q.phase(in: store) == .answered)
+        q.markSeen(in: store)
+        q.open()
+        #expect(q.sent == nil && q.phase(in: store) == .writing)
+    }
+
+    @Test func aTurnCanEndWithoutAnAnswer() async throws {
+        let (q, store, item, _) = try await sent()
+        item(.turnSummary, .done, nil)
+        #expect(q.phase(in: store) == .stopped)
+        q.markSeen(in: store)
+        #expect(!q.wasSeen)
+        let (failed, other, say, _) = try await sent()
+        say(.error, .error, "The brain is out of credit.")
+        #expect(failed.phase(in: other) == .answered && failed.answers(in: other).map(\.text) == ["The brain is out of credit."])
+    }
+
+    @Test func aBusyBotIsWaitedFor() async throws {
+        let (q, store, _, _) = try await sent("queued")
+        #expect(q.phase(in: store) == .waiting && q.answers(in: store).isEmpty)
     }
 
     @Test func thePanelStaysOnEveryScreen() {
@@ -369,3 +508,146 @@ struct TelegramTokenTests {
         for s in ["", "abc", "@my_bot", "12:34", "https://t.me/BotFather", "123456789:short"] { #expect(TelegramToken.find(in: s) == nil, "\(s)") }
     }
 }
+
+@Suite("Saving a file")
+@MainActor
+struct FileExportTests {
+    private func folder() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-export-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test func aFileTakesThePlaceOfTheOldOne() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("new"), target = folder.appendingPathComponent("Backup.acornbackup")
+        try Data("one".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try await FileExport.put(file, at: target)
+        #expect(try Data(contentsOf: target) == Data("one".utf8))
+        // One that everybody can read does not pass that on.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: target.path)
+        try Data("two".utf8).write(to: file)
+        try await FileExport.put(file, at: target)
+        #expect(try Data(contentsOf: target) == Data("two".utf8))
+        #expect(try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["Backup.acornbackup", "new"])
+    }
+
+    @Test func aFailureLeavesTheOldOne() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Backup.acornbackup")
+        try Data("old".utf8).write(to: target)
+        await #expect(throws: (any Error).self) { try await FileExport.put(folder.appendingPathComponent("not there"), at: target) }
+        #expect(try Data(contentsOf: target) == Data("old".utf8))
+    }
+}
+
+#if os(macOS)
+@Suite("A found setting", .serialized)
+@MainActor
+struct SettingsScrollTests {
+    @Observable final class Page { var rows: [String] = [] }
+
+    struct Content: View {
+        var page: Page
+        var body: some View {
+            VStack(spacing: 0) {
+                ForEach(page.rows, id: \.self) { SettingsRow(title: $0).frame(height: $0 == "Space" ? 3000 : 60) }
+                Color.clear.frame(height: 3000)
+            }
+        }
+    }
+
+    /// The row comes from the server a good while after the page.
+    @Test func thePageScrollsToARowThatComesLate() async throws {
+        let page = Page(), size = CGSize(width: 500, height: 400)
+        let host = NSHostingView(rootView: SettingsPageScroll(target: SettingsSpot(row: "Late"), token: 1) { Content(page: page) })
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.layoutSubtreeIfNeeded()
+        func find(_ v: NSView) -> NSScrollView? { v as? NSScrollView ?? v.subviews.lazy.compactMap(find).first }
+        let scroll = try #require(find(host))
+        func top(is y: ClosedRange<CGFloat>) async -> Bool {
+            for _ in 0..<100 where !y.contains(scroll.documentVisibleRect.minY) {
+                try? await Task.sleep(for: .milliseconds(20))
+                host.layoutSubtreeIfNeeded()
+            }
+            return y.contains(scroll.documentVisibleRect.minY)
+        }
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(scroll.documentVisibleRect.minY < 1)
+        page.rows = ["Space", "Late"]
+        // The row at 3000 stands in the middle of 400 points.
+        #expect(await top(is: 2780...2880), "\(scroll.documentVisibleRect)")
+    }
+
+    /// A server with a chief of staff, and one that is away until `isUp`.
+    private nonisolated final class Server: HTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var up: Bool
+        init(isUp: Bool = true) { up = isUp }
+        var isUp: Bool {
+            get { lock.withLock { up } }
+            set { lock.withLock { up = newValue } }
+        }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard isUp else { throw URLError(.cannotConnectToHost) }
+            let path = request.url!.path
+            guard path.hasPrefix("/api/chief/") else { return try await FixtureTransport().send(request) }
+            let body = path.hasSuffix("/work") ? #"{"open":[],"closed":[]}"# : path.hasSuffix("/told") ? #"{"told":[]}"#
+                : #"{"botId":"b","on":true,"briefAt":"06:30","budget":3,"quietFrom":"22:00","quietTo":"07:00","mail":0,"calendar":false,"open":0,"lessons":[]}"#
+            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func show(_ view: some View, _ size: CGSize) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -9000, y: -9000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private func soon(_ window: NSWindow, _ isTrue: () -> Bool) async -> Bool {
+        for _ in 0..<250 where !isTrue() {
+            try? await Task.sleep(for: .milliseconds(20))
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        return isTrue()
+    }
+
+    /// A row in a bot's settings is found as one in the app's settings is.
+    @Test func aHitInABotsSettingsScrollsToItsRow() async throws {
+        let store = AcornStore(account: Fixtures.account, transport: Server())
+        await store.refreshAll()
+        let app = AppModel(store: store)
+        #expect(app.openSetting(matching: String(localized: "Quiet hours")))
+        let asked = try #require(app.botSettings)
+        #expect(asked.section == .chief && asked.spot == SettingsSpot(row: String(localized: "Quiet hours")))
+        let size = CGSize(width: 860, height: 420)
+        let window = show(BotSettingsView(botId: asked.botId, section: asked.section).environment(app).environment(store).environment(\.macWindowSize, size), size)
+        defer { window.close() }
+        func moved(_ v: NSView) -> Bool { ((v as? NSScrollView)?.documentVisibleRect.minY ?? 0) > 100 || v.subviews.contains(where: moved) }
+        #expect(await soon(window) { window.contentView.map(moved) == true }, "the page stays at its top")
+        #expect(app.botSettings?.spot == nil, "taken once, so the page does not jump again")
+    }
+
+    @Test func theBackupPageLoadsAgainWhenTheConnectionIsBack() async throws {
+        let server = Server(isUp: false), store = AcornStore(account: Fixtures.account, transport: server)
+        let app = AppModel(store: store)
+        let window = show(BackupSettingsView().environment(app).environment(store), CGSize(width: 680, height: 800))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.backups == nil)
+        server.isUp = true
+        await store.startDemo() // says "connected", as the live connection does
+        #expect(await soon(window) { store.backups != nil }, "it still shows the error")
+    }
+}
+#endif

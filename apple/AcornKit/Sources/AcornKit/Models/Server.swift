@@ -4,11 +4,9 @@ import Foundation
 public struct ServerInfo: Codable, Hashable, Sendable {
     public var name: String
     @Lenient public var version: String
-    @Lenient public var setupComplete: Bool
     @Lenient public var hostname: String
     @Lenient public var os: String
     @Lenient public var arch: String
-    @Lenient public var dataDir: String
     @Lenient public var uptimeSeconds: Double
 }
 
@@ -52,6 +50,8 @@ public struct Device: Codable, Hashable, Identifiable, Sendable {
     public var lastSeenAt: Date?
     @Lenient public var online: Bool
     public var computer: ComputerCapabilities?
+    /// Nil from a server older than device rights.
+    public var rights: DeviceRights?
 }
 
 /// `POST /api/pair` body.
@@ -77,20 +77,16 @@ public struct PairResponse: Codable, Hashable, Sendable {
 public struct PairingCode: Codable, Hashable, Sendable {
     public var code: String
     public var expiresAt: Date
+    /// Nil: everything, from a server without rights.
+    public var rights: DeviceRights?
 }
 
 /// `PATCH /api/devices/me` body.
 public struct DevicePatch: Encodable, Sendable {
-    public var name: String?
-    public var computer: ComputerCapabilities?
-    public var pushToken: String?
     /// The IANA zone of this device ("Europe/Berlin"). The server takes it
     /// as the user's time zone: bots read and write clock times in it.
     public var timezone: String?
-    public init(name: String? = nil, computer: ComputerCapabilities? = nil, pushToken: String? = nil, timezone: String? = nil) {
-        self.name = name
-        self.computer = computer
-        self.pushToken = pushToken
+    public init(timezone: String? = nil) {
         self.timezone = timezone
     }
 }

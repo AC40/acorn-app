@@ -27,19 +27,16 @@ struct SafetyTests {
         #expect(try decision().extraPreview == "rm x")
     }
 
-    @Test func blockedCards() throws {
-        func req(_ more: [String: Any]) throws -> ApprovalRequest {
-            var j: [String: Any] = ["id": "a", "botId": "b", "threadId": "t", "title": "Run", "kind": "execute", "risk": "low", "options": [], "state": "denied",
-                                    "decidedBy": "Safety check", "createdAt": "2026-12-22T10:00:00Z", "review": ["decision": "deny", "reason": "Sends your notes away."]]
-            j.merge(more) { $1 }
-            return try AcornJSON.decoder.decode(ApprovalRequest.self, from: JSONSerialization.data(withJSONObject: j))
+    @Test func blockedCards() {
+        func req(_ more: [String: Any] = [:]) -> ApprovalRequest {
+            approval("a", state: "denied", ["decidedBy": "Safety check", "review": ["decision": "deny", "reason": "Sends your notes away."]].merging(more) { $1 })
         }
-        #expect(try req([:]).isBlockedByCheck)
+        #expect(req().isBlockedByCheck)
         // A person who said no to an advised card is not the check.
-        #expect(try !req(["decidedBy": "iPhone"]).isBlockedByCheck)
-        #expect(try !req(["state": "allowed", "overruledBy": "Mac"]).isBlockedByCheck)
-        #expect(try req(["because": ["kind": "outside", "text": "x"]]).because?.kind == .outside)
-        #expect(try req([:]).outside.isEmpty)
+        #expect(!req(["decidedBy": "iPhone"]).isBlockedByCheck)
+        #expect(!req(["state": "allowed", "overruledBy": "Mac"]).isBlockedByCheck)
+        #expect(req(["because": ["kind": "outside", "text": "x"]]).because?.kind == .outside)
+        #expect(req().outside.isEmpty)
     }
 
     @Test func filterAndNames() {

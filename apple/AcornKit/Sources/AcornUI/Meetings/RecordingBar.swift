@@ -21,7 +21,7 @@ struct MeetingStrips: View {
                 .transition(.reveal)
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: mode?.kind)
+        .animation(Motion.standard, value: mode?.kind)
     }
 
     enum Mode {
@@ -48,7 +48,7 @@ struct MeetingStrips: View {
         }
 
         @MainActor init?(_ app: AppModel) {
-            let desk = app.recordings, onPage = app.selection == .meetings
+            let desk = app.recordings, onPage = app.selection == .library(.meetings)
             if let job = desk.current { self = .recording(job); return }
             if let call = desk.recorder?.call, app.windowChat == nil { self = .call(call); return }
             if let e = desk.problem, app.meetingSheet != .record { self = .problem(e); return }
@@ -78,34 +78,34 @@ private struct MeetingStrip: View {
             case .recording(let job): RecordingLine(job: job)
             case .call(let call):
                 sign("phone.fill", AcornColor.moss)
-                words("Call in \(call.app)", "Take notes of it on this Mac?")
+                words(String(localized: "Call in \(call.app)"), String(localized: "Take notes of it on this Mac?"))
                 Button("Not Now") { app.recordings.recorder?.dismissCall() }.buttonStyle(.acornSecondary(small: true))
                 Button("Take Notes") { take(call) }.buttonStyle(.acornPrimary(small: true)).disabled(starting)
                     .accessibilityIdentifier("recording.take")
             case .unfinished(let job):
                 sign("exclamationmark.triangle.fill", AcornColor.amber)
-                words("Unfinished recording", JobWords.unfinished(job))
+                words(String(localized: "Unfinished recording"), JobWords.unfinished(job))
                 JobButtons(job: job)
             case .failed(let job, let e):
                 sign("exclamationmark.triangle.fill", AcornColor.rust)
-                words("The recording was not sent", e.message)
+                words(String(localized: "The recording was not sent"), e.message)
                 JobButtons(job: job)
             case .problem(let e):
                 sign("exclamationmark.triangle.fill", AcornColor.rust)
                 words(e.message, e.hint ?? "")
-                close("Close") { app.recordings.problem = nil }
+                close(String(localized: "Close")) { app.recordings.problem = nil }
             case .sending(let job):
                 SpinnerRing(color: AcornColor.accent, size: 13)
                 words(JobWords.sending(job), job.shownTitle)
             case .sent(let id):
                 let sent = SentWords(store.meetings.meeting(id), setup: store.meetings.setup)
                 sign(sent.isGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill", sent.isGood ? AcornColor.moss : AcornColor.amber)
-                words("Recording sent", sent.text)
+                words(String(localized: "Recording sent"), sent.text)
                 if sent.needsKey {
-                    Button("Add Key…") { app.recordings.clearLastSent(); app.openMeetingSettings("Transcript and notes") }.buttonStyle(.acornSecondary(small: true))
+                    Button("Add Key…") { app.recordings.clearLastSent(); app.openMeetingSettings(String(localized: "Transcript and notes")) }.buttonStyle(.acornSecondary(small: true))
                 }
                 Button("Open") { app.recordings.clearLastSent(); app.open(meeting: id) }.buttonStyle(.acornSecondary(small: true))
-                close("Close") { app.recordings.clearLastSent() }
+                close(String(localized: "Close")) { app.recordings.clearLastSent() }
                     .task(id: sent) {
                         try? await Task.sleep(for: .seconds(sent.isGood ? 8 : 20))
                         if !Task.isCancelled { app.recordings.clearLastSent() }
@@ -134,7 +134,7 @@ private struct MeetingStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow(inset: -5)).accessibilityHint("Opens the meeting")
-        close("Stop playing") { p.stop() }
+        close(String(localized: "Stop playing")) { p.stop() }
     }
 
     private func sign(_ symbol: String, _ tint: Color) -> some View {
@@ -157,7 +157,7 @@ private struct MeetingStrip: View {
     private func take(_ call: DetectedCall) {
         starting = true
         Task {
-            _ = await app.startRecording(.mac, title: call.app + " call", app: call)
+            await app.takeNotes(of: call)
             starting = false
         }
     }
@@ -165,7 +165,7 @@ private struct MeetingStrip: View {
 
 /// What happens with a recording that reached the server.
 struct SentWords: Hashable {
-    var text = "The server writes it down now."
+    var text = String(localized: "The server writes it down now.")
     var isGood = true
     var needsKey = false
 
@@ -174,11 +174,11 @@ struct SentWords: Hashable {
         if let p = m?.transcript.problem, m?.transcript.state == .failed {
             isGood = false
             needsKey = p.code == "voice_needs_key"
-            text = needsKey ? "Its sound is saved. To write it down, Acorn needs an ElevenLabs key." : "Its sound is saved. " + p.message
+            text = needsKey ? String(localized: "Its sound is saved. To write it down, Acorn needs an ElevenLabs key.") : String(localized: "Its sound is saved. \(p.message)")
         } else if m?.transcript.state == .final {
-            text = "It is written down."
+            text = String(localized: "It is written down.")
         } else if setup?.transcriber.state == .needsKey {
-            text = m?.transcript.segments ?? 0 > 0 ? "Its words are saved, as this device heard them." : "Its sound is saved."
+            text = m?.transcript.segments ?? 0 > 0 ? String(localized: "Its words are saved, as this device heard them.") : String(localized: "Its sound is saved.")
         }
     }
 }
@@ -209,8 +209,8 @@ private struct RecordingLine: View {
                     }
                     if let line = desk.recorder?.warning {
                         Text(line).font(.acornCaption).foregroundStyle(AcornColor.amber).lineLimit(4).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    } else if !job.title.isEmpty {
-                        Text(job.title).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+                    } else if !job.title.isEmpty || job.app != nil {
+                        Text(job.shownTitle).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 4)
@@ -230,10 +230,10 @@ private struct RecordingLine: View {
 
     private func title(_ s: RecordingState) -> String {
         switch s {
-        case .askingPermission: "Waiting for your OK"
-        case .paused: "Paused"
-        case .finishing: "Saving the recording"
-        default: "Recording"
+        case .askingPermission: String(localized: "Waiting for your OK")
+        case .paused: String(localized: "Paused")
+        case .finishing: String(localized: "Saving the recording")
+        default: String(localized: "Recording")
         }
     }
 }
@@ -266,20 +266,20 @@ struct RecordingControls: View {
 enum JobWords {
     static func unfinished(_ j: RecordingJob) -> String {
         let when = "\(j.startedAt.dayName) \(j.startedAt.formatted(date: .omitted, time: .shortened))"
-        return "Acorn closed while it recorded. " + when + (j.durationMs > 0 ? ", " + MeetingTime.length(ms: j.durationMs) : "")
+        return String(localized: "Acorn closed while it recorded.") + " " + when + (j.durationMs > 0 ? ", " + MeetingTime.length(ms: j.durationMs) : "")
     }
 
     static func sending(_ j: RecordingJob) -> String {
         switch j.phase {
-        case .sending(let p) where p > 0: "Sending \(Int(p * 100))%"
-        case .sending: "Sending"
-        default: "Waiting for the server"
+        case .sending(let p) where p > 0: String(localized: "Sending \(Int(p * 100))%")
+        case .sending: String(localized: "Sending")
+        default: String(localized: "Waiting for the server")
         }
     }
 }
 
-extension RecordingJob {
-    var shownTitle: String { title.isEmpty ? (source == .room ? "Talk" : source == .file ? "Audio file" : app.map { $0 + " call" } ?? "Call") : title }
+extension RecordingJob.Record {
+    var shownTitle: String { title.isEmpty ? (source == .room ? String(localized: "Talk") : source == .file ? String(localized: "Audio file") : app.map { String(localized: "\($0) call") } ?? String(localized: "Call")) : title }
 }
 
 /// Save, send again, or throw away.
@@ -333,7 +333,7 @@ private struct JobRow: View {
         HStack(alignment: .center, spacing: 12) {
             SymbolTile(symbol, tint: tint, size: 30)
             VStack(alignment: .leading, spacing: 3) {
-                Text(job.phase == .unfinished ? "Unfinished recording found" : job.shownTitle).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
+                Text(job.phase == .unfinished ? String(localized: "Unfinished recording found") : job.shownTitle).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
                 Text(words).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 if case .sending(let p) = job.phase {
                     ProgressLine(value: p).padding(.top, 2)
@@ -347,7 +347,7 @@ private struct JobRow: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .animation(Motion.gentle(Motion.standard), value: job.phase)
+        .animation(Motion.standard, value: job.phase)
     }
 
     private var words: String {
@@ -370,21 +370,6 @@ private struct JobRow: View {
         case .failed: AcornColor.rust
         default: AcornColor.accent
         }
-    }
-}
-
-/// How far something is, as a thin line.
-struct ProgressLine: View {
-    var value: Double
-    var body: some View {
-        GeometryReader { g in
-            Capsule().fill(AcornColor.hairlineStrong)
-                .overlay(alignment: .leading) { Capsule().fill(AcornColor.accent).frame(width: max(4, g.size.width * min(1, max(0, value)))) }
-        }
-        .frame(height: 4)
-        .animation(Motion.gentle(Motion.standard), value: value)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Progress").accessibilityValue("\(Int(value * 100)) percent")
     }
 }
 
@@ -425,7 +410,7 @@ struct MeetingMenuBarRows: View {
                 Text("Take notes of it?").font(.acornCallout).foregroundStyle(AcornColor.ink)
                 Spacer()
                 Button("Not Now") { desk.recorder?.dismissCall() }.buttonStyle(.acornSecondary(small: true))
-                Button("Take Notes") { Task { _ = await app.startRecording(.mac, title: call.app + " call", app: call) } }.buttonStyle(.acornPrimary(small: true))
+                Button("Take Notes") { Task { await app.takeNotes(of: call) } }.buttonStyle(.acornPrimary(small: true))
             }
             .padding(10).acornSurface()
         }

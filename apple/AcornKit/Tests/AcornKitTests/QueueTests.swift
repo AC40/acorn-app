@@ -3,27 +3,6 @@ import Foundation
 @testable import AcornKit
 import AcornFixtures
 
-/// The server's answer to a new message, with the given status. Its text is
-/// the `deliver` the app sent ("" when none), so a test can check it.
-nonisolated struct DeliverEchoTransport: HTTPTransport {
-    var status: String
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let url = request.url!
-        guard request.httpMethod == "POST", url.path.hasSuffix("/messages"), let body = request.httpBody,
-              let sent = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-            return try await FixtureTransport().send(request)
-        }
-        let thread = url.pathComponents[3]
-        let item: [String: Any] = ["id": "srv-steer", "threadId": thread, "seq": 9999, "kind": "user_message",
-                                   "author": ["type": "user"], "createdAt": "2026-12-18T12:00:00Z", "updatedAt": "2026-12-18T12:00:00Z",
-                                   "status": status, "text": sent["deliver"] ?? "",
-                                   "data": ["attachments": [], "voice": false, "clientId": sent["clientId"] ?? ""]]
-        return (try JSONSerialization.data(withJSONObject: item),
-                HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
-    }
-}
-
 @Suite("Queued messages")
 @MainActor
 struct QueueTests {
@@ -89,7 +68,7 @@ struct QueueTests {
     /// could not take waits in the queue.
     @Test(arguments: [("done", false), ("queued", true)])
     func steeredMessage(status: String, waits: Bool) async throws {
-        let store = AcornStore(account: Fixtures.account, transport: DeliverEchoTransport(status: status))
+        let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer", status: status))
         await store.refreshAll()
         let bot = try #require(store.bots.first)
         setStatus(store, bot) {
@@ -98,16 +77,17 @@ struct QueueTests {
         }
         let thread = store.thread(for: bot)
         await thread.loadInitial()
-        let item = try #require(try await thread.send(text: "also this", clientId: "c-steer", deliver: .steer))
-        #expect(item.text == "steer")
+        let id = try thread.post(MessageDraft(text: "also this"), deliver: .steer).id
+        await store.outbox.flush()
+        #expect(thread.item("srv-steer")?.text == "steer")
         #expect(thread.queued.contains { $0.id == "srv-steer" } == waits)
-        #expect(thread.items.filter { $0.clientId == "c-steer" }.count == 1)
+        #expect(thread.items.filter { $0.clientId == id }.count == 1)
     }
 
     /// Once the bot has worked for a while a message is answered beside the
     /// work: it goes into the thread, not into the queue for a moment.
     @Test func messageToAFreeChatDoesNotQueue() async throws {
-        let store = AcornStore(account: Fixtures.account, transport: DeliverEchoTransport(status: "queued"))
+        let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer"))
         await store.refreshAll()
         let bot = try #require(store.bots.first)
         setStatus(store, bot) {
@@ -116,9 +96,11 @@ struct QueueTests {
         }
         let thread = store.thread(for: bot)
         await thread.loadInitial()
-        _ = try await thread.send(text: "how far?", clientId: "c-free")
+        let id = try thread.post(MessageDraft(text: "how far?")).id
         #expect(thread.queued.isEmpty)
-        #expect(thread.items.contains { $0.clientId == "c-free" })
+        await store.outbox.flush()
+        #expect(thread.queued.isEmpty)
+        #expect(thread.items.contains { $0.clientId == id })
     }
 
     @Test func statusListsAnswersBesideTheWork() throws {
@@ -132,14 +114,15 @@ struct QueueTests {
 
     /// Queue is the default and sends no `deliver`.
     @Test func queueSendsNoDeliver() async throws {
-        let store = AcornStore(account: Fixtures.account, transport: DeliverEchoTransport(status: "queued"))
+        let store = AcornStore(account: Fixtures.account, transport: QueuedEchoTransport(id: "srv-steer"))
         await store.refreshAll()
         let bot = try #require(store.bots.first)
         setStatus(store, bot) { $0.state = .working }
         let thread = store.thread(for: bot)
         await thread.loadInitial()
-        let item = try #require(try await thread.send(text: "later", clientId: "c-queue"))
-        #expect(item.text == "")
+        try thread.post(MessageDraft(text: "later"))
+        await store.outbox.flush()
+        #expect(thread.item("srv-steer")?.text == "")
         #expect(thread.queued.contains { $0.id == "srv-steer" })
     }
 }

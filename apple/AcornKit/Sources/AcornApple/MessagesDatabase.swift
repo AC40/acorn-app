@@ -22,13 +22,14 @@ public struct MessagesDatabase: MessageSource {
 
     /// Nanoseconds since 2001.
     private static func date(_ n: Int64) -> Date { Date(timeIntervalSinceReferenceDate: Double(n) / 1e9) }
-    private static func stamp(_ d: Date) -> Int64 { Int64(d.timeIntervalSinceReferenceDate * 1e9) }
+    /// The time comes from the model: a far year does not fit in 64 bits.
+    private static func stamp(_ d: Date) -> Int64 {
+        let n = d.timeIntervalSinceReferenceDate * 1e9
+        return Int64(exactly: n.rounded()) ?? (n < 0 ? .min : .max)
+    }
 
     /// Real messages: no reactions, no "X named the group", nothing taken back.
-    private func real(_ db: Database) throws -> String {
-        let have = try db.columns("message")
-        return "coalesce(m.item_type, 0) = 0 AND coalesce(m.associated_message_type, 0) NOT BETWEEN 1000 AND 3999" + (have.contains("date_retracted") ? " AND coalesce(m.date_retracted, 0) = 0" : "")
-    }
+    private static let real = "coalesce(m.item_type, 0) = 0 AND coalesce(m.associated_message_type, 0) NOT BETWEEN 1000 AND 3999 AND coalesce(m.date_retracted, 0) = 0"
 
     private static func body(_ r: Database.Row, text: Int32, attributed: Int32) -> String {
         let t = r.isNull(text) ? "" : r.text(text)
@@ -40,11 +41,10 @@ public struct MessagesDatabase: MessageSource {
     private struct Chat { var row: Int64; var last: Int64; var record: ChatRecord }
 
     private func chats(_ db: Database, where condition: String, _ values: [Database.Value]) async throws -> [Chat] {
-        let real = try real(db)
         var list = try db.all("""
         SELECT c.ROWID, c.guid, c.display_name, c.chat_identifier, c.style, c.service_name,
-          (SELECT m.ROWID FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id WHERE j.chat_id = c.ROWID AND \(real) ORDER BY j.message_date DESC LIMIT 1),
-          (SELECT count(*) FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id WHERE j.chat_id = c.ROWID AND m.is_read = 0 AND m.is_from_me = 0 AND \(real))
+          (SELECT m.ROWID FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id WHERE j.chat_id = c.ROWID AND \(Self.real) ORDER BY j.message_date DESC LIMIT 1),
+          (SELECT count(*) FROM chat_message_join j JOIN message m ON m.ROWID = j.message_id WHERE j.chat_id = c.ROWID AND m.is_read = 0 AND m.is_from_me = 0 AND \(Self.real))
         FROM chat c WHERE \(condition)
         """, values) { r -> Chat in
             var c = ChatRecord(id: r.text(1))
@@ -95,7 +95,7 @@ public struct MessagesDatabase: MessageSource {
 
     public func messages(chat: String, query: String, since: Date?, before: Date?, limit: Int, cursor: String) async throws -> (items: [MessageRecord], next: String) {
         let db = try Database(file), words = Words(query)
-        var conditions = [try real(db)], values: [Database.Value] = []
+        var conditions = [Self.real], values: [Database.Value] = []
         if !chat.isEmpty { conditions.append("c.guid = ?"); values.append(.text(chat)) }
         if let since { conditions.append("j.message_date >= ?"); values.append(.int(Self.stamp(since))) }
         if let before { conditions.append("j.message_date < ?"); values.append(.int(Self.stamp(before))) }
@@ -137,16 +137,29 @@ public struct MessagesDatabase: MessageSource {
 
     // MARK: Sending
 
-    public func send(_ text: String, chat: String, address: String) async throws {
+    public func send(_ text: String, to recipient: MessageRecipient) async throws {
         let last = try Database(file).all("SELECT coalesce(max(ROWID), 0) FROM message") { $0.int(0) }.first ?? 0
-        _ = try await scripts.run(AppleScripts.sendMessage, [text, chat, address], app: .messages)
+        let target = switch recipient { case .chat(let id): [id, ""]; case .address(let address): ["", address] }
+        _ = try await scripts.run(AppleScripts.sendMessage, [text] + target, app: .messages)
         // Messages takes every text and finds out later that nobody is there.
+        // The text is out by now, so a database that cannot be read is no
+        // failure: the bot would send the text a second time.
         let end = ContinuousClock.now + watch
         while ContinuousClock.now < end {
-            let new = try Database(file).all("SELECT error, is_sent FROM message WHERE ROWID > ? AND is_from_me = 1 ORDER BY ROWID DESC LIMIT 1", [.int(last)]) { ($0.int(0), $0.int(1)) }.first
-            if let new {
-                if new.0 != 0 { throw AppleDataError(.failed, "Messages could not deliver it: the address may not use iMessage. The message is in Messages with a red mark. Tell the user.") }
-                if new.1 != 0 { return }
+            let mine = try? Database(file).all("""
+            SELECT m.error, m.is_sent, c.guid, c.chat_identifier FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id
+            WHERE m.ROWID > ? AND m.is_from_me = 1 ORDER BY m.ROWID DESC
+            """, [.int(last)]) { (error: $0.int(0), sent: $0.int(1), chat: $0.text(2), address: $0.text(3)) }
+                // The user may write to somebody else at this moment.
+                .first { m in
+                    switch recipient {
+                    case .chat(let id): m.chat == id
+                    case .address(let address): ContactNames.key(m.address) == ContactNames.key(address)
+                    }
+                }
+            if let mine {
+                if mine.error != 0 { throw AppleDataError(.failed, "Messages could not deliver it: the address may not use iMessage. The message is in Messages with a red mark. Tell the user.") }
+                if mine.sent != 0 { return }
             }
             try await Task.sleep(for: .milliseconds(250))
         }

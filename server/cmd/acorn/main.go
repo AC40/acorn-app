@@ -27,9 +27,16 @@ import (
 
 	"acorn/internal/api"
 	"acorn/internal/app"
+	"acorn/internal/diag"
+	"acorn/internal/sandbox"
+	"acorn/internal/store"
+	"acorn/internal/vault"
 )
 
 func main() {
+	if filepath.Base(os.Args[0]) == "security" { // in the sandbox of a bot on macOS
+		os.Exit(sandbox.Security(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if len(os.Args) < 2 {
 		usage(os.Stdout)
 		return
@@ -59,7 +66,11 @@ func main() {
 	case "mcp-bridge":
 		err = cmdMCPBridge(os.Args[2:])
 	case "hook":
-		os.Exit(cmdHook(os.Args[2:]))
+		os.Exit(cmdHook(os.Args[2:], os.Stdin, os.Stderr))
+	case "net-bridge": // in the sandbox of a bot whose internet is limited
+		err = sandbox.Bridge(os.Args[2:])
+	case "net-serve":
+		err = sandbox.BridgeServe()
 	case "secret":
 		err = cmdSecret(os.Args[2:])
 	case "version", "--version", "-v":
@@ -144,32 +155,52 @@ func expandHome(p string) string {
 	return p
 }
 
-// openApp loads the master key and builds the app.
-func openApp(ctx context.Context, c common, log *slog.Logger) (*app.App, error) {
-	sealer, err := app.LoadMasterKey(c.data)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("Acorn is not set up in %s yet.\n  Run: acorn setup --data %s", c.data, c.data)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return app.New(ctx, app.Options{DataDir: c.data, Addr: c.addr, PublicURL: c.url, Sealer: sealer, Log: log})
+func notSetUp(data string) error {
+	return fmt.Errorf("Acorn is not set up in %s yet.\n  Run: acorn setup --data %s", data, data)
 }
 
-// openServer is openApp with every service (agents, providers, gateway,
-// sandbox) for acorn serve.
-func openServer(ctx context.Context, c common, log *slog.Logger) (*app.App, error) {
-	sealer, err := app.LoadMasterKey(c.data)
+func loadKey(data string) (*vault.AESGCM, error) {
+	key, err := app.LoadMasterKey(data)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("Acorn is not set up in %s yet.\n  Run: acorn setup --data %s", c.data, c.data)
+		return nil, notSetUp(data)
+	}
+	return key, err
+}
+
+// openStore opens the database for a command that runs beside the server.
+// Only the server brings an older database up to date: a command that did it
+// would take it away from a server of the version before.
+func openStore(ctx context.Context, data string) (*store.Store, error) {
+	st, err := store.OpenExisting(ctx, app.DBPath(data), nil)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, notSetUp(data)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return app.New(ctx, app.Options{DataDir: c.data, Addr: c.addr, PublicURL: c.url, Domain: c.domain, Sealer: sealer, Log: log,
+	v, err := st.SchemaVersion(ctx)
+	if err == nil && v != store.SchemaLatest() {
+		err = fmt.Errorf("this is Acorn %s, and the database is from another version. Restart the server, then try again", api.Version)
+	}
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	return st, nil
+}
+
+// openServer builds the app with every service (agents, providers, gateway,
+// sandbox).
+func openServer(ctx context.Context, c common, logs *diag.Logs, log *slog.Logger) (*app.App, error) {
+	sealer, err := loadKey(c.data)
+	if err != nil {
+		return nil, err
+	}
+	return app.New(ctx, app.Options{DataDir: c.data, Addr: c.addr, PublicURL: c.url, Domain: c.domain, Sealer: sealer, Log: log, Logs: logs,
 		Full: true, Hosted: os.Getenv("ACORN_HOSTED") == "1", AgentHome: os.Getenv("ACORN_AGENT_HOME"), RegistryURL: os.Getenv("ACORN_REGISTRY_URL"),
-		SandboxMode: os.Getenv("ACORN_SANDBOX"), SandboxShowHome: strings.EqualFold(os.Getenv("ACORN_SANDBOX_HOME"), "show"),
-		SandboxHomeAllow: filepath.SplitList(os.Getenv("ACORN_SANDBOX_HOME_ALLOW"))})
+		SandboxMode: sandbox.Mode(os.Getenv("ACORN_SANDBOX")), SandboxShowHome: strings.EqualFold(os.Getenv("ACORN_SANDBOX_HOME"), "show"),
+		SandboxHomeAllow:  filepath.SplitList(os.Getenv("ACORN_SANDBOX_HOME_ALLOW")),
+		SandboxShowDocker: os.Getenv("ACORN_SANDBOX_DOCKER") == "show"})
 }
 
 func cmdServe(args []string) error {
@@ -181,19 +212,35 @@ func cmdServe(args []string) error {
 	if err := c.resolve(); err != nil {
 		return err
 	}
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
 	level := slog.LevelInfo
 	if *verbose {
 		level = slog.LevelDebug
 	}
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	logs, log := diag.NewLogs(os.Stderr, level)
 	slog.SetDefault(log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if !isDir(c.data) {
+		if _, err := loadKey(c.data); err != nil {
+			return err
+		}
+		if err := os.MkdirAll(c.data, 0o700); err != nil {
+			return err
+		}
+	}
+	lock, err := lockData(c.data)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	if err := app.ApplyRestore(ctx, c.data, log); err != nil {
 		return err
 	}
-	a, err := openServer(ctx, c, log)
+	a, err := openServer(ctx, c, logs, log)
 	if err != nil {
 		return err
 	}
@@ -208,7 +255,7 @@ func cmdServe(args []string) error {
 		stop()
 		return startAgain(log)
 	} else if err != nil {
-		if strings.Contains(err.Error(), "address already in use") {
+		if errors.Is(err, syscall.EADDRINUSE) {
 			return fmt.Errorf("%v\n  Another program (maybe another Acorn) uses this port. Stop it, or use --addr :7778", err)
 		}
 		return err

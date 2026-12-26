@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/xml"
 	"io"
 	"net"
@@ -39,7 +40,8 @@ type Finder struct {
 
 // NewFinder returns a finder for the internet.
 func NewFinder() *Finder {
-	return &Finder{MX: net.DefaultResolver.LookupMX, SRV: net.DefaultResolver.LookupSRV, Probe: answers,
+	return &Finder{MX: net.DefaultResolver.LookupMX, SRV: net.DefaultResolver.LookupSRV,
+		Probe: func(ctx context.Context, s domain.MailServer) bool { return answers(ctx, s, nil) },
 		HTTP: &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if r.URL.Scheme != "https" || len(via) > 3 {
 				return http.ErrUseLastResponse
@@ -48,11 +50,20 @@ func NewFinder() *Finder {
 		}}}
 }
 
-// answers reports whether a server speaks TLS with a valid certificate.
-func answers(ctx context.Context, s domain.MailServer) bool {
+// answers reports whether a server speaks TLS with a valid certificate. With
+// STARTTLS it must be a server for sending: only those are probed that way.
+func answers(ctx context.Context, s domain.MailServer, roots *x509.CertPool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	nc, _, err := connect(ctx, s.Host, s.Port, s.Security)
+	if s.Security == domain.MailStartTLS {
+		c, err := greetSMTP(ctx, Account{Host: s.Host, Port: s.Port, roots: roots}, s.Security)
+		if err != nil {
+			return false
+		}
+		c.quit()
+		return true
+	}
+	nc, _, err := connect(ctx, s.Host, s.Port, s.Security, roots)
 	if err != nil {
 		return false
 	}

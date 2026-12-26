@@ -1,9 +1,9 @@
 package life
 
 import (
-	"encoding/json"
-	"os"
 	"time"
+
+	"acorn/eval/month"
 )
 
 // Record is what an assistant said and kept in one life. The scorer sees
@@ -62,22 +62,9 @@ type Use struct {
 func (u Use) Tokens() int64 { return u.Input + u.Output + u.CacheRead + u.CacheWrite }
 
 // Save writes the record.
-func (r *Record) Save(path string) error {
-	b, err := json.MarshalIndent(r, "", " ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o600)
-}
+func (r *Record) Save(path string) error { return month.SaveJSON(path, r) }
 
 // LoadRecord reads a record.
-func LoadRecord(path string) (*Record, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	r := &Record{}
-	return r, json.Unmarshal(b, r)
-}
+func LoadRecord(path string) (*Record, error) { return month.LoadJSON[Record](path) }
 
 func days(from, to time.Time) int { return int(to.Sub(from).Hours() / 24) }

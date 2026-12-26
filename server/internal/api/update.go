@@ -1,0 +1,50 @@
+package api
+
+import (
+	"net/http"
+
+	"acorn/internal/httpx"
+)
+
+// Updates of the server from the app.
+
+func (s *Server) updateRoutes() {
+	s.device("GET /api/update", s.getUpdate)
+	s.device("POST /api/update/check", s.checkUpdate)
+	s.device("POST /api/update", s.startUpdate)
+	s.device("DELETE /api/update", s.cancelUpdate)
+}
+
+func (s *Server) getUpdate(w http.ResponseWriter, r *http.Request) error {
+	httpx.Write(w, 200, s.Updates.Status(r.Context()))
+	return nil
+}
+
+func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Updates.Check(r.Context()); err != nil {
+		return err
+	}
+	return s.getUpdate(w, r)
+}
+
+func (s *Server) startUpdate(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		// WhenIdle waits until no bot works.
+		WhenIdle bool `json:"whenIdle"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if err := s.Updates.Start(r.Context(), in.WhenIdle); err != nil {
+		return err
+	}
+	httpx.Write(w, 202, s.Updates.Status(r.Context()))
+	return nil
+}
+
+func (s *Server) cancelUpdate(w http.ResponseWriter, r *http.Request) error {
+	if err := s.Updates.Cancel(r.Context()); err != nil {
+		return err
+	}
+	return s.getUpdate(w, r)
+}

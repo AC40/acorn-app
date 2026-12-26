@@ -32,7 +32,7 @@ struct SecretRequestForm: View {
                 .acornSurface(AcornColor.sunken, radius: Radius.s)
                 .focused($focused)
                 .onSubmit(submit)
-                .accessibilityLabel("Value of \(ask?.name ?? "the secret")")
+                .accessibilityLabel("Value of \(ask?.name ?? String(localized: "the secret"))")
             if let link {
                 Link(destination: link) {
                     // The whole host, so nobody lands on a look-alike page.
@@ -47,6 +47,7 @@ struct SecretRequestForm: View {
                     .toggleStyle(.switch).controlSize(.mini).tint(AcornColor.moss)
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                     .fixedSize()
+                    .spokenAsOneSwitch()
             }
             HStack(spacing: 8) {
                 Button(action: submit) {

@@ -12,7 +12,7 @@ struct LearnedCard: View {
     private static let first = 3
 
     var body: some View {
-        SettingsGroup("Learned this week", footer: "Put right what is wrong: your word replaces what others said.") {
+        SettingsGroup(String(localized: "Learned this week"), footer: String(localized: "Put right what is wrong: your word replaces what others said.")) {
             let shown = showsAll ? learned : Array(learned.prefix(Self.first))
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, l in
                 if i > 0 { RowDivider(inset: 12) }
@@ -20,12 +20,17 @@ struct LearnedCard: View {
             }
             if learned.count > Self.first {
                 RowDivider(inset: 12)
-                Button { Motion.toggle(opening: !showsAll) { showsAll.toggle() } } label: {
-                    Text(showsAll ? "Show Less" : "Show All \(learned.count)").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                FoldRow(title: showsAll ? String(localized: "Show Less") : String(localized: "Show All \(learned.count)"), inset: PageMetrics.rowInset) {
+                    Motion.toggle(opening: !showsAll) { showsAll.toggle() }
                 }
-                .buttonStyle(.acornRow)
             }
+        }
+    }
+
+    static func words(_ before: Learned.Before) -> String {
+        switch before {
+        case .memory(let text): String(localized: "Before: \(text)")
+        case .past(let line): line.prefix(1).uppercased() + line.dropFirst()
         }
     }
 
@@ -34,9 +39,9 @@ struct LearnedCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(MarkdownCache.shared.attributed(l.memory.content)).font(.acornCallout).foregroundStyle(AcornColor.ink).fixedSize(horizontal: false, vertical: true)
                 if let before = l.before.first {
-                    Text(before.hasPrefix("until ") ? "U" + before.dropFirst() : "Before: \(before)").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                    Text(Self.words(before)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("\(l.changed ? "Changed" : "New") · \(l.memory.savedBy(botName)) · \(l.memory.updatedAt.shortRelative)").font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
+                Text("\(l.changed ? String(localized: "Changed") : String(localized: "New")) · \(l.memory.savedBy(botName)) · \(l.memory.updatedAt.shortRelative)").font(.acornMicro).foregroundStyle(AcornColor.inkSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
@@ -45,10 +50,10 @@ struct LearnedCard: View {
                 Divider()
                 Button("Forget", systemImage: "trash", role: .destructive) { onForget(l.memory) }
             } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize().fingerMenu()
                 .accessibilityLabel("More for \(l.memory.content)")
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .groupRow(vertical: 9)
     }
 }
 
@@ -70,13 +75,13 @@ struct ForgetSheet: View {
     private var words: [String] { ForgetInput.words(text) }
 
     var body: some View {
-        SheetScaffold("Forget Something", size: CGSize(width: 520, height: 420), cancelTitle: result == nil ? "Cancel" : nil, confirm: confirm) {
+        SheetScaffold(String(localized: "Forget Something"), size: CGSize(width: 520, height: 420), cancelTitle: result == nil ? String(localized: "Cancel") : nil, confirm: confirm) {
             Form {
                 if let result {
                     Section { ForEach(Self.lines(result, bot: botName), id: \.self) { Text($0).font(.acornBody).foregroundStyle(AcornColor.ink) } }
                 } else {
                     Section {
-                        FormTextArea("Exact words", text: $text, prompt: "One a line: a code, a name, a number", lines: 2...6)
+                        FormTextArea(String(localized: "Exact words"), text: $text, prompt: String(localized: "One a line: a code, a name, a number"), lines: 2...6)
                     } footer: {
                         Text("\(botName) loses these words in its memory, open work, summaries and notes, and no longer sees them in your chat and mail. Your own messages stay as they are. This cannot be undone.")
                             .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
@@ -90,8 +95,8 @@ struct ForgetSheet: View {
     }
 
     private var confirm: SheetConfirm {
-        if result != nil { return SheetConfirm("Done") { dismiss() } }
-        return SheetConfirm(isCommon ? "Forget All of Them" : "Forget", disabled: working || words.isEmpty, action: forget)
+        if result != nil { return SheetConfirm(String(localized: "Done")) { dismiss() } }
+        return SheetConfirm(isCommon ? String(localized: "Forget All of Them") : String(localized: "Forget"), disabled: working || words.isEmpty, action: forget)
     }
 
     private func forget() {
@@ -112,12 +117,12 @@ struct ForgetSheet: View {
     }
 
     static func lines(_ r: Forgotten, bot: String) -> [String] {
-        var out = ["\(bot) no longer knows it."]
-        if !r.memories.isEmpty { out.append(r.memories.count == 1 ? "1 memory was changed." : "\(r.memories.count) memories were changed.") }
-        if r.messages > 0 { out.append(r.messages == 1 ? "1 message in your chat has it. Only you still see it there." : "\(r.messages) messages in your chat have it. Only you still see it there.") }
-        if !r.filesLeft.isEmpty { out.append("Still in these files: \(r.filesLeft.joined(separator: ", "))") }
-        if !r.otherBots.isEmpty { out.append("Other bots remember it too: \(r.otherBots.map { "@" + $0 }.joined(separator: ", "))") }
-        out.append("Backups of the server keep it until they are replaced.")
+        var out = [String(localized: "\(bot) no longer knows it.")]
+        if !r.memories.isEmpty { out.append(r.memories.count == 1 ? String(localized: "1 memory was changed.") : String(localized: "\(r.memories.count) memories were changed.")) }
+        if r.messages > 0 { out.append(r.messages == 1 ? String(localized: "1 message in your chat has it. Only you still see it there.") : String(localized: "\(r.messages) messages in your chat have it. Only you still see it there.")) }
+        if !r.filesLeft.isEmpty { out.append(String(localized: "Still in these files: \(r.filesLeft.joined(separator: ", "))")) }
+        if !r.otherBots.isEmpty { out.append(String(localized: "Other bots remember it too: \(r.otherBots.map { "@" + $0 }.joined(separator: ", "))")) }
+        out.append(String(localized: "Backups of the server keep it until they are replaced."))
         return out
     }
 }

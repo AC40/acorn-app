@@ -8,8 +8,8 @@ import AppKit
 /// How things move in Acorn. Use these instead of `.snappy`, `.default` or a
 /// bare `withAnimation { }`, so that every part of the app moves the same way.
 ///
-/// Rules (see the review of 2026-12-18):
-/// - No bounce in the UI. Bounce is only for the blob and the onboarding.
+/// Rules:
+/// - No bounce in the UI. Bounce is only for the avatars and the onboarding.
 /// - Nothing grows from nothing: never `.scale` alone (that is scale 0).
 ///   Use `.pop`, which starts at 85 %.
 /// - Never `.move(edge:)` for content inside a layout. It moves a view by
@@ -50,15 +50,9 @@ enum Motion {
         #endif
     }
 
-    /// Opens or closes content in place: `expand` when opening, `collapse`
-    /// when closing, a short fade under Reduce Motion.
+    /// Opens or closes content in place: `expand` when opening, `collapse` when closing.
     @MainActor static func toggle(opening: Bool, _ change: () -> Void) {
-        withAnimation(reduced ? fade : (opening ? expand : collapse), change)
-    }
-
-    /// `animation`, or a short fade under Reduce Motion.
-    @MainActor static func gentle(_ animation: Animation) -> Animation {
-        reduced ? fade : animation
+        withAnimation(opening ? expand : collapse, change)
     }
 }
 

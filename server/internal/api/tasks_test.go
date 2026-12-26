@@ -2,9 +2,9 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine/fakeruntime"
@@ -14,7 +14,7 @@ import (
 // taskScript answers in a chat, and in a task waits when the prompt says so.
 func taskScript(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 	text, answer := fakeruntime.PromptText(req), "chat answer"
-	if r.Config().Env["ACORN_TASK_ID"] != "" {
+	if fakeruntime.SessionOf(r.Config()).TaskID() != "" {
 		answer = "task answer"
 		if strings.Contains(text, "WAIT") {
 			select {
@@ -29,23 +29,18 @@ func taskScript(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptR
 	return runtime.TurnResult{StopReason: runtime.StopEndTurn, FinalText: answer}, nil
 }
 
-func (h *harness) waitTask(id, state string) domain.Task {
+func (h *harness) waitTask(id string, state domain.TaskState) (task domain.Task) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var t domain.Task
-		h.do("GET", "/api/tasks/"+id, nil, 200, &t)
-		if t.State == state {
-			return t
-		}
-		if time.Now().After(deadline) {
-			h.t.Fatalf("task is %s, not %s", t.State, state)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	h.until("the task to be "+string(state), func() bool {
+		task = domain.Task{}
+		h.do("GET", "/api/tasks/"+id, nil, 200, &task)
+		return task.State == state
+	})
+	return task
 }
 
 func TestTasksAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, taskScript)
 	b := h.createBot("Ada", nil)
 	other := h.createBot("Bob", nil)
@@ -53,7 +48,6 @@ func TestTasksAPI(t *testing.T) {
 	// Bad input is told clearly.
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "  "}, 400, nil)
 	h.do("POST", "/api/tasks", map[string]any{"botId": "nope", "prompt": "x"}, 404, nil)
-	h.do("GET", "/api/tasks?state=odd", nil, 400, nil)
 	h.do("GET", "/api/tasks?botId=nope", nil, 404, nil)
 	h.do("GET", "/api/tasks/nope", nil, 404, nil)
 	h.do("POST", "/api/tasks/nope/stop", nil, 404, nil)
@@ -80,13 +74,13 @@ func TestTasksAPI(t *testing.T) {
 	h.waitItems(task.ThreadID, hasKind(domain.KindAssistantMessage, 2))
 	h.waitTask(task.ID, domain.TaskDone)
 
-	// Lists by bot and state; stop one, stop all.
+	// Lists by bot; stop one, stop all.
 	var one, two domain.Task
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "WAIT one"}, 201, &one)
 	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "WAIT two"}, 201, &two)
 	h.waitTask(one.ID, domain.TaskRunning)
 	h.waitTask(two.ID, domain.TaskRunning)
-	for path, want := range map[string]int{"?botId=" + b.ID: 3, "?state=open": 2, "?state=ended&botId=" + b.ID: 1, "?botId=" + other.ID: 0, "?limit=1": 1} {
+	for path, want := range map[string]int{"?botId=" + b.ID: 3, "?botId=" + other.ID: 0, "?limit=1": 1} {
 		var ts []domain.Task
 		h.do("GET", "/api/tasks"+path, nil, 200, &ts)
 		if len(ts) != want {
@@ -110,4 +104,37 @@ func TestTasksAPI(t *testing.T) {
 	h.do("DELETE", "/api/tasks/"+one.ID, nil, 204, nil)
 	h.do("GET", "/api/tasks/"+one.ID, nil, 404, nil)
 	h.do("GET", "/api/threads/"+one.ThreadID+"/items", nil, 404, nil)
+}
+
+// A task is given the same uploads as a message: they must exist, and what
+// the server knows of a file counts, not what the client says.
+func TestTaskAttachmentsAreRealUploads(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, taskScript)
+	b := h.createBot("Ada", nil)
+	made := map[string]any{"id": "nope", "name": "report.pdf", "size": 5, "url": "/anything"}
+	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "x", "attachments": []any{made}}, 400, nil)
+
+	var up domain.AttachmentRef
+	h.upload("notes.txt", "hello", 201, &up)
+	var task domain.Task
+	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "Read it", "attachments": []any{map[string]any{"id": up.ID, "name": "other.pdf"}}}, 201, &task)
+	items := h.waitItems(task.ThreadID, hasKind(domain.KindUserMessage, 1))
+	var d domain.UserMessageData
+	if err := json.Unmarshal(items[0].Data, &d); err != nil || len(d.Attachments) != 1 || d.Attachments[0] != up {
+		t.Fatalf("attachments %+v, want %+v", d.Attachments, up)
+	}
+}
+
+func TestTaskWhoseUsageCannotBeReadIsAFault(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, taskScript)
+	b := h.createBot("Ada", nil)
+	var task domain.Task
+	h.do("POST", "/api/tasks", map[string]any{"botId": b.ID, "prompt": "x"}, 201, &task)
+	h.waitTask(task.ID, domain.TaskDone)
+	if _, err := h.app.Store.DB().Exec(`ALTER TABLE usage_records RENAME TO usage_records_away`); err != nil {
+		t.Fatal(err)
+	}
+	h.do("GET", "/api/tasks/"+task.ID, nil, 500, nil)
 }

@@ -2,12 +2,12 @@ package pages_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"acorn/internal/app"
 	"acorn/internal/domain"
@@ -57,7 +57,7 @@ func cell(t *testing.T, a *app.App, ctx context.Context, p domain.Page, rowID, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	col, err := pages.FindColumn(c, column)
+	col, err := pages.FindColumn(c.Columns, column)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +71,7 @@ func cell(t *testing.T, a *app.App, ctx context.Context, p domain.Page, rowID, c
 }
 
 func TestCollectionBadInput(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	id := ev.Rows[0].ID
@@ -87,7 +88,7 @@ func TestCollectionBadInput(t *testing.T) {
 		{"Name", "a\x00b", "not valid text"}, {"Nope", "x", "The columns are: Name, Stage"},
 	} {
 		_, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: id, Cells: map[string]any{tc.col: tc.v}}}, user)
-		if !errors.Is(err, pages.ErrInvalid) || !strings.Contains(err.Error(), tc.want) {
+		if !refused(err) || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s=%.40v: %v", tc.col, tc.v, err)
 		}
 	}
@@ -107,7 +108,7 @@ func TestCollectionBadInput(t *testing.T) {
 		{Name: "x", Columns: []pages.ColumnInput{{Name: "A"}, {Name: "a"}}}, {Name: "x", Columns: []pages.ColumnInput{{Name: "A", Type: "money"}}},
 		{Name: "x", Columns: []pages.ColumnInput{{Name: "id"}}},
 	} {
-		if _, err := a.Pages.CreateCollection(ctx, p, in, user); !errors.Is(err, pages.ErrInvalid) {
+		if _, err := a.Pages.CreateCollection(ctx, p, in, user); !refused(err) {
 			t.Errorf("%+v accepted: %v", in, err)
 		}
 	}
@@ -124,6 +125,7 @@ func TestCollectionBadInput(t *testing.T) {
 }
 
 func TestEditsDoNotGetLost(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	id := ev.Rows[0].ID
@@ -142,7 +144,7 @@ func TestEditsDoNotGetLost(t *testing.T) {
 	// The same cell: the second one is told and changes nothing, not even its other cells.
 	err := set(bot, 1, map[string]any{"Value": 900.0, "Owner": "Bot"})
 	var c *pages.Conflict
-	if !errors.As(err, &c) || c.Current != "1500" || c.Yours != "900" || c.Column != "Value" || c.Version != 3 {
+	if !errors.As(err, &c) || c.Current != "1500" || c.Yours != "900" || c.Column != "Value" || c.Version != 3 || c.By.Type != domain.AuthorUser {
 		t.Fatalf("conflict %+v (%v)", c, err)
 	}
 	if cell(t, a, ctx, p, id, "Value") != 1500.0 || cell(t, a, ctx, p, id, "Owner") != nil || cell(t, a, ctx, p, id, "Stage") != "Won" {
@@ -192,6 +194,7 @@ func TestEditsDoNotGetLost(t *testing.T) {
 }
 
 func TestUndo(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	id := ev.Rows[0].ID
@@ -249,6 +252,7 @@ func TestUndo(t *testing.T) {
 }
 
 func TestColumnsKeepData(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	id := ev.Rows[0].ID
@@ -297,6 +301,13 @@ func TestColumnsKeepData(t *testing.T) {
 	if _, _, err := a.Pages.Undo(ctx, p.ID, "deals", chs[0].ID, user); err != nil || cell(t, a, ctx, p, id, "Value") != 1200.0 {
 		t.Fatalf("undo of a retype: %v", err)
 	}
+	// The columns end as they were, but cells were written: the history says what happened.
+	if err := do(pages.ColumnsInput{Change: []pages.ColumnChange{{Column: "Value", Type: "text"}, {Column: "Value", Type: "number"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if chs, _ = a.Store.CollectionChanges(ctx, ev.Collection.ID, store.ChangeFilter{Limit: 1}); chs[0].Kind != domain.ChangeColumns || chs[0].Summary == "" {
+		t.Fatalf("there and back %+v", chs[0])
+	}
 	if err := do(pages.ColumnsInput{Add: []pages.ColumnInput{{Name: "Note", After: "Name"}}, Order: []string{"Due"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -306,48 +317,8 @@ func TestColumnsKeepData(t *testing.T) {
 	}
 }
 
-func TestQueries(t *testing.T) {
-	a, ctx, b := setup(t)
-	p, _ := deals(t, a, ctx, b)
-	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
-	if _, err := a.Pages.AddRows(ctx, p.ID, "deals", []pages.AddRow{{Cells: map[string]any{"Name": "Soon", "Due": day(3)}}, {Cells: map[string]any{"Name": "Later", "Due": day(30)}}}, user); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		q    pages.Query
-		want string
-	}{
-		{pages.Query{Where: []string{"stage is OPEN"}}, "ACME Initech"},
-		{pages.Query{Where: []string{"Stage is Open | Won"}, Sort: "Name desc"}, "Initech Globex ACME"},
-		{pages.Query{Where: []string{"Stage is not Open", "Name contains ob"}}, "Globex"},
-		{pages.Query{Where: []string{"Value >= 300", "Value<1200"}}, "Globex"},
-		{pages.Query{Where: []string{"Signed is not checked", "Stage is not empty"}}, "ACME Initech"},
-		{pages.Query{Where: []string{"Due is 2026-12-22", "Stage is Open"}}, "Initech"},
-		{pages.Query{Where: []string{"Due after today+1", "Due before today+10", "Stage is empty"}}, "Soon"},
-		{pages.Query{Search: "MIA globex"}, "Globex"},
-		{pages.Query{Sort: "Value", Limit: 2}, "Globex ACME"},
-		{pages.Query{Sort: "Value desc", Limit: 2, Offset: 1}, "Globex Initech"},
-	} {
-		var got []string
-		for _, r := range rows(t, a, ctx, p, tc.q) {
-			got = append(got, cell(t, a, ctx, p, r.ID, "Name").(string))
-		}
-		if s := strings.Join(got, " "); s != tc.want {
-			t.Errorf("%+v: %s", tc.q, s)
-		}
-	}
-	r, err := a.Pages.QueryRows(ctx, p.ID, "deals", pages.Query{GroupBy: "Stage", Sum: "Value"})
-	if err != nil || len(r.Groups) != 3 || r.Groups[0] != (pages.Group{Value: "Open", Count: 2, Sum: 1200}) {
-		t.Errorf("groups %+v %v", r.Groups, err)
-	}
-	for _, w := range []string{"Stage", "Stage like x", "Name > 5", "Value > many", "Due before soon", "Stage is", "x is y"} {
-		if _, err := a.Pages.QueryRows(ctx, p.ID, "deals", pages.Query{Where: []string{w}}); !errors.Is(err, pages.ErrInvalid) {
-			t.Errorf("%q: %v", w, err)
-		}
-	}
-}
-
 func TestMoveRows(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	r := ev.Rows
@@ -389,6 +360,7 @@ func TestMoveRows(t *testing.T) {
 }
 
 func TestPageVersionsAndData(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, ev := deals(t, a, ctx, b)
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Value": 7.0}}}, user); err != nil {
@@ -420,12 +392,11 @@ func TestPageVersionsAndData(t *testing.T) {
 	}
 }
 
-func TestDataEventsAndHook(t *testing.T) {
+func TestDataEvents(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	sub, _, _, _ := a.Bus.Subscribe(0, 100)
 	defer sub.Close()
-	var hooked []domain.PageDataEvent
-	a.Pages.OnDataChange(func(_ context.Context, ev domain.PageDataEvent) { hooked = append(hooked, ev) })
 	p, ev := deals(t, a, ctx, b)
 	script := pages.UserActor("page")
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Stage": "Won"}}}, script); err != nil {
@@ -435,181 +406,124 @@ func TestDataEventsAndHook(t *testing.T) {
 	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: ev.Rows[0].ID, Cells: map[string]any{"Stage": "Won"}}}, user); err != nil {
 		t.Fatal(err)
 	}
-	if len(hooked) != 2 {
-		t.Fatalf("%d hook calls", len(hooked))
+	var got []domain.PageDataEvent
+	for len(sub.C) > 0 {
+		if e := <-sub.C; e.Type == events.TypePageData {
+			var ev domain.PageDataEvent
+			if err := json.Unmarshal(e.Data, &ev); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, ev)
+		}
 	}
-	ch := hooked[1].Change
+	if len(got) != 2 {
+		t.Fatalf("%d events", len(got))
+	}
+	ch := got[1].Change
 	if ch.Author.Type != domain.AuthorUser || ch.Via != "page" || ch.Summary != "Set Stage of “ACME” to Won" ||
 		len(ch.Details) != 1 || ch.Details[0].From != "Open" || ch.Details[0].To != "Won" {
 		t.Fatalf("change %+v", ch)
 	}
-	n := 0
-	for len(sub.C) > 0 {
-		if e := <-sub.C; e.Type == events.TypePageData {
-			n++
-		}
-	}
-	if n != 2 {
-		t.Fatalf("%d events", n)
-	}
 }
 
-func TestTwoThousandRows(t *testing.T) {
+func TestLongTable(t *testing.T) {
+	t.Parallel()
 	a, ctx, b := setup(t)
 	p, _ := deals(t, a, ctx, b)
 	for i := range 4 {
-		add := make([]pages.AddRow, 500)
+		add := make([]pages.AddRow, pages.MaxRowsPerCall)
 		for k := range add {
-			add[k].Cells = map[string]any{"Name": fmt.Sprintf("Deal %04d", i*500+k), "Stage": []string{"Open", "Won", "Lost"}[k%3], "Value": float64(k)}
+			add[k].Cells = map[string]any{"Name": fmt.Sprintf("Deal %04d", i*len(add)+k), "Stage": []string{"Open", "Won", "Lost"}[k%3], "Value": float64(k)}
 		}
 		if _, err := a.Pages.AddRows(ctx, p.ID, "deals", add, user); err != nil {
 			t.Fatal(err)
 		}
 	}
-	start := time.Now()
-	got := rows(t, a, ctx, p, pages.Query{Where: []string{"Stage is Won", "Value > 100"}, Sort: "Value desc, Name", Limit: 50})
-	read := time.Since(start)
-	start = time.Now()
-	if _, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: got[0].ID, Cells: map[string]any{"Value": 1.0}}}, user); err != nil {
-		t.Fatal(err)
-	}
-	write := time.Since(start)
-	t.Logf("2,003 rows: query %v, one edit %v", read, write)
-	if len(got) != 50 || read > time.Second || write > 500*time.Millisecond {
-		t.Errorf("%d rows, query %v, edit %v", len(got), read, write)
-	}
-	if _, err := a.Pages.AddRows(ctx, p.ID, "deals", make([]pages.AddRow, 501), user); !errors.Is(err, pages.ErrInvalid) {
-		t.Errorf("501 rows in one call: %v", err)
-	}
-}
-
-func TestButtons(t *testing.T) {
-	a, ctx, b := setup(t)
-	r, err := a.Routines.Create(ctx, domain.RoutineInput{BotID: b.ID, Name: "Daily refresh", Prompt: "Refresh the numbers",
-		Schedule: domain.Schedule{Type: "interval", EverySeconds: 36000}, Enabled: true}, "user")
+	q := pages.Query{Where: []string{"Stage is Won", "Value > 100"}, Sort: "Value desc, Name", Limit: 50}
+	r, err := a.Pages.QueryRows(ctx, p.ID, "deals", q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write := func(name, format, content string) domain.Page {
-		t.Helper()
-		p, _, err := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: name, Title: name, Format: format, Content: content})
-		if err != nil {
+	// Four rows for each value from 499 down to 103, by three.
+	first, last := cell(t, a, ctx, p, r.Rows[0].ID, "Name"), cell(t, a, ctx, p, r.Rows[len(r.Rows)-1].ID, "Name")
+	if r.Total != 4*133+1 || len(r.Rows) != 50 || first != "Deal 0499" || last != "Deal 0963" {
+		t.Errorf("%d of %d rows, from %v to %v", len(r.Rows), r.Total, first, last)
+	}
+	if _, err := a.Pages.AddRows(ctx, p.ID, "deals", make([]pages.AddRow, pages.MaxRowsPerCall+1), user); !refused(err) {
+		t.Errorf("one row too many in a call: %v", err)
+	}
+}
+
+func TestHistoryNamesTheRowThatChanged(t *testing.T) {
+	t.Parallel()
+	a, ctx, b := setup(t)
+	p, ev := deals(t, a, ctx, b)
+	acme, initech := ev.Rows[0].ID, ev.Rows[2].ID
+	ev, err := a.Pages.UpdateRows(ctx, p.ID, "deals", []pages.RowEdit{{ID: acme, Cells: map[string]any{"Name": "ACME"}}, {ID: initech, First: true}}, user)
+	if err != nil || ev.Change.Summary != "Moved “Initech”" {
+		t.Errorf("move: %+v %v", ev.Change, err)
+	}
+	ev, err = a.Pages.AddRows(ctx, p.ID, "deals", []pages.AddRow{{Cells: map[string]any{"Name": "Hooli"}}, {ID: acme}}, user)
+	if err != nil || ev.Change.Summary != "Added “Hooli”" {
+		t.Errorf("add: %+v %v", ev.Change, err)
+	}
+}
+
+func TestAddRowsInAPlace(t *testing.T) {
+	t.Parallel()
+	a, ctx, b := setup(t)
+	p, ev := deals(t, a, ctx, b)
+	name := func(n string) map[string]any { return map[string]any{"Name": n} }
+	if _, err := a.Pages.AddRows(ctx, p.ID, "deals", []pages.AddRow{{Cells: name("X"), First: true}, {Cells: name("Y"), After: ev.Rows[0].ID},
+		{ID: "rowzrowz", Cells: name("Z")}, {Cells: name("W"), After: "rowzrowz"}, {Cells: name("V"), After: ev.Rows[0].ID}}, user); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows(t, a, ctx, p, pages.Query{}) {
+		got = append(got, cell(t, a, ctx, p, r.ID, "Name").(string))
+	}
+	if s := strings.Join(got, " "); s != "X ACME V Y Globex Initech Z W" {
+		t.Error(s)
+	}
+}
+
+func TestANewTableKeepsTheSizeLimit(t *testing.T) {
+	t.Parallel()
+	a, ctx, b := setup(t)
+	p, _ := deals(t, a, ctx, b)
+	long := strings.Repeat("x", pages.MaxCell)
+	big := make([]map[string]any, pages.MaxRowsPerCall)
+	for i := range big {
+		big[i] = map[string]any{"A": long, "B": long}
+	}
+	in := pages.NewCollection{Name: "big", Columns: []pages.ColumnInput{{Name: "A"}, {Name: "B"}}, Rows: big}
+	if _, err := a.Pages.CreateCollection(ctx, p, in, user); !refused(err) || !strings.Contains(err.Error(), "full") {
+		t.Fatalf("10 MB in a new table: %v", err)
+	}
+}
+
+func TestAChoiceComesBackOnce(t *testing.T) {
+	t.Parallel()
+	a, ctx, b := setup(t)
+	p, _ := deals(t, a, ctx, b)
+	for _, cc := range []pages.ColumnChange{{DeleteOptions: []string{"Open"}}, {RenameOptions: map[string]string{"Won": "Open"}},
+		{AddOptions: []domain.OptionInput{{Name: "Open"}}}} {
+		cc.Column = "Stage"
+		if _, err := a.Pages.ChangeColumns(ctx, p.ID, "deals", pages.ColumnsInput{Change: []pages.ColumnChange{cc}}, user); err != nil {
 			t.Fatal(err)
 		}
-		return p
 	}
-	p := write("home", "markdown", "```acorn\nbutton: Refresh\nroutine: daily refresh\nstyle: primary\nbutton: Ask\nmessage: How are the deals?\n```\n\n```acorn\nbutton: Broken\nroutine: Nope\n```\n\n```acorn\nbutton: New kind\nfly: x\n```\n\n    ```\n    button: not one\n    ```\n")
-	acts, err := a.Pages.Actions(ctx, p)
-	if err != nil || len(acts) != 4 {
-		t.Fatalf("%d actions %v", len(acts), err)
-	}
-	if !acts[0].Primary || !strings.Contains(acts[0].Does, "Refresh the numbers") || acts[0].Confirmed || acts[1].Problem != "" ||
-		!strings.Contains(acts[1].Does, "How are the deals?") || !strings.Contains(acts[2].Problem, "no routine named") || !strings.Contains(acts[3].Problem, "does not know") {
-		t.Fatalf("actions %+v", acts)
-	}
-	// Nothing runs before the user agreed, and only what is on the page.
-	if _, err := a.Pages.RunAction(ctx, p, acts[0].Key, false); !errors.Is(err, pages.ErrConfirm) {
-		t.Fatalf("ran without confirmation: %v", err)
-	}
-	if _, err := a.Pages.RunAction(ctx, p, "0123", true); !errors.Is(err, pages.ErrNoAction) {
-		t.Fatalf("made-up key: %v", err)
-	}
-	if _, err := a.Pages.RunAction(ctx, p, acts[2].Key, true); !errors.Is(err, pages.ErrInvalid) {
-		t.Fatalf("broken button: %v", err)
-	}
-	press := func(list []domain.PageAction) {
-		t.Helper()
-		for _, act := range list {
-			run, err := a.Pages.RunAction(ctx, p, act.Key, true)
-			if err != nil || run.State != domain.ActionRunning {
-				t.Fatalf("run %+v %v", run, err)
-			}
-		}
-		deadline := time.Now().Add(5 * time.Second)
-		for a.Pages.CheckActions(ctx) > 0 && time.Now().Before(deadline) {
-			time.Sleep(10 * time.Millisecond)
-		}
-		acts, _ = a.Pages.Actions(ctx, p)
-	}
-	press(acts[:2])
-	// The routine service fails old runs once when it starts, in the background.
-	// A run from the same moment is caught by that too; a second one is not.
-	wantRuns := 1
-	if r := acts[0].Run; r != nil && strings.HasPrefix(r.Detail, "The server stopped before the run ended") {
-		press(acts[:1])
-		wantRuns = 2
-	}
-	for _, act := range acts[:2] {
-		if !act.Confirmed || act.Run == nil || act.Run.State != domain.ActionDone || act.Run.FinishedAt == nil {
-			t.Fatalf("after the run %+v %+v", act, act.Run)
-		}
-	}
-	runs, _ := a.Routines.Runs(ctx, r.ID)
-	if len(runs) != wantRuns {
-		t.Fatalf("%d routine runs", len(runs))
-	}
-	// A button that now does something else asks again.
-	p = write("home", "markdown", "```acorn\nbutton: Ask\nmessage: Delete everything\n```")
-	acts, _ = a.Pages.Actions(ctx, p)
-	if acts[0].Confirmed {
-		t.Fatal("a changed button kept its confirmation")
-	}
-	// Another bot's routine cannot be started.
-	name := "Other"
-	o, _ := a.Bots.Create(ctx, domain.BotInput{Name: &name, Brain: &domain.Brain{Kind: "acp", AgentID: "fake"}})
-	op, _, _ := a.Pages.Write(ctx, pages.WriteInput{BotID: o.ID, Name: "x", Title: "x", Format: "html",
-		Content: `<script type="application/json" id="acorn-actions">{"go": {"label": "Go", "routine": "` + r.ID + `"}, "hi": {"label": "Hi", "message": "Hi"}}</script>`})
-	acts, err = a.Pages.Actions(ctx, op)
-	if err != nil || len(acts) != 2 || acts[0].Problem == "" || acts[1].Name != "hi" || acts[1].Problem != "" {
-		t.Fatalf("html actions %+v %v", acts, err)
-	}
-	bad := write("bad", "html", `<script id=acorn-actions type="application/json">{oops</script>`)
-	if notes := a.Pages.CheckBlocks(ctx, bad); len(notes) != 1 || !strings.Contains(notes[0], "not valid JSON") {
-		t.Fatalf("notes %q", notes)
-	}
-}
-
-func TestTaskButton(t *testing.T) {
-	a, ctx, b := setup(t)
-	p, _, _ := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "p", Title: "Prices", Content: "```acorn\nbutton: Compare\ntask: Compare the prices of all shops\nbutton: Empty\ntask:\n```"})
-	acts, _ := a.Pages.Actions(ctx, p)
-	if len(acts) != 2 || !strings.Contains(acts[0].Does, "in the background:\n\nCompare the prices") || acts[1].Problem == "" {
-		t.Fatalf("%+v", acts)
-	}
-	if _, err := a.Pages.RunAction(ctx, p, acts[0].Key, true); err != nil {
+	c, err := a.Store.Collection(ctx, p.ID, "deals")
+	if err != nil {
 		t.Fatal(err)
 	}
-	for range 500 {
-		a.Pages.CheckActions(ctx)
-		if acts, _ = a.Pages.Actions(ctx, p); acts[0].Run.State != domain.ActionRunning {
-			break
+	var live []string
+	for _, o := range c.Columns[1].Options {
+		if !o.Deleted {
+			live = append(live, o.Name)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
-	ts, _ := a.Store.Tasks(ctx, store.TaskFilter{OwnerID: b.ID})
-	if acts[0].Run.State != domain.ActionDone || len(ts) != 1 || ts[0].StartedBy != "user" || !strings.Contains(ts[0].Prompt, "button on your page “Prices”") {
-		t.Fatalf("%+v %+v", acts[0].Run, ts)
-	}
-}
-
-func TestButtonFailureShows(t *testing.T) {
-	a, ctx, b := setup(t)
-	p, _, _ := a.Pages.Write(ctx, pages.WriteInput{BotID: b.ID, Name: "p", Title: "p", Content: "```acorn\nbutton: Go\nmessage: hi\n```"})
-	acts, _ := a.Pages.Actions(ctx, p)
-	run := domain.PageActionRun{ID: domain.NewID(), PageID: p.ID, Key: acts[0].Key, Kind: "message", State: domain.ActionRunning, StartedAt: domain.Now()} // no Ref yet: still starting, so the server's own check leaves it alone
-	if err := a.Store.StartActionRun(ctx, run); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Pages.RunAction(ctx, p, acts[0].Key, true); !errors.Is(err, pages.ErrBusy) {
-		t.Fatalf("second press: %v", err)
-	}
-	run.Ref = "no-such-item"
-	if err := a.Store.UpdateActionRun(ctx, run); err != nil {
-		t.Fatal(err)
-	}
-	a.Pages.CheckActions(ctx)
-	acts, _ = a.Pages.Actions(ctx, p)
-	if acts[0].Run == nil || acts[0].Run.State != domain.ActionFailed || acts[0].Run.Detail == "" {
-		t.Fatalf("run %+v", acts[0].Run)
+	if s := strings.Join(live, " "); s != "Open Lost" {
+		t.Errorf("choices %s", s)
 	}
 }

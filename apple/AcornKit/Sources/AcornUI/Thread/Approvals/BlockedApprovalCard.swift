@@ -5,7 +5,7 @@ import SwiftUI
 struct BlockedApprovalCard: View {
     var request: ApprovalRequest
     var bot: String
-    var showsBot = false
+    @Environment(AcornStore.self) private var store
     @State private var shows = false
 
     var body: some View {
@@ -29,16 +29,14 @@ struct BlockedApprovalCard: View {
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             }
             if shows, let preview = request.extraPreview {
-                CodeBlockView(code: request.isCommand ? preview : ToolTitle.shortPath(preview), language: request.isCommand ? "sh" : nil,
-                              label: ApprovalCard.previewLabel(request), maxHeight: 220, wraps: true)
-                    .transition(.reveal)
+                ApprovalPreviewBlock(request: request, preview: preview).transition(.reveal)
             }
             FlowLayout(spacing: 8) {
                 if request.extraPreview != nil {
                     Button(shows ? "Hide details" : "Show what it was") { Motion.toggle(opening: !shows) { shows.toggle() } }
                         .buttonStyle(.acornSecondary(small: true))
                 }
-                OverruleButton(requestId: request.id, bot: bot)
+                if store.mayApprove { OverruleButton(requestId: request.id, bot: bot) }
             }
         }
         .padding(12)
@@ -87,8 +85,11 @@ struct OverruleButton: View {
                 Haptics.success()
                 done()
             } catch {
-                self.error = AcornError.from(error)
-                Haptics.error()
+                let e = AcornError.from(error)
+                if e.code != "cancelled" {
+                    self.error = e
+                    Haptics.error()
+                }
             }
             busy = false
         }

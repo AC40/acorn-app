@@ -36,7 +36,7 @@ Sending a bot into remote calls uses [Attendee](https://github.com/attendee-labs
 
 ### 2. Transcription
 
-For the cleanest speaker-diarized transcripts, add an ElevenLabs API key in **Settings › Voice**. Without one, Acorn falls back to the call platform's captions or on-device speech recognition on your Mac.
+For the cleanest speaker-diarized transcripts, add an ElevenLabs API key in **Settings › Voice**. OpenAI and your own speech server, which you can choose for voice mode, are not used for meetings: they do not tell who spoke. Without an ElevenLabs key, Acorn falls back to the call platform's captions or on-device speech recognition on your Mac.
 
 ### 3. Zoom
 
@@ -44,7 +44,7 @@ Zoom requires credentials from your own Zoom app before a bot can join. **Settin
 
 ### 4. Calendar sync
 
-Enable Apple Calendar in **Settings › Connections** (macOS/iOS), or paste an ICS feed URL from Google Calendar or Outlook. Acorn caches the next 7 days on your server so scheduled calls still work while your Mac is asleep.
+Enable Apple Calendar in **Settings › Connections** (macOS/iOS), add a calendar account (iCloud, Fastmail, Nextcloud or another CalDAV server) there, or paste an ICS feed URL from Google Calendar or Outlook. Acorn caches the next 7 days on your server so scheduled calls still work while your Mac is asleep.
 
 ---
 

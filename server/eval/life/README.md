@@ -17,7 +17,7 @@ go run ./eval life -score <life>/life.json -details  # score again, with the rea
 go run ./eval life-ranks -add <life>,<life> <life>   # no model: how large may the memory grow?
 ```
 
-`<life>` is a folder like `~/.cache/acorn-eval/life/runs/<label>/r1`. It holds `life.json` (what was seen), `score.json`, `judged.json` (what the judge decided), `log.txt`, and a copy of the server's data after each part (`d01` …). `-max-week` stops a run when that much of the weekly limit of the subscription is used. Ports 7831 to 7833 are used.
+`<life>` is a folder like `~/.cache/acorn-eval/life/runs/<label>/r1`. It holds `life.json` (what was seen), `score.json`, `judged.json` (what the judge decided), `log.txt`, and a copy of the server's data after each part (`d01` …). `-max-week` stops a run when that much of the weekly limit of the subscription is used. A run also stops when the use cannot be read; `-blind` lets it go on. Ports 7831 to 7833 are used.
 
 ## How it works
 

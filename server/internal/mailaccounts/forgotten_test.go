@@ -25,7 +25,11 @@ func TestForgottenWordsInMail(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
-	for _, l := range d.s.Since(context.Background(), d.ada.ID, time.Unix(0, 0), 5) {
+	letters, err := d.s.Since(context.Background(), d.ada.ID, time.Unix(0, 0), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range letters {
 		without(t, l.Subject+l.Text, "5093")
 	}
 }

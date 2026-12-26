@@ -1,19 +1,22 @@
 import AcornSpeech
 import SwiftUI
 
-/// The voice mode choices (Settings › Voice): the
-/// ElevenLabs voice, the model, who does the talking, the language, the speed
+/// The voice mode choices (Settings › Voice):
+/// who hears and speaks, the voice, the model, who does the talking, the language, the speed
 /// and whether the user can interrupt the bot. Stored on the server (`/api/voice/settings`), so
 /// every device uses the same voice.
 struct VoiceSettingsRows: View {
     @Environment(AcornStore.self) private var store
-    /// Changes when the ElevenLabs key changes, to load again.
+    /// Changes when a key or an address changes, to load again.
     var keyToken: String
 
     @State private var info: VoiceInfo?
     @State private var voices: [VoiceOption] = []
+    /// Whose voices they are.
+    @State private var voicesOf = ""
     @State private var speed: Double = 1
     @State private var error: AcornError?
+    @State private var attempt = 0
     @State private var editingWords = false
     @State private var addingKey = false
     private let center = SpeechCenter.shared
@@ -28,16 +31,17 @@ struct VoiceSettingsRows: View {
     }
 
     static let languages: [Language] = [
-        .init("", "Detect"), .init("en", "English"), .init("de", "German"), .init("fr", "French"), .init("es", "Spanish"),
-        .init("it", "Italian"), .init("pt", "Portuguese"), .init("nl", "Dutch"), .init("pl", "Polish"), .init("sv", "Swedish"),
-        .init("da", "Danish"), .init("no", "Norwegian"), .init("fi", "Finnish"), .init("cs", "Czech"), .init("tr", "Turkish"),
-        .init("ru", "Russian"), .init("uk", "Ukrainian"), .init("ar", "Arabic"), .init("hi", "Hindi"), .init("ja", "Japanese"),
-        .init("ko", "Korean"), .init("zh", "Chinese"),
+        .init("", String(localized: "Detect")), .init("en", String(localized: "English")), .init("de", String(localized: "German")), .init("fr", String(localized: "French")), .init("es", String(localized: "Spanish")),
+        .init("it", String(localized: "Italian")), .init("pt", String(localized: "Portuguese")), .init("nl", String(localized: "Dutch")), .init("pl", String(localized: "Polish")), .init("sv", String(localized: "Swedish")),
+        .init("da", String(localized: "Danish")), .init("no", String(localized: "Norwegian")), .init("fi", String(localized: "Finnish")), .init("cs", String(localized: "Czech")), .init("tr", String(localized: "Turkish")),
+        .init("ru", String(localized: "Russian")), .init("uk", String(localized: "Ukrainian")), .init("ar", String(localized: "Arabic")), .init("hi", String(localized: "Hindi")), .init("ja", String(localized: "Japanese")),
+        .init("ko", String(localized: "Korean")), .init("zh", String(localized: "Chinese")),
     ]
 
     var body: some View {
         Group {
             if let info {
+                if !info.providers.isEmpty { VoiceProviderRows(info: info, save: save) }
                 statusRow(info.status)
                 if info.status.state != .needsKey { choices(info) }
             } else if error == nil {
@@ -45,10 +49,16 @@ struct VoiceSettingsRows: View {
             }
             if let error {
                 RowDivider()
-                ErrorMessageView(error) { Task { await load() } }.padding(Space.s)
+                ErrorMessageView(error) { attempt += 1 }.padding(Space.s)
             }
         }
-        .task(id: keyToken) { await load() }
+        .task(id: "\(attempt) \(keyToken)") {
+            await load()
+            while info?.status.state == .settingUp {
+                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                await load()
+            }
+        }
         .sheet(isPresented: $addingKey) { ProviderKeySheet(id: "openrouter", kind: .openrouter, existing: store.providers.first { $0.id == "openrouter" }) }
     }
 
@@ -63,50 +73,52 @@ struct VoiceSettingsRows: View {
             EmptyView()
         case .settingUp:
             RowDivider()
-            SettingsRow(icon: "hourglass", iconTint: AcornColor.amber, title: "The server is setting up voice mode",
-                        subtitle: s.detail ?? s.message ?? "This takes a few minutes the first time.") {
+            SettingsRow(icon: "hourglass", iconTint: AcornColor.amber, title: String(localized: "The server is setting up voice mode"),
+                        subtitle: s.detail ?? s.message ?? String(localized: "This takes a few minutes the first time.")) {
                 ProgressView().controlSize(.small)
             }
-            .task { try? await Task.sleep(for: .seconds(5)); await load() }
         case .error, .unavailable:
             RowDivider()
             SettingsRow(icon: "exclamationmark.triangle.fill", iconTint: AcornColor.rust,
-                        title: s.message ?? "Voice mode does not work on the server",
+                        title: s.message ?? String(localized: "Voice mode does not work on the server"),
                         subtitle: s.hint ?? s.detail)
         }
     }
 
     @ViewBuilder
     private func choices(_ info: VoiceInfo) -> some View {
-        RowDivider()
-        SettingsRow(title: "Voice", subtitle: voiceSubtitle(info.settings)) {
-            HStack(spacing: Space.s) {
-                if let v = voices.first(where: { $0.id == info.settings.voiceId }), v.previewUrl != nil {
-                    previewButton(v)
-                }
-                ChoicePicker("Voice", value: voices.first { $0.id == info.settings.voiceId }?.name ?? info.settings.voiceName ?? "Current voice", selection: Binding(get: { info.settings.voiceId },
-                                                   set: { id in pickVoice(id) })) {
-                    if !voices.contains(where: { $0.id == info.settings.voiceId }) {
-                        Text(info.settings.voiceName ?? "Current voice").tag(info.settings.voiceId)
+        let chosen = info.settings.voiceNow, ownServer = info.settings.speaks == VoiceProvider.ownServer
+        if [info.settings.hears, info.settings.speaks].contains(VoiceProvider.ownServer) {
+            VoiceServerModelRows(settings: info.settings, token: keyToken, save: save)
+        }
+        if ownServer, voices.isEmpty {
+            VoiceNameRow(title: String(localized: "Voice"), choices: [], value: chosen) { save(VoiceSettingsPatch(serverVoice: $0)) }
+        } else {
+            RowDivider()
+            SettingsRow(title: String(localized: "Voice"), subtitle: voiceSubtitle(info.settings)) {
+                HStack(spacing: Space.s) {
+                    if let v = voices.first(where: { $0.id == chosen }), v.previewUrl != nil || info.settings.speaks != VoiceProvider.elevenLabs {
+                        previewButton(v)
                     }
-                    ForEach(voices) { v in Text(v.name).tag(v.id) }
+                    PopUpPicker(String(localized: "Voice"), selection: Binding(get: { chosen },
+                                                       set: { id in pickVoice(id) })) {
+                        if !voices.contains(where: { $0.id == chosen }) {
+                            Text(voiceTitle(info.settings)).tag(chosen)
+                        }
+                        ForEach(voices) { v in Text(v.name).tag(v.id) }
+                    }
+                    .accessibilityIdentifier("settings.voice.voice")
                 }
-                .accessibilityIdentifier("settings.voice.voice")
+                .holdsChoice()
             }
         }
-        RowDivider()
-        SettingsRow(title: "Model", subtitle: info.models.first { $0.id == info.settings.model }?.description) {
-            ChoicePicker("Model", value: info.models.first { $0.id == info.settings.model }?.name ?? info.settings.model, selection: Binding(get: { info.settings.model },
-                                               set: { save(VoiceSettingsPatch(model: $0)) })) {
-                ForEach(info.models) { m in Text(m.name).tag(m.id) }
-            }
-            .accessibilityIdentifier("settings.voice.model")
-        }
+        if info.settings.speaks == VoiceProvider.elevenLabs { modelRow(info) }
+        VoiceTestRow(settings: info.settings)
         talkerRow(info)
         answerRows(info)
         RowDivider()
-        SettingsRow(title: "Language", subtitle: "What you speak. If it hears the wrong language, pick yours.") {
-            ChoicePicker("Language", value: languageName(info.settings.language ?? ""), selection: Binding(get: { info.settings.language ?? "" },
+        SettingsRow(title: String(localized: "Language"), subtitle: String(localized: "What you speak. If it hears the wrong language, pick yours.")) {
+            PopUpPicker(String(localized: "Language"), selection: Binding(get: { info.settings.language ?? "" },
                                                   set: { save(VoiceSettingsPatch(language: $0)) })) {
                 ForEach(languageChoices(current: info.settings.language ?? ""), id: \.code) { l in Text(l.name).tag(l.code) }
             }
@@ -114,7 +126,7 @@ struct VoiceSettingsRows: View {
         }
         secondLanguageRow(info.settings)
         RowDivider()
-        SettingsRow(title: "Speed", subtitle: String(format: "%.2f×", speed)) {
+        SettingsRow(title: String(localized: "Speed"), subtitle: String(format: "%.2f×", speed)) {
             Slider(value: $speed, in: 0.8...1.2, step: 0.05) { editing in
                 if !editing, abs(speed - info.settings.speed) > 0.001 { save(VoiceSettingsPatch(speed: speed)) }
             }
@@ -123,11 +135,26 @@ struct VoiceSettingsRows: View {
             .accessibilityIdentifier("settings.voice.speed")
         }
         RowDivider()
-        SettingsRow(title: "Let me interrupt", subtitle: "Speak while the bot talks and it stops to listen.") {
+        SettingsRow(title: String(localized: "Let me interrupt"), subtitle: String(localized: "Speak while the bot talks and it stops to listen.")) {
             Toggle("Let me interrupt", isOn: Binding(get: { info.settings.interruptions },
                                                      set: { save(VoiceSettingsPatch(interruptions: $0)) }))
                 .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 .accessibilityIdentifier("settings.voice.interruptions")
+        }
+        if let print = info.voicePrint { VoicePrintRow(print: print) { self.info?.voicePrint = $0 } }
+    }
+
+    /// The models of ElevenLabs.
+    @ViewBuilder
+    private func modelRow(_ info: VoiceInfo) -> some View {
+        RowDivider()
+        SettingsRow(title: String(localized: "Model"), subtitle: info.models.first { $0.id == info.settings.model }?.description) {
+            PopUpPicker(String(localized: "Model"), selection: Binding(get: { info.settings.model },
+                                               set: { save(VoiceSettingsPatch(model: $0)) })) {
+                if !info.models.contains(where: { $0.id == info.settings.model }) { Text(info.settings.model).tag(info.settings.model) }
+                ForEach(info.models) { m in Text(m.name).tag(m.id) }
+            }
+            .accessibilityIdentifier("settings.voice.model")
         }
     }
 
@@ -136,9 +163,8 @@ struct VoiceSettingsRows: View {
     private func secondLanguageRow(_ s: VoiceSettings) -> some View {
         if let second = s.secondLanguage, let first = s.language, !first.isEmpty {
             RowDivider()
-            SettingsRow(title: "Second language", subtitle: "Bots listen for these two languages and no other.") {
-                ChoicePicker("Second language", value: second.isEmpty ? "None" : languageName(second),
-                             selection: Binding(get: { second }, set: { save(VoiceSettingsPatch(secondLanguage: $0)) })) {
+            SettingsRow(title: String(localized: "Second language"), subtitle: String(localized: "Bots listen for these two languages and no other.")) {
+                PopUpPicker(String(localized: "Second language"), selection: Binding(get: { second }, set: { save(VoiceSettingsPatch(secondLanguage: $0)) })) {
                     Text("None").tag("")
                     ForEach(languageChoices(current: second).filter { !$0.code.isEmpty && $0.code != first }, id: \.code) { l in Text(l.name).tag(l.code) }
                 }
@@ -147,43 +173,41 @@ struct VoiceSettingsRows: View {
         }
     }
 
-    /// Who does the talking. Servers without talkers do not send any.
+    /// Who does the talking.
     @ViewBuilder
     private func talkerRow(_ info: VoiceInfo) -> some View {
         let usable = info.talkers.filter(\.available)
-        if !info.talkers.isEmpty {
-            RowDivider()
-            if usable.isEmpty {
-                SettingsRow(title: "Quick replies",
-                            subtitle: "With an OpenRouter key, a fast model talks and your bot works in the background. Without one, each answer takes several seconds.") {
-                    Button("Add Key…") { addingKey = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add the OpenRouter key")
+        RowDivider()
+        if usable.isEmpty {
+            SettingsRow(title: String(localized: "Quick replies"),
+                        subtitle: String(localized: "With an OpenRouter key, a fast model talks and your bot works in the background. Without one, each answer takes several seconds.")) {
+                Button("Add Key…") { addingKey = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add the OpenRouter key")
+            }
+        } else {
+            SettingsRow(title: String(localized: "Who talks"), subtitle: talkerSubtitle(info)) {
+                PopUpPicker(String(localized: "Who talks"), selection: Binding(get: { talkerChoice(info) },
+                                                                              set: { save(VoiceSettingsPatch(talker: $0)) })) {
+                    Text("Automatic").tag("")
+                    ForEach(usable) { t in Text(t.name).tag(t.id) }
+                    Text("Only the bot itself").tag(VoiceTalker.off)
                 }
-            } else {
-                SettingsRow(title: "Who talks", subtitle: talkerSubtitle(info)) {
-                    ChoicePicker("Who talks", value: talkerName(info, usable), selection: Binding(get: { talkerChoice(info) },
-                                                           set: { save(VoiceSettingsPatch(talker: $0)) })) {
-                        Text("Automatic").tag("")
-                        ForEach(usable) { t in Text(t.name).tag(t.id) }
-                        Text("Only the bot itself").tag(VoiceTalker.off)
-                    }
-                    .accessibilityIdentifier("settings.voice.talker")
-                }
+                .accessibilityIdentifier("settings.voice.talker")
             }
         }
     }
 
-    /// When a bot answers, and what it answers to. Older servers do not send these.
+    /// When a bot answers, and what it answers to. A server of version 0.2.0 does not send these.
     @ViewBuilder
     private func answerRows(_ voice: VoiceInfo) -> some View {
         let s = voice.settings
         if let answer = s.answer {
             let byName = answer == VoiceSettings.answerName
             RowDivider()
-            SettingsRow(title: "When a bot answers",
-                        subtitle: byName ? (voice.followsTalk == false ? "Say its name each time. What you say to others, it only hears."
-                                                                       : "Say its name to start talking. When you turn to somebody else, it only listens again.")
-                                         : "To listen quietly, tell the bot, or use the button on the right during a call.") {
-                ChoicePicker("When a bot answers", value: byName ? "Only by name" : "Always", selection: Binding(get: { byName ? VoiceSettings.answerName : VoiceSettings.answerAll },
+            SettingsRow(title: String(localized: "When a bot answers"),
+                        subtitle: byName ? (voice.followsTalk == false ? String(localized: "Say its name each time. What you say to others, it only hears.")
+                                                                       : String(localized: "Say its name to start talking. When you turn to somebody else, it only listens again."))
+                                         : String(localized: "To listen quietly, tell the bot, or use the button on the right during a call.")) {
+                PopUpPicker(String(localized: "When a bot answers"), selection: Binding(get: { byName ? VoiceSettings.answerName : VoiceSettings.answerAll },
                                                      set: { save(VoiceSettingsPatch(answer: $0)) })) {
                     Text("Always").tag(VoiceSettings.answerAll)
                     Text("Only by name").tag(VoiceSettings.answerName)
@@ -193,13 +217,13 @@ struct VoiceSettingsRows: View {
             // Without any key for a fast model, "Quick replies" offers this one.
             if byName, voice.followsTalk == false, voice.talkers.contains(where: \.available) {
                 RowDivider()
-                SettingsRow(title: "Talk without the name", subtitle: "With an OpenRouter key, one call by name starts a conversation.") {
+                SettingsRow(title: String(localized: "Talk without the name"), subtitle: String(localized: "With an OpenRouter key, one call by name starts a conversation.")) {
                     Button("Add Key…") { addingKey = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add the OpenRouter key")
                 }
             }
             RowDivider()
             Button { editingWords = true } label: {
-                SettingsRow(title: "Call words", subtitle: Self.words(s.callWords ?? [])) { RowChevron() }
+                SettingsRow(title: String(localized: "Call words"), subtitle: Self.words(s.callWords ?? [])) { RowChevron() }
             }
             .buttonStyle(.acornRow)
             .accessibilityElement(children: .combine)
@@ -216,8 +240,8 @@ struct VoiceSettingsRows: View {
     }
 
     static func words(_ words: [String]) -> String {
-        words.isEmpty ? "Every bot answers to its own name"
-            : "Every bot answers to its own name and to " + words.map { "“\($0)”" }.formatted(.list(type: .or).locale(Locale(identifier: "en_US")))
+        words.isEmpty ? String(localized: "Every bot answers to its own name")
+            : String(localized: "Every bot answers to its own name and to \(words.map { String(localized: "“\($0)”") }.formatted(.list(type: .or).locale(.app)))")
     }
 
     /// The saved choice, or Automatic when it cannot be used (any more).
@@ -226,25 +250,22 @@ struct VoiceSettingsRows: View {
         return id == VoiceTalker.off || info.talkers.contains { $0.id == id && $0.available } ? id : ""
     }
 
-    private func talkerName(_ info: VoiceInfo, _ usable: [VoiceTalker]) -> String {
-        let id = talkerChoice(info)
-        return id.isEmpty ? "Automatic" : usable.first { $0.id == id }?.name ?? "Only the bot itself"
-    }
-
     private func talkerSubtitle(_ info: VoiceInfo) -> String {
-        if talkerChoice(info) == VoiceTalker.off { return "Your bot answers each sentence itself. This takes several seconds." }
-        return "A fast model talks as your bot. The bot does the real work in the background."
+        if talkerChoice(info) == VoiceTalker.off { return String(localized: "Your bot answers each sentence itself. This takes several seconds.") }
+        return String(localized: "A fast model talks as your bot. The bot does the real work in the background.")
     }
 
     private func previewButton(_ v: VoiceOption) -> some View {
-        SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, store: store) }
+        SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: info?.settings.speaks, store: store) }
     }
 
     private func voiceSubtitle(_ s: VoiceSettings) -> String? {
-        voices.first { $0.id == s.voiceId }.flatMap(\.words)
+        voices.first { $0.id == s.voiceNow }.flatMap(\.words)
     }
 
-    private func languageName(_ code: String) -> String { languageChoices(current: code).first { $0.code == code }?.name ?? code }
+    private func voiceTitle(_ s: VoiceSettings) -> String {
+        voices.first { $0.id == s.voiceNow }?.name ?? s.voiceNameNow ?? (s.voiceNow.isEmpty ? String(localized: "Automatic") : String(localized: "Current voice"))
+    }
 
     private func languageChoices(current: String) -> [Language] {
         var list = Self.languages
@@ -260,18 +281,28 @@ struct VoiceSettingsRows: View {
             info = i
             center.set(i)
             speed = i.settings.speed
-            error = nil
-            if i.status.state != .needsKey, voices.isEmpty {
-                voices = (try? await store.api.voices()) ?? []
+            let of = keyToken + i.settings.speaks
+            if i.status.state != .needsKey, voices.isEmpty || voicesOf != of {
+                // Those of another provider do not fit.
+                if voicesOf != of { voices = [] }
+                do {
+                    voices = try await store.api.voices(of: i.settings.speaks)
+                    voicesOf = of
+                } catch where i.settings.speaks == VoiceProvider.ownServer {
+                    // An own server may have no list: the row asks for the name of the voice then.
+                }
             }
+            error = nil
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = AcornError.from(error)
         }
     }
 
     private func pickVoice(_ id: String) {
-        guard let v = voices.first(where: { $0.id == id }) else { return }
-        save(VoiceSettingsPatch(voiceId: v.id, voiceName: v.name))
+        guard let v = voices.first(where: { $0.id == id }), let speaks = info?.settings.speaks else { return }
+        save(VoiceSettingsPatch(voice: v, of: speaks))
+        // A free recording plays at once; the button plays one that costs.
         if v.previewUrl != nil, !center.isSampling("eleven." + v.id) { center.sample(v, store: store) }
     }
 
@@ -283,6 +314,7 @@ struct VoiceSettingsRows: View {
                 if let info { center.set(info) }
                 speed = s.speed
                 error = nil
+                if patch.changesProvider { await load() } // another status, other voices
             } catch {
                 self.error = AcornError.from(error)
                 if let info { speed = info.settings.speed }
@@ -305,8 +337,8 @@ struct CallWordsSheet: View {
     }
 
     var body: some View {
-        SheetScaffold("Call Words", size: CGSize(width: 480, height: 300),
-                      confirm: SheetConfirm("Save", disabled: saving, action: submit)) {
+        SheetScaffold(String(localized: "Call Words"), size: CGSize(width: 480, height: 300),
+                      confirm: SheetConfirm(String(localized: "Save"), disabled: saving, action: submit)) {
             Form {
                 Section {
                     TextField("Call words", text: $text, prompt: Text("Acorn, computer"))
@@ -344,7 +376,7 @@ extension VoiceOption {
             .compactMap { $0?.replacingOccurrences(of: "_", with: " ") }
             .filter { !$0.isEmpty }
         if category == "cloned" || category == "generated" || category == "professional" {
-            return (["Your voice"] + words).joined(separator: " · ")
+            return ([String(localized: "Your voice")] + words).joined(separator: " · ")
         }
         return words.isEmpty ? nil : words.joined(separator: " · ").capitalizedFirst
     }

@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"acorn/internal/domain"
 )
 
 // ClaudeUsageURL is the endpoint the Claude CLI's /usage reads.
@@ -23,7 +26,6 @@ type ClaudeReader struct {
 	Home   string // agent HOME with .claude/.credentials.json
 	URL    string // default ClaudeUsageURL
 	Client *http.Client
-	Now    func() time.Time
 }
 
 type claudeCreds struct {
@@ -58,8 +60,8 @@ type claudeUsage struct {
 		Utilization *float64 `json:"utilization"`
 		ResetsAt    *string  `json:"resets_at"`
 	} `json:"model_scoped"`
-	// Limits is the newer list form; model-scoped weekly limits are only
-	// here ("weekly_scoped" with scope.model.display_name).
+	// Limits is the newer list form of ModelScoped ("weekly_scoped" with
+	// scope.model.display_name). An answer can hold one of them or both.
 	Limits []struct {
 		Kind           string   `json:"kind"`
 		Percent        *float64 `json:"percent"`
@@ -88,109 +90,99 @@ func (c *ClaudeReader) Read(ctx context.Context) (Limits, error) {
 	}
 	var cr claudeCreds
 	if json.Unmarshal(raw, &cr) != nil || cr.ClaudeAiOauth == nil || cr.ClaudeAiOauth.AccessToken == "" {
-		return Limits{Status: "not_reported", Hint: ptr("Claude runs with an API key here, which has no plan limits.")}, nil
+		return Limits{Status: "not_reported", Hint: domain.Ptr("Claude runs with an API key here, which has no plan limits.")}, nil
 	}
 	o := cr.ClaudeAiOauth
-	now := time.Now()
-	if c.Now != nil {
-		now = c.Now()
-	}
-	if o.ExpiresAt > 0 && time.UnixMilli(o.ExpiresAt).Before(now) {
+	if o.ExpiresAt > 0 && time.UnixMilli(o.ExpiresAt).Before(time.Now()) {
 		return Limits{}, &ReadError{Msg: "The Claude sign-in needs renewing.", HintText: "It renews by itself on the next Claude turn; then the limits show again."}
 	}
+	u, err := c.fetch(ctx, o.AccessToken)
+	if err != nil {
+		return Limits{}, err
+	}
+	return Limits{Status: "ok", Plan: claudePlan(o.SubscriptionType, o.RateLimitTier), Windows: claudeWindows(u)}, nil
+}
+
+// fetch asks the usage endpoint.
+func (c *ClaudeReader) fetch(ctx context.Context, token string) (u claudeUsage, err error) {
 	url := c.URL
 	if url == "" {
 		url = ClaudeUsageURL
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
-		return Limits{}, err
+		return u, err
 	}
-	req.Header.Set("Authorization", "Bearer "+o.AccessToken)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("anthropic-beta", "oauth-2025-04-20")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "acorn")
 	body, status, err := doGet(c.Client, req)
 	if err != nil {
-		return Limits{}, &ReadError{Msg: "Could not reach Claude to read the limits.", HintText: "Check the server's internet connection.", Cause: err}
+		return u, &ReadError{Msg: "Could not reach Claude to read the limits.", HintText: "Check the server's internet connection.", Cause: err}
 	}
 	switch {
 	case status == 401 || status == 403:
-		return Limits{}, &ReadError{Msg: "Claude did not accept the stored sign-in.", HintText: "Sign in to Claude again in Settings › Brains.", Cause: fmt.Errorf("status %d", status)}
+		return u, &ReadError{Msg: "Claude did not accept the stored sign-in.", HintText: "Sign in to Claude again in Settings › Brains.", Cause: fmt.Errorf("status %d", status)}
 	case status == 429:
-		return Limits{}, &ReadError{Msg: "Claude asked to wait before reading the limits again.", HintText: "Try again in a few minutes.", Cause: errors.New("status 429")}
+		return u, &ReadError{Msg: "Claude asked to wait before reading the limits again.", HintText: "Try again in a few minutes.", Cause: errors.New("status 429")}
 	case status != 200:
-		return Limits{}, &ReadError{Msg: "Claude could not report the limits right now.", HintText: "Try again in a few minutes.", Cause: fmt.Errorf("status %d", status)}
+		return u, &ReadError{Msg: "Claude could not report the limits right now.", HintText: "Try again in a few minutes.", Cause: fmt.Errorf("status %d", status)}
 	}
-	var u claudeUsage
 	if err := json.Unmarshal(body, &u); err != nil {
-		return Limits{}, &ReadError{Msg: "Claude sent limits in a form Acorn does not know.", HintText: "Update Acorn.", Cause: err}
+		return u, &ReadError{Msg: "Claude sent limits in a form Acorn does not know.", HintText: "Update Acorn.", Cause: err}
 	}
-	l := Limits{Status: "ok", Plan: claudePlan(o.SubscriptionType, o.RateLimitTier)}
+	return u, nil
+}
+
+// claudeWindows puts the limits of an answer into one list.
+func claudeWindows(u claudeUsage) []Window {
+	const week = 7 * 24 * 60
+	var out []Window
 	add := func(id, label, kind string, mins int, w *claudeWindow) {
 		if w == nil || w.used() == nil {
 			return
 		}
-		l.Windows = append(l.Windows, Window{ID: id, Label: label, Kind: kind, UsedPercent: clamp(*w.used()),
+		out = append(out, Window{ID: id, Label: label, Kind: kind, UsedPercent: clamp(*w.used()),
 			ResetsAt: parseTime(w.ResetsAt), WindowMinutes: mins})
+	}
+	// addModel adds the week of one model, unless it is there already.
+	addModel := func(name string, w *claudeWindow) {
+		id := "model_" + strings.ToLower(strings.ReplaceAll(name, " ", "_"))
+		if name == "" || slices.ContainsFunc(out, func(x Window) bool { return x.ID == id }) {
+			return
+		}
+		add(id, name+" week", "weekly", week, w)
 	}
 	if u.FiveHour == nil && u.SevenDay != nil {
 		// No session runs now: nothing of it is used, and it has no reset
 		// time until the next message starts one.
-		l.Windows = append(l.Windows, Window{ID: "five_hour", Label: "Session", Kind: "session", WindowMinutes: 300})
+		out = append(out, Window{ID: "five_hour", Label: "Session", Kind: "session", WindowMinutes: 300})
 	}
 	add("five_hour", "Session", "session", 300, u.FiveHour)
-	add("seven_day", "Week", "weekly", 7*24*60, u.SevenDay)
-	add("seven_day_opus", "Opus week", "weekly", 7*24*60, u.SevenDayOpus)
-	add("seven_day_sonnet", "Sonnet week", "weekly", 7*24*60, u.SevenDaySonnet)
+	add("seven_day", "Week", "weekly", week, u.SevenDay)
+	add("seven_day_opus", "Opus week", "weekly", week, u.SevenDayOpus)
+	add("seven_day_sonnet", "Sonnet week", "weekly", week, u.SevenDaySonnet)
 	for _, m := range u.ModelScoped {
-		if m.DisplayName == "" || m.Utilization == nil {
-			continue
-		}
-		id := "model_" + strings.ToLower(strings.ReplaceAll(m.DisplayName, " ", "_"))
-		if has(l.Windows, id) {
-			continue
-		}
-		add(id, m.DisplayName+" week", "weekly", 7*24*60, &claudeWindow{Utilization: m.Utilization, ResetsAt: m.ResetsAt})
+		addModel(m.DisplayName, &claudeWindow{Utilization: m.Utilization, ResetsAt: m.ResetsAt})
 	}
 	for _, x := range u.Limits {
-		if x.Kind != "weekly_scoped" || x.Scope == nil || x.Scope.Model == nil || x.Scope.Model.DisplayName == "" {
-			continue
+		if x.Kind == "weekly_scoped" && x.Scope != nil && x.Scope.Model != nil {
+			addModel(x.Scope.Model.DisplayName, &claudeWindow{Utilization: x.Percent, UtilizationPrecise: x.PercentPrecise, ResetsAt: x.ResetsAt})
 		}
-		pct := x.PercentPrecise
-		if pct == nil {
-			pct = x.Percent
-		}
-		name := x.Scope.Model.DisplayName
-		id := "model_" + strings.ToLower(strings.ReplaceAll(name, " ", "_"))
-		if pct == nil || has(l.Windows, id) {
-			continue
-		}
-		add(id, name+" week", "weekly", 7*24*60, &claudeWindow{Utilization: pct, ResetsAt: x.ResetsAt})
 	}
 	if x := u.ExtraUsage; x != nil && x.IsEnabled {
 		// Extra usage beyond the plan, paid by the month. Only the share is
 		// shown: the units of the amounts are not documented.
-		var pct *float64
+		pct := x.Utilization
 		if x.MonthlyLimit != nil && *x.MonthlyLimit > 0 && x.UsedCredits != nil {
-			pct = ptr(*x.UsedCredits / *x.MonthlyLimit * 100)
-		} else if x.Utilization != nil {
-			pct = x.Utilization
+			pct = domain.Ptr(*x.UsedCredits / *x.MonthlyLimit * 100)
 		}
 		if pct != nil {
-			l.Windows = append(l.Windows, Window{ID: "extra_usage", Label: "Extra usage", Kind: "monthly", UsedPercent: clamp(*pct)})
+			out = append(out, Window{ID: "extra_usage", Label: "Extra usage", Kind: "monthly", UsedPercent: clamp(*pct)})
 		}
 	}
-	return l, nil
-}
-
-func has(ws []Window, id string) bool {
-	for _, w := range ws {
-		if w.ID == id {
-			return true
-		}
-	}
-	return false
+	return out
 }
 
 func claudePlan(sub, tier string) *string {
@@ -209,30 +201,18 @@ func claudePlan(sub, tier string) *string {
 	return &p
 }
 
-func clamp(v float64) float64 {
-	if v < 0 {
-		return 0
-	}
-	if v > 100 {
-		return 100
-	}
-	return v
-}
+func clamp(v float64) float64 { return min(max(v, 0), 100) }
 
 func parseTime(s *string) *time.Time {
-	if s == nil || *s == "" {
+	if s == nil {
 		return nil
 	}
-	for _, f := range []string{time.RFC3339Nano, time.RFC3339} {
-		if t, err := time.Parse(f, *s); err == nil {
-			t = t.UTC()
-			return &t
-		}
+	t, err := time.Parse(time.RFC3339, *s)
+	if err != nil {
+		return nil
 	}
-	return nil
+	return domain.Ptr(t.UTC())
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // doGet runs a request and reads at most 1 MB of the answer.
 func doGet(c *http.Client, req *http.Request) ([]byte, int, error) {

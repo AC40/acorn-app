@@ -1,15 +1,15 @@
 package skills
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"acorn/internal/events"
 )
 
 const pdf = `---
@@ -46,6 +46,10 @@ func TestParse(t *testing.T) {
 		t.Fatalf("continued: %+v %v", m, err)
 	}
 
+	if _, err = Parse("---\nname: greek\ndescription: " + strings.Repeat("ω", MaxDescriptionLen) + "\n---\n"); err != nil {
+		t.Fatalf("the limit counts bytes: %v", err)
+	}
+
 	bad := map[string]string{
 		"no frontmatter":   "# Just markdown\n",
 		"unclosed":         "---\nname: x\ndescription: y\n",
@@ -75,7 +79,7 @@ func TestLibrary(t *testing.T) {
 	var events []string
 	l := New(dir, pubFunc(func(typ string, data any) {
 		events = append(events, typ+":"+data.(map[string]string)["action"])
-	}))
+	}), http.DefaultClient)
 
 	list, err := l.List(ctx)
 	if err != nil || len(list) != 0 {
@@ -136,19 +140,54 @@ func TestLibrary(t *testing.T) {
 	}
 }
 
-func TestRawURL(t *testing.T) {
-	cases := map[string]string{
-		"https://github.com/acme/skills/blob/main/pdf/SKILL.md": "https://raw.githubusercontent.com/acme/skills/main/pdf/SKILL.md",
-		"https://github.com/acme/skills/tree/main/pdf":          "https://raw.githubusercontent.com/acme/skills/main/pdf/SKILL.md",
-		"https://example.com/x/SKILL.md":                        "https://example.com/x/SKILL.md",
+// The index holds who added a skill. A change must not write a new one over an
+// index that cannot be read.
+func TestABrokenIndexIsKept(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	l := New(dir, pubFunc(func(string, any) {}), http.DefaultClient)
+	if _, err := l.Create(ctx, pdf, SourceBot); err != nil {
+		t.Fatal(err)
 	}
-	for in, want := range cases {
-		if got, err := RawURL(in); err != nil || got != want {
-			t.Errorf("%s: %s %v", in, got, err)
+	index := filepath.Join(dir, indexFile)
+	if err := os.WriteFile(index, []byte(`{"pdf-tools": {`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := strings.Replace(pdf, "pdf-tools", "other", 1)
+	if _, err := l.Create(ctx, other, SourceUser); err == nil {
+		t.Error("create")
+	}
+	if _, err := l.Replace(ctx, "pdf-tools", pdf); err == nil {
+		t.Error("replace")
+	}
+	if err := l.Delete(ctx, "pdf-tools"); err == nil {
+		t.Error("delete")
+	}
+	if b, _ := os.ReadFile(index); string(b) != `{"pdf-tools": {` {
+		t.Errorf("the index was replaced by %s", b)
+	}
+	if list, err := l.List(ctx); err != nil || len(list) != 1 {
+		t.Errorf("the skills are still there: %v %v", list, err)
+	}
+}
+
+func TestFetchReadsTheFileThatAPageShows(t *testing.T) {
+	t.Parallel()
+	raw := "https://raw.githubusercontent.com/acme/skills/main/"
+	l := library(t, web{raw + "pdf/SKILL.md": []byte("pdf"), raw + "a%20b.md": []byte("a b"), "https://example.com/x/SKILL.md": []byte("x"),
+		"https://example.com/large": bytes.Repeat([]byte("x"), MaxSize+1)})
+	for in, want := range map[string]string{
+		"https://github.com/acme/skills/blob/main/pdf/SKILL.md": "pdf",
+		"https://github.com/acme/skills/raw/main/a%20b.md":      "a b",
+		"https://www.github.com/acme/skills/tree/main/pdf":      "pdf",
+		"https://example.com/x/SKILL.md":                        "x",
+	} {
+		if got, err := l.Fetch(t.Context(), in); err != nil || got != want {
+			t.Errorf("%s: %q %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"http://example.com/SKILL.md", "file:///etc/passwd", "nonsense"} {
-		if _, err := RawURL(bad); !errors.Is(err, ErrInvalid) {
+	for _, bad := range []string{"http://example.com/x/SKILL.md", "file:///etc/passwd", "nonsense", "https://example.com/none", "https://example.com/large"} {
+		if _, err := l.Fetch(t.Context(), bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
@@ -176,4 +215,4 @@ func TestTokens(t *testing.T) {
 
 type pubFunc func(typ string, data any)
 
-func (f pubFunc) Publish(typ string, data any) events.Event { f(typ, data); return events.Event{} }
+func (f pubFunc) Publish(typ string, data any) { f(typ, data) }

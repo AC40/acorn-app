@@ -16,6 +16,7 @@ type searchRes struct {
 }
 
 func TestSearchAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a := h.createBot("Ada", nil)
 	b := h.createBot("Bob", nil)
@@ -60,6 +61,7 @@ func TestSearchAPI(t *testing.T) {
 }
 
 func TestReplyAndReactionsAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a := h.createBot("Ada", nil)
 	var first domain.Item

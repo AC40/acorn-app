@@ -1,8 +1,10 @@
 package meetings
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"acorn/internal/domain"
@@ -88,26 +90,36 @@ func unwrap(raw string) string {
 	return raw
 }
 
+// linksIn lists the calls that a text links to.
+func linksIn(text string) (out []Link) {
+	for _, raw := range linkInText.FindAllString(strings.ReplaceAll(text, "&amp;", "&"), 60) {
+		if l, ok := ParseLink(unwrap(raw)); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // FindLink finds the first call in texts, for example in the parts of a
 // calendar entry. A call that a bot can join comes before one it cannot.
 func FindLink(texts ...string) (Link, bool) {
-	var other *Link
+	var all []Link
 	for _, t := range texts {
-		for _, raw := range linkInText.FindAllString(strings.ReplaceAll(t, "&amp;", "&"), 60) {
-			if l, ok := ParseLink(unwrap(raw)); ok {
-				if joinable(l.Platform) {
-					return l, true
-				}
-				if other == nil {
-					other = &l
-				}
-			}
-		}
+		all = append(all, linksIn(t)...)
 	}
-	if other != nil {
-		return *other, true
+	if len(all) == 0 {
+		return Link{}, false
 	}
-	return Link{}, false
+	return all[max(0, slices.IndexFunc(all, func(l Link) bool { return joinable(l.Platform) }))], true
+}
+
+// linkOf reads what somebody gave as a link: a text around it, or an address
+// without "https://".
+func linkOf(text string) (Link, bool) {
+	if l, ok := FindLink(text); ok {
+		return l, true
+	}
+	return ParseLink(text)
 }
 
 // joinable reports whether a bot can get into calls of a platform at all.
@@ -134,4 +146,16 @@ func PlatformName(p string) string {
 		return "Cal.com Video"
 	}
 	return "a call"
+}
+
+// defaultTitle is the name of a call that has none.
+func defaultTitle(platform string) string {
+	if platform == domain.PlatformOther {
+		return "Call"
+	}
+	return PlatformName(platform) + " call"
+}
+
+func titleOr(title, platform string) string {
+	return cmp.Or(domain.Truncate(strings.TrimSpace(title), 200), defaultTitle(platform))
 }

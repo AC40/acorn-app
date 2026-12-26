@@ -4,7 +4,6 @@ package ics
 
 import (
 	"errors"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +24,24 @@ type Event struct {
 	// People are the invited (names, else addresses).
 	People    []string
 	Cancelled bool
+
+	// Instance is when the rule of a repeating event had this date: a day
+	// (20260305) or a moment (20260305T140000Z). It stays when the date is
+	// moved. "" = the event does not repeat.
+	Instance      string
+	Rule          string // RRULE
+	OrganizerMail string
+	Attendees     []Person // all of People, with their answers
+	Tentative     bool
+	Free          bool  // the time does not count as busy
+	Alarms        []int // minutes before the start
+}
+
+// Person is one who is invited.
+type Person struct {
+	Name, Mail string
+	// Answer is the PARTSTAT, like "ACCEPTED".
+	Answer string
 }
 
 type prop struct {
@@ -77,10 +94,11 @@ func parseLine(l string) (prop, bool) {
 
 var unescape = strings.NewReplacer(`\n`, "\n", `\N`, "\n", `\,`, ",", `\;`, ";", `\\`, `\`)
 
+// raw is an event as the calendar has it, before it is written out.
 type raw struct {
 	Event
-	seconds  time.Duration // length
-	rule     string
+	until    time.Time     // DTEND
+	length   time.Duration // DURATION, negative when there is none
 	except   []time.Time
 	extra    []time.Time
 	instance time.Time // RECURRENCE-ID
@@ -95,195 +113,213 @@ func Parse(data string, from, until time.Time, loc *time.Location) (name string,
 	if !strings.Contains(data[:min(len(data), 2000)], "BEGIN:VCALENDAR") {
 		return "", nil, ErrNotCalendar
 	}
-	var all []raw
-	var cur *raw
-	var end time.Time
-	var stack []string
-	zones := map[string]*time.Location{}
-	zoneName, zoneOffset, zoneStd := "", "", false
-	for _, l := range unfold(data) {
-		p, ok := parseLine(l)
-		if !ok {
-			continue
+	calendars, _ := parseTree(data)
+	if len(calendars) == 0 {
+		return "", nil, ErrNotCalendar
+	}
+	var events []raw
+	for _, c := range calendars {
+		o := newObject(c, loc, time.Time{})
+		if name == "" {
+			name = c.label()
 		}
-		switch p.name {
-		case "BEGIN":
-			stack = append(stack, strings.ToUpper(p.value))
-			switch strings.ToUpper(p.value) {
-			case "VEVENT":
-				cur, end = &raw{seconds: -1}, time.Time{}
-			case "VTIMEZONE":
-				zoneName, zoneOffset = "", ""
-			case "STANDARD":
-				zoneStd = true
-			}
-			continue
-		case "END":
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-			switch strings.ToUpper(p.value) {
-			case "VEVENT":
-				if cur != nil && !cur.Start.IsZero() {
-					switch {
-					case !end.IsZero() && !end.Before(cur.Start):
-						cur.seconds = end.Sub(cur.Start)
-					case cur.seconds < 0 && cur.AllDay:
-						cur.seconds = 24 * time.Hour
-					case cur.seconds < 0:
-						cur.seconds = 0
-					}
-					all = append(all, *cur)
-				}
-				cur = nil
-			case "STANDARD":
-				zoneStd = false
-			case "VTIMEZONE":
-				if zoneName != "" && zones[zoneName] == nil {
-					zones[zoneName] = findZone(zoneName, zoneOffset, loc)
-				}
-			}
-			continue
-		}
-		in := ""
-		if len(stack) > 0 {
-			in = stack[len(stack)-1]
-		}
-		switch in {
-		case "VCALENDAR":
-			switch p.name {
-			case "X-WR-CALNAME", "NAME":
-				name = strings.TrimSpace(unescape.Replace(p.value))
-			case "X-WR-TIMEZONE":
-				loc = findZone(p.value, "", loc)
-			}
-		case "VTIMEZONE":
-			if p.name == "TZID" {
-				zoneName = p.value
-			}
-		case "STANDARD":
-			if zoneStd && p.name == "TZOFFSETTO" {
-				zoneOffset = p.value
-			}
-		case "VEVENT":
-			if cur == nil {
-				continue
-			}
-			when := func(v string) (time.Time, bool, bool) {
-				z := loc
-				if id := p.params["TZID"]; id != "" {
-					if z = zones[id]; z == nil {
-						z = findZone(id, "", loc)
-						zones[id] = z
-					}
-				}
-				return parseTime(v, z)
-			}
-			switch p.name {
-			case "UID":
-				cur.UID = p.value
-			case "SUMMARY":
-				cur.Title = strings.TrimSpace(unescape.Replace(p.value))
-			case "LOCATION":
-				cur.Location = strings.TrimSpace(unescape.Replace(p.value))
-			case "DESCRIPTION":
-				cur.Notes = unescape.Replace(p.value)
-			case "URL", "X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-MICROSOFT-ONLINEMEETINGCONFLINK", "CONFERENCE":
-				if v := unescape.Replace(p.value); strings.HasPrefix(strings.ToLower(v), "http") {
-					cur.URL = strings.TrimSpace(cur.URL + " " + v)
-				}
-			case "STATUS":
-				cur.Cancelled = strings.EqualFold(p.value, "CANCELLED")
-			case "ORGANIZER":
-				cur.Organizer = person(p)
-			case "ATTENDEE":
-				if !strings.EqualFold(p.params["CUTYPE"], "RESOURCE") && !strings.EqualFold(p.params["CUTYPE"], "ROOM") {
-					if who := person(p); who != "" && len(cur.People) < 200 {
-						cur.People = append(cur.People, who)
-					}
-				}
-			case "DTSTART":
-				if t, day, ok := when(p.value); ok {
-					cur.Start, cur.AllDay = t, day
-				}
-			case "DTEND":
-				if t, _, ok := when(p.value); ok {
-					end = t
-				}
-			case "DURATION":
-				if d, ok := parseDuration(p.value); ok {
-					cur.seconds = d
-				}
-			case "RRULE":
-				cur.rule = p.value
-			case "EXDATE", "RDATE":
-				for _, v := range strings.Split(p.value, ",") {
-					v, _, _ = strings.Cut(v, "/")
-					if t, _, ok := when(v); ok {
-						if p.name == "EXDATE" {
-							cur.except = append(cur.except, t)
-						} else {
-							cur.extra = append(cur.extra, t)
-						}
-					}
-				}
-			case "RECURRENCE-ID":
-				if t, _, ok := when(p.value); ok {
-					cur.instance = t
-				}
+		for _, part := range o.events() {
+			if e := o.read(part); !e.Start.IsZero() {
+				events = append(events, e)
 			}
 		}
 	}
+	return name, writeOut(events, from, until), nil
+}
+
+// label is what the owner calls the calendar.
+func (c *comp) label() string {
+	for _, key := range []string{"X-WR-CALNAME", "NAME"} {
+		if p, ok := c.prop(key); ok {
+			return strings.TrimSpace(unescape.Replace(p.value))
+		}
+	}
+	return ""
+}
+
+func (o object) read(part *comp) raw {
+	e := raw{length: -1}
+	for _, l := range part.lines {
+		if p, ok := parseLine(l); ok {
+			e.read(p, func(v string) (time.Time, bool, bool) { return parseTime(v, o.zone(p)) })
+		}
+	}
+	for _, alarm := range part.parts("VALARM") {
+		p, ok := alarm.prop("TRIGGER")
+		if !ok || strings.EqualFold(p.params["RELATED"], "END") {
+			continue
+		}
+		// Only an alert before the start, or at it.
+		if d, before, ok := parseDuration(p.value); ok && (before || d == 0) {
+			e.Alarms = append(e.Alarms, int(d/time.Minute))
+		}
+	}
+	e.setLength()
+	return e
+}
+
+// read takes one property. when reads a time in the zone of the property and
+// says whether it is a whole day.
+func (e *raw) read(p prop, when func(string) (t time.Time, day, ok bool)) {
+	switch p.name {
+	case "UID":
+		e.UID = p.value
+	case "SUMMARY":
+		e.Title = strings.TrimSpace(unescape.Replace(p.value))
+	case "LOCATION":
+		e.Location = strings.TrimSpace(unescape.Replace(p.value))
+	case "DESCRIPTION":
+		e.Notes = unescape.Replace(p.value)
+	case "URL", "X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "X-MICROSOFT-ONLINEMEETINGCONFLINK", "CONFERENCE":
+		if v := unescape.Replace(p.value); strings.HasPrefix(strings.ToLower(v), "http") {
+			e.URL = strings.TrimSpace(e.URL + " " + v)
+		}
+	case "STATUS":
+		e.Cancelled, e.Tentative = strings.EqualFold(p.value, "CANCELLED"), strings.EqualFold(p.value, "TENTATIVE")
+	case "TRANSP":
+		e.Free = strings.EqualFold(p.value, "TRANSPARENT")
+	case "ORGANIZER":
+		e.Organizer, e.OrganizerMail = person(p), mailOf(p)
+	case "ATTENDEE":
+		if kind := strings.ToUpper(p.params["CUTYPE"]); kind == "RESOURCE" || kind == "ROOM" {
+			return
+		}
+		if who := person(p); who != "" && len(e.People) < 200 {
+			e.People = append(e.People, who)
+			e.Attendees = append(e.Attendees, Person{strings.TrimSpace(p.params["CN"]), mailOf(p), strings.ToUpper(p.params["PARTSTAT"])})
+		}
+	case "DTSTART":
+		if t, day, ok := when(p.value); ok {
+			e.Start, e.AllDay = t, day
+		}
+	case "DTEND":
+		if t, _, ok := when(p.value); ok {
+			e.until = t
+		}
+	case "DURATION":
+		if d, before, ok := parseDuration(p.value); ok && !before {
+			e.length = d
+		}
+	case "RRULE":
+		e.Rule = p.value
+	case "EXDATE":
+		e.except = append(e.except, times(p.value, when)...)
+	case "RDATE":
+		e.extra = append(e.extra, times(p.value, when)...)
+	case "RECURRENCE-ID":
+		if t, _, ok := when(p.value); ok {
+			e.instance = t
+		}
+	}
+}
+
+// times reads a list of times. Of a period ("start/end") the start counts.
+func times(list string, when func(string) (time.Time, bool, bool)) (out []time.Time) {
+	for _, v := range strings.Split(list, ",") {
+		v, _, _ = strings.Cut(v, "/")
+		if t, _, ok := when(v); ok {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// setLength settles how long the event is: until its end, else as long as it
+// says, else a whole day or no time at all.
+func (e *raw) setLength() {
+	switch {
+	case !e.until.IsZero() && !e.until.Before(e.Start):
+		e.length = e.until.Sub(e.Start)
+	case e.length >= 0:
+	case e.AllDay:
+		e.length = 24 * time.Hour
+	default:
+		e.length = 0
+	}
+}
+
+// at is the event on one of its dates.
+func (e *raw) at(start time.Time, id string) Event {
+	out := e.Event
+	out.Start, out.End, out.ID = start, start.Add(e.length), id
+	if e.AllDay { // days, also over a change of the clock
+		out.End = start.AddDate(0, 0, int((e.length+12*time.Hour)/(24*time.Hour)))
+	}
+	return out
+}
+
+// date is a repeating event on one of its dates. due is when its rule has the
+// date, start when it takes place.
+func (e *raw) date(due, start time.Time) Event {
+	out := e.at(start, e.UID+"@"+strconv.FormatInt(due.Unix(), 10))
+	out.Instance = instanceKey(due, e.AllDay)
+	return out
+}
+
+// writeOut lists the dates of all events that touch [from, until), by time.
+func writeOut(events []raw, from, until time.Time) (out []Event) {
 	// A changed date of a repeating event replaces the one it comes from.
 	changed := map[string][]time.Time{}
-	for _, r := range all {
+	for _, r := range events {
 		if !r.instance.IsZero() {
 			changed[r.UID] = append(changed[r.UID], r.instance)
 		}
 	}
-	add := func(r raw, start time.Time, id string) {
-		e := r.Event
-		e.Start, e.End, e.ID = start, start.Add(r.seconds), id
-		if r.AllDay { // days, also over a change of the clock
-			e.End = start.AddDate(0, 0, int((r.seconds+12*time.Hour)/(24*time.Hour)))
-		}
+	add := func(e Event) {
 		if e.Start.Before(until) && (e.End.After(from) || e.Start.Equal(e.End) && !e.Start.Before(from)) {
 			out = append(out, e)
 		}
 	}
-	for _, r := range all {
+	for _, r := range events {
 		if !r.instance.IsZero() {
-			add(r, r.Start, r.UID+"@"+strconv.FormatInt(r.instance.Unix(), 10))
+			add(r.date(r.instance, r.Start))
 			continue
 		}
-		if r.rule == "" && len(r.extra) == 0 {
-			add(r, r.Start, r.UID)
+		if r.Rule == "" && len(r.extra) == 0 {
+			add(r.at(r.Start, r.UID))
 			continue
 		}
-		starts := append(repeat(r.Start, r.rule, from.Add(-r.seconds-25*time.Hour), until), r.extra...)
-		gone := append(slices.Clone(r.except), changed[r.UID]...)
+		starts := append(repeat(r.Start, r.Rule, from.Add(-r.length-25*time.Hour), until), r.extra...)
 		seen := map[int64]bool{}
+		for _, t := range append(r.except, changed[r.UID]...) { // those that are left out or replaced
+			seen[t.Unix()] = true
+		}
 		for _, t := range starts {
-			if seen[t.Unix()] || slices.ContainsFunc(gone, func(x time.Time) bool { return x.Equal(t) }) {
+			if seen[t.Unix()] {
 				continue
 			}
 			seen[t.Unix()] = true
-			add(r, t, r.UID+"@"+strconv.FormatInt(t.Unix(), 10))
+			add(r.date(t, t))
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Start.Before(out[j].Start) })
-	return name, out, nil
+	return out
 }
 
 func person(p prop) string {
 	if n := strings.TrimSpace(p.params["CN"]); n != "" {
 		return n
 	}
-	v := p.value
-	if len(v) > 7 && strings.EqualFold(v[:7], "mailto:") {
+	return mailOf(p)
+}
+
+func mailOf(p prop) string {
+	if v := p.value; len(v) > 7 && strings.EqualFold(v[:7], "mailto:") {
 		return v[7:]
 	}
 	return ""
+}
+
+func instanceKey(t time.Time, day bool) string {
+	if day {
+		return t.Format("20060102")
+	}
+	return t.UTC().Format("20060102T150405Z")
 }
 
 func parseTime(v string, loc *time.Location) (t time.Time, day, ok bool) {
@@ -301,14 +337,14 @@ func parseTime(v string, loc *time.Location) (t time.Time, day, ok bool) {
 	return t, false, err == nil
 }
 
-func parseDuration(v string) (time.Duration, bool) {
+// parseDuration reads "PT15M". before is true for one with a minus.
+func parseDuration(v string) (d time.Duration, before, ok bool) {
 	v = strings.ToUpper(strings.TrimSpace(v))
-	neg := strings.HasPrefix(v, "-")
+	before = strings.HasPrefix(v, "-")
 	v = strings.TrimLeft(v, "+-")
 	if !strings.HasPrefix(v, "P") {
-		return 0, false
+		return 0, false, false
 	}
-	var d time.Duration
 	n := 0
 	for _, c := range v[1:] {
 		switch {
@@ -328,12 +364,12 @@ func parseDuration(v string) (time.Duration, bool) {
 		}
 		n = 0
 	}
-	return d, !neg
+	return d, before, true
 }
 
 // findZone returns the time zone with a name: an IANA one, or one of
-// Windows, or a fixed offset.
-func findZone(id, offset string, def *time.Location) *time.Location {
+// Windows, or the one that the rules of the calendar describe.
+func findZone(id string, rules *zoneRules, def *time.Location) *time.Location {
 	id = strings.TrimSpace(id)
 	name := strings.TrimPrefix(id, "/")
 	for range 4 { // "/freeassociation.sourceforge.net/Europe/Berlin"
@@ -353,16 +389,8 @@ func findZone(id, offset string, def *time.Location) *time.Location {
 			return l
 		}
 	}
-	if len(offset) >= 5 {
-		h, err1 := strconv.Atoi(offset[1:3])
-		m, err2 := strconv.Atoi(offset[3:5])
-		if err1 == nil && err2 == nil {
-			s := h*3600 + m*60
-			if offset[0] == '-' {
-				s = -s
-			}
-			return time.FixedZone(id, s)
-		}
+	if l := rules.location(id); l != nil {
+		return l
 	}
 	return def
 }
@@ -381,5 +409,20 @@ var windowsZones = map[string]string{
 	"Central Standard Time (Mexico)": "America/Mexico_City", "Mountain Standard Time": "America/Denver", "US Mountain Standard Time": "America/Phoenix",
 	"Pacific Standard Time": "America/Los_Angeles", "Alaskan Standard Time": "America/Anchorage", "Hawaiian Standard Time": "Pacific/Honolulu",
 	"Atlantic Standard Time": "America/Halifax", "E. South America Standard Time": "America/Sao_Paulo", "Argentina Standard Time": "America/Buenos_Aires",
-	"SA Pacific Standard Time": "America/Bogota",
+	"SA Pacific Standard Time": "America/Bogota", "SA Western Standard Time": "America/La_Paz", "SA Eastern Standard Time": "America/Cayenne",
+	"Pacific SA Standard Time": "America/Santiago", "Venezuela Standard Time": "America/Caracas", "Paraguay Standard Time": "America/Asuncion",
+	"Montevideo Standard Time": "America/Montevideo", "Newfoundland Standard Time": "America/St_Johns", "Greenland Standard Time": "America/Nuuk",
+	"Azores Standard Time": "Atlantic/Azores", "Cape Verde Standard Time": "Atlantic/Cape_Verde", "Canada Central Standard Time": "America/Regina",
+	"Central America Standard Time": "America/Guatemala", "Eastern Standard Time (Mexico)": "America/Cancun", "Mountain Standard Time (Mexico)": "America/Mazatlan",
+	"Pacific Standard Time (Mexico)": "America/Tijuana", "Cuba Standard Time": "America/Havana", "Haiti Standard Time": "America/Port-au-Prince",
+	"Morocco Standard Time": "Africa/Casablanca", "W. Central Africa Standard Time": "Africa/Lagos", "E. Africa Standard Time": "Africa/Nairobi",
+	"Namibia Standard Time": "Africa/Windhoek", "Libya Standard Time": "Africa/Tripoli", "Kaliningrad Standard Time": "Europe/Kaliningrad",
+	"Belarus Standard Time": "Europe/Minsk", "Jordan Standard Time": "Asia/Amman", "Middle East Standard Time": "Asia/Beirut", "Syria Standard Time": "Asia/Damascus",
+	"Arabic Standard Time": "Asia/Baghdad", "Iran Standard Time": "Asia/Tehran", "Azerbaijan Standard Time": "Asia/Baku", "Georgian Standard Time": "Asia/Tbilisi",
+	"Caucasus Standard Time": "Asia/Yerevan", "Afghanistan Standard Time": "Asia/Kabul", "West Asia Standard Time": "Asia/Tashkent", "Ekaterinburg Standard Time": "Asia/Yekaterinburg",
+	"Sri Lanka Standard Time": "Asia/Colombo", "Nepal Standard Time": "Asia/Kathmandu", "Bangladesh Standard Time": "Asia/Dhaka", "Myanmar Standard Time": "Asia/Yangon",
+	"N. Central Asia Standard Time": "Asia/Novosibirsk", "North Asia Standard Time": "Asia/Krasnoyarsk", "Taipei Standard Time": "Asia/Taipei", "Ulaanbaatar Standard Time": "Asia/Ulaanbaatar",
+	"Cen. Australia Standard Time": "Australia/Adelaide", "AUS Central Standard Time": "Australia/Darwin", "Tasmania Standard Time": "Australia/Hobart",
+	"Vladivostok Standard Time": "Asia/Vladivostok", "Central Pacific Standard Time": "Pacific/Guadalcanal", "Fiji Standard Time": "Pacific/Fiji",
+	"Tonga Standard Time": "Pacific/Tongatapu", "Samoa Standard Time": "Pacific/Apia", "Dateline Standard Time": "Etc/GMT+12",
 }

@@ -7,6 +7,7 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/httpx"
 )
 
 // Line is something said in a call.
@@ -23,7 +24,7 @@ func (s *Service) Log(ctx context.Context, id string, l Line) error {
 		return err
 	}
 	if strings.TrimSpace(l.Text) == "" || (l.Role != "user" && l.Role != "assistant") {
-		return &Error{400, "invalid_input", "A line needs a role and a text.", ""}
+		return httpx.Invalid("A line needs a role and a text.", "")
 	}
 	it, err := s.d.Engine.LogCall(ctx, sess.BotID, id, l.Role, l.Text, l.Interrupted)
 	if err != nil {
@@ -46,7 +47,7 @@ func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent
 		return err
 	}
 	if strings.TrimSpace(task) == "" {
-		return &Error{400, "invalid_input", "The task is empty.", ""}
+		return httpx.Invalid("The task is empty.", "")
 	}
 	sess.mu.Lock()
 	item := sess.lastUser
@@ -57,12 +58,12 @@ func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent
 	if err != nil {
 		return err
 	}
-	if err := emit(TurnEvent{Type: "started", Text: turnID, Ahead: ahead}); err != nil {
+	if err := emit(TurnEvent{Type: EventStarted, Text: turnID, Ahead: ahead}); err != nil {
 		return err
 	}
 	t := newTracker(sess.ThreadID, "")
 	t.turnID = turnID
-	return follow(ctx, sub, t, emit)
+	return t.follow(ctx, sub, emit)
 }
 
 // News tells a call what the bot's background tasks brought: a task that was
@@ -70,35 +71,21 @@ func (s *Service) Task(ctx context.Context, id, task string, emit func(TurnEvent
 // It emits "started" once, then a "result" with the bot's words for each
 // turn that read results, or an "error" when that turn failed. It runs until
 // ctx ends.
-func (s *Service) News(ctx context.Context, id, _ string, emit func(TurnEvent) error) error {
+func (s *Service) News(ctx context.Context, id string, emit func(TurnEvent) error) error {
 	sess, err := s.session(id)
 	if err != nil {
 		return err
 	}
 	sub, _, _, _ := s.d.Bus.Subscribe(0, 4096)
 	defer sub.Close()
-	if err := emit(TurnEvent{Type: "started"}); err != nil {
+	if err := emit(TurnEvent{Type: EventStarted}); err != nil {
 		return err
 	}
 	n := &news{threadID: sess.ThreadID, turns: map[string]*newsTurn{}, forUser: func(taskID string) bool {
 		t, err := s.d.Store.Task(ctx, taskID)
 		return err == nil && !t.Origin.Owes()
 	}}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case ev, ok := <-sub.C:
-			if !ok {
-				return &Error{500, "voice_events_lost", "The server fell behind while following the background tasks.", ""}
-			}
-			if out := n.handle(ev); out != nil {
-				if err := emit(*out); err != nil {
-					return err
-				}
-			}
-		}
-	}
+	return followBus(ctx, sub, emit, func(ev events.Event) ([]TurnEvent, bool) { return n.handle(ev), false })
 }
 
 // news follows the turns of a thread that read task results.
@@ -115,7 +102,7 @@ type newsTurn struct {
 	reply strings.Builder
 }
 
-func (n *news) handle(ev events.Event) *TurnEvent {
+func (n *news) handle(ev events.Event) []TurnEvent {
 	if ev.Type == events.TypeItemCreated || ev.Type == events.TypeItemUpdated {
 		var it domain.Item
 		if json.Unmarshal(ev.Data, &it) != nil || it.ThreadID != n.threadID {
@@ -139,19 +126,19 @@ func (n *news) handle(ev events.Event) *TurnEvent {
 	for id, nt := range n.turns {
 		for _, out := range nt.t.handle(ev) {
 			switch out.Type {
-			case "delta":
+			case EventDelta:
 				nt.reply.WriteString(out.Text)
-			case "activity":
+			case EventActivity:
 				nt.reply.Reset() // words before a tool are a note to itself
-			case "done":
+			case EventDone:
 				delete(n.turns, id)
 				if text := strings.TrimSpace(nt.reply.String()); text != "" {
-					return &TurnEvent{Type: "result", Text: text}
+					return []TurnEvent{{Type: EventResult, Text: text}}
 				}
-			case "error":
+			case EventError:
 				delete(n.turns, id)
-				return &TurnEvent{Type: "error", Text: out.Text}
-			case "cancelled":
+				return []TurnEvent{out}
+			case EventCancelled:
 				delete(n.turns, id)
 			}
 		}
@@ -187,8 +174,8 @@ func (s *Service) Remember(ctx context.Context, id, fact string) error {
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(fact) == "" || s.d.Engine.Memory == nil {
-		return &Error{400, "invalid_input", "There is nothing to remember.", ""}
+	if strings.TrimSpace(fact) == "" {
+		return httpx.Invalid("There is nothing to remember.", "")
 	}
 	_, err = s.d.Engine.Memory.Save(ctx, sess.BotID, domain.MemoryCore, fact, domain.SourceBot)
 	return err

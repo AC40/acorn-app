@@ -131,7 +131,7 @@ public struct PhoneHealth: HealthSource {
     }
 
     private func workouts(_ start: Date, _ end: Date) async throws -> [HealthDays.Workout] {
-        let q = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: start, end: end))], sortDescriptors: [SortDescriptor(\.startDate)], limit: 200)
+        let q = HKSampleQueryDescriptor(predicates: [.workout(HKQuery.predicateForSamples(withStart: start, end: end))], sortDescriptors: [SortDescriptor(\.startDate)])
         return try await Self.translate { try await q.result(for: store) }.map { w in
             func sum(_ t: HKQuantityTypeIdentifier, _ u: HKUnit) -> Double { w.statistics(for: HKQuantityType(t))?.sumQuantity()?.doubleValue(for: u) ?? 0 }
             let distance = sum(.distanceWalkingRunning, .meterUnit(with: .kilo)) + sum(.distanceCycling, .meterUnit(with: .kilo)) + sum(.distanceSwimming, .meterUnit(with: .kilo))

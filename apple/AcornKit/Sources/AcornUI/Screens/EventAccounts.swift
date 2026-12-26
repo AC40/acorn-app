@@ -13,37 +13,80 @@ extension EventApp {
     /// "When something happens in GitHub", as a menu entry.
     var addTitle: String {
         switch self {
-        case .email: return "New mail"
+        case .email: return String(localized: "New mail")
         case .github: return "GitHub"
         case .linear: return "Linear"
-        case .calendar: return "Calendar"
+        case .calendar: return String(localized: "Calendar")
         }
     }
 
-    var connectTitle: String {
+    /// The account its events need. Nil: none of its own.
+    var account: EventAccountKind? {
         switch self {
-        case .email: return "Connect a Mailbox"
-        case .github: return "Connect GitHub"
-        case .linear, .calendar: return "Connect Linear"
+        case .email: .mailbox
+        case .github: .token(.github)
+        case .linear: .token(.linear)
+        case .calendar: nil
         }
     }
+}
+
+enum EventAccountKind {
+    case mailbox, token(TokenApp)
+
+    var connectTitle: String {
+        switch self {
+        case .mailbox: String(localized: "Connect a Mailbox")
+        case .token(let app): app.title
+        }
+    }
+}
+
+/// An app Acorn signs in to with a token the user makes there.
+struct TokenApp {
+    /// As the server calls it.
+    var source: String
+    var title: String
+    /// What the app calls the token, and how one starts.
+    var word: String
+    var prompt: String
+    var help: String
+    var link: String
+    var page: URL
+
+    static var github: TokenApp { TokenApp(
+        source: "github", title: String(localized: "Connect GitHub"), word: String(localized: "Token"), prompt: "github_pat_…",
+        help: String(localized: "Make a fine-grained token on GitHub. Give it read access to Contents, Issues, Pull requests and Actions of the repositories you want."),
+        link: String(localized: "Open GitHub's token page"), page: URL(string: "https://github.com/settings/personal-access-tokens/new")!) }
+    static var linear: TokenApp { TokenApp(
+        source: "linear", title: String(localized: "Connect Linear"), word: String(localized: "API key"), prompt: "lin_api_…",
+        help: String(localized: "Make a personal API key in Linear under Settings › Security & access. Read access is enough."),
+        link: String(localized: "Open Linear's settings"), page: URL(string: "https://linear.app/settings/account/security")!) }
 }
 
 /// Signs in to an app whose events start routines: a mailbox with the same
 /// sheet as in Settings › Connections, the others with a token.
 struct EventAccountSheet: View {
-    var app: EventApp
+    var account: EventAccountKind
     /// The id of the account.
     var connected: (String) -> Void
 
+    init(_ account: EventAccountKind, connected: @escaping (String) -> Void) {
+        self.account = account
+        self.connected = connected
+    }
+
     var body: some View {
-        if app == .email { MailAccountSheet { connected($0.id) } } else { EventTokenSheet(app: app, connected: connected) }
+        switch account {
+        case .mailbox: AddMailAccountSheet { connected($0.id) }
+        case .token(let app): EventTokenSheet(app: app, connected: connected)
+        }
     }
 }
 
 /// The token goes to the server once and never comes back.
 private struct EventTokenSheet: View {
-    var app: EventApp
+    var app: TokenApp
     var connected: (String) -> Void
     @Environment(AcornStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -54,8 +97,8 @@ private struct EventTokenSheet: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SheetScaffold(app.connectTitle, size: CGSize(width: 500, height: 440),
-                      confirm: SheetConfirm(saving ? "Checking…" : "Connect", disabled: !complete || saving, action: connect)) {
+        SheetScaffold(app.title, size: CGSize(width: 500, height: 440),
+                      confirm: SheetConfirm(saving ? String(localized: "Checking…") : String(localized: "Connect"), disabled: !complete || saving, action: connect)) {
             Form {
                 if let error { Section { ErrorMessageView(error) } }
                 key
@@ -70,42 +113,29 @@ private struct EventTokenSheet: View {
         .task { await store.refreshSecrets() }
     }
 
-    private var complete: Bool { !trimmed(secret).isEmpty || !secretId.isEmpty }
+    private var complete: Bool { !secret.trimmed.isEmpty || !secretId.isEmpty }
 
-    // MARK: Token
-
-    private var tokenHelp: (words: String, link: String, url: String) {
-        app == .github
-            ? ("Make a fine-grained token on GitHub. Give it read access to Contents, Issues, Pull requests and Actions of the repositories you want.",
-               "Open GitHub's token page", "https://github.com/settings/personal-access-tokens/new")
-            : ("Make a personal API key in Linear under Settings › Security & access. Read access is enough.",
-               "Open Linear's settings", "https://linear.app/settings/account/security")
-    }
-
-    @ViewBuilder private var key: some View {
-        let word = app == .github ? "Token" : "API key"
+    private var key: some View {
         Section {
             if secretId.isEmpty {
-                SecureField(word, text: $secret, prompt: Text(app == .github ? "github_pat_…" : "lin_api_…")).font(.acornMono)
+                SecureField(app.word, text: $secret, prompt: Text(app.prompt)).font(.acornMono)
             }
             if !store.secrets.isEmpty {
-                PopUpPicker("Saved secret", selection: $secretId) {
-                    Text("None").tag("")
+                PopUpPicker(String(localized: "Saved secret"), selection: $secretId) {
+                    Text(String(localized: "None (secret)", defaultValue: "None")).tag("")
                     ForEach(store.secrets) { Text($0.name).tag($0.id) }
                 }
             }
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(tokenHelp.words)
-                if let u = URL(string: tokenHelp.url) { Link(tokenHelp.link, destination: u).foregroundStyle(AcornColor.accent) }
+                Text(app.help)
+                Link(app.link, destination: app.page).foregroundStyle(AcornColor.accent)
             }
         }
     }
 
-    private func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     private func connect() {
-        let input = secretId.isEmpty ? EventAccountInput(source: app.rawValue, secret: trimmed(secret)) : EventAccountInput(source: app.rawValue, secretId: secretId)
+        let input = secretId.isEmpty ? EventAccountInput(source: app.source, secret: secret.trimmed) : EventAccountInput(source: app.source, secretId: secretId)
         saving = true
         error = nil
         Task {
@@ -116,7 +146,7 @@ private struct EventTokenSheet: View {
                 connected(a.id)
                 dismiss()
             } catch {
-                withAnimation(Motion.gentle(Motion.quick)) { self.error = AcornError.from(error) }
+                withAnimation(Motion.quick) { self.error = AcornError.from(error) }
                 Haptics.error()
             }
             saving = false
@@ -135,7 +165,7 @@ struct EventAccountsGroup: View {
     var body: some View {
         let accounts = (store.eventCatalog?.accounts ?? []).filter { $0.source != EventApp.email.rawValue }
         VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup("Accounts that start routines", footer: "New mail can start a routine too: that needs only a mail account.") {
+            SettingsGroup(String(localized: "Accounts that start routines"), footer: String(localized: "New mail can start a routine too: that needs only a mail account.")) {
                 if accounts.isEmpty {
                     Text("Connect GitHub or Linear, and a new issue or pull request can start a routine.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(14)
@@ -156,15 +186,7 @@ struct EventAccountsGroup: View {
             .fixedSize()
         }
         .task { await store.refreshEventCatalog() }
-        .sheet(item: $connecting) { EventAccountSheet(app: $0) { _ in } }
-        .confirmationDialog("Disconnect \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { a in
-            Button("Disconnect", role: .destructive) {
-                Task { do { try await store.deleteEventAccount(a.id); error = nil } catch { self.error = AcornError.from(error) } }
-            }
-        } message: { a in
-            Text(used(a) == 0 ? "The stored sign-in is deleted." : "The stored sign-in is deleted. \(used(a) == 1 ? "One routine" : "\(used(a)) routines") will stop starting from it.")
-        }
+        .sheet(item: $connecting) { app in if let account = app.account { EventAccountSheet(account) { _ in } } }
     }
 
     private func used(_ a: EventAccount) -> Int {
@@ -180,13 +202,21 @@ struct EventAccountsGroup: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(a.name).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
-                Text([store.eventCatalog?.source(a.source)?.label ?? a.source, used(a) == 0 ? "not used yet" : used(a) == 1 ? "1 routine" : "\(used(a)) routines"].joined(separator: " · "))
+                Text([store.eventCatalog?.source(a.source)?.label ?? a.source, used(a) == 0 ? String(localized: "not used yet") : used(a) == 1 ? String(localized: "1 routine") : String(localized: "\(used(a)) routines")].joined(separator: " · "))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
             Spacer()
             Button("Disconnect") { removing = a }.buttonStyle(.borderless).font(.acornCaption.weight(.medium))
+                .confirmationDialog("Disconnect \(removing?.name ?? "")?", isPresented: $removing.holds(a),
+                                    titleVisibility: .visible, presenting: removing) { a in
+                    Button("Disconnect", role: .destructive) {
+                        Task { do { try await store.deleteEventAccount(a.id); error = nil } catch { self.error = AcornError.from(error) } }
+                    }
+                } message: { a in
+                    Text(used(a) == 0 ? String(localized: "The stored sign-in is deleted.") : String(localized: "The stored sign-in is deleted.") + " " + (used(a) == 1 ? String(localized: "One routine will stop starting from it.") : String(localized: "\(used(a)) routines will stop starting from it.")))
+                }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .groupRow(vertical: 10)
     }
 }
 

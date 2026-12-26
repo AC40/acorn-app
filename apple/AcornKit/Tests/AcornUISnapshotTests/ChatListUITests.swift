@@ -1,6 +1,7 @@
-import AcornKit
+import AcornFixtures
 import Foundation
 import Testing
+@testable import AcornKit
 @testable import AcornUI
 
 @Suite("List keys and history")
@@ -15,8 +16,8 @@ struct ChatListUITests {
         #expect(h.step(back: true, from: .inbox) { _ in true } == nil)
         #expect(h.step(back: false, from: .inbox) { _ in true } == .bot("a"))
         // A new page ends "forward".
-        h.visit(from: .bot("a"), to: .files, at: t + 20)
-        #expect(!h.canStep(back: false, from: .files) { _ in true })
+        h.visit(from: .bot("a"), to: .library(.files), at: t + 20)
+        #expect(!h.canStep(back: false, from: .library(.files)) { _ in true })
     }
 
     @Test func historySkipsWhatIsGoneOrOnlyPassed() {
@@ -42,7 +43,6 @@ struct LibraryPrefsTests {
         p.setPinned(.skills, false)
         p.setPinned(.usage, true)
         p.setPinned(.routines, false)
-        p.setPinned(.inbox, true)
         #expect(p.pinned == [.meetings, .tasks, .files, .pages, .usage])
         p.showsMore = true
         #expect(p.visible == [.meetings, .tasks, .files, .pages, .usage, .routines, .skills])
@@ -59,14 +59,45 @@ struct LibraryPrefsTests {
         #expect(LibraryPrefs.load(d).pinned.isEmpty)
     }
 
-    /// An install from before Meetings gets the page once; unpinned later, it stays so.
+    /// A page that comes with an update is pinned once; unpinned later, it stays so.
     @Test func aNewPageIsPinnedOnce() throws {
         let d = try #require(UserDefaults(suiteName: "library-test-\(UUID())"))
         d.set(["files"], forKey: LibraryPrefs.pinsKey)
+        d.set(LibraryPage.allCases.map(\.rawValue).filter { $0 != "meetings" }, forKey: LibraryPrefs.knownKey)
         var p = LibraryPrefs.load(d)
         #expect(p.pinned == [.meetings, .files])
         p.setPinned(.meetings, false)
         p.save(d)
         #expect(LibraryPrefs.load(d).pinned == [.files])
+    }
+}
+
+@Suite("Rows of the chat list and new bots")
+struct ChatRowTests {
+    @Test func aGroupSaysThatItsTasksRun() throws {
+        let store = Fixtures.store()
+        let group = BotGroup(id: "g1", name: "Trip", memberIds: ["bot_pip", "bot_scout"], threadId: "thr_g", createdAt: .now, updatedAt: .now)
+        let calm = store.spoken(.group(group), unread: 2)
+        #expect(calm.hasPrefix("Trip, group of 2 bots") && calm.hasSuffix("2 unread") && !calm.contains("background"))
+        let task = #"{"id":"t1","batchId":"x1","botId":"bot_pip","groupId":"g1","workerId":"bot_pip","threadId":"th","cardItemId":"c1","kind":"agent","title":"Look","prompt":"Do it","startedBy":"bot","report":"all","state":"running","createdAt":"2026-12-17T09:40:00Z","updatedAt":"2026-12-17T09:40:00Z","steps":2}"#
+        store.apply(try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"task.updated","seq":1,"data":\#(task)}"#.utf8)).event)
+        #expect(store.spoken(.group(group), unread: 0).contains("1 background task"))
+    }
+
+    /// Makes a bot, but no routines.
+    nonisolated struct NoRoutines: HTTPTransport {
+        func send(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let fails = r.url!.path == "/api/routines"
+            let bot = try JSONSerialization.data(withJSONObject: (JSONSerialization.jsonObject(with: Fixtures.data("bots")) as! [Any])[0])
+            let refusal = Data(#"{"error":{"code":"invalid","message":"No such time."}}"#.utf8)
+            return (fails ? refusal : bot, HTTPURLResponse(url: r.url!, statusCode: fails ? 400 : 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    @Test func aRoutineOfTheTemplateThatFailsIsNamed() async throws {
+        let store = AcornStore(account: Fixtures.account, transport: NoRoutines())
+        let bot = try await store.createBot(BotInput(name: "Pip", avatar: Fixtures.bot("pip").avatar), routines: [RoutineInput(botId: "", name: "Morning mail", prompt: "Read it", triggers: [])])
+        #expect(store.bots.map(\.id) == [bot.id])
+        #expect(store.lastError?.message.contains("Morning mail") == true)
     }
 }

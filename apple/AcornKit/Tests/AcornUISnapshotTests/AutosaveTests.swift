@@ -21,6 +21,23 @@ struct AutosaveTests {
         #expect(patch.name == nil && patch.role == "Something new" && patch.avatar == nil)
     }
 
+    /// A field that is saved when the user leaves it, like "Message when joining".
+    @Test func aFieldNobodyChangedIsNotSaved() {
+        var field = SavedText()
+        field.load(" Hello, I take notes. ", isEditing: false)
+        #expect(field.change == nil, "the server's own spaces are no change")
+        field.text = "Hello "
+        #expect(field.change == "Hello")
+        field.load("Theirs", isEditing: true)
+        #expect(field.text == "Hello " && field.change == "Hello", "an edit stays")
+        field.text = ""
+        #expect(field.change == "", "an empty field is a change too")
+        // In the field, but nothing typed: what comes from elsewhere is not written back.
+        field.load("One", isEditing: false)
+        field.load("Two", isEditing: true)
+        #expect(field.text == "Two" && field.change == nil)
+    }
+
     @Test func changesFromElsewhereDoNotReplaceAnEdit() throws {
         let old = BotProfileSection.Profile(try #require(Fixtures.bots.first))
         var edit = old, now = old
@@ -44,5 +61,20 @@ struct AutosaveTests {
         saver.save { throw URLError(.notConnectedToInternet) }
         while saver.isSaving { try await Task.sleep(for: .milliseconds(10)) }
         #expect(saver.error != nil)
+    }
+
+    /// The page is closed while an older save still runs, so only `onError`
+    /// can tell that the last edit was lost.
+    @Test func theLastSaveOfAClosedPageReportsItsError() async throws {
+        let saver = Autosaver()
+        var told: [URLError.Code] = [], firstRuns = false
+        saver.save {
+            firstRuns = true
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        while !firstRuns { await Task.yield() }
+        saver.save(onError: { told.append(($0 as? URLError)?.code ?? .unknown) }) { throw URLError(.notConnectedToInternet) }
+        while saver.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(told == [.notConnectedToInternet])
     }
 }

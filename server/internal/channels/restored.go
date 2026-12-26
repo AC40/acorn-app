@@ -21,8 +21,7 @@ func AfterBackup(ctx context.Context, st *store.Store) error {
 			// With "move", what still lies in the folder was not answered yet.
 			continue
 		}
-		e := r.Email
-		e.Primed, e.Watermark, e.Seen, e.MovedAtStart = false, 0, nil, nil
+		r.Email.startAnew()
 		b, err := json.Marshal(r)
 		if err != nil {
 			return err

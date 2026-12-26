@@ -30,31 +30,15 @@ const allEventAccounts = `(SELECT id, source, name, address, user, host, port, s
 
 const eventAccountCols = `id, source, name, address, user, host, port, secret_id, hint, created_at`
 
-func scanEventAccount(sc interface{ Scan(...any) error }) (domain.EventAccount, error) {
-	var a domain.EventAccount
-	var created int64
-	err := sc.Scan(&a.ID, &a.Source, &a.Name, &a.Address, &a.User, &a.Host, &a.Port, &a.SecretID, &a.Hint, &created)
-	a.CreatedAt = fromMs(created)
-	return a, notFound(err)
+func scanEventAccount(row scanner) (a domain.EventAccount, err error) {
+	err = row.Scan(&a.ID, &a.Source, &a.Name, &a.Address, &a.User, &a.Host, &a.Port, &a.SecretID, &a.Hint, asTime(&a.CreatedAt))
+	return a, rowErr("event account", a.ID, err)
 }
 
 // EventAccounts lists the sign-ins to event sources, the oldest first. The
 // mailboxes are among them.
 func (s *Store) EventAccounts(ctx context.Context) ([]domain.EventAccount, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+eventAccountCols+` FROM `+allEventAccounts+` ORDER BY created_at, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.EventAccount{}
-	for rows.Next() {
-		a, err := scanEventAccount(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanEventAccount, `SELECT `+eventAccountCols+` FROM `+allEventAccounts+` ORDER BY created_at, id`)
 }
 
 // EventAccount returns one sign-in.
@@ -81,11 +65,7 @@ func (s *Store) SaveEventAccount(ctx context.Context, a domain.EventAccount, sec
 // EventAccountSecret returns the password or token of a sign-in.
 func (s *Store) EventAccountSecret(ctx context.Context, a domain.EventAccount) (string, error) {
 	if a.SecretID != "" {
-		sec, err := s.Secret(ctx, a.SecretID)
-		if err != nil {
-			return "", err
-		}
-		return s.SecretValue(ctx, sec.ID, time.Time{})
+		return s.SecretValue(ctx, a.SecretID, time.Time{})
 	}
 	var sealed []byte
 	if err := s.db.QueryRowContext(ctx, `SELECT sealed FROM event_accounts WHERE id = ?`, a.ID).Scan(&sealed); err != nil {

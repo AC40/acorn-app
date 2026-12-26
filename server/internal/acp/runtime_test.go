@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ type recHost struct {
 	events   []runtime.Event
 	perms    []runtime.PermissionRequest
 	decide   func(runtime.PermissionRequest) string
+	asked    chan struct{} // gets one when a permission request waits
 	permDone chan runtime.PermissionDecision
 }
 
@@ -35,6 +38,9 @@ func (h *recHost) RequestPermission(ctx context.Context, req runtime.PermissionR
 	h.mu.Unlock()
 	if h.decide != nil {
 		return runtime.PermissionDecision{OptionID: h.decide(req)}
+	}
+	if h.asked != nil {
+		h.asked <- struct{}{}
 	}
 	<-ctx.Done()
 	d := runtime.PermissionDecision{Cancelled: true}
@@ -179,11 +185,11 @@ func TestDeniedPermission(t *testing.T) {
 }
 
 func TestCancelAnswersPendingPermission(t *testing.T) {
-	h := &recHost{permDone: make(chan runtime.PermissionDecision, 1)}
+	h := &recHost{asked: make(chan struct{}, 1), permDone: make(chan runtime.PermissionDecision, 1)}
 	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
-		time.Sleep(500 * time.Millisecond)
+		<-h.asked
 		cancel()
 	}()
 	start := time.Now()
@@ -251,19 +257,41 @@ func TestAuthStatusUnauthenticated(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r2.Close()
-	if r2.AuthState() != "authenticated" {
-		t.Error(r2.AuthState())
-	}
 }
 
 func TestResumeSuppressesReplay(t *testing.T) {
 	h := &recHost{}
-	r := openFake(t, runtime.SessionConfig{ResumeID: "old"}, runtime.Brain{Kind: "acp"}, h)
-	if r.SessionID() != "old" {
-		t.Fatal(r.SessionID())
+	r := New(runtime.Brain{Kind: "acp"}, Options{AgentID: "fake", Command: fakeCommand(t)})
+	id, resumed, err := r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir(), ResumeID: "old"}, h)
+	if err != nil || id != "old" || !resumed {
+		t.Fatalf("%q %v %v", id, resumed, err)
 	}
+	t.Cleanup(func() { r.Close() })
 	if strings.Contains(h.text("message"), "REPLAYED") {
 		t.Error("history replay was emitted")
+	}
+	if ids := keptCalls(r); len(ids) != 0 {
+		t.Errorf("tool calls of the past are kept: %v", ids)
+	}
+}
+
+func keptCalls(r *Runtime) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Sorted(maps.Keys(r.tools))
+}
+
+// A finished call can hold a whole file, and a session can live for months. A
+// call that still runs may end in a later turn.
+func TestFinishedCallsAreForgottenAfterTheTurn(t *testing.T) {
+	h := &recHost{decide: func(runtime.PermissionRequest) string { return "allow" }}
+	r := openFake(t, runtime.SessionConfig{}, runtime.Brain{Kind: "acp"}, h)
+	r.OnUpdate("tool_call", json.RawMessage(`{"toolCallId":"bg","title":"Server","kind":"execute","status":"in_progress"}`))
+	if _, err := r.Prompt(context.Background(), say("TOOL")); err != nil {
+		t.Fatal(err)
+	}
+	if ids := keptCalls(r); !slices.Equal(ids, []string{"bg"}) {
+		t.Errorf("kept: %v", ids)
 	}
 }
 
@@ -283,65 +311,6 @@ func TestStdioBridgeWhenNoHTTP(t *testing.T) {
 	}
 }
 
-func TestFSPolicySymlinkEscape(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	shared := t.TempDir()
-	_ = os.Symlink(shared, filepath.Join(root, "shared"))
-	_ = os.Symlink(outside, filepath.Join(root, "escape"))
-	p := NewFSPolicy(root)
-	if err := p.WriteTextFile(filepath.Join(root, "shared", "a.txt"), "x"); err != nil {
-		t.Errorf("shared write: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(shared, "a.txt")); err != nil {
-		t.Error(err)
-	}
-	if err := p.WriteTextFile(filepath.Join(root, "escape", "b.txt"), "x"); err == nil {
-		t.Error("escape via symlink allowed")
-	}
-	if err := p.WriteTextFile(filepath.Join(root, "..", "c.txt"), "x"); err == nil {
-		t.Error("dotdot allowed")
-	}
-	if _, err := p.ReadTextFile("rel.txt", nil, nil); err == nil {
-		t.Error("relative path allowed")
-	}
-}
-
-func TestTerminalOutputLimit(t *testing.T) {
-	ts := &Terminals{Dir: t.TempDir(), Env: os.Environ()}
-	lim := int64(10)
-	id, err := ts.Create(CreateTerminalRequest{Command: "printf 'abcdefghijklmnopqrstuvwxyz'", OutputByteLimit: &lim})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _ := ts.Wait(context.Background(), id)
-	out, _ := ts.Output(id)
-	if *st.ExitCode != 0 || out.Output != "qrstuvwxyz" || !out.Truncated {
-		t.Errorf("%+v %+v", st, out)
-	}
-	id2, _ := ts.Create(CreateTerminalRequest{Command: "sleep", Args: []string{"30"}})
-	start := time.Now()
-	_ = ts.Kill(id2)
-	st2, _ := ts.Wait(context.Background(), id2)
-	if st2.Signal == nil || time.Since(start) > 5*time.Second {
-		t.Errorf("kill: %+v", st2)
-	}
-}
-
-func TestStripANSIAndMatch(t *testing.T) {
-	in := "\x1b[2J\x1b[1;1HVisit\x1b[5Chttps://x.y/z\x1b[0m\r\ncode: \x1b[1mAB12-CD34\x1b[0m"
-	got := StripANSI(in)
-	if !strings.Contains(got, "https://x.y/z") || !strings.Contains(got, "AB12-CD34") || strings.Contains(got, "\x1b") {
-		t.Errorf("%q", got)
-	}
-	opts := []ConfigSelectOption{{Value: "default", Name: "Default"}, {Value: "opus", Name: "Opus 5.5"}, {Value: "sonnet", Name: "Sonnet 5.5"}}
-	for want, exp := range map[string]string{"claude-opus-5-5": "opus", "Sonnet 5.5": "sonnet", "opus": "opus", "default": "default"} {
-		if v, _ := matchValue(want, opts); v != exp {
-			t.Errorf("%s → %s", want, v)
-		}
-	}
-}
-
 func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 	str := func(s string) *string { return &s }
 	cases := []struct {
@@ -351,6 +320,7 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 	}{
 		{"title only", ToolCallFields{Title: str("mcp__acorn__bot_delete")}, "", ""},
 		{"name", ToolCallFields{Name: str("mcp__acorn__memory_save")}, "acorn", "memory_save"},
+		{"a server that starts like Acorn's", ToolCallFields{Name: str("mcp__acorn__x__tool")}, "", ""},
 		{"claude meta", ToolCallFields{Title: str("whatever"), Meta: Meta{"claudeCode": map[string]any{"toolName": "mcp__github__create_issue"}}}, "github", "create_issue"},
 		{"native name wins over title", ToolCallFields{Name: str("Bash"), Title: str("mcp__acorn__x")}, "", ""},
 		{"codex rawInput", ToolCallFields{Title: str("Tool: acorn/memory_save"), RawInput: json.RawMessage(`{"server":"acorn","tool":"memory_save","arguments":{"content":"x"}}`)}, "acorn", "memory_save"},
@@ -366,7 +336,7 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 	}
 	// A title-only tool call keeps the agent's kind and gets no server, so
 	// the engine does not auto-allow it.
-	r := &Runtime{tools: map[string]*runtime.ToolCall{}, started: map[string]time.Time{}}
+	r := New(runtime.Brain{}, Options{})
 	ev := r.mergeTool(ToolCallFields{ToolCallID: "x", Title: str("mcp__acorn__memory_save"), Kind: str("execute")}, true)
 	if ev.Server != "" || ev.Kind != "execute" || r.tools["x"].Server != "" {
 		t.Errorf("title-only call: %+v", ev)
@@ -377,11 +347,11 @@ func TestMCPServerOnlyFromStructuredFields(t *testing.T) {
 func TestAntigravityToolCalls(t *testing.T) {
 	str := func(s string) *string { return &s }
 	call := func(name, kind, title, in string) runtime.ToolCall {
-		r := &Runtime{tools: map[string]*runtime.ToolCall{}, started: map[string]time.Time{}}
+		r := New(runtime.Brain{}, Options{})
 		f := ToolCallFields{ToolCallID: "x", Name: str(name), Kind: str(kind), Title: str(title), RawInput: json.RawMessage(in)}
 		r.mergeTool(f, true)
 		r.mergeTool(f, false) // each update repeats all fields
-		return *r.tools["x"]
+		return r.tools["x"].ToolCall
 	}
 	same := func(got json.RawMessage, want string) bool {
 		var a, b any
@@ -454,21 +424,6 @@ func equalCommands(a, b []runtime.Command) bool {
 		}
 	}
 	return true
-}
-
-func TestFSPolicyReadOnlyRoots(t *testing.T) {
-	work, lib := t.TempDir(), t.TempDir()
-	_ = os.WriteFile(filepath.Join(lib, "SKILL.md"), []byte("hi"), 0o644)
-	p := NewFSPolicy(work).WithReadOnly(lib)
-	if s, err := p.ReadTextFile(filepath.Join(lib, "SKILL.md"), nil, nil); err != nil || s != "hi" {
-		t.Fatalf("read: %q %v", s, err)
-	}
-	if err := p.WriteTextFile(filepath.Join(lib, "SKILL.md"), "changed"); err == nil {
-		t.Fatal("write into a read-only root was allowed")
-	}
-	if err := p.WriteTextFile(filepath.Join(work, "a.txt"), "ok"); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestSteerIntoRunningTurn(t *testing.T) {

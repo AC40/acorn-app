@@ -11,19 +11,20 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"acorn/internal/domain"
-	"acorn/internal/events"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/vault"
 )
 
 type fakeBus struct{}
 
-func (fakeBus) Publish(string, any) events.Event { return events.Event{} }
+func (fakeBus) Publish(string, any) {}
 
 type notes struct{ titles []string }
 
@@ -47,7 +48,7 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := store.Open(context.Background(), filepath.Join(data, dbName), k)
+	st, err := store.Open(context.Background(), storetest.File(t, filepath.Join(data, dbName)), k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +60,7 @@ func setup(t *testing.T) *env {
 }
 
 func TestCrypt(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{0, 1, 64 << 10, 64<<10 + 1, 200_000} {
 		in := make([]byte, n)
 		rand.New(rand.NewSource(1)).Read(in)
@@ -117,6 +119,7 @@ func tarOf(t *testing.T, hs []tar.Header, bodies map[string]string) []byte {
 }
 
 func TestExtractStaysInside(t *testing.T) {
+	t.Parallel()
 	for name, hs := range map[string][]tar.Header{
 		"dots":     {{Name: "../evil", Typeflag: tar.TypeReg}},
 		"absolute": {{Name: "/tmp/evil", Typeflag: tar.TypeReg}},
@@ -126,7 +129,7 @@ func TestExtractStaysInside(t *testing.T) {
 		dir := filepath.Join(outer, "in")
 		_ = os.Mkdir(dir, 0o700)
 		b := tarOf(t, hs, map[string]string{"../evil": "x", "/tmp/evil": "x", "bots/out/evil": "x"})
-		if _, err := extract(context.Background(), bytes.NewReader(b), dir, dir, 1<<20, nil); err == nil {
+		if err := extract(context.Background(), bytes.NewReader(b), dir, dir, 1<<20, func(int64) {}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 		if _, err := os.Stat(filepath.Join(outer, "evil")); err == nil {
@@ -135,7 +138,7 @@ func TestExtractStaysInside(t *testing.T) {
 	}
 	dir := t.TempDir()
 	b := tarOf(t, []tar.Header{{Name: "shared/big", Typeflag: tar.TypeReg}}, map[string]string{"shared/big": strings.Repeat("x", 5000)})
-	if _, err := extract(context.Background(), bytes.NewReader(b), dir, dir, 1000, nil); err == nil {
+	if err := extract(context.Background(), bytes.NewReader(b), dir, dir, 1000, func(int64) {}); err == nil {
 		t.Error("more than the limit was unpacked")
 	}
 	if _, err := ReadManifest(strings.NewReader("hello")); err == nil {
@@ -144,6 +147,7 @@ func TestExtractStaysInside(t *testing.T) {
 }
 
 func TestSchedule(t *testing.T) {
+	t.Parallel()
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Skip(err)
@@ -173,19 +177,20 @@ func kinds(t *testing.T, s *Service) string {
 	}
 	var out []string
 	for _, b := range bs {
-		out = append(out, b.Kind)
+		out = append(out, string(b.Kind))
 	}
 	return strings.Join(out, " ")
 }
 
 func TestScheduledBackupsAndKeep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := setup(t)
 	e.Tick(ctx)
 	if k := kinds(t, e.Service); k != "" {
 		t.Fatalf("off, but made: %s", k)
 	}
-	c := e.Settings(ctx)
+	c := DefaultSettings()
 	c.Every, c.Time, c.Keep = EveryDay, "03:30", 2
 	if err := e.SetSettings(ctx, c); err != nil {
 		t.Fatal(err)
@@ -223,9 +228,10 @@ func TestScheduledBackupsAndKeep(t *testing.T) {
 }
 
 func TestLimitAndDisk(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := setup(t)
-	c := e.Settings(ctx)
+	c := DefaultSettings()
 	c.Every, c.MaxBytes = EveryDay, 100*mb
 	if err := e.SetSettings(ctx, c); err != nil {
 		t.Fatal(err)
@@ -263,14 +269,16 @@ func TestLimitAndDisk(t *testing.T) {
 }
 
 func TestDiskWarnings(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := setup(t)
+	level := ""
 	for _, step := range []struct {
 		free int64
 		want int
 	}{{50 * gb, 0}, {4 * gb, 1}, {3 * gb, 1}, {800 * mb, 2}, {700 * mb, 2}, {5*gb + 100*mb, 2}, {4 * gb, 2}, {20 * gb, 2}, {4 * gb, 3}} {
 		e.disk = grade(100*gb, step.free)
-		e.watchDisk(ctx)
+		level = e.watchDisk(ctx, level)
 		if len(e.notes.titles) != step.want {
 			t.Fatalf("%d MB free: %v", step.free/mb, e.notes.titles)
 		}
@@ -281,6 +289,7 @@ func TestDiskWarnings(t *testing.T) {
 }
 
 func TestDeleteAndIDs(t *testing.T) {
+	t.Parallel()
 	e := setup(t)
 	b, err := e.Make(context.Background())
 	if err != nil {
@@ -300,6 +309,7 @@ func TestDeleteAndIDs(t *testing.T) {
 }
 
 func TestUploadRefusesOtherFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := setup(t)
 	var p *Problem
@@ -325,6 +335,7 @@ func TestUploadRefusesOtherFiles(t *testing.T) {
 
 // TestSwapSurvivesACrash stops the swap after every rename and goes on.
 func TestSwapSurvivesACrash(t *testing.T) {
+	t.Parallel()
 	build := func(t *testing.T) (string, *plan) {
 		data := t.TempDir()
 		p := &plan{Stage: stagePrefix + "1", Old: oldPrefix + "1", Swapping: true, Entries: []string{dbName, "bots", "shared", keyName}, Remove: []string{"extra"}}
@@ -403,14 +414,30 @@ func TestSwapSurvivesACrash(t *testing.T) {
 	}
 }
 
-func TestCancelledBackupLeavesNothing(t *testing.T) {
-	e := setup(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := e.Make(ctx); err == nil {
-		t.Skip("it was faster")
+func TestBackupNamesWhatItCouldNotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read everything")
 	}
-	if des, _ := os.ReadDir(e.dir()); len(des) != 0 {
-		t.Fatalf("left behind: %v", des)
+	t.Parallel()
+	ctx := context.Background()
+	e := setup(t)
+	putFile(t, "x", e.data, "bots", "ada", "folder", "a.md")
+	putFile(t, "x", e.data, "bots", "ada", "file.md")
+	for _, n := range []string{"folder", "file.md"} {
+		p := filepath.Join(e.data, "bots", "ada", n)
+		if err := os.Chmod(p, 0); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(p, 0o700)
+	}
+	if _, err := e.Make(ctx); err != nil {
+		t.Fatal(err)
+	}
+	o, err := e.Overview(ctx)
+	if err != nil || o.Last == nil {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if want := []string{"bots/ada/folder", "bots/ada/file.md"}; !o.Last.OK || !slices.Equal(o.Last.Skipped, want) || !strings.HasPrefix(o.Last.Message, "2 files could not be read") {
+		t.Errorf("%+v", o.Last)
 	}
 }

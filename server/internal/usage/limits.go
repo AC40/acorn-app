@@ -8,6 +8,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"acorn/internal/deps"
+	"acorn/internal/runtime"
 )
 
 // Window is one allowance of a plan: how much of it is used and when it
@@ -42,7 +45,7 @@ type Limits struct {
 	ID   string `json:"id"`   // agent id or provider id
 	Name string `json:"name"` // "Claude", "Codex", "OpenRouter"
 	// Kind is "acp" (agent on a subscription) or "api" (API key).
-	Kind string `json:"kind"`
+	Kind runtime.BrainKind `json:"kind"`
 	// Status: ok | not_reported (the agent or provider offers no such data)
 	// | error (it could not be read now; see Error and Hint).
 	Status    string     `json:"status"`
@@ -59,7 +62,8 @@ type Limits struct {
 
 // Source is something that may report limits.
 type Source struct {
-	ID, Name, Kind string
+	ID, Name string
+	Kind     runtime.BrainKind
 	// Read fetches the current limits. Nil means the source does not
 	// report any (status not_reported).
 	Read func(ctx context.Context) (Limits, error)
@@ -67,21 +71,26 @@ type Source struct {
 	NotReported string
 }
 
+// LimitsDeps are what the service works with. Log has a default.
+type LimitsDeps struct {
+	// Sources lists the agents and providers the user has, now.
+	Sources func(ctx context.Context) []Source
+	// OnChange is called with the full list when a refresh changed it.
+	OnChange func([]Limits)
+	// MonthSpend returns the month's spend per API provider id.
+	MonthSpend func(ctx context.Context) map[string]float64
+	Log        *slog.Logger
+}
+
 // LimitsService reads limits from sources, caches them and says when they
 // change. Reads run in the background of requests, never in a turn.
 type LimitsService struct {
-	// Sources lists the agents and providers the user has, now.
-	Sources func(ctx context.Context) []Source
+	LimitsDeps
 	// TTL is how long a reading is kept (default 3 minutes).
 	TTL time.Duration
 	// Timeout bounds one read (default 12 s).
 	Timeout time.Duration
-	// OnChange is called with the full list when a refresh changed it.
-	OnChange func([]Limits)
-	// MonthSpend returns the month's spend per API provider id (optional).
-	MonthSpend func(ctx context.Context) map[string]float64
-	Log        *slog.Logger
-	now        func() time.Time
+	now     func() time.Time
 
 	mu       sync.Mutex
 	cache    map[string]cached
@@ -95,11 +104,12 @@ type cached struct {
 }
 
 // NewLimits makes the service.
-func NewLimits(sources func(ctx context.Context) []Source, log *slog.Logger) *LimitsService {
-	if log == nil {
-		log = slog.Default()
+func NewLimits(d LimitsDeps) *LimitsService {
+	deps.Check("usage limits", d, "Log")
+	if d.Log == nil {
+		d.Log = slog.Default()
 	}
-	return &LimitsService{Sources: sources, TTL: 3 * time.Minute, Timeout: 12 * time.Second, Log: log,
+	return &LimitsService{LimitsDeps: d, TTL: 3 * time.Minute, Timeout: 12 * time.Second,
 		now: func() time.Time { return time.Now().UTC() }, cache: map[string]cached{}, inflight: map[string]chan struct{}{}}
 }
 
@@ -117,18 +127,16 @@ func (s *LimitsService) All(ctx context.Context, force bool) []Limits {
 		}(i, src)
 	}
 	wg.Wait()
-	if s.MonthSpend != nil {
-		spend := s.MonthSpend(ctx)
-		for i := range out {
-			if out[i].Kind == "api" {
-				v := spend[out[i].ID]
-				out[i].MonthSpendUSD = &v
-			}
+	spend := s.MonthSpend(ctx)
+	for i := range out {
+		if out[i].Kind == runtime.BrainAPI {
+			v := spend[out[i].ID]
+			out[i].MonthSpendUSD = &v
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Kind != out[j].Kind {
-			return out[i].Kind == "acp"
+			return out[i].Kind == runtime.BrainACP
 		}
 		return rank(out[i].Status) < rank(out[j].Status)
 	})
@@ -136,7 +144,7 @@ func (s *LimitsService) All(ctx context.Context, force bool) []Limits {
 	changed := s.last != nil && !sameLimits(s.last, out)
 	s.last = out
 	s.mu.Unlock()
-	if changed && s.OnChange != nil {
+	if changed {
 		s.OnChange(out)
 	}
 	return out

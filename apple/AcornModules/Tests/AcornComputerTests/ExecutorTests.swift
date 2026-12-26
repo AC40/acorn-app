@@ -5,8 +5,7 @@ import Testing
 @testable import AcornComputer
 
 /// These tests never move the mouse, press keys, open apps or show windows.
-/// Input actions are only tested on the "permission missing" path, and only when
-/// the test process really lacks Accessibility.
+/// Input actions are only tested without the permission for them.
 @Suite("Computer executor on this Mac", .serialized)
 @MainActor
 struct ExecutorTests {
@@ -76,7 +75,7 @@ struct ExecutorTests {
     }
 
     @Test func shellOutputIsCapped() async throws {
-        let small = ComputerExecutor(configuration: { var c = ComputerExecutor.Configuration(); c.shellOutputLimit = 1000; return c }(), safety: safety)
+        let small = ComputerExecutor(safety: safety, allowsOwnProcess: false, shellOutputLimit: 1000, readFileLimit: 1000)
         let r = try await small.perform(action: "shell", params: ["command": "head -c 200000 /dev/zero | tr '\\0' a"])
         let out = r["stdout"]?.stringValue ?? ""
         #expect(out.hasPrefix(String(repeating: "a", count: 1000)))
@@ -106,15 +105,14 @@ struct ExecutorTests {
         #expect(safety.log.contains { $0.action == "shell" && $0.outcome != .running })
     }
 
-    @Test func requestsCanBeCancelledByID() async throws {
-        let req = ComputerRequest(requestId: "req-1", botId: "b1", botName: "Nova", action: "shell", params: ["command": "sleep 20"])
-        let pending = Task { await executor.handle(req) }
+    @Test func cancellingTheCallerEndsTheCommand() async throws {
+        let pending = Task { try await executor.perform(action: "shell", params: ["command": "sleep 20"]) }
         try await Task.sleep(for: .milliseconds(400))
-        executor.cancel(requestId: "req-1")
-        let resp = await pending.value
-        #expect(resp.ok == false)
-        #expect(resp.requestId == "req-1")
-        #expect(resp.error?.contains("cancelled") == true)
+        let start = Date()
+        pending.cancel()
+        await #expect(throws: CancellationError.self) { try await pending.value }
+        #expect(Date().timeIntervalSince(start) < 3)
+        #expect(safety.log.last?.outcome == .failed("Cancelled"))
     }
 
     @Test func appleScriptReturnsValues() async throws {
@@ -145,7 +143,7 @@ struct ExecutorTests {
         _ = await expectError(.invalidParams) { try await executor.perform(action: "read_file", params: ["path": .string(temp.path)]) }
         _ = await expectError(.invalidParams) { try await executor.perform(action: "write_file", params: ["path": .string(path), "contentBase64": "%%%"]) }
 
-        let tiny = ComputerExecutor(configuration: { var c = ComputerExecutor.Configuration(); c.readFileLimit = 4; return c }(), safety: safety)
+        let tiny = ComputerExecutor(safety: safety, allowsOwnProcess: false, shellOutputLimit: 1000, readFileLimit: 4)
         let big = await expectError(.tooLarge) { try await tiny.perform(action: "read_file", params: ["path": .string(path)]) }
         #expect(big?.hint?.contains("head") == true)
 
@@ -166,10 +164,7 @@ struct ExecutorTests {
     }
 
     @Test func inputActionsNeedAccessibility() async throws {
-        guard !ComputerPermissions.accessibility else {
-            print("[computer] Accessibility is granted to the test runner; skipping (tests never post real input).")
-            return
-        }
+        let executor = ComputerExecutor(safety: safety, allowsOwnProcess: false, shellOutputLimit: 1000, readFileLimit: 1000, mayInput: { false })
         for (action, params) in [("click", ["x": 10, "y": 10]), ("type", ["text": "hi"]), ("key", ["keys": "cmd+space"]),
                                  ("scroll", ["x": 10, "y": 10, "dy": 100]), ("move", ["x": 1, "y": 1]),
                                  ("drag", ["fromX": 1, "fromY": 1, "toX": 5, "toY": 5])] as [(String, [String: JSONValue])] {
@@ -199,10 +194,11 @@ struct ExecutorTests {
 
     @Test func clickCoordinatesAreValidated() throws {
         let g = ScreenGeometry(displayBounds: CGRect(x: 0, y: 0, width: 1512, height: 982), backingScale: 2)
-        let p = try executor.screenPoint(["x": 784, "y": "509"], "x", "y", geometry: g)
+        let p = try executor.screenPoint(.init(x: 784, y: 509), geometry: g)
         #expect(abs(p.x - 756.5) < 1 && abs(p.y - 491.4) < 1)
-        #expect(throws: ComputerError.self) { try executor.screenPoint(["x": 5000, "y": 10], "x", "y", geometry: g) }
-        #expect(throws: ComputerError.self) { try executor.screenPoint(["x": 10], "x", "y", geometry: g) }
+        #expect(throws: ComputerError.self) { try executor.screenPoint(.init(x: 5000, y: 10), geometry: g) }
+        #expect(throws: ComputerError.self) { try ComputerCommand(.click, ["x": 10]) }
+        #expect(try ComputerCommand(.move, ["x": 10, "y": "20"]) == .move(.init(x: 10, y: 20)))
     }
 
     @Test func resolvesOpenTargetsWithoutOpeningThem() throws {
@@ -223,12 +219,12 @@ struct ExecutorTests {
         #expect(throws: ComputerError.self) { try AppActions.resolve("/no/such/path") }
     }
 
-    @Test func logSummariesNeverContainTypedText() {
-        let s = ComputerSafety.summary(.type, ["text": "my secret password"])
+    @Test func logSummariesNeverContainTypedText() throws {
+        let s = try ComputerCommand(.type, ["text": "my secret password"]).summary
         #expect(s == "Typed 18 characters")
-        #expect(ComputerSafety.summary(.click, ["x": 10, "y": 20, "count": 2]) == "Double-clicked at 10, 20")
-        #expect(ComputerSafety.summary(.key, ["keys": "cmd+shift+t"]) == "Pressed ⇧⌘T")
-        #expect(ComputerSafety.summary(.scroll, ["x": 1, "y": 2, "dy": -300]) == "Scrolled up at 1, 2")
+        #expect(try ComputerCommand(.click, ["x": 10, "y": 20, "count": 2]).summary == "Double-clicked at 10, 20")
+        #expect(try ComputerCommand(.key, ["keys": "cmd+shift+t"]).summary == "Pressed ⇧⌘T")
+        #expect(try ComputerCommand(.scroll, ["x": 1, "y": 2, "dy": -300]).summary == "Scrolled up at 1, 2")
     }
 
     @Test func capabilitiesFollowTheSwitches() {

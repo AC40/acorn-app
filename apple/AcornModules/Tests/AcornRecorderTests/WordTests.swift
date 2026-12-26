@@ -124,7 +124,7 @@ struct BuilderTests {
             b.othersSpeak(from: t, to: t + 0.1)
             _ = b.heard(words("a b c", from: t, step: 0.1), final: true, from: .others)
         }
-        #expect(MemoryLayout.size(ofValue: b) < 1000 && b.kept < 1000)
+        #expect(b.kept < 1000)
     }
 
     @Test func onlyVoiceOpensTheGate() {

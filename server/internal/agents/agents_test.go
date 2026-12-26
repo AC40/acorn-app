@@ -1,7 +1,6 @@
 package agents
 
 import (
-	rt "acorn/internal/runtime"
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
@@ -9,27 +8,29 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	rt "acorn/internal/runtime"
 )
 
 func TestSnapshotAndOrder(t *testing.T) {
-	r := SnapshotRegistry()
+	r := snapshotRegistry()
 	if len(r.Agents) < 20 {
 		t.Fatalf("only %d agents", len(r.Agents))
 	}
-	list := append([]RegistryAgent(nil), r.Agents...)
+	list := append([]registryAgent(nil), r.Agents...)
 	sortAgents(list)
 	if list[0].ID != "claude-acp" || list[1].ID != "codex-acp" || list[2].ID != "gemini" {
 		t.Errorf("order: %s %s %s", list[0].ID, list[1].ID, list[2].ID)
 	}
-	var claude RegistryAgent
+	var claude registryAgent
 	for _, a := range r.Agents {
 		if a.ID == "claude-acp" {
 			claude = a
@@ -38,77 +39,45 @@ func TestSnapshotAndOrder(t *testing.T) {
 	if claude.Distribution.Npx == nil {
 		t.Error("claude-acp has no npx distribution")
 	}
-	if _, ok := claude.BinaryFor(); !ok {
-		t.Errorf("no binary for %v", PlatformKeys())
+	if _, ok := claude.binaryFor(); !ok {
+		t.Errorf("no binary for %v", platformKeys())
 	}
 }
 
 func TestRegistryFallbacks(t *testing.T) {
-	dir := t.TempDir()
-	hits := 0
+	hits, down := 0, false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
+		if down {
+			w.WriteHeader(500)
+			return
+		}
 		w.Write([]byte(`{"version":"1","agents":[{"id":"x","name":"X","version":"1","distribution":{}}]}`))
 	}))
 	defer srv.Close()
-	c := &registryCache{url: srv.URL, path: filepath.Join(dir, "r.json"), ttl: time.Hour, client: srv.Client()}
-	r, src := c.load(context.Background(), false)
-	if src != "network" || r.Agents[0].ID != "x" {
-		t.Fatal(src)
+	path := filepath.Join(t.TempDir(), "r.json")
+	first := func(url, path string) string {
+		c := &registryCache{url: url, path: path, client: srv.Client(), background: func(func(context.Context)) { t.Error("loads a fresh list again") }}
+		return c.get(t.Context()).Agents[0].ID
 	}
-	_, src = c.load(context.Background(), false)
-	if src != "cache" || hits != 1 {
-		t.Fatal(src, hits)
+	if id := first(srv.URL, path); id != "x" || hits != 1 {
+		t.Fatal("from the network:", id, hits)
 	}
-	srv.Close()
-	_, src = c.load(context.Background(), true)
-	if src != "stale-cache" {
-		t.Fatal(src)
+	if id := first(srv.URL, path); id != "x" || hits != 1 {
+		t.Fatal("from the file:", id, hits)
 	}
-	c2 := &registryCache{url: "", path: filepath.Join(dir, "none.json"), ttl: time.Hour}
-	if _, src := c2.load(context.Background(), false); src != "snapshot" {
-		t.Fatal(src)
+	down = true
+	c := &registryCache{url: srv.URL, path: path, client: srv.Client()}
+	c.get(t.Context())
+	if err := c.refresh(t.Context()); err == nil || c.get(t.Context()).Agents[0].ID != "x" {
+		t.Fatal("a failed download took the list away, or was not reported:", err)
 	}
-}
-
-func TestLinkCredentials(t *testing.T) {
-	agentHome, botHome := t.TempDir(), t.TempDir()
-	os.MkdirAll(filepath.Join(agentHome, ".claude"), 0o755)
-	os.WriteFile(filepath.Join(agentHome, ".claude.json"), []byte("{}"), 0o644)
-	os.MkdirAll(filepath.Join(agentHome, ".config", "github-copilot"), 0o755)
-	os.MkdirAll(filepath.Join(botHome, ".codex"), 0o755) // bot's own: keep
-	os.MkdirAll(filepath.Join(agentHome, ".codex"), 0o755)
-	if err := LinkCredentials(agentHome, botHome); err != nil {
-		t.Fatal(err)
+	built := snapshotRegistry().Agents[0].ID
+	if id := first(srv.URL, filepath.Join(t.TempDir(), "none.json")); id != built {
+		t.Fatal("without network and file:", id)
 	}
-	for _, p := range []string{".claude", ".config/github-copilot"} {
-		target, err := os.Readlink(filepath.Join(botHome, p))
-		if err != nil || target != filepath.Join(agentHome, p) {
-			t.Errorf("%s → %q %v", p, target, err)
-		}
-	}
-	// .claude.json is the bot's own copy (Claude rewrites it with rename).
-	fi, err := os.Lstat(filepath.Join(botHome, ".claude.json"))
-	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
-		t.Errorf(".claude.json should be a copy: %v %v", fi, err)
-	}
-	if b, _ := os.ReadFile(filepath.Join(botHome, ".claude.json")); string(b) != "{}" {
-		t.Errorf(".claude.json copy = %q", b)
-	}
-	// An old link is replaced by a copy.
-	os.Remove(filepath.Join(botHome, ".claude.json"))
-	os.Symlink(filepath.Join(agentHome, ".claude.json"), filepath.Join(botHome, ".claude.json"))
-	if err := LinkCredentials(agentHome, botHome); err != nil {
-		t.Fatal(err)
-	}
-	if fi, _ := os.Lstat(filepath.Join(botHome, ".claude.json")); fi.Mode()&os.ModeSymlink != 0 {
-		t.Error("old .claude.json link was not replaced")
-	}
-	if fi, _ := os.Lstat(filepath.Join(botHome, ".codex")); fi.Mode()&os.ModeSymlink != 0 {
-		t.Error("replaced the bot's own .codex")
-	}
-	if err := LinkCredentials(agentHome, botHome); err != nil {
-		t.Fatal("not idempotent:", err)
+	if id := first("", filepath.Join(t.TempDir(), "none.json")); id != built {
+		t.Fatal("offline:", id)
 	}
 }
 
@@ -131,9 +100,9 @@ func TestBinaryInstallChecksum(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(archive) }))
 	defer srv.Close()
 	s, _ := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), HTTPClient: srv.Client()})
-	a := RegistryAgent{ID: "bin-agent", Name: "Bin", Version: "1.0"}
-	good := BinaryTarget{Archive: srv.URL + "/a.tar.gz", Cmd: "./pkg/agent", Args: []string{"acp"}, Sha256: hex.EncodeToString(sum[:])}
-	in, err := s.installBinary(context.Background(), a, good, filepath.Join(s.agentDir(a.ID), "v-1.0"), nil)
+	a := registryAgent{ID: "bin-agent", Name: "Bin", Version: "1.0"}
+	good := binaryTarget{Archive: srv.URL + "/a.tar.gz", Cmd: "./pkg/agent", Args: []string{"acp"}, Sha256: hex.EncodeToString(sum[:])}
+	in, err := s.installBinary(context.Background(), a, good, filepath.Join(s.agentDir(a.ID), "v-1.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,19 +114,30 @@ func TestBinaryInstallChecksum(t *testing.T) {
 	}
 	bad := good
 	bad.Sha256 = strings.Repeat("0", 64)
-	_, err = s.installBinary(context.Background(), a, bad, filepath.Join(s.agentDir(a.ID), "v-1.0-2"), nil)
-	var e *Error
-	if !asErr(err, &e) || e.Code != "checksum_mismatch" {
+	_, err = s.installBinary(context.Background(), a, bad, filepath.Join(s.agentDir(a.ID), "v-1.0-2"))
+	var e *rt.Problem
+	if !errors.As(err, &e) || e.Code != "checksum_mismatch" {
 		t.Fatalf("got %v", err)
 	}
 }
 
-func asErr(err error, target **Error) bool {
-	e, ok := err.(*Error)
-	if ok {
-		*target = e
+// The registry names the file to run. It must lie in the folder of the version.
+func TestBinaryInstallStaysInItsFolder(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("#!/bin/sh\n")) }))
+	defer srv.Close()
+	s, _ := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: t.TempDir(), HTTPClient: srv.Client()})
+	a := registryAgent{ID: "bin-agent", Name: "Bin", Version: "1.0"}
+	for _, cmd := range []string{"../../../outside", "/outside", ".", ""} {
+		if _, err := s.installBinary(t.Context(), a, binaryTarget{Archive: srv.URL + "/agent", Cmd: cmd}, filepath.Join(s.agentDir(a.ID), "v-1.0")); err == nil {
+			t.Errorf("installed with the command %q", cmd)
+		}
 	}
-	return ok
+	filepath.WalkDir(s.cfg.DataDir, func(p string, d os.DirEntry, _ error) error {
+		if !d.IsDir() {
+			t.Errorf("wrote %s", p)
+		}
+		return nil
+	})
 }
 
 func TestNpmBin(t *testing.T) {
@@ -173,110 +153,6 @@ func TestNpmBin(t *testing.T) {
 	}
 	if n, v := splitPackage("@scope/thing-acp@1.2.3"); n != "@scope/thing-acp" || v != "1.2.3" {
 		t.Fatal(n, v)
-	}
-}
-
-func TestLoginFlowPasteCode(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "login.sh")
-	os.WriteFile(script, []byte(`#!/bin/sh
-printf '\033[1mOpening browser…\033[0m\r\n'
-printf 'If the browser did not open, visit:\r\nhttps://example.com/oauth/authorize?code=true&client_id=abc\r\n'
-printf 'Paste code here if prompted > '
-read line
-if [ "$line" = "good-code" ]; then echo "Login successful"; exit 0; fi
-echo "Invalid code"; exit 1
-`), 0o755)
-	var mu sync.Mutex
-	var updates []LoginFlow
-	done := make(chan LoginFlow, 1)
-	p, err := startLogin("lf1", "x", LoginSpec{Command: script, Env: os.Environ()}, func(f LoginFlow) {
-		mu.Lock()
-		updates = append(updates, f)
-		mu.Unlock()
-	}, func(f LoginFlow) { done <- f })
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { return p.snapshot().NeedsInput })
-	f := p.snapshot()
-	if f.State != LoginWaitingUser || f.URL == nil || *f.URL != "https://example.com/oauth/authorize?code=true&client_id=abc" || f.UserCode != nil {
-		t.Fatalf("%+v", f)
-	}
-	if !strings.Contains(*f.InputPrompt, "Paste code here") || strings.Contains(f.Output, "\x1b") {
-		t.Errorf("prompt %q output %q", *f.InputPrompt, f.Output)
-	}
-	if err := p.input("good-code"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case f = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("flow did not end")
-	}
-	if f.State != LoginSucceeded {
-		t.Fatalf("%+v", f)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(updates) < 2 || updates[len(updates)-1].State != LoginSucceeded {
-		t.Errorf("updates: %d", len(updates))
-	}
-}
-
-func TestLoginFlowDeviceCodeAndCancel(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "login.sh")
-	os.WriteFile(script, []byte(`#!/bin/sh
-echo "1. Open this link in your browser and sign in to your account"
-echo "   https://auth.openai.com/codex/device"
-echo "2. Enter this one-time code (expires in 15 minutes)"
-echo "   6Y6U-QPXNL"
-sleep 60
-`), 0o755)
-	p, err := startLogin("lf2", "x", LoginSpec{Command: script, Env: os.Environ()}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { return p.snapshot().UserCode != nil })
-	f := p.snapshot()
-	if *f.URL != "https://auth.openai.com/codex/device" || *f.UserCode != "6Y6U-QPXNL" || f.NeedsInput {
-		t.Fatalf("%+v", f)
-	}
-	p.finish(LoginCancelled, "cancelled")
-	select {
-	case <-p.exited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("process not stopped")
-	}
-	if p.snapshot().State != LoginCancelled {
-		t.Fatal(p.snapshot().State)
-	}
-}
-
-func TestLoginFlowCheckFile(t *testing.T) {
-	home := t.TempDir()
-	cred := filepath.Join(home, "creds.json")
-	script := filepath.Join(t.TempDir(), "login.sh")
-	os.WriteFile(script, []byte(`#!/bin/sh
-echo "Please visit https://accounts.google.com/o/oauth2/v2/auth?x=1"
-echo "Enter the authorization code:"
-read line
-echo '{"t":1}' > "`+cred+`"
-sleep 60
-`), 0o755)
-	done := make(chan LoginFlow, 1)
-	p, err := startLogin("lf3", "x", LoginSpec{Command: script, Env: os.Environ(), Check: func() bool { _, err := os.Stat(cred); return err == nil }}, nil, func(f LoginFlow) { done <- f })
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, func() bool { return p.snapshot().NeedsInput })
-	p.input("abc")
-	select {
-	case f := <-done:
-		if f.State != LoginSucceeded {
-			t.Fatalf("%+v", f)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("not detected")
 	}
 }
 
@@ -300,9 +176,9 @@ func TestServiceListOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := s.List(context.Background())
-	if err != nil || len(list) < 20 {
-		t.Fatal(err, len(list))
+	list := s.List(context.Background())
+	if len(list) < 20 {
+		t.Fatal(len(list))
 	}
 	if list[0].ID != "claude-acp" || !list[0].Featured || list[0].Installed {
 		t.Errorf("%+v", list[0])
@@ -319,98 +195,40 @@ func TestServiceListOffline(t *testing.T) {
 	if _, err := s.Get(context.Background(), "nope"); err == nil {
 		t.Error("want not found")
 	}
-	if _, err := s.Factory().New(runtimeBrain("claude-acp")); err == nil {
+	if _, err := s.Factory().New(rt.Brain{Kind: "acp", AgentID: "claude-acp"}); err == nil {
 		t.Error("factory should fail for uninstalled agent")
 	}
 }
 
-func runtimeBrain(id string) rtBrain { return rtBrain{Kind: "acp", AgentID: id} }
-
-type rtBrain = rt.Brain
-
-func TestCredChangedIgnoresOldFile(t *testing.T) {
-	home := t.TempDir()
-	cred := filepath.Join(home, ".claude", ".credentials.json")
-	if err := os.MkdirAll(filepath.Dir(cred), 0o700); err != nil {
+// A list that is too old is shown at once; the new one comes beside it.
+func TestOldRegistryIsNotWaitedFor(t *testing.T) {
+	asked, answer := make(chan bool, 9), make(chan bool)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- true
+		<-answer
+		_, _ = w.Write([]byte(`{"version":"1","agents":[{"id":"new","name":"New","version":"2.0.0","distribution":{"npx":{"package":"x@2.0.0"}}}]}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "registry.json")
+	if err := os.WriteFile(path, []byte(`{"version":"1","agents":[{"id":"old","name":"Old","version":"1.0.0","distribution":{"npx":{"package":"x@1.0.0"}}}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cred, []byte(`{"old":true}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	check := profiles["claude-acp"].credChanged(home)
-	if check() {
-		t.Fatal("an existing sign-in counted as a new one")
-	}
-	if err := os.WriteFile(cred, []byte(`{"new":"signed in"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !check() {
-		t.Fatal("a new sign-in was not seen")
-	}
-}
-
-// An agent that refused its account at the last probe stays "required",
-// although its credential file is there (Gemini CLI with a personal Google
-// account); a credential file written after that probe counts again.
-func TestProbeResultBeatsCredentialFile(t *testing.T) {
-	home := t.TempDir()
-	cred := filepath.Join(home, ".codex", "auth.json")
-	os.MkdirAll(filepath.Dir(cred), 0o755)
-	os.WriteFile(cred, []byte(`{"x":1}`), 0o600)
-	old := time.Now().Add(-time.Hour)
-	os.Chtimes(cred, old, old)
-	s, err := NewService(Config{DataDir: t.TempDir(), RegistryURL: "-", AgentHome: home})
+	long := time.Now().Add(-48 * time.Hour)
+	_ = os.Chtimes(path, long, long)
+	s, err := NewService(Config{DataDir: dir, RegistryURL: srv.URL, AgentHome: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.mu.Lock()
-	s.st("codex-acp").auth = "required"
-	s.st("codex-acp").authCheckedAt = time.Now()
-	s.mu.Unlock()
-	info, _ := s.Get(context.Background(), "codex-acp")
-	if info.Auth != "required" {
-		t.Errorf("auth = %q, want required", info.Auth)
+	for range 3 {
+		if a := s.reg.get(t.Context()).Agents; len(a) != 1 || a[0].ID != "old" {
+			t.Fatalf("agents %+v", a)
+		}
 	}
-	later := time.Now().Add(time.Minute)
-	os.Chtimes(cred, later, later)
-	info, _ = s.Get(context.Background(), "codex-acp")
-	if info.Auth != "ok" {
-		t.Errorf("after a new sign-in auth = %q, want ok", info.Auth)
-	}
-	if !agentSays("This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate") || agentSays("the agent reports that nobody is signed in") {
-		t.Error("agentSays")
-	}
-}
-
-// An agent with no known credential file (Antigravity) becomes ready once a
-// bot opens a session with it, and the startup check leaves it alone then.
-func TestOpenedSessionMarksAgentReady(t *testing.T) {
-	data := t.TempDir()
-	s, err := NewService(Config{DataDir: data, RegistryURL: "-", AgentHome: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	id := "antigravity-acp"
-	if _, ok := s.find(ctx, id); !ok {
-		t.Skip("antigravity-acp is not in the registry snapshot")
-	}
-	os.MkdirAll(s.agentDir(id), 0o755)
-	if err := s.writeInstall(Install{ID: id, Version: "1", Type: "binary", Command: "/bin/sh"}); err != nil {
-		t.Fatal(err)
-	}
-	info, _ := s.Get(ctx, id)
-	if !info.Installed || info.Ready || info.Auth != "unknown" {
-		t.Fatalf("before: %+v", info)
-	}
-	s.markSignedIn(id)
-	info, _ = s.Get(ctx, id)
-	if !info.Ready || info.Auth != "ok" {
-		t.Fatalf("after opening a session: %+v", info)
-	}
-	s.CheckInstalled(ctx) // must not probe /bin/sh: the agent was checked
-	info, _ = s.Get(ctx, id)
-	if !info.Ready || info.LastError != nil {
-		t.Fatalf("after the startup check: %+v", info)
+	<-asked
+	close(answer)
+	waitFor(t, func() bool { return s.reg.get(t.Context()).Agents[0].ID == "new" })
+	if len(asked) != 0 {
+		t.Fatalf("asked %d times more", len(asked))
 	}
 }

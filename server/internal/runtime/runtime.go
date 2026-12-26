@@ -10,19 +10,53 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"time"
 )
 
 // ErrUnsupported is returned by optional operations a runtime cannot do.
 var ErrUnsupported = errors.New("runtime: operation not supported")
 
+// BrainKind says what sort of program a brain is.
+type BrainKind string
+
+const (
+	BrainACP BrainKind = "acp" // an agent program that speaks ACP
+	BrainAPI BrainKind = "api" // Acorn's own loop on the API of a provider
+)
+
 // Brain selects what runs a bot. It mirrors the protocol type Brain.
 type Brain struct {
-	Kind     string            `json:"kind"`               // "acp" | "api"
+	Kind     BrainKind         `json:"kind"`
 	AgentID  string            `json:"agentId,omitempty"`  // ACP agent id, e.g. "claude-acp"
 	Provider string            `json:"provider,omitempty"` // API provider id, e.g. "anthropic"
 	Model    string            `json:"model,omitempty"`
 	Options  map[string]string `json:"options,omitempty"` // e.g. {"effort":"high"}
+}
+
+// Check says what is wrong with a brain that somebody chose. A brain names an
+// agent or a provider, never both: the two together are the key of its session
+// and of its limits, so a stray one would make a second brain of the same.
+func (b Brain) Check() error {
+	switch b.Kind {
+	case BrainACP:
+		if b.AgentID == "" {
+			return errors.New("an ACP brain needs an agentId")
+		}
+		if b.Provider != "" {
+			return errors.New("an ACP brain has no provider")
+		}
+	case BrainAPI:
+		if b.Provider == "" {
+			return errors.New("an API brain needs a provider")
+		}
+		if b.AgentID != "" {
+			return errors.New("an API brain has no agentId")
+		}
+	default:
+		return errors.New("brain kind must be acp or api")
+	}
+	return nil
 }
 
 // SameHarness reports whether b and o run on the same agent/provider, so a
@@ -52,6 +86,9 @@ type SessionConfig struct {
 	Env          map[string]string // extra env for agent processes (HOME, PATH, tokens)
 	SystemPrompt string            // Acorn instructions + memory + tool guide
 	MCPServers   []MCPServer
+	// SharedDir is the folder all bots may read and write ("" = none). The bot
+	// reaches it by the link "shared" in its home.
+	SharedDir string
 	// ReadOnlyDirs are folders besides WorkDir the bot may read but not
 	// write (the skill library). Runtimes that check file access themselves
 	// allow reads there.
@@ -73,6 +110,12 @@ type SessionConfig struct {
 	// start for the bot: the agent itself, terminals, shell tools and stdio
 	// MCP servers. Nil means no sandbox.
 	Wrap WrapFunc
+	// Limited: the user limited the bot's internet. The sandbox and WebClient
+	// hold it; an agent also turns off what its maker's servers would open.
+	Limited bool
+	// WebClient, when set, turns the client of a runtime into one that keeps
+	// to the websites of the bot.
+	WebClient func(base *http.Client) *http.Client
 }
 
 // WrapFunc rewrites a command (path and args) to run in a sandbox.
@@ -95,6 +138,26 @@ type UserError interface {
 	UserMessage() string
 	UserHint() string
 }
+
+// Problem is the UserError of the services that manage agents and providers.
+type Problem struct {
+	Code    string
+	Message string
+	Hint    string
+	// Status is the HTTP status of the answer; 0 is 400.
+	Status int
+}
+
+func (e *Problem) Error() string {
+	if e.Hint != "" {
+		return e.Message + " " + e.Hint
+	}
+	return e.Message
+}
+
+func (e *Problem) UserCode() string    { return e.Code }
+func (e *Problem) UserMessage() string { return e.Message }
+func (e *Problem) UserHint() string    { return e.Hint }
 
 // Handoff carries context from earlier parts of the thread into a new session.
 type Handoff struct {
@@ -222,23 +285,43 @@ type PlanEntry struct {
 type Usage struct {
 	InputTokens, OutputTokens, ContextTokens, ContextWindow int
 	CacheReadTokens, CacheWriteTokens                       int
-	// CostUSD is the cost the provider or agent reported, valid when
-	// CostKnown. CostSource says who reported it: "provider" (the API
-	// billed it, e.g. OpenRouter) or "agent" (an agent's own estimate at
-	// API prices, e.g. Claude Code).
+	// CostUSD is the cost, valid when CostKnown.
 	CostUSD    float64
 	CostKnown  bool
-	CostSource string
+	CostSource CostSource
 	// SessionCostUSD is the running total of the session, when the agent
 	// counts one (0 = it does not).
 	SessionCostUSD float64
 	// Model is the model the agent reports it used ("" = unknown).
 	Model string
-	// Source is "" for the model calls of a turn, "review" for a safety
-	// check, and "summary" for a
-	// handoff summary asked outside a turn.
-	Source string
+	// Source is what the model was asked for, "" for UseTurn.
+	Source UseSource
 }
+
+// CostSource says where a cost comes from ("" = there is none). It is stored
+// with each record of use.
+type CostSource string
+
+const (
+	CostByProvider CostSource = "provider" // the API billed it, e.g. OpenRouter
+	CostEstimated  CostSource = "estimate" // counted by Acorn at list prices
+	// CostByAgent is what an agent on a subscription says its use would cost
+	// at API prices, e.g. Claude Code. Nobody pays it, so no spending limit
+	// counts it.
+	CostByAgent CostSource = "agent"
+)
+
+// UseSource says what a model was used for.
+type UseSource string
+
+const (
+	UseTurn    UseSource = "turn"
+	UseReview  UseSource = "review"  // a safety check
+	UseSummary UseSource = "summary" // a handoff summary outside a turn
+	UseCall    UseSource = "call"    // a voice call
+	UseMeeting UseSource = "meeting" // the notes of a meeting
+	UseImport  UseSource = "import"  // reading memories from elsewhere
+)
 
 // Add adds o to u. Context fields take o's values when set.
 func (u *Usage) Add(o Usage) {
@@ -326,7 +409,10 @@ type PermissionOption struct {
 type PermissionDecision struct {
 	OptionID  string
 	Cancelled bool
+	// Note says why a call was denied. FromAcorn: the words are Acorn's and
+	// not the user's.
 	Note      string
+	FromAcorn bool
 }
 
 // DenialNoter is implemented by runtimes that give the model the Note of a
@@ -426,7 +512,8 @@ type Runtime interface {
 	Prompt(ctx context.Context, req PromptRequest) (TurnResult, error)
 	// Cancel stops the running turn, if any.
 	Cancel(ctx context.Context) error
-	// SetModel changes the model (and options) inside the session.
+	// SetModel changes the model inside the session. options are all of its
+	// options: one that is not in them has its default.
 	// Returns ErrUnsupported if the runtime cannot.
 	SetModel(ctx context.Context, model string, options map[string]string) error
 	// Summarize asks the session for a handoff summary without adding it to

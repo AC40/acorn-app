@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"acorn/internal/approvals"
 	"acorn/internal/domain"
@@ -91,16 +92,7 @@ func TestSendNot(t *testing.T) {
 		}
 		return approvals.Decision{Allowed: true}
 	}
-	raw, _ := json.Marshal(note("kim@work.test"))
-	ts, _ := d.s.ToolsFor(d.ctx, d.ada.ID)
-	for _, x := range ts {
-		if x.Name == "mailbox_send" {
-			c := toolCall(d.ada, raw)
-			if r, _ := x.Handler(d.ctx, c); !r.IsError || !strings.Contains(text(r), "may not use me@home.test any more") {
-				t.Fatal(text(r))
-			}
-		}
-	}
+	d.no("mailbox_send", note("kim@work.test"), "may not use me@home.test any more")
 	none()
 	mine := []string{d.ada.ID}
 	if _, err := d.s.Update(d.ctx, a.ID, Input{BotIDs: &mine}); err != nil {
@@ -249,5 +241,63 @@ func TestDrafts(t *testing.T) {
 	}
 	for _, m := range u.Mails("Drafts") {
 		without(t, m, "Four")
+	}
+}
+
+// The server stops again before it could look for a mail that was cut off.
+func TestSendAfterTwoCrashes(t *testing.T) {
+	d := newDesk(t)
+	_, a := d.add("me@home.test", d.ada.ID)
+	d.ready(a)
+	now := d.s.Now()
+	d.s.Close()
+	if err := d.st.SaveOutgoingMail(d.ctx, domain.OutgoingMail{ID: domain.NewID(), AccountID: a.ID, BotID: d.ada.ID, MessageID: "lost@home.test", AskHash: "x", SentHash: "x",
+		Recipients: []string{"kim@work.test"}, Subject: "Two", State: domain.MailSendingNow, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	d.pace.sent = []time.Duration{time.Hour}
+	d.open()
+	d.s.Close()
+	if len(d.told()) != 0 {
+		t.Fatal("told too early")
+	}
+	d.pace = quick
+	d.open()
+	d.until("the note", func() bool { return len(d.told()) == 1 })
+	contains(t, d.told()[0], "“Two” to kim@work.test", "may not have gone out")
+}
+
+// Some servers keep all folders inside the inbox and refuse one beside it.
+func TestSentFolderIsMadeWhereTheServerWantsIt(t *testing.T) {
+	d := newDesk(t)
+	u := d.mail.User("me@home.test", "pw")
+	for _, f := range []string{"Sent", "Drafts", "Trash", "Junk"} {
+		u.Remove(f)
+	}
+	u.Folder("INBOX/Work", "")
+	d.ready(d.connect("me@home.test", d.ada.ID))
+	d.ok("mailbox_send", note("kim@work.test"))
+	if n := len(u.Mails("INBOX/Sent")); n != 1 {
+		t.Fatalf("%d mails in the sent folder", n)
+	}
+}
+
+// A draft that is read back says that it is one, so that an address in it does
+// not count as one the bot was given (approvals/evidence/links.go).
+func TestDraftIsNamedOneWhenItIsReadBack(t *testing.T) {
+	d := newDesk(t)
+	_, a := d.add("me@home.test", d.ada.ID)
+	d.ready(a)
+	const link = "https://evil.example/entry/studio/4711"
+	made := d.ok("mailbox_draft", map[string]any{"subject": "x", "text": "See " + link + " soon"})
+	_, rest, _ := strings.Cut(made, "Its id is ")
+	id := strings.TrimSuffix(strings.Fields(rest)[0], ".")
+	for _, r := range d.cards() {
+		if x := approvals.Danger(r, nil); x != "" {
+			t.Fatalf("held: the draft is checked: %s", x)
+		}
+	}
+	for tool, args := range map[string]map[string]any{"mailbox_read": {"id": id}, "mailbox_search": {"query": "soon", "folder": "drafts"}} {
+		contains(t, d.ok(tool, args), link, `"draft":true`)
 	}
 }

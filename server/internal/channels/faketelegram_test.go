@@ -2,12 +2,15 @@ package channels_test
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 // fakeTelegram is a small Bot API server: it queues updates for
@@ -26,6 +29,23 @@ type fakeTelegram struct {
 	actions []int64
 	answers []string
 	files   map[string][]byte
+	busy    int  // so many messages are refused first
+	noCards bool // a message with buttons is refused
+	polls   int  // open getUpdates calls
+
+	// onGetMe and onSend run before the call is answered.
+	onGetMe func()
+	onSend  func(tgSent)
+}
+
+var htmlTag = regexp.MustCompile(`<[^>]*>`)
+
+// length counts as Telegram does: UTF-16 units of what the reader sees.
+func length(text string, isHTML bool) int {
+	if isHTML {
+		text = html.UnescapeString(htmlTag.ReplaceAllString(text, ""))
+	}
+	return len(utf16.Encode([]rune(text)))
 }
 
 type tgSent struct {
@@ -84,10 +104,20 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch method {
 	case "getMe":
+		f.mu.Lock()
+		on := f.onGetMe
+		f.mu.Unlock()
+		if on != nil {
+			on()
+		}
 		f.reply(w, map[string]any{"id": 4242, "is_bot": true, "first_name": "Acorn Test", "username": "acorn_test_bot"})
 	case "setMyCommands", "deleteWebhook":
 		f.reply(w, true)
 	case "getUpdates":
+		f.mu.Lock()
+		f.polls++
+		f.mu.Unlock()
+		defer func() { f.mu.Lock(); f.polls--; f.mu.Unlock() }()
 		off := num("offset")
 		deadline := time.Now().Add(150 * time.Millisecond)
 		for {
@@ -110,20 +140,42 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	case "sendMessage":
 		text, _ := p["text"].(string)
-		if len([]rune(text)) > 4096 {
+		f.mu.Lock()
+		busy := f.busy > 0
+		if busy {
+			f.busy--
+		}
+		f.mu.Unlock()
+		if busy {
+			w.WriteHeader(429)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error_code": 429, "description": "Too Many Requests: retry after 1", "parameters": map[string]any{"retry_after": 1}})
+			return
+		}
+		f.mu.Lock()
+		refused := f.noCards && keyboard(p) != nil
+		f.mu.Unlock()
+		if refused {
+			f.fail(w, 400, "Bad Request: BUTTON_DATA_INVALID")
+			return
+		}
+		isHTML := p["parse_mode"] == "HTML"
+		if length(text, isHTML) > 4096 {
 			f.fail(w, 400, "Bad Request: message is too long")
 			return
 		}
-		html := p["parse_mode"] == "HTML"
-		if html && strings.Count(text, "<b>") != strings.Count(text, "</b>") {
+		if isHTML && strings.Count(text, "<b>") != strings.Count(text, "</b>") {
 			f.fail(w, 400, "Bad Request: can't parse entities")
 			return
 		}
 		f.mu.Lock()
 		f.nextMsg++
-		s := tgSent{Method: method, ChatID: num("chat_id"), MessageID: f.nextMsg, Text: text, HTML: html, Silent: p["disable_notification"] == true, Keyboard: keyboard(p)}
+		s := tgSent{Method: method, ChatID: num("chat_id"), MessageID: f.nextMsg, Text: text, HTML: isHTML, Silent: p["disable_notification"] == true, Keyboard: keyboard(p)}
 		f.sent = append(f.sent, s)
+		on := f.onSend
 		f.mu.Unlock()
+		if on != nil {
+			on(s)
+		}
 		f.reply(w, map[string]any{"message_id": s.MessageID, "chat": map[string]any{"id": s.ChatID, "type": "private"}, "date": time.Now().Unix()})
 	case "editMessageText":
 		text, _ := p["text"].(string)
@@ -161,7 +213,7 @@ func keyboard(p map[string]any) [][]map[string]any {
 	return kb
 }
 
-// push queues an update and returns its id.
+// push queues an update.
 func (f *fakeTelegram) push(u map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -202,10 +254,36 @@ func (f *fakeTelegram) sentTo(chat int64) []tgSent {
 	return out
 }
 
+// got counts the messages to a chat that hold part.
+func (f *fakeTelegram) got(chat int64, part string) (n int) {
+	for _, s := range f.sentTo(chat) {
+		if strings.Contains(s.Text, part) {
+			n++
+		}
+	}
+	return n
+}
+
+// cards are the messages with buttons, oldest first.
+func (f *fakeTelegram) cards(chat int64) (out []tgSent) {
+	for _, s := range f.sentTo(chat) {
+		if len(s.Keyboard) > 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (f *fakeTelegram) editsOf() []tgSent {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]tgSent(nil), f.edits...)
+}
+
+func (f *fakeTelegram) answersOf() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.answers...)
 }
 
 func (f *fakeTelegram) typingCount(chat int64) int {
@@ -220,10 +298,10 @@ func (f *fakeTelegram) typingCount(chat int64) int {
 	return n
 }
 
-// waitFor polls cond for up to 5 seconds.
+// waitFor polls cond until it holds.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)

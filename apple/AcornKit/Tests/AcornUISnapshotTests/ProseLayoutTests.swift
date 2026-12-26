@@ -22,7 +22,7 @@ struct ProseLayoutTests {
                         ForEach(texts, id: \.self) { t in
                             HStack(alignment: .top) {
                                 Color.red.frame(width: 26, height: 26)
-                                VStack(alignment: .leading) { MarkdownView(t).environment(\.quoteSource, QuoteSource(Item(id: t, threadId: "t", seq: 1, kind: .assistantMessage, author: Author(type: .bot, id: "b"), createdAt: Date(), status: .done))) }
+                                VStack(alignment: .leading) { MarkdownView(t).environment(\.isMessageText, true) }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .frame(maxWidth: 760).frame(maxWidth: .infinity)
@@ -51,17 +51,24 @@ struct ProseLayoutTests {
             w.setContentSize(NSSize(width: step.0, height: 800))
             if i % 2 == 0 { model.panel = CGFloat(step.1) } else { withAnimation(.easeOut(duration: 0.15)) { model.panel = CGFloat(step.1) } }
             try? await Task.sleep(for: .milliseconds(450))
-            for t in texts(in: host) {
-                let kept = t.size(width: t.frame.width).height
-                let fresh = ProseTextView()
-                fresh.textStorage?.setAttributedString(t.attributedString())
-                let need = fresh.size(width: t.frame.width).height
-                if abs(t.frame.height - need) > 2 { wrong.append("step \(i) \(step): frame \(t.frame.size), container \(t.textContainer?.size.width ?? 0), kept \(kept), needs \(need), \(t.string.prefix(10))") }
-            }
+            var off = measure()
+            // A busy machine needs longer for the same layout.
+            for _ in 0..<10 where !off.isEmpty { try? await Task.sleep(for: .milliseconds(300)); off = measure() }
+            wrong += off.map { "step \(i) \(step): \($0)" }
         }
         #expect(texts(in: host).count >= 4)
         #expect(wrong.isEmpty, "\(wrong.joined(separator: "\n"))")
         w.close()
+
+        func measure() -> [String] {
+            texts(in: host).compactMap { t in
+                let kept = t.size(width: t.frame.width).height
+                let fresh = ProseTextView()
+                fresh.textStorage?.setAttributedString(t.attributedString())
+                let need = fresh.size(width: t.frame.width).height
+                return abs(t.frame.height - need) <= 2 ? nil : "frame \(t.frame.size), container \(t.textContainer?.size.width ?? 0), kept \(kept), needs \(need), \(t.string.prefix(10))"
+            }
+        }
     }
 }
 #endif

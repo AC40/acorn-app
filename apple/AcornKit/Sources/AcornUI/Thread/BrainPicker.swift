@@ -14,7 +14,7 @@ struct BrainChipLabel: View {
             Text(store.shortModelName(for: brain) ?? store.sourceName(for: brain)).font(.acornCaption.weight(.semibold)).lineLimit(1)
             if let level = BrainLevel(brain: brain, models: store.models(for: brain)), let index = level.index {
                 LevelBars(level: index, count: level.values.count)
-                    .accessibilityLabel("\(level.option.name): \(BrainPicker.optionLabel(level.values[index]))")
+                    .accessibilityLabel("\(level.option.name): \(ModelOption.label(level.values[index]))")
             }
             PopUpChevron()
         }
@@ -22,12 +22,42 @@ struct BrainChipLabel: View {
     }
 }
 
-/// The same pill while nobody has chosen a brain.
-struct AutomaticBrainLabel: View {
+/// A brain of its own, or none: then `automatic` says in words what is used.
+struct OptionalBrainPicker: View {
+    @Binding var brain: Brain?
+    /// Where the picker opens while there is none.
+    var start: Brain?
+    var automatic: String
+    /// The button that takes the own brain away.
+    var reset: String
+    var switchNote: String
+    @State private var showsPicker = false
+
     var body: some View {
+        HStack(spacing: 6) {
+            if brain != nil {
+                Button { brain = nil } label: { Image(systemName: "arrow.uturn.backward") }
+                    .buttonStyle(.acornIcon()).help(reset).accessibilityLabel(reset)
+            }
+            Button { showsPicker = true } label: {
+                if let brain { BrainChipLabel(brain: brain) } else { unset }
+            }
+            .buttonStyle(.plain)
+            .disabled(brain == nil && start == nil)
+            .accessibilityLabel(brain == nil ? "Model: \(automatic.afterOtherWords)" : "Model")
+            .popover(isPresented: $showsPicker) {
+                if let current = brain ?? start {
+                    BrainPicker(current: current, switchNote: switchNote) { brain = $0 }
+                        .presentationCompactAdaptation(.sheet)
+                }
+            }
+        }
+    }
+
+    private var unset: some View {
         HStack(spacing: 5) {
             Image(systemName: "cpu").font(.system(size: 11)).foregroundStyle(AcornColor.inkSecondary)
-            Text("Automatic").font(.acornCaption.weight(.semibold))
+            Text(automatic).font(.acornCaption.weight(.semibold))
             PopUpChevron()
         }
         .brainPill()
@@ -41,57 +71,6 @@ private extension View {
             .frame(height: height)
             .acornPill(AcornColor.control)
             .contentShape(Capsule())
-    }
-}
-
-/// The option of a model that is a scale (effort, reasoning): its steps in
-/// order and where the brain stands on it.
-struct BrainLevel {
-    var option: ModelOption
-    /// The steps from least to most, without "default".
-    var values: [String]
-    /// The value that leaves the choice to the agent ("default", "auto"), when the option has one.
-    var automatic: String?
-    /// The brain's step; nil when it is on automatic.
-    var index: Int?
-
-    private static let scale = ["none", "off", "minimal", "min", "low", "medium", "med", "high", "xhigh", "x-high", "extra-high", "max", "maximum", "ultra"]
-    private static let automaticWords: Set<String> = ["default", "auto", "automatic"]
-    private static let levelIds: Set<String> = ["effort", "reasoning", "reasoning_effort", "reasoningeffort", "thinking", "thinking_level"]
-
-    init?(option: ModelOption, value: String?) {
-        let automatic = option.values.first { Self.automaticWords.contains($0.lowercased()) }
-        let steps = option.values.filter { $0 != automatic }
-        let known = steps.allSatisfy { Self.scale.contains($0.lowercased()) }
-        guard steps.count >= 3, known || Self.levelIds.contains(option.id.lowercased()) else { return nil }
-        self.option = option
-        self.automatic = automatic
-        // Agents list the steps in their own order; a known scale is put in order.
-        values = known ? steps.sorted { Self.scale.firstIndex(of: $0.lowercased())! < Self.scale.firstIndex(of: $1.lowercased())! } : steps
-        let current = value ?? option.default ?? automatic
-        index = current.flatMap { values.firstIndex(of: $0) }
-    }
-
-    /// The first scale option of the brain's model.
-    init?(brain: Brain, models: [ModelInfo]) {
-        guard let model = models.first(where: { $0.id == brain.model }) else { return nil }
-        for option in model.options {
-            if let level = BrainLevel(option: option, value: brain.options?[option.id]) { self = level; return }
-        }
-        return nil
-    }
-
-    /// The brain one step up or down the scale, or nil at the end of it.
-    static func stepped(_ brain: Brain, models: [ModelInfo], by delta: Int) -> Brain? {
-        guard let level = BrainLevel(brain: brain, models: models) else { return nil }
-        let from = level.index ?? (delta > 0 ? -1 : level.values.count)
-        let to = from + delta
-        guard level.values.indices.contains(to) else { return nil }
-        var next = brain
-        var options = next.options ?? [:]
-        options[level.option.id] = level.values[to]
-        next.options = options
-        return next
     }
 }
 
@@ -121,18 +100,42 @@ struct LevelSlider: View {
     @State private var dragIndex: Int?
     @FocusState private var focused: Bool
 
-    /// About as wide as the name of a step is.
-    private static func width(_ value: String) -> CGFloat { CGFloat(BrainPicker.optionLabel(value).count) * textScaled(5.6) }
+    /// How wide the name of a step is, in the font it is drawn in (`acornMicro`).
+    private static func width(_ value: String, chosen: Bool) -> CGFloat {
+        #if os(macOS)
+        let font = NSFont.systemFont(ofSize: textScaled(10.5), weight: chosen ? .semibold : .regular)
+        #else
+        let font = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption2).pointSize, weight: chosen ? .semibold : .regular)
+        #endif
+        return (ModelOption.label(value) as NSString).size(withAttributes: [.font: font]).width
+    }
 
     /// Room at both ends for the names of the first and last stop.
-    private let inset: CGFloat = 24
+    private static let inset: CGFloat = 24
+    private var inset: CGFloat { Self.inset }
+
+    private static func step(_ count: Int, in width: CGFloat) -> CGFloat { count > 1 ? (width - inset * 2) / CGFloat(count - 1) : 0 }
+
+    /// The middles of the names that show, by step. A name stands under its
+    /// stop, but never outside the slider. When two would run into each other,
+    /// only the chosen step and the ends have one, and an end gives way.
+    static func names(_ widths: [CGFloat], chosen: Int?, in width: CGFloat) -> [Int: CGFloat] {
+        let step = step(widths.count, in: width)
+        let middles = widths.enumerated().map { i, w in max(min(inset + CGFloat(i) * step, width - w / 2), w / 2) }
+        func isFree(_ a: Int, _ b: Int) -> Bool { a == b || abs(middles[a] - middles[b]) >= (widths[a] + widths[b]) / 2 + 4 }
+        var shown = Array(widths.indices)
+        if !shown.dropFirst().allSatisfy({ isFree($0 - 1, $0) }) {
+            shown = []
+            for i in [chosen, 0, widths.count - 1].compactMap(\.self) where shown.allSatisfy({ isFree($0, i) }) { shown.append(i) }
+        }
+        return Dictionary(shown.map { ($0, middles[$0]) }) { a, _ in a }
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let step = values.count > 1 ? (geo.size.width - inset * 2) / CGFloat(values.count - 1) : 0
+            let step = Self.step(values.count, in: geo.size.width)
             let shown = dragIndex ?? index
-            // Names that would run into each other: only the ends and the chosen step have one.
-            let roomy = values.indices.dropFirst().allSatisfy { (Self.width(values[$0 - 1]) + Self.width(values[$0])) / 2 + 4 <= step }
+            let names = Self.names(values.indices.map { Self.width(values[$0], chosen: $0 == shown) }, chosen: shown, in: geo.size.width)
             ZStack(alignment: .topLeading) {
                 Color.clear.acornPill(AcornColor.sunken)
                     .frame(width: max(geo.size.width - inset * 2, 0) + 10, height: 6).offset(x: inset - 5, y: 6)
@@ -143,17 +146,13 @@ struct LevelSlider: View {
                     let reached = shown.map { i <= $0 } ?? false
                     Circle().fill(reached ? AcornColor.onAccent.opacity(0.85) : AcornColor.inkTertiary.opacity(0.55))
                         .frame(width: 3, height: 3).offset(x: inset + CGFloat(i) * step - 1.5, y: 7.5)
-                    let last = values.count - 1
-                    if roomy || i == shown || (i == 0 && shown != 1) || (i == last && shown != last - 1) {
-                        // The names of both ends stay inside the slider.
-                        let isWide = Self.width(values[i]) > inset * 2
-                        let side: Alignment = isWide && i == last ? .trailing : isWide && i == 0 ? .leading : .center
-                        Text(BrainPicker.optionLabel(values[i]))
+                    if let middle = names[i] {
+                        Text(ModelOption.label(values[i]))
                             .font(.acornMicro.weight(i == shown ? .semibold : .regular))
                             .foregroundStyle(i == shown ? AcornColor.accent : AcornColor.inkTertiary)
                             .fixedSize()
-                            .frame(width: 60, alignment: side)
-                            .offset(x: side == .trailing ? geo.size.width - 60 : side == .leading ? 0 : inset + CGFloat(i) * step - 30, y: 21)
+                            .frame(width: 60)
+                            .offset(x: middle - 30, y: 21)
                     }
                 }
                 if let shown {
@@ -183,9 +182,10 @@ struct LevelSlider: View {
         .focusEffectDisabled()
         .onKeyPress(.leftArrow) { move(-1) }
         .onKeyPress(.rightArrow) { move(1) }
-        .accessibilityElement()
-        .accessibilityValue(index.map { BrainPicker.optionLabel(values[$0]) } ?? "Default")
-        .accessibilityAdjustableAction { direction in _ = move(direction == .increment ? 1 : -1) }
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { Double(index ?? 0) }, set: { onChange(values[Int($0.rounded())]) }), in: 0...Double(values.count - 1), step: 1)
+                .accessibilityValue(index.map { ModelOption.label(values[$0]) } ?? String(localized: "Default"))
+        }
     }
 
     private func move(_ delta: Int) -> KeyPress.Result {
@@ -240,7 +240,7 @@ public struct BrainPicker: View {
     /// In a settings page the picker fills the width and shows the whole list.
     public var embedded = false
     /// What happens when another agent or provider is chosen.
-    var switchNote = "Switching agents hands the conversation over with a summary."
+    var switchNote = String(localized: "Switching agents hands the conversation over with a summary.")
     /// The bot whose brain this is: a switch that loses part of its session
     /// is then asked about first. Nil where nothing runs yet.
     var botId: String?
@@ -312,7 +312,7 @@ public struct BrainPicker: View {
 
     var sources: [Source] {
         let agents = store.brains.agents.map { Source(id: $0.id, kind: .acp, name: $0.name, models: $0.models, note: "Agent") }
-        let providers = store.brains.providers.map { Source(id: $0.id, kind: .api, name: $0.name, models: $0.models, note: "API key") }
+        let providers = store.brains.providers.map { Source(id: $0.id, kind: .api, name: $0.name, models: $0.models, note: String(localized: "API key")) }
         return agents + providers
     }
 
@@ -477,7 +477,8 @@ public struct BrainPicker: View {
         // As wide as the phone. Search is a tap away: the keyboard would
         // cover half of a half-height sheet.
         .frame(maxWidth: .infinity, maxHeight: embedded ? nil : .infinity, alignment: .top)
-        .background(embedded ? AcornColor.surface : AcornColor.raised)
+        // In a sheet of half height the system's glass shows.
+        .background(embedded ? AcornColor.surface : .clear)
         .presentationDragIndicator(.visible)
         #else
         .frame(width: embedded ? nil : 460)
@@ -503,8 +504,8 @@ public struct BrainPicker: View {
     private var railView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 4) {
-                if store.favoritesSupported, !sources.isEmpty {
-                    railButton(Self.favorites, name: "Favorites", help: "Favorites") {
+                if !sources.isEmpty {
+                    railButton(Self.favorites, name: String(localized: "Favorites"), help: String(localized: "Favorites")) {
                         Image(systemName: "star.fill").font(.system(size: 15)).foregroundStyle(AcornColor.amber)
                     }
                 }
@@ -579,7 +580,7 @@ public struct BrainPicker: View {
             do {
                 let preview = try await store.previewSwitch(botId: botId, to: brain)
                 guard draft == brain else { return }   // another one was picked meanwhile
-                if let preview, preview.losesContext { pending = (brain, preview); return }
+                if preview.losesContext { pending = (brain, preview); return }
                 pending = nil
                 onSelect(brain)
                 if closes { onClose?() }
@@ -589,11 +590,7 @@ public struct BrainPicker: View {
 
     private func choose(_ row: Row, closes: Bool = false) {
         var b = row.brain
-        // Keep options that the new model also has.
-        if let opts = row.model?.options, let old = draft.options {
-            let kept = old.filter { kv in opts.contains { $0.id == kv.key && $0.values.contains(kv.value) } }
-            b.options = kept.isEmpty ? nil : kept
-        }
+        if let model = row.model { b.options = model.kept(draft.options) }
         if !showsFavorites { rail = row.source.key }
         Haptics.selection()
         propose(b, closes: closes)
@@ -603,11 +600,11 @@ public struct BrainPicker: View {
         let model = row.model
         let selected = isCurrent(row)
         let waits = pending.map { $0.brain.sourceId == row.source.id && $0.brain.kind == row.source.kind && $0.brain.model == model?.id } ?? false
-        let canMark = model != nil && store.favoritesSupported, isFavorite = store.isFavorite(row.brain)
+        let canMark = model != nil, isFavorite = store.isFavorite(row.brain)
         return Button { choose(row) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model?.name ?? "Default model").font(.acornBody).foregroundStyle(AcornColor.ink).lineLimit(1)
+                    Text(model?.name ?? String(localized: "Default model")).font(.acornBody).foregroundStyle(AcornColor.ink).lineLimit(1)
                     if let d = model?.description, !d.isEmpty {
                         Text(d).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
                     }
@@ -651,7 +648,7 @@ public struct BrainPicker: View {
     private static let starSize: CGFloat = 24
     #endif
 
-    private static func markTitle(_ isFavorite: Bool) -> String { isFavorite ? "Remove from Favorites" : "Add to Favorites" }
+    private static func markTitle(_ isFavorite: Bool) -> String { isFavorite ? String(localized: "Remove from Favorites") : String(localized: "Add to Favorites") }
 
     private func mark(_ row: Row, _ on: Bool) {
         previewError = nil
@@ -667,9 +664,7 @@ public struct BrainPicker: View {
     }
 
     private func set(_ option: ModelOption, to value: String) {
-        var o = draft.options ?? [:]
-        o[option.id] = value
-        draft.options = o
+        draft = draft.setting(option.id, to: value)
         Haptics.selection()
         if let waiting = pending { pending = (draft, waiting.preview) } else { propose(draft) }
     }
@@ -685,7 +680,7 @@ public struct BrainPicker: View {
                     Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                     Spacer()
                     if let automatic = level.automatic {
-                        Button { set(option, to: automatic) } label: { Chip(Self.optionLabel(automatic), isOn: level.index == nil).fixedSize() }
+                        Button { set(option, to: automatic) } label: { Chip(ModelOption.label(automatic), isOn: level.index == nil).fixedSize() }
                             .buttonStyle(.plain)
                     }
                 }
@@ -698,7 +693,7 @@ public struct BrainPicker: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                     if let automatic = level.automatic {
-                        Button { set(option, to: automatic) } label: { Chip(Self.optionLabel(automatic), isOn: level.index == nil).fixedSize() }
+                        Button { set(option, to: automatic) } label: { Chip(ModelOption.label(automatic), isOn: level.index == nil).fixedSize() }
                             .buttonStyle(.plain)
                             .help("Let the agent choose")
                     }
@@ -709,7 +704,7 @@ public struct BrainPicker: View {
                     .accessibilityIdentifier("brain.option.\(option.id)")
             }
             #endif
-        } else if let (off, on) = Self.switchValues(option.values) {
+        } else if let (off, on) = option.switchValues {
             HStack(spacing: 8) {
                 Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
                 Spacer()
@@ -722,29 +717,11 @@ public struct BrainPicker: View {
                 Text(option.name).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary).frame(width: textScaled(76), alignment: .leading)
                 FlowLayout(spacing: 4) {
                     ForEach(option.values, id: \.self) { v in
-                        Button { set(option, to: v) } label: { Chip(Self.optionLabel(v), isOn: value == v).fixedSize() }
+                        Button { set(option, to: v) } label: { Chip(ModelOption.label(v), isOn: value == v).fixedSize() }
                             .buttonStyle(.plain)
                     }
                 }
             }
-        }
-    }
-
-    /// The off and on value of an option that is a switch, whatever order the agent lists them in.
-    static func switchValues(_ values: [String]) -> (off: String, on: String)? {
-        let off: Set<String> = ["false", "off", "disabled", "no"], on: Set<String> = ["true", "on", "enabled", "yes"]
-        guard values.count == 2, let no = values.first(where: { off.contains($0.lowercased()) }),
-              let yes = values.first(where: { on.contains($0.lowercased()) }) else { return nil }
-        return (no, yes)
-    }
-
-    /// "xhigh" → "X-High", "ultrathink" → "Ultrathink".
-    static func optionLabel(_ value: String) -> String {
-        switch value.lowercased() {
-        case "xhigh", "x-high", "extra-high": return "X-High"
-        case "true": return "On"
-        case "false": return "Off"
-        default: return value.capitalized
         }
     }
 }

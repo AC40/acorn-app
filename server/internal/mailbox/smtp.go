@@ -57,41 +57,57 @@ func dialSMTP(ctx context.Context, a Account) (*smtpConn, error) {
 		return nil, errors.New("the server for sending is not known")
 	}
 	sec := a.Security
-	if a.Plain {
-		sec = "none"
-	}
 	if sec == "" {
 		sec = "tls"
 		if a.Port == 587 || a.Port == 25 {
 			sec = "starttls"
 		}
 	}
-	nc, g, err := connect(ctx, a.Host, a.Port, sec)
+	s, err := greetSMTP(ctx, a, sec)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.signIn(a); err != nil {
+		return nil, s.fail(ctx, err)
+	}
+	return s, nil
+}
+
+// fail closes the connection and says why; an ended ctx is the reason for
+// every other error.
+func (s *smtpConn) fail(ctx context.Context, err error) error {
+	s.close()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+// greetSMTP connects and turns encryption on.
+func greetSMTP(ctx context.Context, a Account, security string) (*smtpConn, error) {
+	nc, g, err := connect(ctx, a.Host, a.Port, security, a.roots)
 	if err != nil {
 		return nil, err
 	}
 	s := &smtpConn{g: g, stop: context.AfterFunc(ctx, func() { g.Conn.Close() })}
-	fail := func(err error) (*smtpConn, error) {
-		s.close()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, err
-	}
 	if s.c, err = smtp.NewClient(nc, a.Host); err != nil {
-		return fail(smtpErr(err))
+		return nil, s.fail(ctx, smtpErr(err))
 	}
 	if err := s.c.Hello("localhost"); err != nil {
-		return fail(smtpErr(err))
+		return nil, s.fail(ctx, smtpErr(err))
 	}
-	if sec == "starttls" {
+	if security == "starttls" {
 		if ok, _ := s.c.Extension("STARTTLS"); !ok {
-			return fail(fmt.Errorf("%w: %s offers no encryption", ErrUnreachable, a.Host))
+			return nil, s.fail(ctx, fmt.Errorf("%w: %s offers no encryption", ErrUnreachable, a.Host))
 		}
-		if err := s.c.StartTLS(tlsFor(a.Host)); err != nil {
-			return fail(fmt.Errorf("%w: %s: no encryption with STARTTLS: %w", ErrUnreachable, a.Host, plainNet(err)))
+		if err := s.c.StartTLS(tlsFor(a.Host, a.roots)); err != nil {
+			return nil, s.fail(ctx, fmt.Errorf("%w: %s: no encryption with STARTTLS: %w", ErrUnreachable, a.Host, plainNet(err)))
 		}
 	}
+	return s, nil
+}
+
+func (s *smtpConn) signIn(a Account) error {
 	user := a.User
 	if user == "" {
 		user = a.Address
@@ -107,23 +123,23 @@ func dialSMTP(ctx context.Context, a Account) (*smtpConn, error) {
 	case slices.Contains(mechs, "LOGIN"):
 		auth = &smtpAuth{mech: "LOGIN", rest: []string{user, a.Password}}
 	default:
-		return fail(fmt.Errorf("%w: %s takes no password for sending", ErrSignIn, a.Host))
+		return fmt.Errorf("%w: %s takes no password for sending", ErrSignIn, a.Host)
 	}
 	if err := s.c.Auth(auth); err != nil {
 		var te *textproto.Error
 		if errors.As(err, &te) {
 			info := clipLine(te.Msg)
 			if te.Code/100 == 4 || te.Code == 421 {
-				return fail(fmt.Errorf("%w: %s", ErrBusy, info))
+				return fmt.Errorf("%w: %s", ErrBusy, info)
 			}
 			if a.Token != "" && (strings.Contains(info, "5.7.139") || strings.Contains(info, "SmtpClientAuthentication")) {
-				return fail(fmt.Errorf("%w: %w: %s", ErrSignIn, ErrSwitchedOff, info))
+				return fmt.Errorf("%w: %w: %s", ErrSignIn, ErrSwitchedOff, info)
 			}
-			return fail(fmt.Errorf("%w: %s", ErrSignIn, info))
+			return fmt.Errorf("%w: %s", ErrSignIn, info)
 		}
-		return fail(smtpErr(err))
+		return smtpErr(err)
 	}
-	return s, nil
+	return nil
 }
 
 func smtpErr(err error) error {

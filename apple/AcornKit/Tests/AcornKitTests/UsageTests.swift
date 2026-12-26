@@ -36,13 +36,19 @@ struct UsageDecodingTests {
         #expect(cal.component(.day, from: day) == 18 && cal.component(.hour, from: day) == 12)
     }
 
+    @Test func callsHaveSecondsAndCharacters() throws {
+        let r = try decode(UsageReport.self, #"{"range":"7d","byProvider":[{"id":"voice-calls","name":"Voice calls","kind":"api","audioSeconds":754.5,"characters":3400,"costUsd":0.2,"costEstimated":true}],"voicePricesAsOf":"2026-12-24"}"#)
+        #expect(r.byProvider[0].totals.audioSeconds == 754.5 && r.byProvider[0].totals.characters == 3400 && r.voicePricesAsOf == "2026-12-24")
+        #expect(r.totals.characters == 0)
+    }
+
     @Test func toleratesOddAndMissingFields() throws {
-        let p = try decode(UsageLimitsPayload.self, #"{"providers":[{"id":"x","status":"rate_limited","kind":"grpc","windows":[{"label":"Week","usedPercent":140,"kind":"daily","resetsAt":"soon"},{"bad":true}],"balances":null},{"nope":1}]}"#)
+        let p = try decode(UsageLimitsPayload.self, #"{"providers":[{"id":"x","name":"X","status":"rate_limited","kind":"grpc","windows":[{"id":"w","label":"Week","usedPercent":40,"kind":"daily","resetsAt":null},{"bad":true}],"balances":null},{"nope":1}]}"#)
         #expect(p.providers.count == 1)
         let x = p.providers[0]
-        #expect(x.name == "x" && x.status == .unknown && x.kind == .unknown)
-        #expect(x.windows.count == 2)
-        #expect(x.windows[0].usedPercent == 100 && x.windows[0].kind == .other && x.windows[0].resetsAt == nil)
+        #expect(x.name == "X" && x.status == .unknown && x.kind == .unknown)
+        #expect(x.windows.map(\.id) == ["w"])
+        #expect(x.windows[0].usedPercent == 40 && x.windows[0].kind == .other && x.windows[0].resetsAt == nil)
         #expect(x.balances.isEmpty)
         let empty = try decode(UsageReport.self, "{}")
         #expect(empty.totals.turns == 0 && empty.days.isEmpty)

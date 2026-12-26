@@ -7,6 +7,8 @@ package native
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 )
 
 // Message is one chat message in provider-neutral form.
@@ -40,6 +42,10 @@ type Part struct {
 	Input    json.RawMessage `json:"input,omitempty"`    // tool_use
 	IsError  bool            `json:"isError,omitempty"`  // tool_result (Text holds the result)
 	Images   []Part          `json:"images,omitempty"`   // tool_result images
+
+	// Item is the part as OpenAI's Responses API gave it (reasoning is
+	// encrypted in there). It goes back to that API unchanged; others ignore it.
+	Item json.RawMessage `json:"item,omitempty"`
 }
 
 // TextOf joins the text parts of a message.
@@ -80,6 +86,9 @@ type ChatRequest struct {
 	MaxTokens int
 	// Effort is low|medium|high|xhigh|max ("" = provider default).
 	Effort string
+	// OneShot is a question that no other request goes on from: its messages
+	// are not worth writing to the prompt cache.
+	OneShot bool
 }
 
 // StreamEvent is a streamed piece of the answer.
@@ -90,12 +99,14 @@ type StreamEvent struct {
 
 // ChatUsage is token use of one call. InputTokens counts all input, cache
 // reads and writes included. CostUSD is set (CostKnown) when the API
-// reports what the call cost (OpenRouter).
+// reports what the call cost (OpenRouter). FeeUSD is what it costs next to the
+// tokens (web searches), when CostUSD is not set.
 type ChatUsage struct {
 	InputTokens, OutputTokens         int
 	CacheReadTokens, CacheWriteTokens int
 	CostUSD                           float64
 	CostKnown                         bool
+	FeeUSD                            float64
 }
 
 // ChatResponse is the assistant message of one call.
@@ -108,7 +119,13 @@ type ChatResponse struct {
 // Provider is a model API.
 type Provider interface {
 	Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error)
-	Models(ctx context.Context) ([]acp.ModelInfo, error)
+	Models(ctx context.Context) ([]domain.ModelInfo, error)
+}
+
+// toolInput is the input of a tool call as it came. A call without any has none
+// to write down.
+func toolInput(s string) json.RawMessage {
+	return json.RawMessage(cmp.Or(strings.TrimSpace(s), "{}"))
 }
 
 // APIError is an HTTP error from a provider.
@@ -173,40 +190,53 @@ func (e *APIError) UserHint() string {
 
 // Retryable reports whether the call may succeed later.
 func (e *APIError) Retryable() bool {
-	return !e.outOfCredit() && (e.Status == 429 || e.Status == 408 || e.Status == 529 || e.Status >= 500)
+	return !e.outOfCredit() && (e.Status == 429 || e.Status == 408 || e.Status == 529 || e.Status >= 500 && e.Status != http.StatusNotImplemented)
 }
 
-func readAPIError(resp *http.Response) error {
+// wireError is the error object of the providers.
+type wireError struct {
+	Type    string `json:"type"`
+	Code    any    `json:"code"` // a name, or at OpenRouter a status
+	Message string `json:"message"`
+}
+
+func (w wireError) apiError(status int) *APIError {
+	e := &APIError{Status: status, Type: w.Type, Message: domain.Truncate(w.Message, 1000)}
+	e.Code, _ = w.Code.(string)
+	return e
+}
+
+// streamStatus gives an error that comes inside an answer the status that it
+// would have had before the answer began.
+var streamStatus = map[string]int{
+	"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402, "permission_error": 403, "not_found_error": 404,
+	"rate_limit_error": 429, "rate_limit_exceeded": 429, "insufficient_quota": 429,
+	"api_error": 500, "server_error": 500, "timeout_error": 504, "overloaded_error": 529,
+}
+
+func (w wireError) inStream() *APIError {
+	name, _ := w.Code.(string)
+	number, _ := w.Code.(float64)
+	return w.apiError(cmp.Or(int(number), streamStatus[name], streamStatus[w.Type], http.StatusOK))
+}
+
+func readAPIError(resp *http.Response) *APIError {
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	e := &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(b))}
+	w := wireError{Message: strings.TrimSpace(string(b))}
 	var env struct {
 		Error json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(b, &env) == nil && len(env.Error) > 0 {
-		var obj struct {
-			Type    string `json:"type"`
-			Code    any    `json:"code"`
-			Message string `json:"message"`
-		}
+	if json.Unmarshal(b, &env) == nil {
+		var obj wireError
+		var text string
 		if json.Unmarshal(env.Error, &obj) == nil && obj.Message != "" {
-			e.Type, e.Message = obj.Type, obj.Message
-			if c, ok := obj.Code.(string); ok {
-				e.Code = c
-			}
-		} else {
-			var s string
-			if json.Unmarshal(env.Error, &s) == nil {
-				e.Message = s
-			}
+			w = obj
+		} else if json.Unmarshal(env.Error, &text) == nil && text != "" {
+			w.Message = text
 		}
 	}
-	if e.Message == "" {
-		e.Message = http.StatusText(resp.StatusCode)
-	}
-	if len(e.Message) > 1000 {
-		e.Message = e.Message[:1000] + "…"
-	}
-	return e
+	w.Message = cmp.Or(w.Message, http.StatusText(resp.StatusCode))
+	return w.apiError(resp.StatusCode)
 }
 
 // retryBase is the first retry delay; tests shorten it.
@@ -239,57 +269,112 @@ func doWithRetry(ctx context.Context, client *http.Client, mk func() (*http.Requ
 		if resp.StatusCode == 200 {
 			return resp, nil
 		}
-		err = readAPIError(resp)
+		ae := readAPIError(resp)
 		resp.Body.Close()
-		if ae, ok := err.(*APIError); ok && ae.Retryable() {
-			lastErr = err
-			continue
+		if !ae.Retryable() {
+			return nil, ae
 		}
-		return nil, err
+		lastErr = ae
 	}
 	return nil, lastErr
 }
 
-// sseEvent is one server-sent event.
-type sseEvent struct {
-	Event string
-	Data  string
+// send makes a request and returns the answer. body goes along as JSON (nil:
+// a GET without one).
+func send(ctx context.Context, client *http.Client, url string, headers func(*http.Request), body any) (*http.Response, error) {
+	method, raw := "GET", []byte(nil)
+	if body != nil {
+		method = "POST"
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
+			return nil, err
+		}
+	}
+	return doWithRetry(ctx, client, func() (*http.Request, error) {
+		r, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		headers(r)
+		return r, nil
+	})
 }
 
-// readSSE calls fn for each event until EOF, an error, or fn returns false.
-func readSSE(r io.Reader, fn func(sseEvent) bool) error {
+// postStream sends body and returns the answer, a stream of events.
+func postStream(ctx context.Context, client *http.Client, url string, headers func(*http.Request), body any) (*http.Response, error) {
+	return send(ctx, client, url, func(r *http.Request) {
+		headers(r)
+		r.Header.Set("Accept", "text/event-stream")
+	}, body)
+}
+
+// maxJSON is how much of an answer is read; the longest lists of models have
+// a few megabytes.
+const maxJSON = 32 << 20
+
+// askJSON is send for an answer in one piece, which it reads into out.
+func askJSON(ctx context.Context, client *http.Client, url string, headers func(*http.Request), body, out any) error {
+	resp, err := send(ctx, client, url, headers, body)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return json.NewDecoder(io.LimitReader(resp.Body, maxJSON)).Decode(out)
+}
+
+// answer is a stream of one provider.
+type answer interface {
+	// handle takes the data of one event; done says that nothing follows.
+	handle(data string) (done bool, err error)
+	// whole: the end of the answer has come.
+	whole() bool
+	// response is what has come so far.
+	response() ChatResponse
+}
+
+// errBroken: half an answer must not pass for a whole one.
+var errBroken = fmt.Errorf("the answer of the provider broke off: %w", io.ErrUnexpectedEOF)
+
+// readAnswer reads a stream to its end. With an error it returns the part of
+// the answer that came.
+func readAnswer(ctx context.Context, resp *http.Response, a answer) (ChatResponse, error) {
+	defer resp.Body.Close()
+	err := readEvents(resp.Body, a.handle)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		err = ctx.Err()
+	case err == nil && !a.whole():
+		err = errBroken
+	}
+	return a.response(), err
+}
+
+// readEvents passes the data of each server-sent event to handle, until that is
+// done or the stream ends.
+func readEvents(r io.Reader, handle func(data string) (done bool, err error)) error {
 	br := bufio.NewReaderSize(r, 1<<16)
-	var ev sseEvent
 	var data []string
 	for {
 		line, err := br.ReadString('\n')
-		if len(line) > 0 {
-			line = strings.TrimRight(line, "\r\n")
-			switch {
-			case line == "":
-				if len(data) > 0 || ev.Event != "" {
-					ev.Data = strings.Join(data, "\n")
-					if !fn(ev) {
-						return nil
-					}
-				}
-				ev, data = sseEvent{}, nil
-			case strings.HasPrefix(line, ":"):
-			case strings.HasPrefix(line, "event:"):
-				ev.Event = strings.TrimSpace(line[6:])
-			case strings.HasPrefix(line, "data:"):
-				data = append(data, strings.TrimPrefix(line[5:], " "))
-			}
-		}
-		if err != nil {
-			if err == io.EOF {
-				if len(data) > 0 {
-					ev.Data = strings.Join(data, "\n")
-					fn(ev)
-				}
-				return nil
-			}
+		if err != nil && err != io.EOF {
 			return err
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if part, ok := strings.CutPrefix(line, "data:"); ok {
+			data = append(data, strings.TrimPrefix(part, " "))
+		}
+		if line == "" || err == io.EOF {
+			// An event without data says nothing: some endpoints send it to keep
+			// the connection open.
+			if all := strings.Join(data, "\n"); all != "" {
+				if done, err := handle(all); done || err != nil {
+					return err
+				}
+			}
+			data = nil
+		}
+		if err == io.EOF {
+			return nil
 		}
 	}
 }

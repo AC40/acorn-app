@@ -30,17 +30,12 @@ var microsoftScopes = []string{"https://outlook.office.com/IMAP.AccessAsUser.All
 
 const microsoftAuthority = "https://login.microsoftonline.com"
 
-// CodeAdminApproval: the organization lets only an administrator approve
-// programs that read mail. That is the rule at Microsoft unless the
-// organization chose another one.
-const CodeAdminApproval = "admin_approval"
-
 type microsoft struct {
 	s         *Service
 	authority string
 	mu        sync.Mutex
 	pending   map[string]*pendingSignIn
-	locks     map[string]*sync.Mutex // one refresh at a time for an account
+	locks     map[string]*sync.Mutex // for each account, see lock
 }
 
 type pendingSignIn struct {
@@ -142,7 +137,7 @@ func (s *Service) SetMicrosoft(ctx context.Context, id, tenant *string) error {
 	if id != nil {
 		v := strings.TrimSpace(*id)
 		if v != "" && !isGUID(v) {
-			return bad("microsoft", "Copy “Application (client) ID” from the page of your app at Microsoft.", "This is not an app ID. It looks like 1a2b3c4d-1111-2222-3333-444455556666.")
+			return bad(CodeMicrosoft, "Copy “Application (client) ID” from the page of your app at Microsoft.", "This is not an app ID. It looks like 1a2b3c4d-1111-2222-3333-444455556666.")
 		}
 		set[settingMicrosoft] = v
 	}
@@ -153,7 +148,7 @@ func (s *Service) SetMicrosoft(ctx context.Context, id, tenant *string) error {
 		}
 		_, notName := mailbox.EnvelopeAddress("x@" + v)
 		if v != "" && !isGUID(v) && v != "organizations" && v != "consumers" && (notName != nil || !strings.Contains(v, ".") || strings.ContainsAny(v, "/:?#@")) {
-			return bad("microsoft", "Copy “Directory (tenant) ID” from the page of your app at Microsoft, or leave the field empty.", "This is not a tenant ID. It looks like 1a2b3c4d-1111-2222-3333-444455556666.")
+			return bad(CodeMicrosoft, "Copy “Directory (tenant) ID” from the page of your app at Microsoft, or leave the field empty.", "This is not a tenant ID. It looks like 1a2b3c4d-1111-2222-3333-444455556666.")
 		}
 		set[settingTenant] = v
 	}
@@ -190,7 +185,7 @@ func (s *Service) StartMicrosoft(ctx context.Context, in Input, loopback string)
 	}
 	id := s.ms.clientID(ctx)
 	if id == "" {
-		return SignIn{}, bad("microsoft", "Open Settings › Connections › Microsoft.", "%s", microsoftMissing)
+		return SignIn{}, bad(CodeMicrosoft, "Open Settings › Connections › Microsoft.", "%s", microsoftMissing)
 	}
 	if in.BotIDs != nil {
 		if _, err := s.checkBots(ctx, *in.BotIDs); err != nil {
@@ -199,7 +194,7 @@ func (s *Service) StartMicrosoft(ctx context.Context, in Input, loopback string)
 	}
 	lb, ok := gateway.LoopbackRedirect(loopback)
 	if !ok {
-		return SignIn{}, bad("invalid", "Update the app.", "The app gave no address for the answer of the browser.")
+		return SignIn{}, bad(CodeInvalid, "Update the app.", "The app gave no address for the answer of the browser.")
 	}
 	u, err := url.Parse(lb)
 	if err != nil {
@@ -238,7 +233,7 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 	delete(m.pending, an.State)
 	m.mu.Unlock()
 	if p == nil || an.State == "" {
-		return a, "", bad("microsoft", "Start again.", "This sign-in is too old or was already used.")
+		return a, "", bad(CodeMicrosoft, "Start again.", "This sign-in is too old or was already used.")
 	}
 	if an.Error != "" {
 		return a, "", microsoftRefused(p.address, an.Error, an.Description)
@@ -249,54 +244,35 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 		if errors.As(err, &re) && re.ErrorCode != "" {
 			return a, "", microsoftRefused(p.address, re.ErrorCode, re.ErrorDescription)
 		}
-		return a, "", bad("microsoft", "Start again.", "Microsoft did not complete the sign-in.")
+		return a, "", bad(CodeMicrosoft, "Start again.", "Microsoft did not complete the sign-in.")
 	}
 	if tok.RefreshToken == "" {
-		return a, "", bad("microsoft", "Start again.", "Microsoft gave no lasting sign-in.")
+		return a, "", bad(CodeMicrosoft, "Start again.", "Microsoft gave no lasting sign-in.")
 	}
 	secret, _ := json.Marshal(microsoftToken{ClientID: p.cfg.ClientID, Tenant: p.tenant, Refresh: tok.RefreshToken, Access: tok.AccessToken, Expiry: tok.Expiry})
 
-	f := s.Finder.Find(ctx, p.address)
-	a = domain.MailAccount{ID: domain.NewID(), Address: p.address, IMAP: f.IMAP, SMTP: f.SMTP, BotIDs: []string{}, CreatedAt: s.Now()}
-	if f.Provider.Auth != domain.MailAuthMicrosoft {
-		ms, _ := mailbox.Guess("x@outlook.com")
-		a.IMAP, a.SMTP = ms.Incoming(), domain.MailServer{Host: "smtp.office365.com", Port: 587, Security: domain.MailStartTLS}
-	}
-	all, err := s.Store.MailAccounts(ctx)
+	in := p.in
+	set, err := s.settings(ctx, in)
 	if err != nil {
 		return a, "", err
 	}
-	for _, old := range all {
-		if strings.EqualFold(old.Address, p.address) {
-			a = old
-		}
-	}
-	a.Auth, a.User, a.Hint, a.Sending = domain.MailAuthMicrosoft, "", "", domain.MailSendingOn
-	in := p.in
-	if in.IMAP != nil {
-		if a.IMAP, err = checkServer(*in.IMAP, "reading"); err != nil {
-			return a, "", err
-		}
-	}
-	if in.SMTP != nil {
-		if a.SMTP, err = checkServer(*in.SMTP, "sending"); err != nil {
-			return a, "", err
-		}
+	if a, err = s.microsoftAccount(ctx, p.address, in); err != nil {
+		return a, "", err
 	}
 	// Reading and sending are two permissions of the mailbox: an organization
 	// can switch off either one while the sign-in works.
-	acc := mailbox.Account{Address: a.Address, Token: tok.AccessToken, Host: a.IMAP.Host, Port: a.IMAP.Port, Security: a.IMAP.Security}
-	c, err := transportOf(a).Open(ctx, acc)
+	box, out := at(a, a.IMAP), at(a, a.SMTP)
+	box.Token, out.Token = tok.AccessToken, tok.AccessToken
+	c, err := mailbox.Dial(ctx, box)
 	switch {
 	case errors.Is(err, mailbox.ErrSignIn):
 		msg, hint := notOpened(a.Address)
-		return a, "", bad("microsoft", hint, "%s", msg)
+		return a, "", bad(CodeMicrosoft, hint, "%s", msg)
 	case err != nil:
-		return a, "", bad("servers", "Try again.", "%s", plainError(err))
+		return a, "", bad(CodeServers, "Try again.", "%s", plainError(err))
 	}
 	c.Close()
-	acc.Host, acc.Port, acc.Security = a.SMTP.Host, a.SMTP.Port, a.SMTP.Security
-	switch err := transportOf(a).CheckSending(ctx, acc); {
+	switch err := mailbox.CheckSMTP(ctx, out); {
 	case domain.Deref(in.Sending) == domain.MailSendingOff:
 		a.Sending = domain.MailSendingOff
 	case errors.Is(err, mailbox.ErrSwitchedOff):
@@ -304,18 +280,37 @@ func (s *Service) FinishMicrosoft(ctx context.Context, an Answer) (a domain.Mail
 	case err != nil: // it is tried again with the next connection
 		a.Sending, notice = domain.MailSendingUnknown, noSending(a.Address, err)+" Searching, reading and drafts work. Acorn tries again."
 	}
-	in.Sending, in.IMAP, in.SMTP = nil, nil, nil
-	if a, err = s.save(ctx, a, in, "", mailbox.Setup{}); err != nil {
-		return a, "", err
+	found := a.Sending
+	a, err = s.keep(ctx, a, secret, func(a *domain.MailAccount) { set(a); a.Sending = found })
+	return a, notice, err
+}
+
+// microsoftAccount is the account of an address as it signs in at Microsoft,
+// not tried and not stored yet. An address that had a password can have been
+// at another provider: its servers are of no use any more.
+func (s *Service) microsoftAccount(ctx context.Context, address string, in Input) (domain.MailAccount, error) {
+	a, err := s.accountFor(ctx, address)
+	if err != nil {
+		return a, err
 	}
-	if err := s.Store.SaveMailSecret(ctx, a.ID, secret); err != nil {
-		return a, "", err
+	if a.Auth != domain.MailAuthMicrosoft {
+		if f := s.Finder.Find(ctx, address); f.Provider.Auth == domain.MailAuthMicrosoft {
+			a.IMAP, a.SMTP = f.IMAP, f.SMTP
+		} else {
+			ms, _ := mailbox.Guess("x@outlook.com")
+			a.IMAP, a.SMTP = ms.Incoming(), domain.MailServer{Host: "smtp.office365.com", Port: 587, Security: domain.MailStartTLS}
+		}
 	}
-	no := false
-	s.told(ctx, a.ID, &no)
-	s.restart(a.ID)
-	s.publish(ctx)
-	return a, notice, nil
+	a.Auth, a.User, a.Hint, a.Sending = domain.MailAuthMicrosoft, "", "", domain.MailSendingOn
+	if in.IMAP != nil {
+		if a.IMAP, err = checkServer(*in.IMAP, "reading"); err != nil {
+			return a, err
+		}
+	}
+	if in.SMTP != nil {
+		a.SMTP, err = checkServer(*in.SMTP, "sending")
+	}
+	return a, err
 }
 
 // microsoftRefused puts an error of Microsoft's sign-in in plain words. The
@@ -332,20 +327,20 @@ func microsoftRefused(address, name, text string) error {
 		return bad(CodeAdminApproval, "Send the approval link to your administrator. When Acorn is approved, sign in again.",
 			"An administrator of your organization must approve Acorn before it can read your mail.")
 	case has("65004"), name == "access_denied" && !strings.Contains(text, "AADSTS"):
-		return bad("microsoft", "", "The sign-in at Microsoft was cancelled.")
+		return bad(CodeMicrosoft, "", "The sign-in at Microsoft was cancelled.")
 	case has("50194", "50020", "700016", "90072"):
-		return bad("microsoft", "Check the app ID and the tenant ID in Settings › Connections › Sign-in at Microsoft.", "The app ID belongs to another organization than %s.", address)
+		return bad(CodeMicrosoft, "Check the app ID and the tenant ID in Settings › Connections › Sign-in at Microsoft.", "The app ID belongs to another organization than %s.", address)
 	case has("7000218"):
-		return bad("microsoft", "At Microsoft, enter the redirect address under “Mobile and desktop applications”, not under “Web”.", "Microsoft takes Acorn for a website.")
+		return bad(CodeMicrosoft, "At Microsoft, enter the redirect address under “Mobile and desktop applications”, not under “Web”.", "Microsoft takes Acorn for a website.")
 	case has("50105", "53003", "530035"):
-		return bad("microsoft", "Ask your administrator.", "Your organization blocks this sign-in: %s", firstLine(text))
+		return bad(CodeMicrosoft, "Ask your administrator.", "Your organization blocks this sign-in: %s", firstLine(text))
 	case name == "invalid_grant":
-		return bad("microsoft", "Sign in again.", "Microsoft does not accept the sign-in any more.")
+		return bad(CodeMicrosoft, "Sign in again.", "Microsoft does not accept the sign-in any more.")
 	}
 	if text == "" {
 		text = name
 	}
-	return bad("microsoft", "Start again.", "Microsoft refused the sign-in: %s", firstLine(text))
+	return bad(CodeMicrosoft, "Start again.", "Microsoft refused the sign-in: %s", firstLine(text))
 }
 
 const manageApps = "Microsoft 365 admin center › Users › Active users › your name › Mail › Manage email apps"
@@ -378,9 +373,25 @@ func firstLine(s string) string {
 	return domain.Truncate(strings.TrimSpace(s), 200)
 }
 
+// lock takes the sign-in of an account. Who changes it reads and writes it
+// while it holds the lock: a renewal uses up the old key, and nobody may write
+// that one back.
+func (m *microsoft) lock(account string) (unlock func()) {
+	m.mu.Lock()
+	l := m.locks[account]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.locks[account] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
 // dropAccess makes the next token() ask for a new token: the server did not
 // take the present one.
 func (m *microsoft) dropAccess(ctx context.Context, account string) {
+	defer m.lock(account)()
 	var t microsoftToken
 	b, err := m.s.Store.MailSecret(ctx, account)
 	if err != nil || json.Unmarshal(b, &t) != nil || t.Access == "" {
@@ -402,22 +413,15 @@ func (m *microsoft) address(ctx context.Context, account string) string {
 
 // token returns a token that is good for some minutes, and renews it when
 // needed.
-func (m *microsoft) token(ctx context.Context, account string, secret []byte) (string, error) {
-	m.mu.Lock()
-	l := m.locks[account]
-	if l == nil {
-		l = &sync.Mutex{}
-		m.locks[account] = l
-	}
-	m.mu.Unlock()
-	l.Lock()
-	defer l.Unlock()
-	if fresh, err := m.s.Store.MailSecret(ctx, account); err == nil {
-		secret = fresh // someone else may have renewed it
+func (m *microsoft) token(ctx context.Context, account string) (string, error) {
+	defer m.lock(account)()
+	secret, err := m.s.Store.MailSecret(ctx, account)
+	if err != nil {
+		return "", errNoSecret
 	}
 	var t microsoftToken
 	if err := json.Unmarshal(secret, &t); err != nil || t.Refresh == "" {
-		return "", fmt.Errorf("%w: %w", mailbox.ErrSignIn, bad("microsoft", "Sign in again.", "There is no sign-in at Microsoft."))
+		return "", fmt.Errorf("%w: %w", mailbox.ErrSignIn, bad(CodeMicrosoft, "Sign in again.", "There is no sign-in at Microsoft."))
 	}
 	if t.Access != "" && t.Expiry.Sub(m.s.Now()) > 3*time.Minute {
 		return t.Access, nil

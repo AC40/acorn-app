@@ -5,9 +5,11 @@
 # local data
 /server/data/
 /data/
+/backups/
 .acorn/
 # apple
 apple/build/
+/apple/Apps/Shared/ReleaseNotes/
 apple/*.xcodeproj/xcuserdata/
 DerivedData/
 *.xcuserstate

@@ -1,14 +1,13 @@
 package native
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 )
 
 // DefaultAnthropicURL is the Anthropic API base.
@@ -60,6 +59,12 @@ type aBlock struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"`
 	Content   any             `json:"content,omitempty"`
 	IsError   bool            `json:"is_error,omitempty"`
+	// Cache asks Anthropic to keep the request up to here for the next one.
+	Cache *aType `json:"cache_control,omitempty"`
+}
+
+type aType struct {
+	Type string `json:"type"`
 }
 
 type aSource struct {
@@ -68,8 +73,13 @@ type aSource struct {
 	Data      string `json:"data"`
 }
 
-func toAnthropic(msgs []Message) []map[string]any {
-	var out []map[string]any
+type aMessage struct {
+	Role    string   `json:"role"`
+	Content []aBlock `json:"content"`
+}
+
+func toAnthropic(msgs []Message) []aMessage {
+	var out []aMessage
 	for _, m := range msgs {
 		var blocks []aBlock
 		for _, p := range m.Parts {
@@ -111,215 +121,196 @@ func toAnthropic(msgs []Message) []map[string]any {
 		if len(blocks) == 0 {
 			blocks = []aBlock{{Type: "text", Text: "(empty)"}}
 		}
-		out = append(out, map[string]any{"role": m.Role, "content": blocks})
+		out = append(out, aMessage{m.Role, blocks})
+	}
+	return out
+}
+
+type aRequest struct {
+	Model        string     `json:"model"`
+	MaxTokens    int        `json:"max_tokens"`
+	System       []aBlock   `json:"system,omitempty"`
+	Messages     []aMessage `json:"messages"`
+	Tools        []aTool    `json:"tools,omitempty"`
+	Thinking     *aThinking `json:"thinking,omitempty"`
+	OutputConfig *aOutput   `json:"output_config,omitempty"`
+	Stream       bool       `json:"stream"`
+}
+
+type aTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"input_schema"`
+	Cache       *aType          `json:"cache_control,omitempty"`
+}
+
+type aThinking struct {
+	Type    string `json:"type"`
+	Display string `json:"display"`
+}
+
+type aOutput struct {
+	Effort string `json:"effort"`
+}
+
+func anthropicRequest(req ChatRequest) aRequest {
+	out := aRequest{Model: req.Model, MaxTokens: cmp.Or(req.MaxTokens, 32000), Messages: toAnthropic(req.Messages), Stream: true}
+	if req.System != "" {
+		out.System = []aBlock{{Type: "text", Text: req.System, Cache: cacheHere}}
+	}
+	for _, t := range req.Tools {
+		out.Tools = append(out.Tools, aTool{Name: t.Name, Description: t.Description, Schema: t.Schema})
+	}
+	if anthropicAdaptive(req.Model) {
+		out.Thinking = &aThinking{"adaptive", "summarized"}
+		if req.Effort != "" {
+			out.OutputConfig = &aOutput{req.Effort}
+		}
+	}
+	if n := len(out.Tools); n > 0 {
+		out.Tools[n-1].Cache = cacheHere
+	}
+	if n := len(out.Messages); n > 0 && !req.OneShot {
+		last := out.Messages[n-1].Content
+		last[len(last)-1].Cache = cacheHere
 	}
 	return out
 }
 
 // Chat implements Provider.
 func (a *Anthropic) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
-	body := map[string]any{
-		"model":      req.Model,
-		"max_tokens": req.MaxTokens,
-		"messages":   toAnthropic(req.Messages),
-		"stream":     true,
-	}
-	if req.MaxTokens == 0 {
-		body["max_tokens"] = 32000
-	}
-	if req.System != "" {
-		body["system"] = req.System
-	}
-	if len(req.Tools) > 0 {
-		var tools []map[string]any
-		for _, t := range req.Tools {
-			tools = append(tools, map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Schema})
-		}
-		body["tools"] = tools
-	}
-	if anthropicAdaptive(req.Model) {
-		body["thinking"] = map[string]any{"type": "adaptive", "display": "summarized"}
-		if req.Effort != "" {
-			body["output_config"] = map[string]any{"effort": req.Effort}
-		}
-	}
-	b, err := json.Marshal(body)
+	resp, err := postStream(ctx, a.Client, a.base()+"/v1/messages", a.headers, anthropicRequest(req))
 	if err != nil {
 		return ChatResponse{}, err
 	}
-	client := a.Client
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := doWithRetry(ctx, client, func() (*http.Request, error) {
-		r, err := http.NewRequestWithContext(ctx, "POST", a.base()+"/v1/messages", bytes.NewReader(b))
-		if err != nil {
-			return nil, err
-		}
-		a.headers(r)
-		r.Header.Set("accept", "text/event-stream")
-		return r, nil
-	})
-	if err != nil {
-		return ChatResponse{}, err
-	}
-	defer resp.Body.Close()
+	return readAnswer(ctx, resp, &anthropicStream{onEvent: onEvent})
+}
 
-	out := ChatResponse{Message: Message{Role: "assistant"}}
-	type partial struct {
-		part Part
-		json strings.Builder
+// anthropicStream puts an answer together from its events.
+type anthropicStream struct {
+	onEvent func(StreamEvent)
+	stop    string
+	usage   ChatUsage
+	blocks  map[int]*aPartial
+	order   []int
+}
+
+type aPartial struct {
+	Part
+	input strings.Builder // JSON of a tool call
+}
+
+type aEvent struct {
+	Type    string `json:"type"`
+	Index   int    `json:"index"`
+	Message struct {
+		Usage struct {
+			InputTokens              int `json:"input_tokens"`
+			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+		} `json:"usage"`
+	} `json:"message"`
+	ContentBlock aBlock `json:"content_block"`
+	Delta        struct {
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
+		Signature   string `json:"signature"`
+		PartialJSON string `json:"partial_json"`
+		StopReason  string `json:"stop_reason"`
+	} `json:"delta"`
+	Usage struct {
+		OutputTokens int `json:"output_tokens"`
+	} `json:"usage"`
+	Error wireError `json:"error"`
+}
+
+func (s *anthropicStream) handle(data string) (done bool, err error) {
+	var e aEvent
+	if json.Unmarshal([]byte(data), &e) != nil {
+		return false, errBroken
 	}
-	var blocks []*partial
-	var streamErr error
-	err = readSSE(resp.Body, func(ev sseEvent) bool {
-		var e struct {
-			Type    string `json:"type"`
-			Index   int    `json:"index"`
-			Message struct {
-				Usage struct {
-					InputTokens              int `json:"input_tokens"`
-					CacheReadInputTokens     int `json:"cache_read_input_tokens"`
-					CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-			ContentBlock aBlock `json:"content_block"`
-			Delta        struct {
-				Type        string `json:"type"`
-				Text        string `json:"text"`
-				Thinking    string `json:"thinking"`
-				Signature   string `json:"signature"`
-				PartialJSON string `json:"partial_json"`
-				StopReason  string `json:"stop_reason"`
-			} `json:"delta"`
-			Usage struct {
-				OutputTokens int `json:"output_tokens"`
-			} `json:"usage"`
-			Error struct {
-				Type    string `json:"type"`
-				Message string `json:"message"`
-			} `json:"error"`
+	switch e.Type {
+	case "message_start":
+		u := e.Message.Usage
+		s.usage = ChatUsage{InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens,
+			CacheReadTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
+	case "content_block_start":
+		s.start(e.Index, e.ContentBlock)
+	case "content_block_delta":
+		p := s.blocks[e.Index]
+		if p == nil {
+			return false, nil // of a kind that Acorn does not know
 		}
-		if json.Unmarshal([]byte(ev.Data), &e) != nil {
-			return true
+		p.Text += e.Delta.Text + e.Delta.Thinking
+		p.Signature += e.Delta.Signature
+		p.input.WriteString(e.Delta.PartialJSON)
+		if s.onEvent != nil && e.Delta.Text != "" {
+			s.onEvent(StreamEvent{Type: "text", Text: e.Delta.Text})
 		}
-		switch e.Type {
-		case "message_start":
-			u := e.Message.Usage
-			out.Usage.InputTokens = u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens
-			out.Usage.CacheReadTokens, out.Usage.CacheWriteTokens = u.CacheReadInputTokens, u.CacheCreationInputTokens
-		case "content_block_start":
-			p := &partial{}
-			cb := e.ContentBlock
-			switch cb.Type {
-			case "text":
-				p.part = Part{Type: "text", Text: cb.Text}
-			case "thinking":
-				p.part = Part{Type: "thinking", Signature: cb.Signature}
-				if cb.Thinking != nil {
-					p.part.Text = *cb.Thinking
-				}
-			case "redacted_thinking":
-				p.part = Part{Type: "redacted_thinking", Data: cb.Data}
-			case "tool_use":
-				p.part = Part{Type: "tool_use", ToolID: cb.ID, ToolName: cb.Name}
-			default:
-				p.part = Part{Type: "ignore"}
-			}
-			for len(blocks) <= e.Index {
-				blocks = append(blocks, nil)
-			}
-			blocks[e.Index] = p
-		case "content_block_delta":
-			if e.Index >= len(blocks) || blocks[e.Index] == nil {
-				return true
-			}
-			p := blocks[e.Index]
-			switch e.Delta.Type {
-			case "text_delta":
-				p.part.Text += e.Delta.Text
-				if onEvent != nil && e.Delta.Text != "" {
-					onEvent(StreamEvent{Type: "text", Text: e.Delta.Text})
-				}
-			case "thinking_delta":
-				p.part.Text += e.Delta.Thinking
-				if onEvent != nil && e.Delta.Thinking != "" {
-					onEvent(StreamEvent{Type: "thinking", Text: e.Delta.Thinking})
-				}
-			case "signature_delta":
-				p.part.Signature += e.Delta.Signature
-			case "input_json_delta":
-				p.json.WriteString(e.Delta.PartialJSON)
-			}
-		case "message_delta":
-			if e.Delta.StopReason != "" {
-				out.StopReason = e.Delta.StopReason
-			}
-			if e.Usage.OutputTokens > 0 {
-				out.Usage.OutputTokens = e.Usage.OutputTokens
-			}
-		case "error":
-			streamErr = &APIError{Status: 200, Type: e.Error.Type, Message: e.Error.Message}
-			return false
-		case "message_stop":
-			return false
+		if s.onEvent != nil && e.Delta.Thinking != "" {
+			s.onEvent(StreamEvent{Type: "thinking", Text: e.Delta.Thinking})
 		}
-		return true
-	})
-	if err == nil {
-		err = streamErr
+	case "message_delta":
+		s.stop = cmp.Or(e.Delta.StopReason, s.stop)
+		s.usage.OutputTokens = cmp.Or(e.Usage.OutputTokens, s.usage.OutputTokens)
+	case "error":
+		return true, e.Error.inStream()
+	case "message_stop":
+		return true, nil
 	}
-	for _, p := range blocks {
-		if p == nil || p.part.Type == "ignore" {
-			continue
+	return false, nil
+}
+
+func (s *anthropicStream) whole() bool { return s.stop != "" }
+
+func (s *anthropicStream) start(index int, b aBlock) {
+	p := &aPartial{}
+	switch b.Type {
+	case "text":
+		p.Part = Part{Type: "text", Text: b.Text}
+	case "thinking":
+		p.Part = Part{Type: "thinking", Signature: b.Signature}
+		if b.Thinking != nil {
+			p.Text = *b.Thinking
 		}
-		if p.part.Type == "tool_use" {
-			s := strings.TrimSpace(p.json.String())
-			if s == "" {
-				s = "{}"
-			}
-			p.part.Input = json.RawMessage(s)
-		}
-		out.Message.Parts = append(out.Message.Parts, p.part)
+	case "redacted_thinking":
+		p.Part = Part{Type: "redacted_thinking", Data: b.Data}
+	case "tool_use":
+		p.Part = Part{Type: "tool_use", ToolID: b.ID, ToolName: b.Name}
+	default:
+		return
 	}
-	if err != nil {
-		if ctx.Err() != nil {
-			return out, ctx.Err()
-		}
-		return out, err
+	if s.blocks == nil {
+		s.blocks = map[int]*aPartial{}
 	}
-	if out.StopReason == "" {
-		return out, fmt.Errorf("anthropic: stream ended without a stop reason")
-	}
-	if out.StopReason == "stop_sequence" || out.StopReason == "pause_turn" {
+	s.blocks[index] = p
+	s.order = append(s.order, index)
+}
+
+func (s *anthropicStream) response() ChatResponse {
+	out := ChatResponse{Message: Message{Role: "assistant"}, StopReason: s.stop, Usage: s.usage}
+	if s.stop == "stop_sequence" || s.stop == "pause_turn" {
 		out.StopReason = "end_turn"
 	}
-	return out, nil
+	for _, i := range s.order {
+		p := s.blocks[i]
+		if p.Type == "tool_use" {
+			p.Input = toolInput(p.input.String())
+		}
+		out.Message.Parts = append(out.Message.Parts, p.Part)
+	}
+	return out
 }
 
 // Models implements Provider.
-func (a *Anthropic) Models(ctx context.Context) ([]acp.ModelInfo, error) {
-	client := a.Client
-	if client == nil {
-		client = http.DefaultClient
-	}
-	var out []acp.ModelInfo
+func (a *Anthropic) Models(ctx context.Context) ([]domain.ModelInfo, error) {
+	var out []domain.ModelInfo
 	after := ""
 	for page := 0; page < 10; page++ {
 		url := a.base() + "/v1/models?limit=1000"
 		if after != "" {
 			url += "&after_id=" + after
-		}
-		resp, err := doWithRetry(ctx, client, func() (*http.Request, error) {
-			r, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-			if err != nil {
-				return nil, err
-			}
-			a.headers(r)
-			return r, nil
-		})
-		if err != nil {
-			return nil, err
 		}
 		var body struct {
 			Data []struct {
@@ -330,13 +321,11 @@ func (a *Anthropic) Models(ctx context.Context) ([]acp.ModelInfo, error) {
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
 		}
-		err = json.NewDecoder(resp.Body).Decode(&body)
-		resp.Body.Close()
-		if err != nil {
+		if err := askJSON(ctx, a.Client, url, a.headers, nil, &body); err != nil {
 			return nil, err
 		}
 		for _, m := range body.Data {
-			mi := acp.ModelInfo{ID: m.ID, Name: m.DisplayName, Options: effortOptions(anthropicAdaptive(m.ID))}
+			mi := domain.ModelInfo{ID: m.ID, Name: m.DisplayName, Options: effortOptions(anthropicAdaptive(m.ID))}
 			if mi.Name == "" {
 				mi.Name = m.ID
 			}
@@ -354,9 +343,9 @@ func (a *Anthropic) Models(ctx context.Context) ([]acp.ModelInfo, error) {
 	return out, nil
 }
 
-func effortOptions(on bool) []acp.ModelOption {
+func effortOptions(on bool) []domain.ModelOption {
 	if !on {
-		return []acp.ModelOption{}
+		return []domain.ModelOption{}
 	}
-	return []acp.ModelOption{{ID: "effort", Name: "Effort", Values: []string{"low", "medium", "high", "xhigh", "max"}, Default: ""}}
+	return []domain.ModelOption{{ID: "effort", Name: "Effort", Values: []string{"low", "medium", "high", "xhigh", "max"}, Default: ""}}
 }

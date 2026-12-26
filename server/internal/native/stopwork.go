@@ -33,19 +33,21 @@ type work struct {
 // runStoppable runs a tool so that StopWork can end it alone.
 func (r *Runtime) runStoppable(ctx context.Context, t *tool, u Part) toolResult {
 	if t.kind != "execute" || t.server != "" {
-		return t.run(ctx, u.Input)
+		return t.safely(ctx, u.Input)
 	}
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r.mu.Lock()
 	r.work = work{id: u.ToolID, stop: cancel}
 	r.mu.Unlock()
-	res := t.run(wctx, u.Input)
+	res := t.safely(wctx, u.Input)
 	r.mu.Lock()
 	stopped := r.work.stopped
 	r.work = work{}
 	r.mu.Unlock()
 	if stopped && ctx.Err() == nil {
+		// Not a failure: the model must not look for a way around it.
+		res.IsError = false
 		res.Text += "\n[The user stopped this command. It did not fail. Do not start it again unless they ask; go on with the rest.]"
 	}
 	return res

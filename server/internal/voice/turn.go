@@ -7,18 +7,29 @@ import (
 	"acorn/internal/events"
 )
 
+// EventType says what a line of the reply stream is.
+type EventType string
+
+const (
+	EventDelta     EventType = "delta"     // Text is the next piece to speak
+	EventActivity  EventType = "activity"  // the bot started a tool; Text is its title
+	EventDone      EventType = "done"      // the turn ended
+	EventError     EventType = "error"     // the turn failed without a reply; Text says why
+	EventCancelled EventType = "cancelled" // the message or the turn was stopped
+	EventApproval  EventType = "approval"  // the bot waits for a decision in the app; Text is what it asks
+	// EventStarted: a call task was accepted. Text is its id, Ahead how many
+	// inputs run before it. News and WatchAsks start with an empty one.
+	EventStarted EventType = "started"
+	EventResult  EventType = "result"   // Text is what the bot says about background tasks that ended
+	EventAsk     EventType = "ask"      // the bot needs an okay; Text is what to read out
+	EventAskGone EventType = "ask_gone" // that request was decided
+)
+
 // TurnEvent is one line of the reply stream the voice worker reads.
 type TurnEvent struct {
-	// Type: "delta" (text to speak), "activity" (the bot started a tool;
-	// Text is its title), "done" (the turn ended), "error" (the turn failed
-	// without a reply; Text says why), "cancelled" (the message or the turn
-	// was stopped), "approval" (the bot waits for the user's decision in the
-	// app; Text is what it asks), "started" (a call task was accepted; Text is
-	// its id, Ahead how many inputs run before it), "result" (News: Text is
-	// what the bot says about background tasks that ended).
-	Type  string `json:"type"`
-	Text  string `json:"text,omitempty"`
-	Ahead int    `json:"ahead,omitempty"`
+	Type  EventType `json:"type"`
+	Text  string    `json:"text,omitempty"`
+	Ahead int       `json:"ahead,omitempty"`
 	// Ask and ByVoice belong to "ask" and "ask_gone" (see WatchAsks).
 	Ask     string `json:"ask,omitempty"`
 	ByVoice bool   `json:"byVoice,omitempty"`
@@ -71,7 +82,7 @@ func (t *tracker) handle(ev events.Event) []TurnEvent {
 			return nil
 		}
 		t.yielded[d.ItemID] = have + len(d.TextDelta)
-		return []TurnEvent{{Type: "delta", Text: d.TextDelta}}
+		return []TurnEvent{{Type: EventDelta, Text: d.TextDelta}}
 	case events.TypeTurnCompleted:
 		var c struct {
 			ThreadID string `json:"threadId"`
@@ -83,12 +94,12 @@ func (t *tracker) handle(ev events.Event) []TurnEvent {
 		}
 		t.done = true
 		if len(t.order) == 0 && t.errText != "" {
-			return []TurnEvent{{Type: "error", Text: t.errText}}
+			return []TurnEvent{{Type: EventError, Text: t.errText}}
 		}
 		if c.Status == "cancelled" && len(t.order) == 0 {
-			return []TurnEvent{{Type: "cancelled"}}
+			return []TurnEvent{{Type: EventCancelled}}
 		}
-		return []TurnEvent{{Type: "done"}}
+		return []TurnEvent{{Type: EventDone}}
 	}
 	return nil
 }
@@ -101,7 +112,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 		}
 		if it.Status == domain.ItemCancelled {
 			t.done = true
-			return []TurnEvent{{Type: "cancelled"}}
+			return []TurnEvent{{Type: EventCancelled}}
 		}
 		return nil
 	}
@@ -113,7 +124,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 		var out []TurnEvent
 		if _, seen := t.yielded[it.ID]; !seen {
 			if len(t.order) > 0 {
-				out = append(out, TurnEvent{Type: "delta", Text: "\n\n"})
+				out = append(out, TurnEvent{Type: EventDelta, Text: "\n\n"})
 			}
 			t.yielded[it.ID] = 0
 			t.order = append(t.order, it.ID)
@@ -123,7 +134,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 			text = *it.Text
 		}
 		if have := t.yielded[it.ID]; len(text) > have {
-			out = append(out, TurnEvent{Type: "delta", Text: text[have:]})
+			out = append(out, TurnEvent{Type: EventDelta, Text: text[have:]})
 			t.yielded[it.ID] = len(text)
 		}
 		return out
@@ -139,7 +150,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 		if d.Title == "" {
 			return nil
 		}
-		return []TurnEvent{{Type: "activity", Text: d.Title}}
+		return []TurnEvent{{Type: EventActivity, Text: d.Title}}
 	case domain.KindApproval:
 		if t.tools[it.ID] {
 			return nil
@@ -149,7 +160,7 @@ func (t *tracker) item(it domain.Item) []TurnEvent {
 			Title string `json:"title"`
 		}
 		_ = json.Unmarshal(it.Data, &d)
-		return []TurnEvent{{Type: "approval", Text: d.Title}}
+		return []TurnEvent{{Type: EventApproval, Text: d.Title}}
 	case domain.KindError:
 		if it.Text != nil {
 			t.errText = *it.Text

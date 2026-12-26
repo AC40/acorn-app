@@ -1,10 +1,10 @@
 import Foundation
 
-// Channels bring messages from outside (Telegram, email) into one bot's
+// Channels bring messages from outside (Telegram, Slack, email) into one bot's
 // thread. See "Channels" in docs/PROTOCOL.md.
 
 public enum ChannelKind: String, OpenEnum {
-    case telegram, email, unknown
+    case telegram, email, slack, unknown
     public static var unknownValue: Self { .unknown }
 }
 
@@ -52,6 +52,8 @@ public struct TelegramInfo: Codable, Hashable, Sendable {
 
 public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var provider: String
+    /// The mail account of the user behind it (`provider` "account").
+    public var mailAccountId: String?
     @Lenient public var dataCenter: String
     @Lenient public var accountAddress: String
     @Lenient public var botAddresses: [String]
@@ -63,13 +65,15 @@ public struct EmailInfo: Codable, Hashable, Sendable {
     @Lenient public var allowedSenders: [String]
     @Lenient public var clientId: String
     @Lenient public var clientSecretSecret: String
-    @Lenient public var refreshTokenSecret: String
     public var fromAddress: String?
     public var fromNote: String?
     public var movedAtStart: Int?
     @Lenient public var delivered: Int
     @Lenient public var skipped: Int
     public var lastSkippedFrom: String?
+
+    /// On a mail account from Settings › Connections, not on the API of Zoho.
+    public var onAccount: Bool { provider == EmailInput.account }
 }
 
 public struct Channel: Codable, Hashable, Identifiable, Sendable {
@@ -81,6 +85,7 @@ public struct Channel: Codable, Hashable, Identifiable, Sendable {
     public var status: ChannelStatus
     public var telegram: TelegramInfo?
     public var email: EmailInfo?
+    public var slack: SlackInfo?
     public var createdAt: Date
     public var updatedAt: Date
 }
@@ -94,15 +99,17 @@ public struct ChannelInput: Encodable, Sendable {
     public var enabled: Bool?
     public var telegram: TelegramInput?
     public var email: EmailInput?
+    public var slack: SlackInput?
 
     public init(kind: ChannelKind? = nil, botId: String? = nil, name: String? = nil, enabled: Bool? = nil,
-                telegram: TelegramInput? = nil, email: EmailInput? = nil) {
+                telegram: TelegramInput? = nil, email: EmailInput? = nil, slack: SlackInput? = nil) {
         self.kind = kind
         self.botId = botId
         self.name = name
         self.enabled = enabled
         self.telegram = telegram
         self.email = email
+        self.slack = slack
     }
 }
 
@@ -128,7 +135,11 @@ public struct TelegramInput: Encodable, Sendable {
 }
 
 public struct EmailInput: Encodable, Sendable {
+    /// The provider of a channel on a mail account of the user.
+    public static let account = "account"
+
     public var provider: String?
+    public var mailAccountId: String?
     public var dataCenter: String?
     public var accountAddress: String?
     public var botAddresses: [String]?
@@ -142,13 +153,11 @@ public struct EmailInput: Encodable, Sendable {
     public var clientSecret: String?
     public var clientSecretSecret: String?
     public var grantCode: String?
-    public var refreshToken: String?
-    public var refreshTokenSecret: String?
 
     public init(provider: String? = nil, dataCenter: String? = nil, accountAddress: String? = nil, botAddresses: [String]? = nil,
                 matchAll: Bool? = nil, watchFolder: String? = nil, folder: String? = nil, move: Bool? = nil, pollSeconds: Int? = nil,
                 allowedSenders: [String]? = nil, clientId: String? = nil, clientSecret: String? = nil, clientSecretSecret: String? = nil,
-                grantCode: String? = nil, refreshToken: String? = nil, refreshTokenSecret: String? = nil) {
+                grantCode: String? = nil) {
         self.provider = provider
         self.dataCenter = dataCenter
         self.accountAddress = accountAddress
@@ -163,8 +172,6 @@ public struct EmailInput: Encodable, Sendable {
         self.clientSecret = clientSecret
         self.clientSecretSecret = clientSecretSecret
         self.grantCode = grantCode
-        self.refreshToken = refreshToken
-        self.refreshTokenSecret = refreshTokenSecret
     }
 }
 
@@ -174,14 +181,14 @@ public enum ZohoDataCenter: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .eu: return "Europe (zoho.eu)"
-        case .com: return "United States (zoho.com)"
-        case .in: return "India (zoho.in)"
-        case .comAu: return "Australia (zoho.com.au)"
-        case .jp: return "Japan (zoho.jp)"
-        case .ca: return "Canada (zohocloud.ca)"
-        case .uk: return "United Kingdom (zoho.uk)"
-        case .sa: return "Saudi Arabia (zoho.sa)"
+        case .eu: return String(localized: "Europe (zoho.eu)")
+        case .com: return String(localized: "United States (zoho.com)")
+        case .in: return String(localized: "India (zoho.in)")
+        case .comAu: return String(localized: "Australia (zoho.com.au)")
+        case .jp: return String(localized: "Japan (zoho.jp)")
+        case .ca: return String(localized: "Canada (zohocloud.ca)")
+        case .uk: return String(localized: "United Kingdom (zoho.uk)")
+        case .sa: return String(localized: "Saudi Arabia (zoho.sa)")
         }
     }
     /// The API Console, where the user makes a Self Client.
@@ -201,7 +208,6 @@ public struct ChannelTestResult: Decodable, Sendable {
 /// Where a user message came from when it did not come from an app.
 public struct MessageSource: Codable, Hashable, Sendable {
     public var kind: ChannelKind
-    @Lenient public var channelId: String
     public var ref: String?
     public var from: String?
     public var fromAddress: String?
@@ -209,13 +215,11 @@ public struct MessageSource: Codable, Hashable, Sendable {
     public var cc: String?
     public var subject: String?
     public var date: Date?
-    public var messageId: String?
     @Lenient public var fromUser: Bool
 
-    public init(kind: ChannelKind, channelId: String = "", from: String? = nil, fromAddress: String? = nil, to: String? = nil,
+    public init(kind: ChannelKind, from: String? = nil, fromAddress: String? = nil, to: String? = nil,
                 cc: String? = nil, subject: String? = nil, date: Date? = nil, fromUser: Bool = false) {
         self.kind = kind
-        self.channelId = channelId
         self.from = from
         self.fromAddress = fromAddress
         self.to = to

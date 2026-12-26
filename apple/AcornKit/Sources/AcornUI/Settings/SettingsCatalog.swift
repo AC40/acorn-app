@@ -1,3 +1,4 @@
+import AcornKit
 import SwiftUI
 
 /// The groups of the Settings list, on the Mac and on the iPhone.
@@ -12,14 +13,14 @@ public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     public var title: String? {
         switch self {
         case .overview: nil
-        case .bots: "Your bots"
-        case .features: "Features"
+        case .bots: String(localized: "Your bots")
+        case .features: String(localized: "Features")
         #if os(macOS)
-        case .device: "This Mac"
+        case .device: String(localized: "This Mac")
         #else
-        case .device: "This \(AuthKind.device)"
+        case .device: String(localized: "This \(AuthKind.device)")
         #endif
-        case .server: "Server"
+        case .server: String(localized: "Server")
         }
     }
 
@@ -33,8 +34,8 @@ extension SettingsSection {
         case .overview: .overview
         case .access, .connections, .secrets, .agents, .rules: .bots
         case .meetings, .voice, .channels, .thisMac: .features
-        case .appearance, .notifications, .shortcuts, .appLock: .device
-        case .server, .phone, .backup, .deleted, .about: .server
+        case .appearance, .notifications, .ntfy, .shortcuts, .appLock: .device
+        case .server, .phone, .limits, .backup, .deleted, .about: .server
         }
     }
 }
@@ -53,14 +54,23 @@ public struct SettingsTarget: Hashable, Sendable {
         self.group = group
         self.row = row
     }
+
+    /// nil when it is the whole page.
+    var spot: SettingsSpot? { group == nil && row == nil ? nil : SettingsSpot(group: group, row: row) }
+}
+
+/// The row or the group that glows, on whatever page it is.
+public struct SettingsSpot: Hashable, Sendable {
+    var group: String?
+    var row: String?
 }
 
 /// One thing that can be set, as search finds it.
 public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public enum Place: Hashable, Sendable {
         case settings(SettingsTarget)
-        /// In the settings of a bot, not in the app's.
-        case bot(BotSettingsSection)
+        /// In the settings of a bot, not in the app's: the page, and the title of a row on it.
+        case bot(BotSettingsSection, row: String? = nil)
     }
 
     public var title: String
@@ -72,14 +82,14 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var symbol: String {
         switch place {
         case .settings(let t): t.section.symbol
-        case .bot(let s): s.symbol
+        case .bot(let s, _): s.symbol
         }
     }
 
     var tint: Color {
         switch place {
         case .settings(let t): t.section.tint
-        case .bot(let s): s.tint
+        case .bot(let s, _): s.tint
         }
     }
 
@@ -87,7 +97,7 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var path: String {
         switch place {
         case .settings(let t): [t.section.title, t.row == nil && title == t.group ? nil : t.group].compactMap { $0 }.joined(separator: " › ")
-        case .bot(let s): "In a bot’s settings › \(s.title)"
+        case .bot(let s, _): String(localized: "In a bot’s settings › \(s.title)")
         }
     }
 }
@@ -96,35 +106,40 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
 public enum SettingsCatalog {
     static func entries(mac: Bool) -> [SettingsEntry] {
         var list: [SettingsEntry] = []
-        func page(_ s: SettingsSection, _ words: String) {
-            list.append(SettingsEntry(title: s.title, place: .settings(.init(s)), words: words))
+        // The titles must be the ones on the page: both are looked up by the same English text.
+        func add(_ title: LocalizedStringResource, _ place: SettingsEntry.Place, _ words: LocalizedStringResource) {
+            list.append(SettingsEntry(title: title.text, place: place, words: words.searchWords + (Locale.appIsEnglish ? "" : " " + title.key)))
         }
-        func row(_ s: SettingsSection, _ group: String?, _ title: String, _ words: String, shown: String? = nil) {
-            list.append(SettingsEntry(title: shown ?? title, place: .settings(.init(s, group: group, row: title)), words: words))
+        func page(_ s: SettingsSection, _ words: LocalizedStringResource) {
+            add(s.name, .settings(.init(s)), words)
         }
-        func group(_ s: SettingsSection, _ title: String, _ words: String) {
-            list.append(SettingsEntry(title: title, place: .settings(.init(s, group: title)), words: words))
+        func row(_ s: SettingsSection, _ group: LocalizedStringResource?, _ title: LocalizedStringResource, _ words: LocalizedStringResource, shown: LocalizedStringResource? = nil) {
+            add(shown ?? title, .settings(.init(s, group: group.map { $0.text }, row: title.text)), words)
+        }
+        func group(_ s: SettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
+            add(title, .settings(.init(s, group: title.text)), words)
         }
 
         page(.overview, "features status summary what is on off all bots problems start")
         for f in Feature.allCases {
-            list.append(SettingsEntry(title: "Turn \(f.shown.title) On or Off", place: .settings(.init(.overview, group: "Features")), words: "disable enable hide remove feature switch deactivate"))
+            add("Turn \(f.shown.title) On or Off", .settings(.init(.overview, group: String(localized: "Features"))), "disable enable hide remove feature switch deactivate")
         }
         page(.access, "permissions who may use allow bots rights table matrix")
         page(.appearance, "look design style display interface colour color")
         group(.appearance, "Theme", "acorn quiet glass colour color skin transparent look")
-        row(.appearance, mac ? "Theme" : nil, "Light or dark", "dark mode night day system appearance bright black white")
+        row(.appearance, "Theme", "Light or dark", "dark mode night day system appearance bright black white")
+        group(.appearance, "App icon", "logo picture dock home screen dark quiet glass change alternate")
         if mac {
             row(.appearance, "Text", "Text size", "font bigger larger smaller zoom scale readable letters accessibility")
         }
         if mac { row(.appearance, "Thread", "Width", "chat column narrow wide full text line length", shown: "Width of the chat") }
-        row(.appearance, mac ? "Thread" : nil, "Link previews", "url website title picture card unfurl privacy internet")
+        row(.appearance, "Thread", "Link previews", "url website title picture card unfurl privacy internet")
         row(.appearance, "Thread", "Tool calls", "steps details actions hide show chat commands")
         row(.appearance, "Thread", "Thinking", "reasoning thoughts hide show chat")
-        row(.appearance, mac ? "Thread" : nil, "Line after each answer", "time tokens cost model summary duration usage footer")
+        row(.appearance, "Thread", "Line after each answer", "time tokens cost model summary duration usage footer")
         if mac { row(.appearance, "Message field", "Send with", "enter return key command new line shortcut composer") }
-        row(.appearance, mac ? "Message field" : nil, "While a bot works, Send…", "queue steer interrupt enter return key busy composer")
-        row(.appearance, mac ? "Message field" : nil, "Suggest the next message", "suggestion proposal autocomplete next prompt ghost text model")
+        row(.appearance, "Message field", "While a bot works, Send…", "queue steer interrupt enter return key busy composer")
+        row(.appearance, "Message field", "Suggest the next message", "suggestion proposal autocomplete next prompt ghost text model")
 
         page(.notifications, "alerts push banners")
         row(.notifications, "Notifications", "Show notifications", "alerts push banners turn off silence mute do not disturb")
@@ -138,6 +153,13 @@ public enum SettingsCatalog {
             row(.notifications, "Live Activity", "Show working bots", "dynamic island lock screen progress status live activity")
         }
 
+        page(.ntfy, "push notifications iphone free apple account closed android")
+        row(.ntfy, nil, "Notifications through ntfy", "push alerts iphone free apple account closed background android")
+        row(.ntfy, "Send through ntfy", "Full text in ntfy", "privacy content preview message push")
+        row(.ntfy, "On your phone", "Test ntfy", "push try send")
+        row(.ntfy, nil, "ntfy server", "own self hosted address token push")
+        row(.ntfy, nil, "New ntfy topic", "push secret reset change")
+
         page(.appLock, "face id touch id fingerprint password passcode code privacy security protect")
         row(.appLock, mac ? "App Lock" : nil, "Lock Acorn", "face id touch id fingerprint password passcode code privacy security protect biometric")
         row(.appLock, mac ? "App Lock" : nil, "Lock", "delay after minutes immediately time face id touch id", shown: "When Acorn locks")
@@ -145,23 +167,28 @@ public enum SettingsCatalog {
 
         page(.voice, "speech talk speak microphone audio sound call")
         row(.voice, "Microphone and speaker", "Microphone", "input audio device headset airpods hear")
-        row(.voice, "Microphone and speaker", "Speaker", "output audio device headphones airpods sound")
+        row(.voice, "Microphone and speaker", LocalizedStringResource("Speaker (audio device)", defaultValue: "Speaker"), "output audio device headphones airpods sound")
         if !mac { row(.voice, "Microphone and speaker", "Other speakers", "airplay airpods bluetooth output") }
         row(.voice, "Dictation", "Language", "speech to text transcribe write german english spoken", shown: "Dictation language")
-        row(.voice, "Reading aloud", "Read with", "text to speech elevenlabs device voice listen")
+        row(.voice, "Reading aloud", "Read with", "text to speech elevenlabs openai device voice listen")
         row(.voice, "Reading aloud", "Voice of this device", "text to speech siri system listen")
         row(.voice, "Reading aloud", "Speed", "faster slower rate listen", shown: "Reading speed")
+        if !mac, PhoneCalls.isOffered { row(.voice, "Calls", "Show as phone calls", "callkit lock screen dynamic island hold mute headphones") }
         row(.voice, "Calls", "When a bot answers", "wake word name quiet listen hands free call always")
         row(.voice, "Calls", "Talk without the name", "openrouter key conversation wake word")
         row(.voice, "Calls", "Call words", "wake word name nickname listen call")
         group(.voice, "Names and terms", "dictionary pronunciation vocabulary spelling words mishears")
-        group(.voice, "Calls", "elevenlabs key phone voice mode talk conversation")
+        group(.voice, "Calls", "elevenlabs key phone voice mode talk conversation voice service provider")
+        row(.voice, "Calls", "Hears with", "speech to text recognition elevenlabs openai whisper speaches own server local provider", shown: "Hears with in calls")
+        row(.voice, "Calls", "Speaks with", "text to speech elevenlabs openai kokoro speaches own server local provider", shown: "Speaks with in calls")
+        row(.voice, "Calls", "Test", "try check hear speak voice provider", shown: "Test hearing and speaking")
         row(.voice, "Calls", "Voice", "elevenlabs speaker sound of the bot", shown: "Voice in calls")
         row(.voice, "Calls", "Model", "elevenlabs quality latency", shown: "Voice model in calls")
         row(.voice, "Calls", "Language", "elevenlabs german english spoken", shown: "Language of calls")
         row(.voice, "Calls", "Second language", "two languages bilingual german english spoken")
         row(.voice, "Calls", "Speed", "faster slower rate elevenlabs", shown: "Speed of the voice in calls")
         row(.voice, "Calls", "Let me interrupt", "barge in stop talking elevenlabs")
+        row(.voice, "Calls", "Your voice", "teach recognize speaker voice print who speaks other people forget delete biometric", shown: "Teach your voice for calls")
         row(.voice, "Calls", "Quick replies", "fast answers latency elevenlabs")
         row(.voice, "Calls", "Who talks", "model brain elevenlabs agent")
 
@@ -178,6 +205,7 @@ public enum SettingsCatalog {
             page(.phone, "install app ios ipad mobile sideload xcode download handy")
             group(.phone, "What it needs", "xcode apple account id developer mode team free")
             row(.phone, nil, "Install Acorn on iPhone", "sideload put app phone ios sign again renew expired")
+            row(.phone, nil, "Keep it working", "sign again automatic renew expired update", shown: "Keep the iPhone app working")
             row(.phone, "Without Xcode", "The iPhone app as a file", "ipa altstore sideloadly download")
         }
         page(.agents, "agents api keys model provider llm claude codex gemini")
@@ -192,20 +220,26 @@ public enum SettingsCatalog {
         row(.rules, "Safety check", "Be strict after text from others", "prompt injection email web security protect")
         row(.rules, "Safety check", "Model of the check", "guard security review brain")
         row(.rules, nil, "Decided without you", "log history automatic approvals audit list")
-        group(.rules, "Rules", "always allow never deny ask commands policy")
+        group(.rules, "Rules", "always allow never deny ask commands policy end hour today temporary suggested suggestions")
         row(.rules, "Waiting", "A card waits", "approval timeout expire how long minutes hours")
+        row(.rules, nil, RiskyApprovalSetting.mark, "face id touch id fingerprint password passcode code confirm owner risky approval this device", shown: "Face ID for high-risk requests")
 
         page(.connections, "mcp servers tools integrations plugins apps github linear notion mail apple")
         group(.connections, "Mail accounts", "email e-mail mail mailbox inbox add address icloud gmail outlook gmx imap smtp app password sending")
+        group(.connections, "Calendars", "calendar account caldav icloud fastmail nextcloud events appointments server add app password")
         group(.connections, "Apple apps", "apple data calendar reminders contacts notes mail messages health location icloud events appointments")
         group(.connections, "Services", "mcp servers tools integrations")
         row(.connections, "Mail options", "Mail kept on the server", "email search copy days older history keep local offline")
         row(.connections, "Mail options", "Sign-in at Microsoft", "email outlook exchange hotmail office 365 oauth app id client entra azure")
         group(.connections, "Accounts that start routines", "github linear events trigger webhook")
-        page(.secrets, "passwords tokens api keys vault credentials env")
-        page(.channels, "telegram email mail zoho messenger bot father chat phone")
-        list.append(SettingsEntry(title: "Telegram", place: .settings(.init(.channels)), words: "messenger bot father token chat phone channel"))
-        list.append(SettingsEntry(title: "Email to bots", place: .settings(.init(.channels)), words: "zoho mail mailbox inbox channel"))
+        page(.secrets, "passwords tokens api keys vault credentials env web search brave")
+        page(.channels, "telegram slack email mail zoho messenger bot father chat phone")
+        add("Telegram", .settings(.init(.channels)), "messenger bot father token chat phone channel")
+        add("Slack", .settings(.init(.channels)), "messenger workspace app token chat work channel socket manifest")
+        add("Email to bots", .settings(.init(.channels)), "zoho mail mailbox inbox channel imap alias")
+        row(.channels, nil, "Check for new mail", "email how often minutes poll interval")
+        row(.channels, nil, "Only from", "email allowed senders who may write filter", shown: "Who may write to a bot")
+        row(.channels, nil, "Replies from", "email sender address answer from")
 
         page(.meetings, "calls notetaker recording transcript notes google meet teams zoom webex attendee")
         group(.meetings, "Joining calls", "attendee set up install service google meet teams webex notetaker")
@@ -230,24 +264,47 @@ public enum SettingsCatalog {
 
         page(.server, "connection host address devices url network")
         group(.server, "Server", "version host uptime address url status")
+        group(.server, "Addresses", "second address home network tailscale public internet url host ip switch away")
+        group(.server, "Server update", "new version upgrade install newest release acorn update")
+        group(.server, "Check Server", "doctor diagnose problem health broken test repair fix node sandbox")
+        group(.server, "Diagnostics", "save log support report bug debug verbose detailed error")
+        row(.server, "Diagnostics", "Save diagnostics", "log support report bug fault text file")
+        row(.server, "Diagnostics", "Detailed log", "debug verbose requests")
         group(.server, "Pair another device", "qr code iphone add phone connect new login code")
-        group(.server, "Devices", "remove sign out phone mac paired sessions security")
+        row(.server, "Pair another device", "It may", "rights permissions limit chat only approve everything read restrict family shared device", shown: "What a new device may do")
+        group(.server, "Devices", "remove sign out phone mac paired sessions security rights limit chat only")
+        row(.server, "Devices you don’t use", "Sign out devices not used for", "idle old expire inactive automatic lost 30 90 days")
         row(.server, nil, "Add Another Server…", "second connect account switch")
         row(.server, nil, "Sign Out…", "log out disconnect leave forget")
+
+        page(.limits, "resources ram cpu quota cgroup too much slow server protect maximum")
+        row(.limits, "Limits of each bot", LocalizedStringResource("Memory (RAM)", defaultValue: "Memory"), "ram gigabytes maximum out of memory killed", shown: "Memory of a bot")
+        row(.limits, "Limits of each bot", "Processes", "programs number maximum fork", shown: "Processes of a bot")
+        row(.limits, "Limits of each bot", "Processor", "cpu share cores percent load", shown: "Processor share of a bot")
+        row(.limits, "Limits of each bot", "Disk", "storage space folder size gigabytes warning", shown: "Disk space of a bot")
 
         page(.backup, "backup restore export save copy disk space storage recovery")
         group(.backup, "Back up now", "save copy export download snapshot manual")
         group(.backup, "Backups", "restore recover download delete list safety copy")
         row(.backup, "Automatic backups", "Back up", "schedule daily weekly automatic nightly", shown: "Automatic backups")
-        row(.backup, "Automatic backups", "Time", "schedule clock hour when night", shown: "Time of the backup")
+        row(.backup, "Automatic backups", LocalizedStringResource("Time (clock)", defaultValue: "Time"), "schedule clock hour when night", shown: "Time of the backup")
         row(.backup, "Automatic backups", "Day", "schedule weekday week when", shown: "Day of the backup")
         row(.backup, "Automatic backups", "Keep", "how many number retention old delete", shown: "Backups to keep")
         row(.backup, "Automatic backups", "Room for all backups", "limit size maximum gigabytes disk")
+        group(.backup, "Copy to another place", "offsite off-site sftp ssh s3 nas storage box bucket cloud second copy remote replicate mirror")
+        row(.backup, "Copy to another place", "Copy automatic backups", "offsite nightly by itself every sftp s3")
+        row(.backup, "Copy to another place", "Place", "offsite sftp ssh s3 server host folder bucket", shown: "Place of the copies")
+        row(.backup, "Copy to another place", "Keep", "how many number retention old delete offsite", shown: "Copies to keep in the other place")
+        row(.backup, "Copy to another place", "Restore from there", "recover new server fetch copy offsite broken disk", shown: "Restore from the other place")
         group(.backup, "From a file", "restore import upload move new server password")
+        row(.backup, "From a file", "Import a bot", "acornbot shared add open file bot")
         group(.backup, "Disk of the server", "storage space free full usage gigabytes low")
 
         page(.deleted, "trash bin undo restore bring back recover removed")
         page(.about, "version build number app info")
+        if ReleaseNotes.current != nil {
+            row(.about, "Help Acorn", "What's New", "release notes changes news version history")
+        }
         row(.about, "Help Acorn", "Send Feedback", "bug problem report idea wish contact support help")
         if UsageNumbers.shared.isAvailable {
             row(.about, "Help Acorn", "Share anonymous numbers", "telemetry analytics statistics tracking privacy usage")
@@ -256,23 +313,35 @@ public enum SettingsCatalog {
             row(.about, "New versions", "Update", "upgrade new version release download", shown: "Update Acorn")
             row(.about, "New versions", "Look every day", "automatic update check version", shown: "Look for new versions")
         }
+        row(.about, "Model prices", "New prices every day", "cost usage list models.dev context window internet privacy", shown: "Look for new model prices")
 
-        func bot(_ s: BotSettingsSection, _ title: String, _ words: String) {
-            list.append(SettingsEntry(title: title, place: .bot(s), words: words))
+        func bot(_ s: BotSettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
+            add(title, .bot(s), words)
+        }
+        func botRow(_ s: BotSettingsSection, _ title: LocalizedStringResource, _ words: LocalizedStringResource) {
+            add(title, .bot(s, row: title.text), words)
         }
         bot(.profile, "Name and look of a bot", "avatar picture shape tangram blob colour color role handle rename")
         bot(.profile, "Notifications of one bot", "mute silence alerts")
         bot(.profile, "Voice of one bot", "speak elevenlabs")
         bot(.brain, "Model of a bot", "brain llm effort provider claude codex gpt sonnet opus thinking")
+        bot(.brain, "Spending limit of a bot", "money cost budget usage dollars month maximum cap stop")
         bot(.instructions, "Instructions of a bot", "prompt personality rules history versions restore compare system prompt")
         bot(.memory, "Memory of a bot", "remember forget facts knowledge notes reach pinned")
-        bot(.chief, "Chief of Staff", "open work promises brief morning interruptions quiet hours budget assistant to do")
+        bot(.memory, "Memories from another assistant", "import chatgpt claude gemini move switch paste export knows about me")
+        botRow(.chief, "Chief of Staff", "open work promises brief morning interruptions quiet hours budget assistant to do")
+        botRow(.chief, "Open work list", "tasks promises to do commitments")
+        botRow(.chief, "Morning brief", "daily summary time day calendar")
+        botRow(.chief, "Interruptions a day", "budget how many notify disturb messages")
+        botRow(.chief, "Quiet hours", "night sleep silence do not disturb")
         bot(.routines, "Routines of a bot", "schedule cron daily automatic trigger")
         bot(.access, "What a bot may use", "access connections mcp tools integrations permissions abilities allow")
         bot(.access, "Mail accounts of a bot", "email mailbox inbox read send access")
         bot(.access, "Apple data of a bot", "calendar reminders contacts mail notes")
         bot(.access, "Secrets of a bot", "passwords tokens keys")
         bot(.access, "Commands and internet of a bot", "shell terminal network web manage bots abilities computer screen mouse")
+        bot(.access, "Websites of a bot", "internet only these sites allow list domains hosts block proxy firewall browse")
+        bot(.access, "Limits of one bot", "memory ram cpu processor processes disk own")
         bot(.permissions, "How often a bot asks", "approvals autonomous balanced careful permissions rules")
         return list
     }

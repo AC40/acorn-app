@@ -1,16 +1,71 @@
 package domain
 
-import "time"
+import (
+	"time"
 
-// Causes of a turn that failed (Recovery.Cause).
+	"acorn/internal/runtime"
+)
+
+// TurnTrigger says what made a turn start.
+type TurnTrigger string
+
 const (
-	CauseSignedOut    = "signed_out"    // the agent needs a sign-in
-	CauseKey          = "key"           // the API key is missing or was rejected
-	CauseLimit        = "limit"         // the plan or credit is used up
-	CauseModel        = "model"         // the provider does not know the model
-	CauseNotInstalled = "not_installed" // the agent is not on the server
-	CauseDown         = "down"          // the service or the agent did not answer
-	CauseInterrupted  = "interrupted"   // the server restarted
+	TurnByUser        TurnTrigger = "user"
+	TurnByBot         TurnTrigger = "bot"
+	TurnByRoutine     TurnTrigger = "routine"
+	TurnBySystem      TurnTrigger = "system"
+	TurnByGroup       TurnTrigger = "group"        // a member's turn in a group chat
+	TurnByTask        TurnTrigger = "task"         // the work of a task, in its own thread
+	TurnByTaskResults TurnTrigger = "task_results" // the owner reads what its tasks found
+)
+
+// TurnStatus is what came of a turn.
+type TurnStatus string
+
+const (
+	TurnRunning   TurnStatus = "running"
+	TurnCompleted TurnStatus = "completed"
+	TurnCancelled TurnStatus = "cancelled"
+	TurnError     TurnStatus = "error"
+)
+
+// Turn is one run of the brain.
+type Turn struct {
+	ID          string
+	ThreadID    string
+	BotID       string
+	Trigger     TurnTrigger
+	Status      TurnStatus
+	Brain       Brain
+	InputItemID string
+	StartedAt   time.Time
+	FinishedAt  *time.Time
+	Error       string
+}
+
+// RuntimeSession records a runtime session for resume.
+type RuntimeSession struct {
+	BotID     string
+	Harness   string
+	Brain     Brain
+	SessionID string
+	// CostUSD is what the agent said the session has cost so far. The agent
+	// goes on counting from there when the session is opened again.
+	CostUSD   float64 `json:",omitempty"`
+	UpdatedAt time.Time
+}
+
+// Causes of a turn that failed (Recovery.Cause). Some of them come from the
+// brain itself (runtime.CauseError).
+const (
+	CauseSignedOut    = "signed_out"       // the agent needs a sign-in
+	CauseKey          = runtime.CauseKey   // the API key is missing or was rejected
+	CauseLimit        = runtime.CauseLimit // the plan or credit is used up
+	CauseSpending     = "spending"         // the user's own spending limit is reached
+	CauseModel        = runtime.CauseModel // the provider does not know the model
+	CauseNotInstalled = "not_installed"    // the agent is not on the server
+	CauseDown         = runtime.CauseDown  // the service or the agent did not answer
+	CauseInterrupted  = "interrupted"      // the server restarted
 	CauseUnknown      = "unknown"
 )
 
@@ -50,6 +105,20 @@ type Recovery struct {
 	Note string `json:"note,omitempty"`
 	// Routine is set when the turn was a run of a routine.
 	Routine *AnswerRoutine `json:"routine,omitempty"`
+	// Spending is set for the cause "spending".
+	Spending *SpendingStop `json:"spending,omitempty"`
+}
+
+// SpendingStop is the limit that stopped a turn.
+type SpendingStop struct {
+	LimitUSD float64 `json:"limitUsd"`
+	SpentUSD float64 `json:"spentUsd"`
+	// ForAll: the limit for all bots together, not the bot's own.
+	ForAll   bool      `json:"forAll"`
+	ResetsAt time.Time `json:"resetsAt"`
+	// Fallback is the bot's fallback brain, when it could go on with that
+	// without paying (a subscription).
+	Fallback *Brain `json:"fallback,omitempty"`
 }
 
 // BrainSource is the agent or API provider of a brain, with its name.
@@ -123,9 +192,3 @@ type SwitchPreview struct {
 	// made from the transcript.
 	LiveSummary bool `json:"liveSummary"`
 }
-
-// Handoff modes for a brain that stands in for another one.
-const (
-	HandoffFallback    = "fallback"
-	HandoffFallbackEnd = "fallback_end"
-)

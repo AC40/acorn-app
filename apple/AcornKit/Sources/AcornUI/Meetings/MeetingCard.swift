@@ -43,7 +43,7 @@ struct MeetingCardView: View {
                 .accessibilityHint(deleted ? "Shows how to bring it back" : "Opens the meeting")
                 if !deleted, let live, buttons(live) {
                     HStack(spacing: 8) {
-                        LiveControls(meeting: live, small: true)
+                        LiveControls(meeting: live)
                         if live.state == .failed, live.problem?.canRetry == true {
                             Button("Try Again") { store.attempt { try await $0.meetings.retry(live.id) } }.buttonStyle(.acornSecondary(small: true))
                         }
@@ -54,7 +54,7 @@ struct MeetingCardView: View {
             .padding(12)
             .frame(maxWidth: 460, alignment: .leading)
             .acornSurface(stroke: m.state.isNow && !deleted ? m.state.tint.opacity(0.35) : AcornColor.hairline)
-            .animation(Motion.gentle(Motion.standard), value: m.state)
+            .animation(Motion.standard, value: m.state)
             .contextMenu {
                 if !deleted {
                     Button("Open", systemImage: "arrow.up.forward.square") { app.open(meeting: data.meetingId) }
@@ -89,7 +89,7 @@ struct MeetingCardView: View {
 
     private func words(_ m: Meeting) -> String? {
         switch m.state {
-        case .done: m.notes.summary.isEmpty ? (m.notes.state == .writing ? "Writing the notes" : m.unwritten) : m.notes.summary
+        case .done: m.notes.summary.isEmpty ? (m.notes.state == .writing ? String(localized: "Writing the notes") : m.unwritten) : m.notes.summary
         case .failed: m.problem.map { [$0.message, $0.hint].filter { !$0.isEmpty }.joined(separator: " ") }
         default: nil
         }
@@ -97,7 +97,7 @@ struct MeetingCardView: View {
 
     private func actionWords(_ m: Meeting?, _ n: Int) -> String {
         let open = m?.openActions ?? n
-        if open == 0 { return "All \(n) actions done" }
-        return open == n ? "\(n) action\(n == 1 ? "" : "s")" : "\(open) of \(n) actions open"
+        if open == 0 { return String(localized: "All \(n) actions done") }
+        return open == n ? n == 1 ? String(localized: "1 action") : String(localized: "\(n) actions") : String(localized: "\(open) of \(n) actions open")
     }
 }

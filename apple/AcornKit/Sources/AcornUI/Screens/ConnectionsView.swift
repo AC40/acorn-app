@@ -12,10 +12,10 @@ extension ConnectionStatus {
     }
     var label: String {
         switch self {
-        case .ok: return "Connected"
-        case .needsAuth: return "Needs sign-in"
-        case .error: return "Error"
-        case .unknown: return "Not checked"
+        case .ok: return String(localized: "Connected")
+        case .needsAuth: return String(localized: "Needs sign-in")
+        case .error: return String(localized: "Error")
+        case .unknown: return String(localized: "Not checked")
         }
     }
 }
@@ -37,40 +37,26 @@ struct ConnectionsPage: View {
                 .accessibilityIdentifier("connections.add")
             if let error { ErrorMessageView(error) { Task { await load() } } }
             mail
+            CalendarAccountsGroup { sheet = .calendars($0) }
             apple
             services
             EventAccountsGroup()
             MailOptionsGroup { sheet = .microsoft }
             AppleRecentGroup()
         }
-        .task {
-            await load()
-            // The user may change a permission in the system's settings and
-            // come back: look again while this page is open.
-            while !Task.isCancelled {
-                store.appleHost?.refresh()
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
+        .task { await load() }
+        .modifier(WatchesPermissions(host: store.appleHost))
         .onAppear(perform: takeRequest)
         .onChange(of: app.addsMailAccount, takeRequest)
         .onChange(of: app.addsConnection, takeRequest)
         .sheet(item: $sheet) { s in ConnectionSheetView(sheet: s) { sheet = $0 } }
-        .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { c in
-            Button("Remove", role: .destructive) {
-                Task { do { try await store.deleteConnection(c.id); error = nil } catch { self.error = AcornError.from(error) } }
-            }
-        } message: { _ in
-            Text("Bots lose its tools. Its saved sign-in is deleted.")
-        }
     }
 
     private func load() async {
         async let access: Void = store.refreshAccess()
         do { try await store.refreshMail(); error = nil } catch {
             let e = AcornError.from(error)
-            if e.code != "cancelled", e.status != 404 { self.error = e }
+            if e.code != "cancelled" { self.error = e }
         }
         await access
     }
@@ -88,7 +74,7 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private var mail: some View {
         let accounts = store.mail?.accounts ?? []
-        SettingsGroup("Mail accounts", footer: "They work day and night on the server. Bots can search, read and sort, and write for you. Nothing is sent before you have seen it.") {
+        SettingsGroup(String(localized: "Mail accounts"), footer: String(localized: "They work day and night on the server. Bots can search, read and sort, and write for you. Nothing is sent before you have seen it.")) {
             ForEach(accounts) { a in
                 Button { sheet = .mail(a) } label: {
                     AccessRow(item: .mail(a.id), note: a.title == a.address ? nil : "\(a.address) · \(a.statusLine)")
@@ -96,15 +82,15 @@ struct ConnectionsPage: View {
                 .buttonStyle(.acornRow)
                 RowDivider(inset: 54)
             }
-            AddRow("Add Mail Account") { sheet = .mail(nil) }
+            AddRow(String(localized: "Add Mail Account")) { sheet = .mail(nil) }
         }
-        .animation(Motion.gentle(Motion.standard), value: accounts.map(\.id))
+        .animation(Motion.standard, value: accounts.map(\.id))
     }
 
     @ViewBuilder private var apple: some View {
         let kinds = AppleKind.allCases.filter { k in store.appleHost?.kinds.contains(k) == true || AccessGroup.apple.items(store).contains(.apple(k)) }
         if !kinds.isEmpty {
-            SettingsGroup("Apple apps", footer: "The data stays on your device. A bot gets only what it asks for, and only while the device is awake and Acorn is open on it.") {
+            SettingsGroup(String(localized: "Apple apps"), footer: String(localized: "The data stays on your device. A bot gets only what it asks for, and only while the device is awake and Acorn is open on it.")) {
                 ForEach(Array(kinds.enumerated()), id: \.element) { i, kind in
                     if i > 0 { RowDivider(inset: 54) }
                     Button { sheet = .apple(AppleKindRequest(kind: kind)) } label: {
@@ -120,20 +106,53 @@ struct ConnectionsPage: View {
     /// The Mail app and a mail account are two ways to the same mail.
     private func note(_ kind: AppleKind) -> String? {
         let off = store.state(of: .apple(kind)).level == .off
-        if kind == .mail, off, store.mail?.accounts.isEmpty == false { return "Off. You do not need it: the accounts above work without this Mac" }
-        return off ? "Off" : nil
+        if kind == .mail, off, store.mail?.accounts.isEmpty == false { return String(localized: "Off. You do not need it: the accounts above work without this Mac") }
+        if kind == .calendar, off, store.calendarAccounts?.accounts.isEmpty == false { return String(localized: "Off. You do not need it for the calendars above") }
+        return off ? String(localized: "Off") : nil
     }
 
     private var services: some View {
-        SettingsGroup("Services", footer: "Tools from other services and your own servers (MCP). Sign-ins stay on the server.") {
+        SettingsGroup(String(localized: "Services"), footer: String(localized: "Tools from other services and your own servers (MCP). Sign-ins stay on the server.")) {
             ForEach(store.connections) { c in
                 Button { sheet = .connection(c.id) } label: { AccessRow(item: .connection(c.id)) }.buttonStyle(.acornRow)
                     .contextMenu { Button("Remove Connection…", systemImage: "trash", role: .destructive) { removing = c } }
+                    .confirmationDialog("Remove \(removing?.name ?? "")?", isPresented: $removing.holds(c),
+                                        titleVisibility: .visible, presenting: removing) { c in
+                        Button("Remove", role: .destructive) {
+                            Task { do { try await store.deleteConnection(c.id); error = nil } catch { self.error = AcornError.from(error) } }
+                        }
+                    } message: { _ in
+                        Text("Bots lose its tools. Its saved sign-in is deleted.")
+                    }
                 RowDivider(inset: 54)
             }
-            AddRow("Add a Service") { sheet = .gallery }
+            AddRow(String(localized: "Add a Service")) { sheet = .gallery }
         }
     }
+}
+
+/// Looks at the Apple permissions again: the user may change one in the
+/// system's settings while the page is open.
+private struct WatchesPermissions: ViewModifier {
+    var host: (any AppleDataHost)?
+    #if os(iOS)
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.onChange(of: phase, initial: true) { if phase == .active { host?.refresh() } }
+    }
+    #else
+    // System Settings stands beside the window on the Mac, so the page has to
+    // follow while Acorn is not the active app.
+    func body(content: Content) -> some View {
+        content.task {
+            while !Task.isCancelled {
+                host?.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+    #endif
 }
 
 /// Every sheet of the page. One at a time: the gallery turns into the next.
@@ -142,6 +161,7 @@ enum ConnectionSheet: Identifiable {
     case template(ConnectionTemplate)
     case connection(String)
     case mail(MailAccount?)
+    case calendars(CalendarAccount?)
     case apple(AppleKindRequest)
     case event(EventApp)
 
@@ -153,6 +173,7 @@ enum ConnectionSheet: Identifiable {
         case .template(let t): "template." + t.id
         case .connection(let id): "connection." + id
         case .mail(let a): "mail." + (a?.id ?? "")
+        case .calendars(let a): "calendars." + (a?.id ?? "")
         case .apple(let r): "apple." + r.id
         case .event(let a): "event." + a.rawValue
         }
@@ -166,13 +187,14 @@ private struct ConnectionSheetView: View {
     var body: some View {
         switch sheet {
         case .gallery: ConnectionGallery(open: open)
-        case .custom: ConnectionEditor(template: nil, connection: nil)
+        case .custom: ConnectionEditor(.own())
         case .microsoft: MailMicrosoftSheet()
-        case .template(let t): ConnectionEditor(template: t, connection: nil)
+        case .template(let t): ConnectionEditor(.template(t))
         case .connection(let id): ConnectionDetail(connectionId: id)
-        case .mail(let a): MailAccountSheet(account: a)
+        case .mail(let a): if let a { EditMailAccountSheet(account: a) } else { AddMailAccountSheet() }
+        case .calendars(let a): CalendarAccountSheet(account: a)
         case .apple(let r): AppleTurnOnSheet(kind: r.kind, botId: r.botId)
-        case .event(let a): EventAccountSheet(app: a) { _ in }
+        case .event(let a): if let account = a.account { EventAccountSheet(account) { _ in } }
         }
     }
 }
@@ -187,37 +209,68 @@ private struct ConnectionGallery: View {
         var id: String
         var title: String
         var text: String
-        var icon: AnyView
+        var icon: TileIcon
         var sheet: ConnectionSheet
     }
 
     var body: some View {
-        SheetScaffold("Add a Connection", size: CGSize(width: 660, height: 600)) {
+        SheetScaffold(String(localized: "Add a Connection"), size: CGSize(width: 660, height: 600)) {
             VStack(spacing: 0) {
-                SearchField("Search", text: $query).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
+                #if os(macOS)
+                SearchField(String(localized: "Search"), text: $query).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
                     .accessibilityIdentifier("gallery.search")
+                #endif
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        let groups = [("Your own data", found(own)), ("Services", found(services))].filter { !$0.1.isEmpty }
+                        let groups = [(String(localized: "Your own data"), found(own)), (String(localized: "Services"), found(services))].filter { !$0.1.isEmpty }
                         ForEach(groups, id: \.0) { title, tiles in
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(title).acornSectionLabel().padding(.horizontal, Space.xs)
+                                Text(title).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
+                                #if os(iOS)
+                                VStack(spacing: 0) {
+                                    ForEach(tiles) { t in
+                                        if t.id != tiles.first?.id { RowDivider(inset: 54) }
+                                        Button { open(t.sheet) } label: { row(t) }.buttonStyle(.acornRow)
+                                            .accessibilityIdentifier("gallery.\(t.id)")
+                                    }
+                                }
+                                .acornGroup()
+                                #else
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: textScaled(185)), spacing: 10, alignment: .top)], spacing: 10) {
                                     ForEach(tiles) { t in
                                         Button { open(t.sheet) } label: { ConnectionTile(icon: t.icon, title: t.title, text: t.text) }.buttonStyle(.acornTile(Radius.m))
                                             .accessibilityIdentifier("gallery.\(t.id)")
                                     }
                                 }
+                                #endif
                             }
                         }
                     }
-                    .padding(20)
+                    .padding(PlatformTouch.isTouch ? 16 : 20)
                 }
+                #if os(iOS)
+                .acornSearch($query, prompt: String(localized: "Search"))
+                #endif
             }
-            .background(AcornColor.canvas)
         }
         .task { await store.refreshConnections() }
     }
+
+    #if os(iOS)
+    private func row(_ t: Tile) -> some View {
+        HStack(spacing: Space.m) {
+            t.icon.frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                Text(t.text).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .groupRow(vertical: 10)
+        .contentShape(Rectangle())
+    }
+    #endif
 
     private func found(_ tiles: [Tile]) -> [Tile] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -226,27 +279,39 @@ private struct ConnectionGallery: View {
     }
 
     private var own: [Tile] {
-        var list = [Tile(id: "mail", title: "Mail account", text: "iCloud, Gmail, Outlook or any other address. Works day and night.", icon: symbol("envelope", AcornColor.sky), sheet: .mail(nil))]
+        var list = [Tile(id: "mail", title: String(localized: "Mail account"), text: String(localized: "iCloud, Gmail, Outlook or any other address. Works day and night."), icon: .symbol("envelope", AcornColor.sky), sheet: .mail(nil)),
+                    Tile(id: "calendars", title: String(localized: "Calendar account"), text: String(localized: "iCloud, Fastmail, Nextcloud or another CalDAV server. Works day and night."), icon: .symbol("calendar", AcornColor.moss), sheet: .calendars(nil))]
         for kind in store.appleHost?.kinds ?? [] where store.appleHost?.report[kind].on == false {
             // Beside "Mail account", the Mail app would be the wrong choice for most.
             if kind == .mail { continue }
             let info = AppleKindInfo.of(kind)
-            list.append(Tile(id: kind.rawValue, title: store.title(of: .apple(kind)), text: info.can.first ?? "", icon: symbol(info.symbol, info.tint), sheet: .apple(AppleKindRequest(kind: kind))))
+            list.append(Tile(id: kind.rawValue, title: store.title(of: .apple(kind)), text: info.can.first ?? "", icon: .symbol(info.symbol, info.tint), sheet: .apple(AppleKindRequest(kind: kind))))
         }
         for kind in [EventApp.github, .linear] where store.eventCatalog?.accounts.contains(where: { $0.source == kind.rawValue }) != true {
-            list.append(Tile(id: "event." + kind.rawValue, title: "\(kind.addTitle) events", text: "A new issue or pull request can start a routine.",
-                             icon: AnyView(ConnectionIcon(name: kind.addTitle, size: 32)), sheet: .event(kind)))
+            list.append(Tile(id: "event." + kind.rawValue, title: String(localized: "\(kind.addTitle) events"), text: String(localized: "A new issue or pull request can start a routine."),
+                             icon: .service(name: kind.addTitle, address: nil), sheet: .event(kind)))
         }
         return list
     }
 
     private var services: [Tile] {
         store.catalog.filter { t in !store.connections.contains { t.matches($0) } }.map { t in
-            Tile(id: t.id, title: t.name, text: t.description, icon: AnyView(ConnectionIcon(t, size: 32)), sheet: .template(t))
-        } + [Tile(id: "custom", title: "Your own server", text: "Any MCP server: paste its URL, command or JSON config.", icon: symbol("plus", AcornColor.accent), sheet: .custom)]
+            Tile(id: t.id, title: t.name, text: t.description, icon: .service(name: t.name, address: t.input.address), sheet: .template(t))
+        } + [Tile(id: "custom", title: String(localized: "Your own server"), text: String(localized: "Any MCP server: paste its URL, command or JSON config."), icon: .symbol("plus", AcornColor.accent), sheet: .custom)]
     }
+}
 
-    private func symbol(_ name: String, _ tint: Color) -> AnyView { AnyView(SymbolTile(name, tint: tint, size: 32)) }
+/// The picture of a tile in the gallery.
+private enum TileIcon: View {
+    case symbol(String, Color)
+    case service(name: String, address: String?)
+
+    var body: some View {
+        switch self {
+        case .symbol(let name, let tint): SymbolTile(name, tint: tint, size: 32)
+        case .service(let name, let address): ConnectionIcon(name: name, detail: address, size: 32)
+        }
+    }
 }
 
 /// The mark of a connection: the real logo of its service when Acorn knows
@@ -264,11 +329,11 @@ struct ConnectionIcon: View {
     }
 
     init(_ connection: Connection, size: CGFloat) {
-        self.init(name: connection.name, detail: connection.url ?? ([connection.command ?? ""] + (connection.args ?? [])).joined(separator: " "), size: size)
+        self.init(name: connection.name, detail: connection.input.address, size: size)
     }
 
     init(_ template: ConnectionTemplate, size: CGFloat) {
-        self.init(name: template.name, detail: template.input.url ?? ([template.input.command ?? ""] + (template.input.args ?? [])).joined(separator: " "), size: size)
+        self.init(name: template.name, detail: template.input.address, size: size)
     }
 
     var body: some View {
@@ -294,7 +359,7 @@ struct ConnectionIcon: View {
 }
 
 private struct ConnectionTile: View {
-    var icon: AnyView
+    var icon: TileIcon
     var title: String
     var text: String
 
@@ -330,8 +395,8 @@ struct ConnectionDetail: View {
 
     var body: some View {
         let connection = store.connections.first(where: { $0.id == connectionId })
-        SheetScaffold("Connection", size: CGSize(width: 560, height: 640), cancelTitle: nil,
-                      confirm: SheetConfirm("Done") { dismiss() }) {
+        SheetScaffold(String(localized: "Connection"), size: CGSize(width: 560, height: 640), cancelTitle: nil,
+                      confirm: SheetConfirm(String(localized: "Done")) { dismiss() }) {
             if let c = connection {
                 Form {
                     Section {
@@ -339,7 +404,7 @@ struct ConnectionDetail: View {
                             ConnectionIcon(c, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(c.name).font(.acornTitle)
-                                Text(c.transport == .http ? (c.url ?? "") : ([c.command ?? ""] + (c.args ?? [])).joined(separator: " "))
+                                Text(c.input.address)
                                     .font(.acornMono).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
                             }
                         }
@@ -369,8 +434,8 @@ struct ConnectionDetail: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(tool.name).font(.acornMono.weight(.medium))
-                                    if tool.readOnly == true { Chip("read-only") }
-                                    if tool.destructive == true { Chip("destructive", tint: AcornColor.rust) }
+                                    if tool.readOnly == true { Chip(String(localized: "read-only")) }
+                                    if tool.destructive == true { Chip(String(localized: "destructive"), tint: AcornColor.rust) }
                                 }
                                 if !tool.description.isEmpty { Text(tool.description).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(3) }
                             }
@@ -386,7 +451,7 @@ struct ConnectionDetail: View {
                     Text("Bots lose its tools. Its saved sign-in is deleted.")
                 }
                 .disabled(busy)
-                .sheet(isPresented: $editing) { ConnectionEditor(template: nil, connection: c) }
+                .sheet(isPresented: $editing) { ConnectionEditor(.edit(c)) }
             } else {
                 ProgressView()
             }
@@ -438,7 +503,7 @@ enum ConnectionSignIn {
         }
         defer { receiver?.stop() }
         let start = try await api.startOAuth(connection: id, loopback: receiver?.redirectURL)
-        guard let url = URL(string: start.url) else { throw AcornError(code: "bad_url", message: "The server sent an invalid sign-in link.") }
+        guard let url = URL(string: start.url) else { throw AcornError(code: "bad_url", message: String(localized: "The server sent an invalid sign-in link.")) }
         _ = try await webAuth.authenticate(using: url, callbackURLScheme: "acorn", preferredBrowserSession: .shared)
         if let error = failure.value { throw error }
         try await store.testConnection(id)
@@ -454,14 +519,21 @@ private nonisolated final class SignInFailure: @unchecked Sendable {
 }
 
 /// Choose which bots may use something new: all bots, or some. nil: all, also
-/// the ones that come later.
+/// the ones that come later. A thing that cannot be for all lists every bot instead.
 struct BotAccessPicker: View {
     @Binding var botIds: [String]?
+    var canBeForAll = true
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let ids = botIds ?? store.bots.map(\.id)
-        AllBotsToggle(chosen: ids, note: botIds == nil ? "Also the bots you make later" : nil) { botIds = $0 ? nil : [] }
+        let all = store.bots.map(\.id), ids = botIds ?? all
+        if canBeForAll {
+            AllBotsToggle(chosen: ids, note: botIds == nil ? String(localized: "Also the bots you make later") : nil) { botIds = $0 ? nil : [] }
+        } else if all.isEmpty {
+            Text("You have no bots yet.").foregroundStyle(AcornColor.inkSecondary)
+        } else if all.count > 1 {
+            AllBotsToggle(chosen: ids) { botIds = $0 ? all : [] }
+        }
         ForEach(store.bots) { bot in
             Toggle(isOn: Binding(get: { ids.contains(bot.id) }, set: { on in
                 botIds = on ? ids + [bot.id] : ids.filter { $0 != bot.id }
@@ -473,437 +545,5 @@ struct BotAccessPicker: View {
             }
             .tint(AcornColor.moss)
         }
-    }
-}
-
-/// Add from the catalog, add a custom server, or edit one.
-///
-/// The sheet has two steps. First the form: for a custom server one field
-/// takes whatever the server's instructions give (a URL, a command, a JSON
-/// config) and fills the rest. Then the connection is saved, checked, and
-/// signed in to when it asks for that, all in this sheet, so the user sees
-/// "Connected" with the tools, or the reason it failed with a way to fix it.
-struct ConnectionEditor: View {
-    var template: ConnectionTemplate?
-    var connection: Connection?
-    @Environment(AcornStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.webAuthenticationSession) private var webAuth
-
-    enum Phase: Equatable { case form, checking, signingIn, connected, failed }
-
-    /// `pasted` opens the sheet with a text already in the paste field.
-    init(template: ConnectionTemplate?, connection: Connection?, pasted: String = "") {
-        self.template = template
-        self.connection = connection
-        _pasted = State(initialValue: pasted)
-    }
-
-    @State private var pasted: String
-    @State private var name = ""
-    @State private var transport: ConnectionTransport = .http
-    @State private var url = ""
-    @State private var command = ""
-    @State private var args = ""
-    @State private var headers: [NameValue] = []
-    @State private var env: [NameValue] = []
-    @State private var fieldValues: [String: String] = [:]
-    @State private var botIds: [String]? = nil
-    @State private var phase: Phase = .form
-    /// The connection this sheet created: saving again updates it instead of adding a second one.
-    @State private var savedId: String?
-    @State private var error: AcornError?
-
-    private var targetId: String? { savedId ?? connection?.id }
-    private var saved: Connection? { targetId.flatMap { id in store.connections.first { $0.id == id } } }
-
-    var body: some View {
-        SheetScaffold(title, size: CGSize(width: 560, height: 620), cancelTitle: cancelTitle, confirm: confirm) {
-            if phase == .form { form } else { progress }
-        }
-        .interactiveDismissDisabled(phase == .checking || phase == .signingIn)
-    }
-
-    private var title: String {
-        if let connection { return "Edit \(connection.name)" }
-        if let template { return "Add \(template.name)" }
-        return "Add a Server"
-    }
-
-    private var cancelTitle: String? {
-        switch phase {
-        case .form: return "Cancel"
-        case .checking, .signingIn, .connected: return nil
-        case .failed: return "Close"
-        }
-    }
-
-    private var confirm: SheetConfirm {
-        switch phase {
-        case .form: return SheetConfirm(connection == nil ? "Add" : "Save", disabled: !isValid, action: save)
-        case .checking, .signingIn: return SheetConfirm("Connecting…", disabled: true) {}
-        case .connected: return SheetConfirm("Done") { dismiss() }
-        case .failed: return SheetConfirm(saved?.status == .needsAuth ? "Sign In…" : "Try Again", action: connect)
-        }
-    }
-
-    // MARK: Step 1: the form
-
-    private var form: some View {
-        Form {
-            if let template {
-                Section {
-                    HStack(spacing: 12) {
-                        ConnectionIcon(template, size: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(template.name).font(.acornTitle)
-                            Text(template.description).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                        }
-                    }
-                    if let docs = template.docsUrl, let u = URL(string: docs) { Link("Documentation", destination: u).foregroundStyle(AcornColor.accent) }
-                }
-                if !template.inputNeeds.isEmpty {
-                    Section {
-                        ForEach(template.inputNeeds, id: \.id) { n in
-                            TextField(n.label, text: binding("input:" + (n.id ?? "")), prompt: Text(n.label))
-                                .autocorrectionDisabled()
-                        }
-                    } footer: {
-                        Text(template.inputNeeds.map(\.description).filter { !$0.isEmpty }.joined(separator: " "))
-                    }
-                }
-                if !template.secrets.isEmpty {
-                    Section {
-                        ForEach(template.secrets, id: \.self) { secretName in
-                            if store.secrets.contains(where: { $0.name == secretName }) {
-                                LabeledContent {
-                                    Label("In your vault", systemImage: "checkmark.seal.fill").foregroundStyle(AcornColor.moss)
-                                } label: {
-                                    Text(secretName).font(.acornMono)
-                                }
-                            } else {
-                                SecureField(secretName, text: binding(secretName), prompt: Text(need(secretName)?.label ?? "Paste the value"))
-                            }
-                        }
-                    } footer: {
-                        Text("Saved as secrets on the server. Bots never see the values.")
-                    }
-                }
-                if template.auth == .oauth {
-                    Section { Label("After you press Add, a browser window opens for you to sign in to \(template.name).", systemImage: "person.badge.key").foregroundStyle(AcornColor.inkSecondary) }
-                }
-            } else {
-                if connection == nil {
-                    Section {
-                        TextField("Paste", text: $pasted, prompt: Text("https://mcp.example.com/mcp, npx -y some-mcp-server, or a JSON config"), axis: .vertical)
-                            .labelsHidden()
-                            .lineLimit(1...6)
-                            .font(.acornMono)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
-                            .accessibilityIdentifier("connection.paste")
-                            .onChange(of: pasted) { _, text in fill(from: text) }
-                    } header: {
-                        Text("Paste what the server's instructions give you")
-                    } footer: {
-                        pasteNote
-                    }
-                }
-                Section {
-                    TextField("Name", text: $name, prompt: Text(derivedName ?? "My server"))
-                    SegmentedChoice("Type", selection: $transport, options: [ConnectionTransport.http, .stdio], showsTitle: true) { $0 == .stdio ? "Command on the server" : "Web address" }
-                    if transport == .http {
-                        TextField("URL", text: $url, prompt: Text("https://example.com/mcp"))
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never).keyboardType(.URL)
-                            #endif
-                    } else {
-                        TextField("Command", text: $command, prompt: Text("npx"))
-                            .autocorrectionDisabled()
-                            .font(.acornMono)
-                        TextField("Arguments", text: $args, prompt: Text("-y @playwright/mcp@latest"))
-                            .autocorrectionDisabled()
-                            .font(.acornMono)
-                    }
-                } footer: {
-                    Text(transport == .http
-                         ? "If the server asks for a sign-in, a browser window opens after you press \(connection == nil ? "Add" : "Save")."
-                         : "The command runs on your Acorn server, not on this device.")
-                }
-                Section {
-                    NameValueEditor(entries: transport == .http ? $headers : $env, namePrompt: transport == .http ? "Header" : "VARIABLE")
-                } header: {
-                    Text(transport == .http ? "Headers (for an API key)" : "Environment")
-                } footer: {
-                    Text("Pick a secret instead of typing a value to keep it out of sight.")
-                }
-            }
-            Section("Bots") { BotAccessPicker(botIds: $botIds) }
-            if let error { Section { ErrorMessageView(error) } }
-        }
-        .formStyle(.grouped)
-        .task { await store.refreshSecrets() }
-        .onAppear(perform: fill)
-    }
-
-    @ViewBuilder private var pasteNote: some View {
-        if pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text("A web address, a command, or the JSON block for Claude, Cursor or VS Code. Acorn fills in the fields below.")
-        } else if let found = ConnectionPaste.parse(pasted) {
-            Label(found.transport == .http ? "Read as a web address: \(found.name)" : "Read as a command: \(found.name)", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(AcornColor.moss)
-        } else {
-            Label("Acorn could not read this. Fill in the fields below.", systemImage: "questionmark.circle")
-                .foregroundStyle(AcornColor.amber)
-        }
-    }
-
-    /// The name used when the Name field is left empty.
-    private var derivedName: String? {
-        if transport == .http {
-            return URL(string: url.trimmingCharacters(in: .whitespaces)).flatMap { $0.host() == nil ? nil : ConnectionPaste.name(forURL: $0) }
-        }
-        return command.isEmpty ? nil : ConnectionPaste.name(forCommand: command, args: ConnectionPaste.tokens(args))
-    }
-
-    private func fill(from text: String) {
-        guard let found = ConnectionPaste.parse(text) else { return }
-        name = found.name
-        transport = found.transport
-        url = found.url ?? ""
-        command = found.command ?? ""
-        args = Self.joined(found.args ?? [])
-        headers = found.headers ?? []
-        env = found.env ?? []
-    }
-
-    /// Arguments as one line that `ConnectionPaste.tokens` splits back into the same list.
-    static func joined(_ args: [String]) -> String {
-        args.map { arg in
-            guard arg.isEmpty || arg.contains(where: { $0.isWhitespace || $0 == "\"" || $0 == "'" || $0 == "\\" }) else { return arg }
-            return "\"" + arg.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
-        }.joined(separator: " ")
-    }
-
-    // MARK: Step 2: save, check, sign in
-
-    private var progress: some View {
-        let shownName = saved?.name ?? template?.name ?? name
-        return ScrollView {
-            VStack(spacing: 14) {
-                if let saved { ConnectionIcon(saved, size: 56) } else if let template { ConnectionIcon(template, size: 56) } else { ConnectionIcon(name: shownName, size: 56) }
-                Text(shownName).font(.acornTitle).foregroundStyle(AcornColor.ink)
-                HStack(spacing: 8) {
-                    switch phase {
-                    case .checking, .signingIn, .form:
-                        ProgressView().controlSize(.small)
-                    case .connected:
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss)
-                    case .failed:
-                        Image(systemName: saved?.status == .needsAuth ? "person.badge.key.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(saved?.status == .needsAuth ? AcornColor.amber : AcornColor.rust)
-                    }
-                    Text(statusLine).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("connection.progress")
-                if phase == .signingIn {
-                    Text("A browser window is open. Sign in there, then come back.")
-                        .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
-                }
-                if phase == .failed {
-                    if let error {
-                        ErrorMessageView(error).frame(maxWidth: 420)
-                    } else if let text = saved?.lastError {
-                        Text(text).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
-                            .frame(maxWidth: 420).textSelection(.enabled)
-                    }
-                    HStack(spacing: 10) {
-                        Button("Change Settings") { phase = .form }.buttonStyle(.acornSecondary(small: true))
-                        if savedId != nil {
-                            Button("Remove", role: .destructive) { remove() }.buttonStyle(.acornSecondary(small: true))
-                        }
-                    }
-                    Text("The connection is saved. You can also fix it later from the list.")
-                        .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                }
-                if phase == .connected, let tools = saved?.tools, !tools.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Your bots can now use").acornSectionLabel()
-                        FlowLayout(spacing: 6) {
-                            ForEach(tools.prefix(14), id: \.name) { Chip($0.name) }
-                            if tools.count > 14 { Chip("+ \(tools.count - 14) more") }
-                        }
-                    }
-                    .frame(maxWidth: 440, alignment: .leading)
-                    .padding(.top, 6)
-                }
-            }
-            .padding(.horizontal, 28).padding(.vertical, 36)
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    private var statusLine: String {
-        switch phase {
-        case .form, .checking: return "Checking the connection…"
-        case .signingIn: return "Waiting for you to sign in…"
-        case .connected:
-            let n = saved?.tools.count ?? 0
-            return n == 0 ? "Connected" : "Connected · \(n) tool\(n == 1 ? "" : "s")"
-        case .failed: return saved?.status == .needsAuth ? "Not signed in yet" : "Could not connect"
-        }
-    }
-
-    func need(_ secretName: String) -> TemplateNeed? {
-        template?.needs?.first { $0.kind == "secret" && $0.id == secretName }
-    }
-
-    func binding(_ key: String) -> Binding<String> {
-        Binding(get: { fieldValues[key] ?? "" }, set: { fieldValues[key] = $0 })
-    }
-
-    var isValid: Bool {
-        if let template {
-            let inputsOK = template.inputNeeds.allSatisfy { !(fieldValues["input:" + ($0.id ?? "")] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
-            return inputsOK && template.secrets.allSatisfy { name in store.secrets.contains { $0.name == name } || !(fieldValues[name] ?? "").isEmpty }
-        }
-        if transport == .http {
-            guard let u = URL(string: url.trimmingCharacters(in: .whitespaces)), let scheme = u.scheme?.lowercased() else { return false }
-            return (scheme == "https" || scheme == "http") && u.host() != nil
-        }
-        return !command.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    func fill() {
-        if connection == nil, name.isEmpty, url.isEmpty, command.isEmpty { fill(from: pasted) }
-        guard let c = connection, savedId == nil, name.isEmpty else { return }
-        name = c.name
-        transport = c.transport
-        url = c.url ?? ""
-        command = c.command ?? ""
-        args = Self.joined(c.args ?? [])
-        headers = c.headers ?? []
-        env = c.env ?? []
-        botIds = c.botIds
-    }
-
-    private func input() -> ConnectionInput {
-        if let template {
-            var inputs: [String: String] = [:]
-            for n in template.inputNeeds { if let id = n.id { inputs[id] = (fieldValues["input:" + id] ?? "").trimmingCharacters(in: .whitespaces) } }
-            var input = template.filledInput(inputs)
-            input.botIds = botIds
-            return input
-        }
-        let typed = name.trimmingCharacters(in: .whitespaces)
-        return ConnectionInput(name: typed.isEmpty ? (derivedName ?? "Server") : typed, transport: transport,
-                               url: transport == .http ? url.trimmingCharacters(in: .whitespaces) : nil,
-                               headers: transport == .http && !headers.isEmpty ? headers : nil,
-                               command: transport == .stdio ? command.trimmingCharacters(in: .whitespaces) : nil,
-                               args: transport == .stdio ? ConnectionPaste.tokens(args) : nil,
-                               env: transport == .stdio && !env.isEmpty ? env : nil, botIds: botIds)
-    }
-
-    func save() {
-        error = nil
-        phase = .checking
-        Task {
-            do {
-                if let template {
-                    // New values become vault secrets; the template's input references them by name.
-                    for secretName in template.secrets where !store.secrets.contains(where: { $0.name == secretName }) {
-                        let value = fieldValues[secretName] ?? ""
-                        try await store.saveSecret(id: nil, SecretInput(name: secretName, label: "\(template.name) · \(need(secretName)?.label ?? secretName)", value: value, botIds: nil))
-                    }
-                }
-                let saved = try await store.saveConnection(id: targetId, input())
-                if connection == nil { savedId = saved.id }
-            } catch {
-                // Nothing usable was saved: back to the form with the reason.
-                self.error = AcornError.from(error)
-                phase = .form
-                return
-            }
-            await check()
-        }
-    }
-
-    /// Try Again and Sign In on the result step.
-    func connect() {
-        error = nil
-        phase = .checking
-        Task { await check() }
-    }
-
-    private func check() async {
-        guard let id = targetId else { phase = .form; return }
-        do {
-            try await store.testConnection(id)
-            if saved?.status == .needsAuth {
-                phase = .signingIn
-                try await ConnectionSignIn.run(id, store: store, webAuth: webAuth)
-            }
-        } catch let e as ASWebAuthenticationSessionError where e.code == .canceledLogin {
-            // The user closed the browser window: the result step offers Sign In again.
-        } catch {
-            self.error = AcornError.from(error)
-        }
-        if error == nil, saved?.status == .ok {
-            phase = .connected
-            Haptics.success()
-        } else {
-            phase = .failed
-        }
-    }
-
-    private func remove() {
-        guard let id = savedId else { return }
-        Task {
-            do { try await store.deleteConnection(id); dismiss() } catch { self.error = AcornError.from(error) }
-        }
-    }
-}
-
-/// Edits header or env entries; values can come from secrets.
-struct NameValueEditor: View {
-    @Binding var entries: [NameValue]
-    var namePrompt: String
-    @Environment(AcornStore.self) private var store
-
-    var body: some View {
-        ForEach(entries.indices, id: \.self) { i in
-            HStack(spacing: 8) {
-                // Two plain fields side by side; a form label on each would
-                // push the text to the right edge and break the columns.
-                TextField("Name", text: $entries[i].name, prompt: Text(namePrompt)).labelsHidden()
-                    .textFieldStyle(.plain).multilineTextAlignment(.leading)
-                    .font(.acornMono).frame(width: textScaled(190), alignment: .leading)
-                Divider().frame(height: 16)
-                if let ref = entries[i].secretRef {
-                    Chip("secret: \(ref)", icon: "key.fill", isOn: true)
-                    Spacer()
-                } else {
-                    TextField("Value", text: Binding(get: { entries[i].value ?? "" }, set: { entries[i].value = $0 }), prompt: Text("Value")).labelsHidden()
-                        .textFieldStyle(.plain).multilineTextAlignment(.leading)
-                        .font(.acornMono).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Menu {
-                    Button("Plain Value") { entries[i].secretRef = nil }
-                    if !store.secrets.isEmpty { Divider() }
-                    ForEach(store.secrets) { s in Button(s.name) { entries[i].secretRef = s.name; entries[i].value = nil } }
-                } label: { Image(systemName: "key").foregroundStyle(entries[i].secretRef == nil ? AcornColor.inkSecondary : AcornColor.accent) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                    .help("Use a secret for this value")
-                    .accessibilityLabel("Use a secret")
-                Button { entries.remove(at: i) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(AcornColor.rust) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove")
-            }
-        }
-        Button { entries.append(NameValue(name: "")) } label: { Label("Add", systemImage: "plus") }
     }
 }

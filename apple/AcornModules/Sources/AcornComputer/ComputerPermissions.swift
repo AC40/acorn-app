@@ -7,27 +7,12 @@ import Foundation
 /// macOS privacy permissions that computer use needs, with request helpers and
 /// deep links into System Settings.
 public enum ComputerPermissions {
-    public enum Pane: String, Sendable, CaseIterable {
+    public enum Pane: String, Sendable {
         case screenRecording = "Privacy_ScreenCapture"
         case accessibility = "Privacy_Accessibility"
-        case automation = "Privacy_Automation"
-        case inputMonitoring = "Privacy_ListenEvent"
-        case filesAndFolders = "Privacy_FilesAndFolders"
-        case fullDiskAccess = "Privacy_AllFiles"
-
-        public var title: String {
-            switch self {
-            case .screenRecording: return "Screen & System Audio Recording"
-            case .accessibility: return "Accessibility"
-            case .automation: return "Automation"
-            case .inputMonitoring: return "Input Monitoring"
-            case .filesAndFolders: return "Files & Folders"
-            case .fullDiskAccess: return "Full Disk Access"
-            }
-        }
 
         /// Deep link to the pane in System Settings > Privacy & Security.
-        public var settingsURL: URL {
+        var settingsURL: URL {
             URL(string: "x-apple.systempreferences:com.apple.preference.security?\(rawValue)")!
         }
     }
@@ -55,25 +40,6 @@ public enum ComputerPermissions {
     @MainActor
     public static func openSettings(_ pane: Pane) {
         NSWorkspace.shared.open(pane.settingsURL)
-    }
-
-    /// Whether this app may send Apple events to another app.
-    public enum AutomationStatus: Sendable, Equatable {
-        case granted, denied, notDetermined, appNotRunning
-    }
-
-    /// Checks (and with `ask`, prompts for) permission to control `bundleIdentifier` with AppleScript.
-    /// Blocks while the prompt is open: call it off the main thread.
-    public static func automation(for bundleIdentifier: String, ask: Bool) -> AutomationStatus {
-        let target = NSAppleEventDescriptor(bundleIdentifier: bundleIdentifier)
-        let status = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask)
-        switch status {
-        case noErr: return .granted
-        case OSStatus(errAEEventNotPermitted): return .denied
-        case OSStatus(errAEEventWouldRequireUserConsent): return .notDetermined
-        case OSStatus(procNotFound): return .appNotRunning
-        default: return .denied
-        }
     }
 
     static func screenRecordingError() -> ComputerError {

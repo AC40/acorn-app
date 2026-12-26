@@ -24,6 +24,8 @@ func (p *picky) Expect(n int64) error {
 }
 
 func TestDownload(t *testing.T) {
+	usual := stalled
+	t.Cleanup(func() { stalled = usual })
 	stalled = 200 * time.Millisecond
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -71,5 +73,33 @@ func TestDownload(t *testing.T) {
 	srv.Close()
 	if _, err := get("/ok", 100); err == nil {
 		t.Fatal("no error")
+	}
+}
+
+func TestAListComesWholeOrNotAtAll(t *testing.T) {
+	pages := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(pages[r.URL.Query().Get("cursor")]))
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	next := func(q string) string {
+		return `{"next":"` + srv.URL + `/x?cursor=` + q + `","results":[{"name":"Anna"}]}`
+	}
+	last := `{"next":null,"results":[{"name":"Bob"}]}`
+	for name, tc := range map[string]struct {
+		pages map[string]string
+		want  int
+	}{
+		"two pages":       {map[string]string{"": next("2"), "2": last}, 2},
+		"no end":          {map[string]string{"": next("2"), "2": next("2")}, 0},
+		"a broken link":   {map[string]string{"": `{"next":"http://[","results":[{"name":"Anna"}]}`}, 0},
+		"a page is wrong": {map[string]string{"": next("2"), "2": "<html>"}, 0},
+	} {
+		pages = tc.pages
+		got, err := c.Participants(t.Context(), "bot")
+		if len(got) != tc.want || (err == nil) != (tc.want > 0) {
+			t.Errorf("%s: %d people, %v", name, len(got), err)
+		}
 	}
 }

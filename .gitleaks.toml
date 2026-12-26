@@ -1,0 +1,7 @@
+# tools/check.sh looks for secrets with this.
+[extend]
+useDefault = true
+[[allowlists]]
+description = "The public keys that check releases"
+regexTarget = "line"
+regexes = ['''KEYS="''', '''var Keys = ''', '''static let keys = ''']

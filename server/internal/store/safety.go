@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"time"
 
@@ -56,92 +55,128 @@ const everMigration = `INSERT OR IGNORE INTO outside_marks (session, bot_id, tur
 	UNION SELECT DISTINCT 'ever:' || bot_id, bot_id, '', 'ever', '', 0 FROM auto_decisions WHERE bot_id <> '' AND outside NOT IN ('', '[]', 'null')
 	UNION SELECT DISTINCT 'ever:' || bot_id, bot_id, '', 'ever', '', 0 FROM memories WHERE coalesce(bot_id, '') <> '' AND source = 'outside';`
 
+// classMigration keeps the class of the tool with a request and a decision. The
+// user can still make a rule from an old decision, and the preview of a rule
+// tries it on the requests of the last weeks, so both get the class that their
+// tool has.
+const classMigration = `
+ALTER TABLE approval_requests ADD COLUMN class TEXT;
+ALTER TABLE auto_decisions ADD COLUMN class TEXT;
+UPDATE approval_requests SET class = ` + classOfOldTool + `;
+UPDATE auto_decisions SET class = ` + classOfOldTool + `;
+`
+
+const classOfOldTool = `CASE tool
+	WHEN 'computer_shell' THEN '{"effect":"command"}'
+	WHEN 'computer_applescript' THEN '{"effect":"script"}'
+	WHEN 'bot_delete' THEN '{"effect":"deletes","asks":"always"}'
+	WHEN 'email_send' THEN '{"effect":"sends","asks":"always"}'
+	WHEN 'email_reply' THEN '{"effect":"sends","asks":"always"}'
+	WHEN 'mail_send' THEN '{"effect":"sends","asks":"person"}'
+	WHEN 'message_send' THEN '{"effect":"sends","asks":"person"}'
+	WHEN 'mailbox_send' THEN '{"effect":"sends","asks":"person"}'
+	WHEN 'mailbox_reply' THEN '{"effect":"sends","asks":"person"}'
+	WHEN 'calendar_event_delete' THEN '{"effect":"deletes","asks":"person"}'
+	WHEN 'reminder_delete' THEN '{"effect":"deletes","asks":"person"}'
+END WHERE server = 'acorn'`
+
+// sendersOf is the SQL for the senders in an old label, "Email from a, b".
+func sendersOf(label string) string {
+	return `json('[' || replace(json_quote(lower(substr(` + label + `, 12))), ', ', '","') || ']')`
+}
+
+// sourceOf is the SQL for the fields of an old label of a source.
+func sourceOf(label string) string {
+	return `CASE
+	WHEN ` + label + ` = '' THEN '{}'
+	WHEN ` + label + ` IN ('chat', 'user') THEN json_object('by', ` + label + `)
+	WHEN ` + label + ` = 'a chat with the user, with details that can be from others' THEN json_object('by', 'chat_facts')
+	WHEN substr(` + label + `, 1, 11) = 'Email from ' THEN json_object('by', 'others', 'senders', ` + sendersOf(label) + `)
+	ELSE json_object('by', 'others', 'label', ` + label + `) END`
+}
+
+// sourcesMigration reads the labels in which the senders of mails were kept into
+// fields. The marks get a new table: two mails can differ in their senders alone.
+// The senders of a run stood in the fence behind the first line of its context.
+var sourcesMigration = `
+CREATE TABLE marks (
+	session TEXT NOT NULL,
+	bot_id  TEXT NOT NULL,
+	turn_id TEXT NOT NULL,
+	kind    TEXT NOT NULL,
+	label   TEXT NOT NULL,
+	senders TEXT NOT NULL DEFAULT '[]',
+	at      INTEGER NOT NULL,
+	PRIMARY KEY (session, kind, label, senders)
+);
+INSERT OR REPLACE INTO marks (session, bot_id, turn_id, kind, label, senders, at)
+	SELECT session, bot_id, turn_id, kind, iif(mail, '', label), iif(mail, ` + sendersOf("label") + `, '[]'), at
+	FROM (SELECT *, kind = 'mail' AND substr(label, 1, 11) = 'Email from ' AS mail FROM outside_marks) ORDER BY at;
+DROP TABLE outside_marks;
+ALTER TABLE marks RENAME TO outside_marks;
+
+UPDATE work_items SET source = ` + sourceOf("source") + `, claim_from = ` + sourceOf("claim_from") + `;
+
+ALTER TABLE routine_runs ADD COLUMN senders TEXT NOT NULL DEFAULT '[]';
+UPDATE routine_runs SET senders = ` + sendersOf(`substr(old.fence, 1, instr(old.fence, '"') - 1)`) + ` FROM (
+	SELECT id, substr(context, instr(context, char(10)) + 23) AS fence FROM (SELECT id, json_extract(data, '$.context') AS context FROM items WHERE kind = 'routine_run' AND json_valid(data))
+	WHERE substr(context, instr(context, char(10)) + 1, 33) = '<outside-data source="Email from ') AS old
+	WHERE old.id = routine_runs.item_id AND routine_runs.trigger_type = 'event';
+`
+
 // AddOutsideMark notes that a session read a source. Reading it again renews
 // the time.
 func (s *Store) AddOutsideMark(ctx context.Context, m domain.OutsideMark) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(session, kind, label) DO UPDATE SET at = excluded.at, turn_id = excluded.turn_id`,
-		m.Session, m.BotID, m.TurnID, m.Kind, m.Label, ms(m.At))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO outside_marks (session, bot_id, turn_id, kind, label, senders, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(session, kind, label, senders) DO UPDATE SET at = excluded.at, turn_id = excluded.turn_id`,
+		m.Session.String(), m.BotID, m.TurnID, m.Kind, m.Label, rawJSON(domain.NonNil(m.Senders)), ms(m.At))
 	return err
 }
 
 // OutsideMarks lists what a session read after since, the oldest first.
-func (s *Store) OutsideMarks(ctx context.Context, session string, since time.Time) ([]domain.OutsideMark, error) {
-	return s.outsideMarks(ctx, `session = ? AND at >= ?`, session, ms(since))
+func (s *Store) OutsideMarks(ctx context.Context, session domain.Session, since time.Time) ([]domain.OutsideMark, error) {
+	return s.outsideMarks(ctx, `session = ? AND at >= ?`, session.String(), ms(since))
 }
 
 // OutsideMarksOfTurns lists what the sessions of a bot read in some turns.
 func (s *Store) OutsideMarksOfTurns(ctx context.Context, botID string, turns []string) ([]domain.OutsideMark, error) {
-	if len(turns) == 0 {
-		return nil, nil
-	}
-	args := []any{botID}
-	for _, t := range turns {
-		args = append(args, t)
-	}
-	return s.outsideMarks(ctx, `bot_id = ? AND turn_id IN (?`+strings.Repeat(", ?", len(turns)-1)+`)`, args...)
+	return s.outsideMarks(ctx, `bot_id = ? AND turn_id`+inList, botID, jsonList(turns))
 }
 
 func (s *Store) outsideMarks(ctx context.Context, where string, args ...any) ([]domain.OutsideMark, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT session, bot_id, turn_id, kind, label, at FROM outside_marks
-		WHERE `+where+` ORDER BY at, label`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []domain.OutsideMark
-	for rows.Next() {
-		var m domain.OutsideMark
-		var at int64
-		if err := rows.Scan(&m.Session, &m.BotID, &m.TurnID, &m.Kind, &m.Label, &at); err != nil {
-			return nil, err
-		}
-		m.At = fromMs(at)
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, func(row scanner) (m domain.OutsideMark, err error) {
+		var session string
+		err = row.Scan(&session, &m.BotID, &m.TurnID, &m.Kind, &m.Label, asJSON(&m.Senders), asTime(&m.At))
+		m.Session = domain.ParseSession(session)
+		return m, err
+	}, `SELECT session, bot_id, turn_id, kind, label, senders, at FROM outside_marks WHERE `+where+` ORDER BY at, label, senders`, args...)
 }
 
 // ClearOutsideMarks forgets the marks of a session that starts anew.
-func (s *Store) ClearOutsideMarks(ctx context.Context, session string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM outside_marks WHERE session = ?`, session)
+func (s *Store) ClearOutsideMarks(ctx context.Context, session domain.Session) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM outside_marks WHERE session = ?`, session.String())
 	return err
 }
 
 // autoRead adds the thread item of the card, so that a client can go there.
-const autoRead = autoCols + `, (SELECT r.item_id FROM approval_requests r WHERE r.id = auto_decisions.request_id)`
+const autoRead = autoCols + `, (SELECT NULLIF(r.item_id, '') FROM approval_requests r WHERE r.id = auto_decisions.request_id)`
 
 const autoCols = `id, at, bot_id, thread_id, turn_id, kind, server, tool, title, summary, preview, input, risk, decision, decided_by,
-	rule_id, reason, outside, request_id, overruled, made_rule`
+	rule_id, reason, outside, request_id, overruled, made_rule, class`
 
 // AddAutoDecision stores a decision that no person made.
 func (s *Store) AddAutoDecision(ctx context.Context, d domain.AutoDecision) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO auto_decisions (`+autoCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, ms(d.At), d.BotID, d.ThreadID, d.TurnID, d.Kind, d.Server, d.Tool, d.Title, d.Summary, nullStr(d.Preview), rawOrNull(d.Input), d.Risk,
-		d.Decision, d.By, nullStr(d.RuleID), d.Reason, toJSON(domain.NonNil(d.Outside)), nullStr(d.RequestID), d.Overruled, nullStr(d.MadeRule))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO auto_decisions (`+autoCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.ID, ms(d.At), d.BotID, d.ThreadID, d.TurnID, d.Kind, d.Server, d.Tool, d.Title, d.Summary, d.Preview, rawOrNull(d.Input), d.Risk,
+		d.Decision, d.By, d.RuleID, d.Reason, toJSON(domain.NonNil(d.Outside)), d.RequestID, d.Overruled, d.MadeRule, toJSON(d.Class))
 	return err
 }
 
-func scanAuto(sc interface{ Scan(...any) error }) (domain.AutoDecision, error) {
-	var d domain.AutoDecision
-	var at int64
-	var preview, input, rule, request, made, item sql.NullString
-	var outside string
-	if err := sc.Scan(&d.ID, &at, &d.BotID, &d.ThreadID, &d.TurnID, &d.Kind, &d.Server, &d.Tool, &d.Title, &d.Summary, &preview, &input,
-		&d.Risk, &d.Decision, &d.By, &rule, &d.Reason, &outside, &request, &d.Overruled, &made, &item); err != nil {
-		return d, notFound(err)
-	}
-	d.At = fromMs(at)
-	d.Preview, d.RuleID, d.RequestID, d.MadeRule = strFromNull(preview), strFromNull(rule), strFromNull(request), strFromNull(made)
-	if input.Valid && input.String != "" {
-		d.Input = []byte(input.String)
-	}
-	if item.String != "" {
-		d.ItemID = &item.String
-	}
+func scanAuto(row scanner) (d domain.AutoDecision, err error) {
 	d.Outside = []string{}
-	_ = fromJSON(outside, &d.Outside)
-	return d, nil
+	err = row.Scan(&d.ID, asTime(&d.At), &d.BotID, &d.ThreadID, &d.TurnID, &d.Kind, &d.Server, &d.Tool, &d.Title, &d.Summary, &d.Preview,
+		(*[]byte)(&d.Input), &d.Risk, &d.Decision, &d.By, &d.RuleID, &d.Reason, asJSON(&d.Outside), &d.RequestID, &d.Overruled, &d.MadeRule, asJSON(&d.Class), &d.ItemID)
+	return d, rowErr("decision", d.ID, err)
 }
 
 // AutoDecision returns one decision.
@@ -175,62 +210,13 @@ func (s *Store) AutoDecisions(ctx context.Context, f domain.AutoDecisionFilter) 
 	if f.Limit <= 0 || f.Limit > 200 {
 		f.Limit = 50
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT `+autoRead+` FROM auto_decisions WHERE `+strings.Join(where, " AND ")+
+	return list(ctx, s.db, scanAuto, `SELECT `+autoRead+` FROM auto_decisions WHERE `+strings.Join(where, " AND ")+
 		` ORDER BY at DESC, id DESC LIMIT ?`, append(args, f.Limit)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.AutoDecision{}
-	for rows.Next() {
-		d, err := scanAuto(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // SetAutoDecisionRule notes the rule the user made from a decision.
 func (s *Store) SetAutoDecisionRule(ctx context.Context, id, ruleID string) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE auto_decisions SET made_rule = ? WHERE id = ?`, ruleID, id))
-}
-
-// Overrule notes that the user allowed a request the reviewer had blocked.
-// It returns ErrNotFound when the request is not such a one, or was allowed
-// already.
-func (s *Store) Overrule(ctx context.Context, requestID, by string, at time.Time) (domain.ApprovalRequest, error) {
-	r, err := s.ApprovalRequest(ctx, requestID)
-	if err != nil {
-		return r, err
-	}
-	if r.State != domain.ApprovalDenied || domain.Deref(r.DecidedBy) != domain.DecidedByReviewer || r.OverruledBy != "" {
-		return r, ErrNotFound
-	}
-	was := toJSON(r.ApprovalDetails)
-	r.OverruledBy, r.State, r.DecidedAt = by, domain.ApprovalAllowed, &at
-	err = s.tx(ctx, func(tx *sql.Tx) error {
-		if err := checkAffected(tx.ExecContext(ctx, `UPDATE approval_requests SET details = ?, state = ?, decided_at = ? WHERE id = ? AND state = ? AND details = ?`,
-			toJSON(r.ApprovalDetails), r.State, ms(at), r.ID, domain.ApprovalDenied, was)); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE auto_decisions SET overruled = 1 WHERE request_id = ?`, r.ID)
-		return err
-	})
-	return r, err
-}
-
-// SetReview puts the reviewer's opinion on a card that still waits.
-func (s *Store) SetReview(ctx context.Context, requestID string, rev domain.ApprovalReview) (domain.ApprovalRequest, error) {
-	r, err := s.ApprovalRequest(ctx, requestID)
-	if err != nil {
-		return r, err
-	}
-	was := toJSON(r.ApprovalDetails)
-	r.Review = &rev
-	return r, checkAffected(s.db.ExecContext(ctx, `UPDATE approval_requests SET details = ? WHERE id = ? AND state = 'pending' AND details = ?`,
-		toJSON(r.ApprovalDetails), r.ID, was))
 }
 
 // EverSession starts the session name of the note that a bot has read text of
@@ -251,15 +237,9 @@ func (s *Store) NoteOutside(ctx context.Context, botID string, at time.Time) err
 
 // FirstOutside returns when a bot first read text of others ("" = any bot).
 func (s *Store) FirstOutside(ctx context.Context, botID string) (time.Time, bool, error) {
-	var at sql.NullInt64
-	q, args := `SELECT MIN(at) FROM outside_marks WHERE kind = 'ever'`, []any{}
-	if botID != "" {
-		q, args = q+` AND bot_id = ?`, append(args, botID)
-	}
-	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&at); err != nil || !at.Valid {
-		return time.Time{}, false, err
-	}
-	return fromMs(at.Int64), true, nil
+	var at *time.Time
+	err := s.db.QueryRowContext(ctx, `SELECT MIN(at) FROM outside_marks WHERE kind = 'ever' AND ?1 IN ('', bot_id)`, botID).Scan(asOptionalTime(&at))
+	return domain.Deref(at), at != nil, err
 }
 
 // PruneSafety removes decisions older than keep, and the marks of background

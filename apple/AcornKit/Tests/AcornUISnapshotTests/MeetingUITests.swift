@@ -42,7 +42,7 @@ struct MeetingUITests {
         app.recordings.show(.sending(0.2))
         #expect(MeetingStrips.Mode(app)?.kind == "sending")
         // The Meetings page has a row for it.
-        app.selection = .meetings
+        app.selection = .library(.meetings)
         #expect(MeetingStrips.Mode(app) == nil)
         app.selection = .inbox
         r.call = DetectedCall(id: "c", app: "Slack", appId: "s")
@@ -51,6 +51,46 @@ struct MeetingUITests {
         #expect(MeetingStrips.Mode(app)?.kind == "recording")
         #expect(r.call == nil)
     }
+
+    /// The server gives a call its title only when the app sends none.
+    @Test func notesOfACallLeaveTheTitleToTheServer() async throws {
+        let (app, store, r) = await stage()
+        r.call = DetectedCall(id: "c", app: "Slack", appId: "s")
+        await app.takeNotes(of: try #require(r.call))
+        let job = try #require(app.recordings.current)
+        #expect(job.title.isEmpty && job.app == "Slack" && job.shownTitle == "Slack call")
+        while job.meetingId == nil { try await Task.sleep(for: .milliseconds(10)) }
+        // The stand-in server names a meeting as the request does, else "New call".
+        #expect(store.meetings.meeting(job.meetingId)?.title == "New call")
+        app.recordings.discard(job)
+    }
+
+    #if os(macOS)
+    /// The keyboard can go at once and come back while the field opens: only a later loss ends the edit.
+    @Test func theFieldOfAnActionEndsOnceWithItsWords() async throws {
+        var ends: [String?] = []
+        let host = NSHostingView(rootView: ActionEditor(text: "Call Mia") { ends.append($0) }.frame(width: 300, height: 60))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        func field() async throws -> NSTextView {
+            for _ in 0..<100 where !(window.firstResponder is NSTextView) { await Snapshot.spin(0.02) }
+            return try #require(window.firstResponder as? NSTextView)
+        }
+        _ = try await field()
+        window.makeFirstResponder(nil)
+        let again = try await field()
+        #expect(ends.isEmpty)
+        await Snapshot.spin(1)
+        #expect(again.selectedRange() == NSRange(location: 8, length: 0))
+        again.insertText(" today", replacementRange: again.selectedRange())
+        window.makeFirstResponder(nil)
+        for _ in 0..<100 where ends.isEmpty { await Snapshot.spin(0.02) }
+        window.contentView = nil
+        await Snapshot.spin(0.1)
+        #expect(ends == ["Call Mia today"])
+    }
+    #endif
 
     @Test func aRefusedPermissionSaysWhyAndLeavesNothing() async {
         let (app, _, r) = await stage()
@@ -82,12 +122,16 @@ struct MeetingUITests {
         #expect(text[0].contains(m.speaker(lines[0].speakerId)!.shownName + ": "))
     }
 
-    /// Three hours of talk: the line at a moment is found at once.
+    /// The line at a moment is found without a look at each one before it.
     @Test func aLongTranscriptFindsItsLine() {
-        let lines = MeetingFixtures.longTranscript(3000).segments
-        let clock = ContinuousClock()
-        let t = clock.measure { for i in stride(from: 0, to: 3000, by: 3) { #expect(MeetingLines.index(at: i * 3600 + 100, in: lines) == i) } }
-        #expect(t < .seconds(1))
+        let long = MeetingFixtures.longTranscript(8000).segments, short = Array(long.prefix(500))
+        for i in stride(from: 0, to: long.count, by: 7) { #expect(MeetingLines.index(at: i * 3600 + 100, in: long) == i) }
+        func find(in lines: [MeetingSegment]) -> Duration {
+            fastest { for i in stride(from: 0, to: lines.count, by: lines.count / 500) { _ = MeetingLines.index(at: i * 3600 + 100, in: lines) } }
+        }
+        let few = find(in: short), many = find(in: long)
+        // 16 times the lines, and as many questions.
+        #expect(many < few * 6, "\(few) in 500 lines, \(many) in 8000")
     }
 
     @Test func deletingAMeetingCanBeTakenBack() async throws {

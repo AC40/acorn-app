@@ -35,10 +35,10 @@ struct TelegramSetupSheet: View {
     }
 
     var body: some View {
-        SheetScaffold("Add Telegram", size: CGSize(width: 540, height: 600), cancelTitle: created == nil ? "Cancel" : nil,
+        SheetScaffold(String(localized: "Add Telegram"), size: CGSize(width: 540, height: 600), cancelTitle: created == nil ? String(localized: "Cancel") : nil,
                       confirm: created == nil
-                        ? SheetConfirm(saving ? "Connecting…" : "Connect", disabled: !canConnect, action: connect)
-                        : SheetConfirm(created?.telegram?.chats.isEmpty == true ? "Finish Later" : "Done") { dismiss() }) {
+                        ? SheetConfirm(saving ? String(localized: "Connecting…") : String(localized: "Connect"), disabled: !canConnect, action: connect)
+                        : SheetConfirm(created?.telegram?.chats.isEmpty == true ? String(localized: "Finish Later") : String(localized: "Done")) { dismiss() }) {
             if let c = created, let t = c.telegram {
                 linkStep(c, t)
             } else {
@@ -63,10 +63,10 @@ struct TelegramSetupSheet: View {
             } header: { Text("1. Make a bot in Telegram") }
             Section {
                 if !store.secrets.isEmpty {
-                    SegmentedChoice("Where it is", selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? "In the vault" : "I paste it" }
+                    SegmentedChoice(String(localized: "Where it is"), selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "In the vault") : String(localized: "I paste it") }
                 }
                 if usesVault {
-                    PopUpPicker("Secret", selection: $secretName) {
+                    PopUpPicker(String(localized: "Secret"), selection: $secretName) {
                         Text("Choose…").tag("")
                         ForEach(store.secrets) { s in Text(s.name).tag(s.name) }
                     }
@@ -88,7 +88,7 @@ struct TelegramSetupSheet: View {
                     Text("Make a bot in Acorn first, then come back.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
-                    PopUpPicker("Bot", selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
+                    PopUpPicker(String(localized: "Bot"), selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
                 }
             } header: { Text("3. Choose who answers") } footer: {
                 Text("Messages from Telegram go to this bot's thread. You can change it later.")
@@ -102,10 +102,10 @@ struct TelegramSetupSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let chat = t.chats.first {
-                    Label("Linked with \(chat.name.isEmpty ? "your chat" : chat.name)", systemImage: "checkmark.circle.fill")
+                    Label("Linked with \(chat.name.isEmpty ? String(localized: "your chat") : chat.name)", systemImage: "checkmark.circle.fill")
                         .font(.acornHeadline).foregroundStyle(AcornColor.moss)
                         .transition(.pop)
-                    Text("Write to @\(t.botUsername) in Telegram. \(store.bot(c.botId)?.name ?? "The bot") answers there.")
+                    Text("Write to @\(t.botUsername) in Telegram. \(store.bot(c.botId)?.name ?? String(localized: "The bot")) answers there.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
                     Text("@\(t.botUsername) is connected. One step is left: link your own Telegram chat. The bot answers only linked chats, so nobody else can use it.")
@@ -123,7 +123,7 @@ struct TelegramSetupSheet: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(Motion.gentle(Motion.standard), value: t.chats.count)
+            .animation(Motion.standard, value: t.chats.count)
         }
     }
 
@@ -136,7 +136,7 @@ struct TelegramSetupSheet: View {
                 let c = try await store.saveChannel(id: nil, ChannelInput(kind: .telegram, botId: botId, telegram: input))
                 token = ""
                 Haptics.success()
-                withAnimation(Motion.gentle(Motion.page)) { createdId = c.id; error = nil }
+                withAnimation(Motion.page) { createdId = c.id; error = nil }
             } catch { self.error = AcornError.from(error) }
             saving = false
         }
@@ -159,14 +159,14 @@ struct TelegramLinkArea: View {
                 TelegramLinkView(url: url, code: code, expiresAt: info.linkExpiresAt, waiting: info.chats.isEmpty)
                     .transition(.reveal)
             } else {
-                SettingsRow(title: ranOut ? "The link has run out" : info.chats.isEmpty ? "No chat is linked" : "Link another chat",
-                            subtitle: ranOut ? "A link works for 30 minutes and only once." : "Only linked chats can talk to the bot.") {
+                SettingsRow(title: ranOut ? String(localized: "The link has run out") : info.chats.isEmpty ? String(localized: "No chat is linked") : String(localized: "Link another chat"),
+                            subtitle: ranOut ? String(localized: "A link works for 30 minutes and only once.") : String(localized: "Only linked chats can talk to the bot.")) {
                     Button("New Link") { newLink() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
                 }
             }
             if let error { ErrorMessageView(error).padding(Space.m) }
         }
-        .animation(Motion.gentle(Motion.expand), value: info.linkCode)
+        .animation(Motion.expand, value: info.linkCode)
         .task(id: info.linkExpiresAt) {
             ranOut = false
             guard let end = info.linkExpiresAt else { return }
@@ -226,11 +226,11 @@ struct TelegramLinkView: View {
     }
 
     var hint: String {
-        var s = "Is there no Start button? Send /start \(code) to the bot."
+        var s = String(localized: "Is there no Start button? Send /start \(code) to the bot.")
         #if os(macOS)
-        s = "Or scan the code with your phone. " + s
+        s = String(localized: "Or scan the code with your phone.") + " " + s
         #endif
-        if let expiresAt { s += " The link works until \(expiresAt.formatted(date: .omitted, time: .shortened)), and only once." }
+        if let expiresAt { s += " " + String(localized: "The link works until \(expiresAt.formatted(date: .omitted, time: .shortened)), and only once.") }
         return s
     }
 }

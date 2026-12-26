@@ -4,24 +4,24 @@ import SwiftUI
 public struct UndoOffer: Identifiable, Equatable {
     public let id = UUID()
     public var text: String
-    public var symbol = "trash"
+    var symbol = "trash"
     /// Which place shows it (a sheet, the settings window); nil: the main window.
-    public var host: UUID?
+    var host: UUID?
     /// Nil: only a message (the undo failed).
-    public var run: (@MainActor () async throws -> Void)?
+    var run: (@MainActor () async throws -> Void)?
 
     public static func == (a: UndoOffer, b: UndoOffer) -> Bool { a.id == b.id }
 }
 
 extension EnvironmentValues {
     /// The nearest place that shows undo toasts; pass it to `AppModel.delete`.
-    @Entry public var undoHost: UUID?
+    @Entry var undoHost: UUID?
 }
 
 extension View {
     /// Shows undo toasts at the bottom of this view. The main window is the
     /// root: it also shows an offer whose own place is gone (a sheet that closed).
-    public func undoToasts(isRoot: Bool = false, bottom: CGFloat = 20) -> some View {
+    func undoToasts(isRoot: Bool = false, bottom: CGFloat = 20) -> some View {
         modifier(UndoToasts(isRoot: isRoot, bottom: bottom))
     }
 }
@@ -33,22 +33,31 @@ private struct UndoToasts: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        let offer = app.root.undo.flatMap { shows($0) ? $0 : nil }
         content
             .environment(\.undoHost, id)
-            .overlay(alignment: .bottom) {
-                ZStack {
-                    if let offer { UndoToast(offer: offer).id(offer.id).transition(Motion.reduced ? .opacity : .riseFromBelow) }
-                }
-                .padding(.bottom, bottom)
-                .animation(Motion.enter, value: offer?.id)
-            }
+            .overlay(alignment: .bottom) { UndoSlot(host: id, isRoot: isRoot).padding(.bottom, bottom) }
             .onAppear { app.root.undoHosts.insert(id) }
             .onDisappear { app.root.undoHosts.remove(id) }
     }
+}
+
+/// The place of the toast. It watches the offer itself, so that the window or
+/// sheet around it is not built again.
+private struct UndoSlot: View {
+    var host: UUID
+    var isRoot: Bool
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let offer = app.root.undo.flatMap { shows($0) ? $0 : nil }
+        ZStack {
+            if let offer { UndoToast(offer: offer).id(offer.id).transition(Motion.reduced ? .opacity : .riseFromBelow) }
+        }
+        .animation(Motion.enter, value: offer?.id)
+    }
 
     private func shows(_ offer: UndoOffer) -> Bool {
-        if offer.host == id { return true }
+        if offer.host == host { return true }
         return isRoot && (offer.host.map { !app.root.undoHosts.contains($0) } ?? true)
     }
 }
@@ -92,7 +101,7 @@ struct UndoToast: View {
             try? await Task.sleep(for: .seconds(voiceOver ? 20 : 7))
             if !Task.isCancelled, app.root.undo == offer { app.root.undo = nil }
         }
-        .onAppear { Speak.now(offer.run == nil ? offer.text : offer.text + ". Undo is available.") }
+        .onAppear { Speak.now(offer.run == nil ? offer.text : String(localized: "\(offer.text). Undo is available.")) }
         .accessibilityElement(children: .contain)
     }
 }

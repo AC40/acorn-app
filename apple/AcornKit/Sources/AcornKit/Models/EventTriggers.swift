@@ -52,9 +52,9 @@ public enum EventFilterOp: String, OpenEnum, CaseIterable {
 
     public var label: String {
         switch self {
-        case .contains: return "contains"
-        case .is: return "is"
-        case .not: return "is not"
+        case .contains: return String(localized: "contains")
+        case .is: return String(localized: "is")
+        case .not: return String(localized: "is not")
         }
     }
 }
@@ -123,19 +123,11 @@ public struct EventAccountInput: Codable, Hashable, Sendable {
     /// The password, token or key; empty with `secretId`.
     public var secret: String?
     public var secretId: String?
-    public var address: String?
-    public var user: String?
-    public var host: String?
-    public var port: Int?
 
-    public init(source: String, secret: String? = nil, secretId: String? = nil, address: String? = nil, user: String? = nil, host: String? = nil, port: Int? = nil) {
+    public init(source: String, secret: String? = nil, secretId: String? = nil) {
         self.source = source
         self.secret = secret
         self.secretId = secretId
-        self.address = address
-        self.user = user
-        self.host = host
-        self.port = port
     }
 }
 

@@ -40,9 +40,10 @@ struct WorkGroupView: View {
     var bot: Bot
     @State private var collapsed: Bool?
     @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
+    @Environment(\.threadKind) private var kind
 
     private var tools: [Item] { items.filter { $0.kind == .toolCall } }
-    private var isRunning: Bool { tools.contains { if case .toolCall(let t) = $0.payload { return t.status == .inProgress || t.status == .pending } ; return false } }
+    private var isRunning: Bool { tools.contains { if case .toolCall(let t) = $0.payload { return t.isRunning } ; return false } }
     private var asLine: Bool { display.toolCalls == .line }
     private var defaultCollapsed: Bool { asLine || (tools.count > 4 && !isRunning) }
     private var hasHeader: Bool { asLine || tools.count > 1 }
@@ -108,16 +109,15 @@ struct WorkGroupView: View {
                 .transition(.reveal)
             }
         }
-        .acornSurface()
-        .environment(\.workBotId, bot.id)
+        .acornSurface(radius: Radius.l)
+        .environment(\.workBotId, kind.filesOwner(bot))
     }
 
     var summary: String {
         let failed = tools.filter { if case .toolCall(let t) = $0.payload { return t.hasFailed }; return false }.count
         let n = tools.count
-        var s = isRunning ? "Working · \(n) step\(n == 1 ? "" : "s")" : "Used \(n) tool\(n == 1 ? "" : "s")"
-        if failed > 0 { s += " · \(failed) failed" }
-        return s
+        let s = isRunning ? n == 1 ? String(localized: "Working · 1 step") : String(localized: "Working · \(n) steps") : n == 1 ? String(localized: "Used 1 tool") : String(localized: "Used \(n) tools")
+        return failed > 0 ? "\(s) · " + String(localized: "\(failed) failed") : s
     }
 }
 
@@ -143,7 +143,7 @@ struct ToolCallRow: View {
                         Image(systemName: "checkmark.shield").font(.system(size: 11)).foregroundStyle(AcornColor.moss)
                             .help("Looked at by the safety check: \(checked)").accessibilityLabel("Looked at by the safety check")
                     }
-                    if let diff = call.diff { DiffStat(diff: diff) }
+                    if let diff = call.diff { DiffStat(diff: .of(diff)) }
                     if call.kind == .execute || call.agent != nil { WorkClock(call: call) }
                     ToolStatusIcon(status: call.status, stopped: call.wasStopped)
                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
@@ -159,7 +159,7 @@ struct ToolCallRow: View {
                 StopWorkButton(item: item, isAgent: call.agent != nil).padding(.trailing, 8).transition(.pop)
             }
             }
-            .animation(Motion.gentle(Motion.quick), value: call.canStop)
+            .animation(Motion.quick, value: call.canStop)
 
             if expanded {
                 detail
@@ -178,12 +178,12 @@ struct ToolCallRow: View {
     var title: String {
         if let agent = call.agent, !agent.name.isEmpty { return agent.name }
         let shown = ToolTitle.display(title: call.title, server: call.server, tool: call.tool).title
-        return shown.isEmpty ? call.kind.rawValue.capitalized : shown
+        return shown.isEmpty ? call.kind.title : shown
     }
 
     var subtitle: String? {
         if let agent = call.agent { return agent.line }
-        if call.wasStopped { return "Stopped" }
+        if call.wasStopped { return String(localized: "Stopped") }
         if let where_ = ToolTitle.display(title: call.title, server: call.server, tool: call.tool).subtitle { return where_ }
         if let loc = call.locations.first { return ToolTitle.shortPath(loc.path) + (loc.line.map { ":\($0)" } ?? "") }
         return nil
@@ -191,12 +191,11 @@ struct ToolCallRow: View {
 }
 
 struct DiffStat: View {
-    var diff: FileDiff
+    var diff: LineDiff
     var body: some View {
-        let (add, del) = LineDiff.counts(old: diff.oldText ?? "", new: diff.newText)
         HStack(spacing: 4) {
-            Text("+\(add)").foregroundStyle(AcornColor.moss)
-            Text("−\(del)").foregroundStyle(AcornColor.rust)
+            Text("+\(diff.added)").foregroundStyle(AcornColor.moss)
+            Text("−\(diff.removed)").foregroundStyle(AcornColor.rust)
         }
         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
     }
@@ -219,7 +218,7 @@ struct ToolCallDetail: View {
                 DiffView(diff: diff)
             }
             if let input = call.input, !input.isNull {
-                labeled("Input") {
+                LabeledSection(String(localized: "Input")) {
                     if let cmd = input["command"]?.stringValue ?? input["cmd"]?.stringValue {
                         CodeBlockView(code: cmd, language: "sh", maxHeight: 200)
                     } else {
@@ -228,13 +227,13 @@ struct ToolCallDetail: View {
                 }
             }
             if let output = call.output, !output.isEmpty {
-                labeled(call.status == .failed ? "Error" : "Output") {
+                LabeledSection(call.status == .failed ? String(localized: "Error") : String(localized: "Output")) {
                     let shown = ToolOutput.unfenced(output)
                     CodeBlockView(code: shown.code, language: shown.language, maxHeight: 260)
                 }
             }
             if !call.locations.isEmpty, call.locations.count > 1 || call.diff == nil {
-                labeled(call.locations.count == 1 ? "File" : "Files") {
+                LabeledSection(call.locations.count == 1 ? String(localized: "File (document)", defaultValue: "File") : String(localized: "Files")) {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(call.locations, id: \.self) { loc in
                             FilePathLabel(path: loc.path, line: loc.line)
@@ -244,44 +243,38 @@ struct ToolCallDetail: View {
             }
         }
     }
-
-    func labeled<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title).acornSectionLabel()
-            content()
-        }
-    }
 }
 
 /// A unified diff of one file.
 struct DiffView: View {
     var diff: FileDiff
+    private static let shown = 400
 
     var body: some View {
-        let lines = LineDiff.diff(old: diff.oldText ?? "", new: diff.newText)
+        let changes = LineDiff.of(diff)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Image(systemName: "doc.text").font(.system(size: 10))
                 FilePathLabel(path: diff.path, font: .acornMicro)
                 Spacer()
-                DiffStat(diff: diff)
+                DiffStat(diff: changes)
             }
             .foregroundStyle(AcornColor.inkSecondary)
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(AcornColor.sunken)
             ScrollView([.horizontal, .vertical]) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(lines.prefix(400).enumerated()), id: \.offset) { _, line in
-                        HStack(spacing: 0) {
-                            Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ")
-                                .frame(width: textScaled(16))
-                                .foregroundStyle(line.kind == .added ? AcornColor.moss : line.kind == .removed ? AcornColor.rust : AcornColor.inkTertiary)
-                            Text(line.text.isEmpty ? " " : line.text).foregroundStyle(AcornColor.ink)
-                            Spacer(minLength: 0)
+                    ForEach(Array(changes.lines.prefix(Self.shown).enumerated()), id: \.offset) { _, line in
+                        switch line {
+                        case .same(let text): row(" ", text, AcornColor.inkTertiary, .clear)
+                        case .added(let text): row("+", text, AcornColor.moss, AcornColor.moss.opacity(0.12))
+                        case .removed(let text): row("−", text, AcornColor.rust, AcornColor.rust.opacity(0.10))
+                        case .unchanged(let count): row(" ", String(localized: "⋯ \(count) unchanged lines"), AcornColor.inkTertiary, .clear)
                         }
-                        .font(.acornMono)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(line.kind == .added ? AcornColor.moss.opacity(0.12) : line.kind == .removed ? AcornColor.rust.opacity(0.10) : .clear)
+                    }
+                    if changes.lines.count > Self.shown {
+                        let more = changes.lines.count - Self.shown
+                        row(" ", "⋯ " + (more == 1 ? String(localized: "1 more line") : String(localized: "\(more.formatted()) more lines")), AcornColor.inkTertiary, .clear)
                     }
                 }
                 .fixedSize()
@@ -290,64 +283,16 @@ struct DiffView: View {
         }
         .acornClipped(radius: Radius.m)
     }
-}
 
-/// A small LCS line diff, good enough for tool call previews.
-enum LineDiff {
-    enum Kind { case same, added, removed }
-    struct Line { var kind: Kind; var text: String }
-
-    static func counts(old: String, new: String) -> (Int, Int) {
-        let d = diff(old: old, new: new)
-        return (d.filter { $0.kind == .added }.count, d.filter { $0.kind == .removed }.count)
-    }
-
-    static func diff(old: String, new: String) -> [Line] {
-        let a = old.isEmpty ? [] : old.components(separatedBy: "\n")
-        let b = new.components(separatedBy: "\n")
-        if a.count * b.count > 400_000 {
-            return a.map { Line(kind: .removed, text: $0) } + b.map { Line(kind: .added, text: $0) }
+    private func row(_ sign: String, _ text: String, _ tint: Color, _ ground: Color) -> some View {
+        HStack(spacing: 0) {
+            Text(sign).frame(width: textScaled(16)).foregroundStyle(tint)
+            Text(text.isEmpty ? " " : text).foregroundStyle(AcornColor.ink)
+            Spacer(minLength: 0)
         }
-        var lcs = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
-        if !a.isEmpty && !b.isEmpty {
-            for i in stride(from: a.count - 1, through: 0, by: -1) {
-                for j in stride(from: b.count - 1, through: 0, by: -1) {
-                    lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
-                }
-            }
-        }
-        var out: [Line] = []
-        var i = 0, j = 0
-        while i < a.count && j < b.count {
-            if a[i] == b[j] { out.append(Line(kind: .same, text: a[i])); i += 1; j += 1 }
-            else if lcs[i + 1][j] >= lcs[i][j + 1] { out.append(Line(kind: .removed, text: a[i])); i += 1 }
-            else { out.append(Line(kind: .added, text: b[j])); j += 1 }
-        }
-        while i < a.count { out.append(Line(kind: .removed, text: a[i])); i += 1 }
-        while j < b.count { out.append(Line(kind: .added, text: b[j])); j += 1 }
-        // Trim long unchanged stretches to 3 lines of context.
-        var trimmed: [Line] = []
-        var k = 0
-        while k < out.count {
-            if out[k].kind == .same {
-                var e = k
-                while e < out.count && out[e].kind == .same { e += 1 }
-                let run = e - k
-                if run > 7 {
-                    let headKeep = k == 0 ? 0 : 3, tailKeep = e == out.count ? 0 : 3
-                    trimmed += out[k..<(k + headKeep)]
-                    trimmed.append(Line(kind: .same, text: "⋯ \(run - headKeep - tailKeep) unchanged lines"))
-                    trimmed += out[(e - tailKeep)..<e]
-                } else {
-                    trimmed += out[k..<e]
-                }
-                k = e
-            } else {
-                trimmed.append(out[k])
-                k += 1
-            }
-        }
-        return trimmed
+        .font(.acornMono)
+        .padding(.horizontal, 6).padding(.vertical, 1)
+        .background(ground)
     }
 }
 
@@ -360,7 +305,7 @@ struct PlanCard: View {
         let done = plan.entries.filter { $0.status == .completed }.count
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("Plan", systemImage: "list.bullet.clipboard").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                Label(String(localized: "Plan (steps)", defaultValue: "Plan"), systemImage: "list.bullet.clipboard").font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                 Spacer()
                 Text("\(done) of \(plan.entries.count)").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).monospacedDigit()
             }
@@ -374,7 +319,7 @@ struct PlanCard: View {
                             switch entry.status {
                             case .completed: Image(systemName: "checkmark.circle.fill").foregroundStyle(AcornColor.moss).accessibilityLabel("Done")
                             case .inProgress: Image(systemName: "circle.lefthalf.filled").foregroundStyle(AcornColor.accent).accessibilityLabel("Now")
-                            case .pending: Image(systemName: "circle").foregroundStyle(AcornColor.inkTertiary).accessibilityLabel("Open")
+                            case .pending: Image(systemName: "circle").foregroundStyle(AcornColor.inkTertiary).accessibilityLabel(String(localized: "Open (state)", defaultValue: "Open"))
                             }
                         }
                         .font(.system(size: 12))

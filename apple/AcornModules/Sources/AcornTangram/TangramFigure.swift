@@ -113,7 +113,8 @@ public struct TangramFigure: Sendable {
     /// All speeds of a working bot are a multiple of this one.
     private static let beat = 2 * Double.pi / 4.8
 
-    struct Piece: Sendable { var x = 0.0, y = 0.0, a = 0.0, f = 1.0, vx = 0.0, vy = 0.0, va = 0.0, vf = 0.0 }
+    /// A tile on its springs: where it lies, and how fast each of that changes.
+    struct Piece: Sendable { var at = P(0, 0, 0), vx = 0.0, vy = 0.0, va = 0.0, vf = 0.0 }
     struct LiveEye: Sendable { var tile = -1, u = 0.0, v = 0.0, shown = 0.0 }
 
     public var look: TangramLook { didSet { if look.colors != oldValue.colors { shades = look.shades } } }
@@ -166,7 +167,7 @@ public struct TangramFigure: Sendable {
         since = 10
         restless = liveliness
         let f = state.pose ?? look.shape.figure
-        for (i, p) in target(state, f, time).enumerated() { pieces[i] = Piece(x: p.x, y: p.y, a: p.angle, f: p.flip) }
+        for (i, p) in target(state, f, time).enumerated() { pieces[i] = Piece(at: p) }
         order = f.order
         center = f.center
         radius = f.radius
@@ -259,31 +260,41 @@ public struct TangramFigure: Sendable {
     public mutating func step(to state: TangramState, time t: Double, dt: Double) {
         if self.state != state { self.state = state; since = 0 }
         since += dt
-        func ease(_ speed: Double) -> Double { min(1, dt * speed) }
-        restless += (liveliness - restless) * ease(3)
+        restless += (liveliness - restless) * ease(3, dt)
         if abs(liveliness - restless) < 0.002 { restless = liveliness }
         let f = state.pose ?? look.shape.figure, goal = target(state, f, t)
         // The tiles change places while they fly, not before.
         if since > 0.13 { order = f.order }
+        easeFrame(to: f, dt)
+        moveTiles(to: goal, dt)
+        easeFace(to: state, f, t, dt)
+        moveEyes(to: f.eyes, dt)
+    }
 
-        // The frame widens while tiles fly, so none is cut off.
+    private func ease(_ speed: Double, _ dt: Double) -> Double { min(1, dt * speed) }
+
+    /// The frame widens while tiles fly, so none is cut off. It does not follow
+    /// a tile that the user holds.
+    private mutating func easeFrame(to f: Figure, _ dt: Double) {
         var far = 0.0
         if held == nil {
             for (p, corners) in zip(pieces, Tile.corners) {
-                let c = cos(p.a), s = sin(p.a)
-                for q in corners { far = max(far, abs(p.x + q.x * c - q.y * p.f * s - center.x), abs(p.y + q.x * s + q.y * p.f * c - center.y)) }
+                let place = p.at.place
+                for q in corners { let v = place(q) - center; far = max(far, abs(v.x), abs(v.y)) }
             }
         }
-        center += (f.center - center) * ease(7)
+        center += (f.center - center) * ease(7, dt)
         let want = held != nil ? radius : max(f.radius, min(f.radius * 1.6, far + 0.22))
-        radius += (want - radius) * ease(want > radius ? 20 : 7)
+        radius += (want - radius) * ease(want > radius ? 20 : 7, dt)
         if held == nil { radius = max(radius, min(f.radius * 2.2, far + 0.05)) }
+    }
 
+    private mutating func moveTiles(to goal: [P], _ dt: Double) {
         let n = max(1, Int((dt / 0.017).rounded(.up))), h = dt / Double(n)
         for i in 0..<7 {
             if let held, held.tile == i {
-                pieces[i].x = held.at.x
-                pieces[i].y = held.at.y
+                pieces[i].at.x = held.at.x
+                pieces[i].at.y = held.at.y
                 pieces[i].vx = 0
                 pieces[i].vy = 0
                 continue
@@ -292,25 +303,27 @@ public struct TangramFigure: Sendable {
             var p = pieces[i]
             let g = goal[i]
             for _ in 0..<n {
-                var da = g.angle - p.a
+                var da = g.angle - p.at.angle
                 da -= (da / same).rounded() * same
                 p.va += (da * stiff - p.va * damp) * h
-                p.a += p.va * h
-                p.vx += ((g.x - p.x) * stiff - p.vx * damp) * h
-                p.x += p.vx * h
-                p.vy += ((g.y - p.y) * stiff - p.vy * damp) * h
-                p.y += p.vy * h
-                p.vf += ((g.flip - p.f) * stiff - p.vf * damp) * h
-                p.f += p.vf * h
+                p.at.angle += p.va * h
+                p.vx += ((g.x - p.at.x) * stiff - p.vx * damp) * h
+                p.at.x += p.vx * h
+                p.vy += ((g.y - p.at.y) * stiff - p.vy * damp) * h
+                p.at.y += p.vy * h
+                p.vf += ((g.flip - p.at.flip) * stiff - p.vf * damp) * h
+                p.at.flip += p.vf * h
             }
             pieces[i] = p
         }
+    }
 
-        // Eyes.
+    /// The look of the eyes, and where they look.
+    private mutating func easeFace(to state: TangramState, _ f: Figure, _ t: Double, _ dt: Double) {
         let l = EyeLook.of(state)
-        eyeLook.ease(to: l, ease(state == .waiting ? 14 : 10))
-        eyeSize += (f.eyeSize - eyeSize) * ease(7)
-        amber += ((state == .waiting ? 1 : 0) - amber) * ease(8)
+        eyeLook.ease(to: l, ease(state == .waiting ? 14 : 10, dt))
+        eyeSize += (f.eyeSize - eyeSize) * ease(7, dt)
+        amber += ((state == .waiting ? 1 : 0) - amber) * ease(8, dt)
         blink = l.open > 0 && (state.isFilm || restless > 0.5) ? blinking(state, t) : 1
         var to = pointer + SIMD2(0, l.gaze)
         switch state {
@@ -328,15 +341,18 @@ public struct TangramFigure: Sendable {
         default: break
         }
         to = to.clamped(lowerBound: SIMD2(repeating: -1), upperBound: SIMD2(repeating: 1))
-        gaze += (to - gaze) * ease(12)
-        tilt += (pointer - tilt) * ease(8)
+        gaze += (to - gaze) * ease(12, dt)
+        tilt += (pointer - tilt) * ease(8, dt)
+    }
+
+    private mutating func moveEyes(to goal: [Eye], _ dt: Double) {
         for i in 0..<2 {
-            guard i < f.eyes.count else { eyes[i].shown = max(0, eyes[i].shown - dt * 9); continue }
-            let g = f.eyes[i]
+            guard i < goal.count else { eyes[i].shown = max(0, eyes[i].shown - dt * 9); continue }
+            let g = goal[i]
             if eyes[i].shown <= 0 || eyes[i].tile == g.tile.rawValue {
                 if eyes[i].shown <= 0 { eyes[i] = LiveEye(tile: g.tile.rawValue, u: g.x, v: g.y, shown: 0) }
-                eyes[i].u += (g.x - eyes[i].u) * ease(9)
-                eyes[i].v += (g.y - eyes[i].v) * ease(9)
+                eyes[i].u += (g.x - eyes[i].u) * ease(9, dt)
+                eyes[i].v += (g.y - eyes[i].v) * ease(9, dt)
                 eyes[i].shown = min(1, eyes[i].shown + dt * 6)
             } else {
                 // Another tile has the eye now: close here, open there.
@@ -369,12 +385,11 @@ public struct TangramFigure: Sendable {
     /// The front tile at that place.
     func tile(at q: SIMD2<Double>) -> Int? {
         for t in order.reversed() {
-            let p = pieces[t.rawValue], c = cos(p.a), s = sin(p.a), dx = q.x - p.x, dy = q.y - p.y
-            let u = dx * c + dy * s, v = (-dx * s + dy * c) * (p.f < 0 ? -1 : 1), shape = Tile.corners[t.rawValue]
+            let own = pieces[t.rawValue].at.unplace(q), shape = Tile.corners[t.rawValue]
             var inside = false, j = shape.count - 1
             for i in shape.indices {
                 let a = shape[i], b = shape[j]
-                if (a.y > v) != (b.y > v), u < (b.x - a.x) * (v - a.y) / (b.y - a.y) + a.x { inside.toggle() }
+                if (a.y > own.y) != (b.y > own.y), own.x < (b.x - a.x) * (own.y - a.y) / (b.y - a.y) + a.x { inside.toggle() }
                 j = i
             }
             if inside { return t.rawValue }
@@ -385,7 +400,7 @@ public struct TangramFigure: Sendable {
     /// The tiles jump apart and find back.
     mutating func hop() {
         for i in pieces.indices {
-            let a = atan2(pieces[i].y - center.y, pieces[i].x - center.x)
+            let a = atan2(pieces[i].at.y - center.y, pieces[i].at.x - center.x)
             pieces[i].vx += cos(a) * 9
             pieces[i].vy += sin(a) * 9 + 5
             pieces[i].va += i.isMultiple(of: 2) ? -9 : 9

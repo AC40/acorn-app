@@ -5,9 +5,9 @@ import Foundation
 import Speech
 
 /// Whether this device can write down a language while it records.
-public enum LiveLanguage: Sendable, Equatable {
+package enum LiveLanguage: Sendable, Equatable {
     case ready(Locale)
-    /// Apple's model for it must be downloaded first (`MeetingRecorder.download`).
+    /// Apple's model for it is not on this device.
     case needsDownload(Locale)
     case unsupported
 }
@@ -19,22 +19,20 @@ package final class LiveTranscript: @unchecked Sendable {
     private let lock = NSLock()
     private var builder: TranscriptBuilder
     private let recognizers: [SoundOrigin: TrackRecognizer]
-    private let onSegments: @Sendable ([TranscriptSegment]) -> Void
-    private var log: TranscriptLog?
+    /// New and changed lines in their order. It ends when the transcript is finished.
+    let lines: AsyncStream<[TranscriptSegment]>
+    private let out: AsyncStream<[TranscriptSegment]>.Continuation
 
-    package init(locale: Locale, room: Bool, onSegments: @escaping @Sendable ([TranscriptSegment]) -> Void, onProblem: @escaping @Sendable (String) -> Void) {
+    package init(locale: Locale, room: Bool, onProblem: @escaping @Sendable (String) -> Void) {
         builder = TranscriptBuilder(room: room)
         recognizers = Dictionary(uniqueKeysWithValues: (room ? [.me] : [SoundOrigin.me, .others]).map { ($0, TrackRecognizer(locale: locale, onProblem: onProblem)) })
-        self.onSegments = onSegments
+        (lines, out) = AsyncStream.makeStream()
         for (origin, r) in recognizers {
             r.onHeard = { [weak self] words, final in
                 self?.change { $0.heard(words, final: final, from: origin) }
             }
         }
     }
-
-    /// Final lines are also written to a file in this folder.
-    func keep(in folder: URL) { lock.withLock { log = TranscriptLog(folder: folder) } }
 
     /// Gets the recognition ready. Sound that came before is kept for it.
     package func start() async throws {
@@ -57,16 +55,19 @@ package final class LiveTranscript: @unchecked Sendable {
     func finish() async {
         await withTaskGroup { g in for r in recognizers.values { g.addTask { await r.finish() } } }
         change { $0.finish() }
+        out.finish()
     }
 
-    func cancel() async { for r in recognizers.values { await r.cancel() } }
+    func cancel() async {
+        for r in recognizers.values { await r.cancel() }
+        out.finish()
+    }
 
     private func change(_ body: (inout TranscriptBuilder) -> [TranscriptSegment]) {
-        lock.lock()
-        let out = body(&builder)
-        log?.add(out)
-        lock.unlock()
-        if !out.isEmpty { onSegments(out) }
+        lock.withLock {
+            let new = body(&builder)
+            if !new.isEmpty { out.yield(new) }
+        }
     }
 
     // MARK: Languages
@@ -89,10 +90,6 @@ package final class LiveTranscript: @unchecked Sendable {
             missing = missing ?? l
         }
         return missing.map { .needsDownload($0) } ?? .unsupported
-    }
-
-    static func install(_ locale: Locale) async throws {
-        try await AssetInventory.assetInstallationRequest(supporting: [TrackRecognizer.module(locale)])?.downloadAndInstall()
     }
 }
 
@@ -131,11 +128,20 @@ final class TrackRecognizer: @unchecked Sendable {
     private var format: AVAudioFormat?
     private var converter: AVAudioConverter?
     private var input: AsyncStream<Piece>.Continuation?
-    private var analyzer: SpeechAnalyzer?
-    private var work: Task<Void, Never>?
-    private var reading: Task<Void, Never>?
+    private var run: Run?
     private var over = false
     private var restarts = 0
+
+    /// One recognition: its two tasks end when it is over, and start the next
+    /// one first when it broke.
+    private struct Run {
+        var analyzer: SpeechAnalyzer
+        var work: Task<Void, Never>
+        var reading: Task<Void, Never>
+
+        func ended() async { await work.value; await reading.value }
+    }
+    private struct NoFormat: LocalizedError { var errorDescription: String? { String(localized: "No sound format fits.") } }
 
     private struct Piece: @unchecked Sendable { var sound: AVAudioPCMBuffer; var to: Double }
 
@@ -152,32 +158,31 @@ final class TrackRecognizer: @unchecked Sendable {
         let module = Self.module(locale)
         let analyzer = SpeechAnalyzer(modules: [module], options: .init(priority: .utility, modelRetention: .whileInUse))
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-            throw RecorderProblem.diskFailed("No sound format fits.")
+            throw NoFormat()
         }
         try await analyzer.prepareToAnalyze(in: format)
         let (stream, input) = AsyncStream<Piece>.makeStream(bufferingPolicy: .bufferingNewest(Self.limit))
-        let reading = Task { [weak self] in
-            do {
-                for try await r in module.results { self?.tell(Self.words(r.text, r.range), final: r.isFinal) }
-            } catch { await self?.broke(error) }
-        }
-        let work = Task { [weak self] in
-            do {
-                for await piece in stream {
-                    // One after another, so that nothing piles up inside.
-                    _ = try await analyzer.analyzeSequence(Once(AnalyzerInput(buffer: piece.sound)))
-                    self?.did(piece)
-                }
-                try await analyzer.finalizeAndFinishThroughEndOfInput()
-            } catch { await self?.broke(error) }
-        }
         lock.withLock {
+            // Under the lock: a task that breaks at once finds its run.
+            let reading = Task { [weak self] in
+                do {
+                    for try await r in module.results { self?.tell(Self.words(r.text, r.range), final: r.isFinal) }
+                } catch { await self?.broke(analyzer, error) }
+            }
+            let work = Task { [weak self] in
+                do {
+                    for await piece in stream {
+                        // One after another, so that nothing piles up inside.
+                        _ = try await analyzer.analyzeSequence(Once(AnalyzerInput(buffer: piece.sound)))
+                        self?.did(piece)
+                    }
+                    try await analyzer.finalizeAndFinishThroughEndOfInput()
+                } catch { await self?.broke(analyzer, error) }
+            }
+            run = Run(analyzer: analyzer, work: work, reading: reading)
             self.format = format
-            self.analyzer = analyzer
             self.input = input
             (follows, places, given, waiting) = (false, [], 0, 0)
-            self.work = work
-            self.reading = reading
             for e in early { send(e.at, e.samples) }
             early = []
             if over { input.finish() }
@@ -237,37 +242,38 @@ final class TrackRecognizer: @unchecked Sendable {
     func finish() async {
         lock.withLock { over = true; input?.finish() }
         // Not for ever: the files matter more.
-        let work = work, reading = reading, analyzer = analyzer
         let limit = Task {
             try await Task.sleep(for: .seconds(20))
-            await analyzer?.cancelAndFinishNow()
+            await lock.withLock { run }?.analyzer.cancelAndFinishNow()
         }
-        await work?.value
-        await reading?.value
+        var last: SpeechAnalyzer?
+        while let now = lock.withLock({ run }), now.analyzer !== last {
+            await now.ended()
+            last = now.analyzer
+        }
         limit.cancel()
     }
 
     func cancel() async {
-        lock.withLock { over = true; input?.finish() }
-        work?.cancel()
-        reading?.cancel()
-        await analyzer?.cancelAndFinishNow()
+        let now = lock.withLock { over = true; input?.finish(); return run }
+        now?.work.cancel()
+        now?.reading.cancel()
+        await now?.analyzer.cancelAndFinishNow()
     }
 
-    /// The recognition stopped by itself: a new one, a few times.
-    private func broke(_ error: any Error) async {
-        let again: Bool = lock.withLock {
-            guard !over, input != nil else { return false }
+    /// The recognition stopped by itself: a new one, a few times. Both tasks of
+    /// a run can say so; only the first counts.
+    private func broke(_ analyzer: SpeechAnalyzer, _ error: any Error) async {
+        let again: Bool? = lock.withLock {
+            guard !over, input != nil, run?.analyzer === analyzer else { return nil }
             input?.finish()
             input = nil
             restarts += 1
             return restarts <= 5
         }
-        guard again else {
-            if lock.withLock({ !over && restarts > 5 }) { onProblem(error.localizedDescription) }
-            return
-        }
-        await analyzer?.cancelAndFinishNow()
+        guard let again else { return }
+        guard again else { return onProblem(error.localizedDescription) }
+        await analyzer.cancelAndFinishNow()
         do { try await start() } catch { onProblem(error.localizedDescription) }
     }
 

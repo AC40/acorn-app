@@ -8,7 +8,7 @@ final class PageWebHandle {
     weak var webView: WKWebView?
 
     func pdf() async throws -> Data {
-        guard let webView else { throw AcornError(code: "no_page", message: "The page is not shown yet.") }
+        guard let webView else { throw AcornError(code: "no_page", message: String(localized: "The page is not shown yet.")) }
         return try await webView.pdf(configuration: WKPDFConfiguration())
     }
 }
@@ -16,38 +16,69 @@ final class PageWebHandle {
 /// An HTML page in a sandbox (see `PageSandbox`): scripts run inside it;
 /// it has no network and no cookies or storage that outlive the view. Its one
 /// way to the app is `PageBridgeHost`, for the page's own data. Links come back to the page view, which asks first.
-struct PageWebView {
+struct PageWebView: View {
     var html: String
     var handle: PageWebHandle
     var bridge: PageBridgeHost?
     var onLink: (PageSandbox.Decision) -> Void
+    @State private var rules = PageWebView.compiled
+    @State private var error: AcornError?
 
-    @MainActor static func makeConfiguration() -> WKWebViewConfiguration {
+    var body: some View {
+        if let rules {
+            SandboxWebView(rules: rules, html: html, handle: handle, bridge: bridge, onLink: onLink)
+        } else if let error {
+            ErrorMessageView(error, retry: { Task { await prepare() } }).padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            Color.clear.task { await prepare() }
+        }
+    }
+
+    private func prepare() async {
+        do { rules = try await Self.blockRules() } catch {
+            self.error = AcornError(code: "no_sandbox", message: String(localized: "This page cannot be shown safely."), hint: AcornError.from(error).message)
+        }
+    }
+
+    private static var compiled: WKContentRuleList?
+
+    /// The compiled list that blocks every network and file load. Without it no HTML of a bot is shown.
+    static func blockRules() async throws -> WKContentRuleList {
+        if let compiled { return compiled }
+        guard let list = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "acorn-page-sandbox",
+                                                                                          encodedContentRuleList: PageSandbox.blockRules) else {
+            throw AcornError(code: "no_sandbox", message: String(localized: "The list that blocks the network is missing."))
+        }
+        compiled = list
+        return list
+    }
+
+    static func makeConfiguration(_ rules: WKContentRuleList) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController = WKUserContentController()
+        config.userContentController.add(rules)
         #if os(iOS)
         config.allowsInlineMediaPlayback = true
         config.dataDetectorTypes = []
         #endif
         return config
     }
+}
 
-    /// The compiled rule list that blocks every network and file load.
-    @MainActor private static var rules: WKContentRuleList?
+/// The web view of an HTML page. It exists only with the network blocked.
+struct SandboxWebView {
+    var rules: WKContentRuleList
+    var html: String
+    var handle: PageWebHandle
+    var bridge: PageBridgeHost?
+    var onLink: (PageSandbox.Decision) -> Void
 
-    @MainActor static func blockRules() async -> WKContentRuleList? {
-        if let rules { return rules }
-        let list = try? await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "acorn-page-sandbox",
-                                                                                    encodedContentRuleList: PageSandbox.blockRules)
-        rules = list
-        return list
-    }
-
-    @MainActor func makeWebView(_ coordinator: Coordinator) -> WKWebView {
-        let config = Self.makeConfiguration()
+    func makeWebView(_ coordinator: Coordinator) -> WKWebView {
+        let config = PageWebView.makeConfiguration(rules)
         bridge?.install(in: config.userContentController)
         let web = WKWebView(frame: .zero, configuration: config)
         bridge?.web = web
@@ -65,12 +96,11 @@ struct PageWebView {
         return web
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var onLink: (PageSandbox.Decision) -> Void
         weak var web: WKWebView?
         private var shown: String?
         private var pendingScroll: Double?
-        private var ready = false
 
         init(onLink: @escaping (PageSandbox.Decision) -> Void) { self.onLink = onLink }
 
@@ -79,11 +109,7 @@ struct PageWebView {
             guard html != shown, let web else { return }
             let first = shown == nil
             shown = html
-            Task { @MainActor in
-                if !ready {
-                    if let list = await PageWebView.blockRules() { web.configuration.userContentController.add(list) }
-                    ready = true
-                }
+            Task {
                 if !first, let y = try? await web.evaluateJavaScript("window.scrollY") as? Double { pendingScroll = y }
                 #if os(iOS)
                 let html = PageSandbox.withHead(html, PageSandbox.narrowStyle)
@@ -124,7 +150,7 @@ struct PageWebView {
 }
 
 #if os(macOS)
-extension PageWebView: NSViewRepresentable {
+extension SandboxWebView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onLink: onLink) }
     func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
     func updateNSView(_ web: WKWebView, context: Context) {
@@ -133,7 +159,7 @@ extension PageWebView: NSViewRepresentable {
     }
 }
 #else
-extension PageWebView: UIViewRepresentable {
+extension SandboxWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(onLink: onLink) }
     func makeUIView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
     func updateUIView(_ web: WKWebView, context: Context) {

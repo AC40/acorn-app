@@ -21,11 +21,6 @@ final class BackupTransfer {
 
     var isRunning: Bool { direction != nil }
 
-    #if DEBUG
-    /// Pictures and tests.
-    func show(_ d: Direction?, _ p: Double = 0) { direction = d; progress = p }
-    #endif
-
     func cancel() { task?.cancel() }
     func clear() { error = nil; done = nil }
     func fail(_ e: AcornError) { error = e }
@@ -48,16 +43,18 @@ final class BackupTransfer {
     /// sheet opens when the file is here.
     func download(_ backup: Backup, password: String, target: URL?, api: APIClient) {
         run(.down) {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AcornBackup-\(UUID().uuidString)")
+            // Without a password the file holds every secret in readable form:
+            // it goes away as soon as it is saved or shared. What a crash
+            // leaves behind goes with the previews at the next start.
+            let folder = FilePreviewLoader.tempURL(name: String(localized: "Backup"))
             let file = try await api.downloadBackup(backup, password: password, to: folder) { self.progress = $0 }
             #if os(macOS)
+            defer { try? FileManager.default.removeItem(at: folder) }
             guard let target else { return nil }
-            _ = try? FileManager.default.removeItem(at: target)
-            try FileManager.default.moveItem(at: file, to: target)
-            try? FileManager.default.removeItem(at: folder)
-            return "Saved as \(target.lastPathComponent)."
+            try await FileExport.put(file, at: target)
+            return String(localized: "Saved as \(target.lastPathComponent).")
             #else
-            FileExport.share([file])
+            FileExport.share([file]) { try? FileManager.default.removeItem(at: folder) }
             return nil
             #endif
         }
@@ -69,7 +66,7 @@ final class BackupTransfer {
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             let b = try await store.api.uploadBackup(file) { self.progress = $0 }
             try? await store.refreshBackups()
-            return b.locked ? "The file is on the server. It needs its password before you can restore it." : "The file is on the server. Choose Restore in its menu to put it back."
+            return b.locked ? String(localized: "The file is on the server. It needs its password before you can restore it.") : String(localized: "The file is on the server. Choose Restore in its menu to put it back.")
         }
     }
 }
@@ -94,22 +91,22 @@ struct BackupSettingsView: View {
                 if let d = o.disk, d.level != .ok { LowDiskCard(disk: d) }
                 now(o)
                 schedule(o)
+                if let place = o.offsite { OffsiteGroup(status: place, overview: o) }
                 list(o)
                 fromFile
                 disk
             } else if let error {
-                if error.code == "not_found" || error.code == "not_configured" {
-                    EmptyStateView(symbol: "externaldrive.badge.xmark", title: "No backups on this server", message: "This server is older than backups. Update it with “acorn update”, then look here again.")
-                } else {
-                    ErrorMessageView(error) { Task { await load() } }
-                }
+                ErrorMessageView(error) { Task { await load() } }
             } else {
                 SkeletonRows(count: 4, avatar: false)
             }
             SettingsGroup { SettingsPageLink(section: .deleted) }
         }
-        .animation(Motion.gentle(Motion.standard), value: store.backups?.job == nil)
-        .task { await load() }
+        .animation(Motion.standard, value: store.backups?.job == nil)
+        // Again when the connection is back. While it is away, what the page has stays.
+        .task(id: store.streamState == .connected) {
+            if store.backups == nil || store.streamState == .connected { await load() }
+        }
         .onDisappear { if !transfer.isRunning { transfer.clear() } }
         .sheet(item: $downloading) { BackupDownloadSheet(backup: $0) }
         .sheet(item: $restoring) { b in BackupRestoreSheet(backup: b) { run { try await store.api.restoreBackup(b.id) } } }
@@ -117,16 +114,16 @@ struct BackupSettingsView: View {
         .fileImporter(isPresented: $choosesFile, allowedContentTypes: [Self.fileType, .data]) { result in
             if case .success(let url) = result { transfer.upload(url, store: store) }
         }
-        .confirmationDialog("Delete this backup?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { b in
-            Button("Delete", role: .destructive) { run { try await store.api.deleteBackup(b.id) } }
-        } message: { b in
-            Text("The backup of \(b.createdAt.formatted(date: .abbreviated, time: .shortened)) is removed from the server. This cannot be undone.")
-        }
         .accessibilityIdentifier("settings.backup.page")
     }
 
     private func load() async {
-        do { try await store.refreshBackups(); error = nil } catch { self.error = AcornError.from(error) }
+        do { try await store.refreshBackups(); error = nil } catch {
+            let e = AcornError.from(error)
+            // Another load has begun.
+            guard e.code != "cancelled" else { return }
+            self.error = e
+        }
         storage = try? await store.api.storage()
     }
 
@@ -140,25 +137,25 @@ struct BackupSettingsView: View {
     // MARK: Now
 
     private func now(_ o: BackupOverview) -> some View {
-        SettingsGroup("Back up now", footer: "A backup holds everything: bots, chats, memory, files, routines and settings. It also holds your **secrets and sign-ins**, so keep downloaded copies safe.") {
+        SettingsGroup(String(localized: "Back up now"), footer: String(localized: "A backup holds everything: bots, chats, memory, files, routines and settings. It also holds your **secrets and sign-ins**, so keep downloaded copies safe.")) {
             if let job = o.job {
                 BackupJobRow(job: job) { run { try await store.api.cancelBackup(); return try await store.api.backups() } }
             } else {
                 SettingsRow(icon: "externaldrive.fill.badge.checkmark", iconTint: newest(o) == nil ? AcornColor.amber : AcornColor.moss,
-                            title: newest(o).map { "Last backup \(Self.ago($0.createdAt))" } ?? "No backup yet",
-                            subtitle: newest(o).map { "\($0.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(Self.size($0.size))" } ?? "The first one takes a moment.") {
+                            title: newest(o).map { String(localized: "Last backup \(Self.ago($0.createdAt))") } ?? String(localized: "No backup yet"),
+                            subtitle: newest(o).map { "\($0.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(Self.size($0.size))" } ?? String(localized: "The first one takes a moment.")) {
                     Button("Back Up Now") { run { try await store.api.startBackup() } }
-                        .buttonStyle(.acornPrimary(small: true))
+                        .buttonStyle(.acornPrimary(small: true)).keepsOneLine()
                         .accessibilityIdentifier("backup.now")
                 }
             }
             if o.job == nil, let last = o.last, !last.ok {
                 RowDivider()
-                outcome(last, title: last.kind == "restore" ? "The last restore did not work" : "The last backup did not work")
+                outcome(last, title: last.kind == .restore ? String(localized: "The last restore did not work") : String(localized: "The last backup did not work"))
             }
             if o.job == nil, let r = o.lastRestore, r.ok, r.at > .now.addingTimeInterval(-86_400) {
                 RowDivider()
-                outcome(r, title: "A backup was restored \(Self.ago(r.at))")
+                outcome(r, title: String(localized: "A backup was restored \(Self.ago(r.at))"))
             }
             if let error, store.backups != nil { RowDivider(); ErrorMessageView(error).padding(Space.m) }
         }
@@ -174,13 +171,13 @@ struct BackupSettingsView: View {
                 Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
                 if !r.message.isEmpty { Text(r.message).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                 if let s = r.skipped, !s.isEmpty {
-                    Text("Not in it: \(s.prefix(3).joined(separator: ", "))\(s.count > 3 ? " and \(s.count - 3) more" : "")").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text(s.count > 3 ? "Not in it: \(s.prefix(3).joined(separator: ", ")) and \(s.count - 3) more" : "Not in it: \(s.joined(separator: ", "))").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
+        .groupRow(vertical: Space.s + 2)
         .accessibilityElement(children: .combine)
     }
 
@@ -194,9 +191,9 @@ struct BackupSettingsView: View {
             guard next != s else { return }
             run { try await store.api.saveBackupSettings(next) }
         }
-        return SettingsGroup("Automatic backups", footer: s.every == .off ? "They are off. Backups lie on the same disk as the server: download one now and then, so that you still have it if the disk breaks." : "Older automatic backups are deleted when there are more than you keep, or when the room is used up. Backups lie on the same disk as the server: download one now and then.") {
-            SettingsRow(title: "Back up", subtitle: next(o)) {
-                ChoicePicker("Back up", value: Self.name(s.every), selection: Binding(get: { s.every }, set: { v in set { $0.every = v } })) {
+        return SettingsGroup(String(localized: "Automatic backups"), footer: s.every == .off ? String(localized: "They are off. Backups lie on the same disk as the server: \(advice(o)), so that you still have them if the disk breaks.") : String(localized: "Older automatic backups are deleted when there are more than you keep, or when the room is used up. Backups lie on the same disk as the server: \(advice(o)).")) {
+            SettingsRow(title: String(localized: "Back up"), subtitle: next(o)) {
+                PopUpPicker(String(localized: "Back up"), selection: Binding(get: { s.every }, set: { v in set { $0.every = v } })) {
                     ForEach(BackupSettings.Every.allCases, id: \.self) { Text(Self.name($0)).tag($0) }
                 }
                 .accessibilityIdentifier("backup.every")
@@ -204,44 +201,46 @@ struct BackupSettingsView: View {
             if s.every != .off {
                 if s.every == .weekly {
                     RowDivider()
-                    SettingsRow(title: "Day") {
-                        ChoicePicker("Day", value: Calendar.current.weekdaySymbols[s.weekday % 7], selection: Binding(get: { s.weekday }, set: { v in set { $0.weekday = v } })) {
+                    SettingsRow(title: String(localized: "Day")) {
+                        PopUpPicker(String(localized: "Day"), selection: Binding(get: { s.weekday }, set: { v in set { $0.weekday = v } })) {
                             ForEach(0..<7, id: \.self) { Text(Calendar.current.weekdaySymbols[$0]).tag($0) }
                         }
                     }
                 }
                 RowDivider()
-                SettingsRow(title: "Time") {
-                    ChoicePicker("Time", value: Self.clock(s.time), selection: Binding(get: { s.time }, set: { v in set { $0.time = v } })) {
+                SettingsRow(title: String(localized: "Time (clock)", defaultValue: "Time")) {
+                    PopUpPicker(String(localized: "Time (clock)", defaultValue: "Time"), selection: Binding(get: { s.time }, set: { v in set { $0.time = v } })) {
                         ForEach(Self.times(with: s.time), id: \.self) { Text(Self.clock($0)).tag($0) }
                     }
                 }
             }
             RowDivider()
-            SettingsRow(title: "Keep", subtitle: "Automatic backups. Those you make yourself stay until you delete them.") {
-                ChoicePicker("Keep", value: Self.count(s.keep), selection: Binding(get: { s.keep }, set: { v in set { $0.keep = v } })) {
+            SettingsRow(title: String(localized: "Keep"), subtitle: String(localized: "Automatic backups. Those you make yourself stay until you delete them.")) {
+                PopUpPicker(String(localized: "Keep"), selection: Binding(get: { s.keep }, set: { v in set { $0.keep = v } })) {
                     ForEach(Set([1, 3, 5, 7, 14, 30, 60, s.keep]).sorted(), id: \.self) { Text(Self.count($0)).tag($0) }
                 }
                 .accessibilityIdentifier("backup.keep")
             }
             RowDivider()
-            SettingsRow(title: "Room for all backups", subtitle: "Used: \(Self.size(o.used)). A backup that would go over it is not made.") {
-                ChoicePicker("Room for all backups", value: Self.limit(s.maxBytes), selection: Binding(get: { s.maxBytes }, set: { v in set { $0.maxBytes = v } })) {
+            SettingsRow(title: String(localized: "Room for all backups"), subtitle: String(localized: "Used: \(Self.size(o.used)). A backup that would go over it is not made.")) {
+                PopUpPicker(String(localized: "Room for all backups"), selection: Binding(get: { s.maxBytes }, set: { v in set { $0.maxBytes = v } })) {
                     ForEach(Set([1, 2, 5, 10, 20, 50, 100].map { Int64($0) << 30 } + [s.maxBytes]).sorted(), id: \.self) { Text(Self.limit($0)).tag($0) }
                 }
             }
         }
     }
 
+    private func advice(_ o: BackupOverview) -> String { o.offsite == nil ? String(localized: "download one now and then") : String(localized: "copy them to another place, or download one now and then") }
+
     private func next(_ o: BackupOverview) -> String? {
         guard o.settings.every != .off, let at = o.nextAt else { return nil }
-        return "Next: " + at.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
+        return String(localized: "Next: \(at.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))")
     }
 
     // MARK: List
 
     @ViewBuilder private func list(_ o: BackupOverview) -> some View {
-        SettingsGroup("Backups") {
+        SettingsGroup(String(localized: "Backups")) {
             if o.backups.isEmpty {
                 Text("Backups you make show here. You can restore or download them.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
@@ -251,10 +250,15 @@ struct BackupSettingsView: View {
                 if i > 0 { RowDivider(inset: 24 + textScaled(28)) }
                 BackupRow(backup: b, busy: o.job != nil || transfer.isRunning,
                           restore: { restoring = b }, unlock: { unlocking = b }, download: { downloading = b }, delete: { deleting = b })
+                    .confirmationDialog("Delete this backup?", isPresented: $deleting.holds(b), titleVisibility: .visible, presenting: deleting) { b in
+                        Button("Delete", role: .destructive) { run { try await store.api.deleteBackup(b.id) } }
+                    } message: { b in
+                        Text("The backup of \(b.createdAt.formatted(date: .abbreviated, time: .shortened)) is removed from the server. This cannot be undone.")
+                    }
             }
             if transfer.direction == .down {
                 RowDivider()
-                transferRow("Downloading the backup…")
+                transferRow(String(localized: "Downloading the backup…"))
             }
             if let done = transfer.done, transfer.direction == nil { RowDivider(); note(done) }
         }
@@ -280,22 +284,24 @@ struct BackupSettingsView: View {
     }
 
     private var fromFile: some View {
-        SettingsGroup("From a file", footer: "Move to a new server: download a backup from the old one, then choose it here. Nothing changes until you restore it.") {
+        SettingsGroup(String(localized: "From a file"), footer: String(localized: "Move to a new server: download a backup from the old one, then choose it here. Nothing changes until you restore it.")) {
             if transfer.direction == .up {
-                transferRow("Sending the file to the server…")
+                transferRow(String(localized: "Sending the file to the server…"))
             } else {
-                SettingsRow(icon: "square.and.arrow.up", iconTint: AcornColor.sky, title: "Use a downloaded backup", subtitle: "A file that ends in .acornbackup") {
+                SettingsRow(icon: "square.and.arrow.up", iconTint: AcornColor.sky, title: String(localized: "Use a downloaded backup"), subtitle: String(localized: "A file that ends in .acornbackup")) {
                     Button("Choose File…") { choosesFile = true }.buttonStyle(.acornSecondary(small: true))
                         .disabled(transfer.isRunning || store.backups?.job != nil)
                         .accessibilityIdentifier("backup.upload")
                 }
             }
+            RowDivider()
+            ImportBotRow()
         }
     }
 
     @ViewBuilder private var disk: some View {
         if let storage {
-            SettingsGroup("Disk of the server", footer: "Acorn tells you in the Inbox when less than \(Self.size(storage.disk.warnBelow)) is free.") {
+            SettingsGroup(String(localized: "Disk of the server"), footer: String(localized: "Acorn tells you in the Inbox when less than \(Self.size(storage.disk.warnBelow)) is free.")) {
                 StorageView(storage: storage)
             }
         }
@@ -305,7 +311,7 @@ struct BackupSettingsView: View {
 
     /// Seconds would be wrong a moment later: the page does not count along.
     private static func ago(_ date: Date) -> String {
-        date.timeIntervalSinceNow > -60 ? "just now" : date.formatted(.relative(presentation: .named))
+        date.timeIntervalSinceNow > -60 ? String(localized: "just now") : date.formatted(.relative(presentation: .named))
     }
 
     static func size(_ bytes: Int64) -> String {
@@ -316,12 +322,12 @@ struct BackupSettingsView: View {
     static func limit(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
     static func name(_ e: BackupSettings.Every) -> String {
         switch e {
-        case .off: "Off"
-        case .daily: "Every day"
-        case .weekly: "Every week"
+        case .off: String(localized: "Off")
+        case .daily: String(localized: "Every day")
+        case .weekly: String(localized: "Every week")
         }
     }
-    static func count(_ n: Int) -> String { n == 1 ? "The last one" : "The last \(n)" }
+    static func count(_ n: Int) -> String { n == 1 ? String(localized: "The last one") : String(localized: "The last \(n)") }
     static func clock(_ time: String) -> String {
         let p = time.split(separator: ":").compactMap { Int($0) }
         guard p.count == 2, let d = Calendar.current.date(bySettingHour: p[0], minute: p[1], second: 0, of: .now) else { return time }
@@ -339,8 +345,8 @@ struct BackupJobRow: View {
     var body: some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(job.kind == .restore ? "Restoring a backup" : job.kind == .upload ? "Reading a file" : "Making a backup").font(.acornBody).foregroundStyle(AcornColor.ink)
-                if job.progress > 0 { ProgressView(value: min(1, job.progress)).tint(AcornColor.accent) } else { ProgressView(value: 0).tint(AcornColor.accent) }
+                Text(job.kind.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                ProgressView(value: min(1, job.progress)).tint(AcornColor.accent)
                 Text(job.step).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if job.canCancel { Button("Cancel", action: cancel).buttonStyle(.acornSecondary(small: true)) }
@@ -372,12 +378,12 @@ struct BackupRow: View {
             Menu { items } label: {
                 Image(systemName: "ellipsis").frame(width: textScaled(26), height: textScaled(26)).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.acornIcon(size: 26)).menuIndicator(.hidden).fixedSize().fingerMenu()
             .disabled(busy)
             .accessibilityLabel("Actions for the backup of \(title)")
             .accessibilityIdentifier("backup.menu")
         }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
+        .groupRow(vertical: Space.s + 2)
         .contentShape(Rectangle())
         .contextMenu { if !busy { items } }
         .accessibilityElement(children: .contain)
@@ -398,20 +404,32 @@ struct BackupRow: View {
     private var title: String { made.formatted(date: .abbreviated, time: .shortened) }
     private var detail: String {
         var parts = [backup.kind.title, BackupSettingsView.size(backup.size)]
-        if backup.locked { parts.append("locked with a password") }
-        if let t = backup.manifest?.totals { parts.append("\(t.bots) bot\(t.bots == 1 ? "" : "s"), \(t.messages.formatted()) message\(t.messages == 1 ? "" : "s")") }
-        if backup.kind == .uploaded, let s = backup.manifest?.serverName, !s.isEmpty { parts.append("from \(s)") }
+        if backup.locked { parts.append(String(localized: "locked with a password")) }
+        if let t = backup.manifest?.totals { parts.append((t.bots == 1 ? String(localized: "1 bot") : String(localized: "\(t.bots) bots")) + ", " + (t.messages == 1 ? String(localized: "1 message") : String(localized: "\(t.messages) messages"))) }
+        if backup.kind == .uploaded, let s = backup.manifest?.serverName, !s.isEmpty { parts.append(String(localized: "from \(s)")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension BackupJob.Kind {
+    var title: LocalizedStringKey {
+        switch self {
+        case .backup, .auto: "Making a backup"
+        case .restore: "Restoring a backup"
+        case .upload: "Reading a file"
+        case .copy: "Copying to the other place"
+        case .fetch: "Getting a copy"
+        }
     }
 }
 
 extension Backup.Kind {
     var title: String {
         switch self {
-        case .manual: "Made by you"
-        case .auto: "Automatic"
-        case .safety: "Safety copy before a restore"
-        case .uploaded: "From a file"
+        case .manual: String(localized: "Made by you")
+        case .auto: String(localized: "Automatic")
+        case .safety: String(localized: "Safety copy before a restore")
+        case .uploaded: String(localized: "From a file")
         }
     }
     var symbol: String {
@@ -443,7 +461,9 @@ struct LowDiskCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(disk.level == .critical ? "The server’s disk is almost full" : "The server’s disk is getting full").font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
-                Text("\(BackupSettingsView.size(disk.free)) of \(BackupSettingsView.size(disk.total)) is free. \(disk.level == .critical ? "Bots may stop working soon, and no backup can be made. " : "")Delete old backups and files, or make the disk larger.")
+                Text([String(localized: "\(BackupSettingsView.size(disk.free)) of \(BackupSettingsView.size(disk.total)) is free."),
+                          disk.level == .critical ? String(localized: "Bots may stop working soon, and no backup can be made.") : nil,
+                          String(localized: "Delete old backups and files, or make the disk larger.")].compactMap(\.self).joined(separator: " "))
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -483,7 +503,7 @@ struct StorageView: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(storage.parts.filter { $0.bytes > 0 }.sorted { $0.bytes > $1.bytes }) { p in line(p.title, p.bytes, AcornColor.accent) }
-                line("Other things on this disk", others, AcornColor.inkTertiary)
+                line(String(localized: "Other things on this disk"), others, AcornColor.inkTertiary)
             }
         }
         .padding(Space.m)
@@ -509,15 +529,10 @@ struct BackupRestoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var agrees = false
 
-    init(backup: Backup, restore: @escaping () -> Void) {
-        self.backup = backup
-        self.restore = restore
-    }
-
     var body: some View {
         let made = (backup.manifest?.createdAt ?? backup.createdAt).formatted(date: .abbreviated, time: .shortened)
-        SheetScaffold("Restore This Backup?", size: CGSize(width: 540, height: 520),
-                      confirm: SheetConfirm("Restore", disabled: !agrees) { dismiss(); restore() }) {
+        SheetScaffold(String(localized: "Restore This Backup?"), size: CGSize(width: 540, height: 520),
+                      confirm: SheetConfirm(String(localized: "Restore"), disabled: !agrees) { dismiss(); restore() }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -525,13 +540,13 @@ struct BackupRestoreSheet: View {
                         if let m = backup.manifest { Text(Self.holds(m)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        point("clock.arrow.circlepath", AcornColor.rust, "Everything goes back to that moment. Messages, files and changes from after it are no longer there.")
-                        point("lifepreserver", AcornColor.moss, "First, the server makes a safety copy of how things are now. You find it in the list, so you can go back.")
-                        point("pause.circle", AcornColor.sky, "Acorn is away for a short time. Bots that work now stop.")
-                        point("calendar.badge.clock", AcornColor.sky, "Routines that were due in the meantime do not run. They go on at their next time.")
-                        point("laptopcomputer.and.iphone", AcornColor.sky, "Your devices stay signed in.")
+                        point("clock.arrow.circlepath", AcornColor.rust, String(localized: "Everything goes back to that moment. Messages, files and changes from after it are no longer there."))
+                        point("lifepreserver", AcornColor.moss, String(localized: "First, the server makes a safety copy of how things are now. You find it in the list, so you can go back."))
+                        point("pause.circle", AcornColor.sky, String(localized: "Acorn is away for a short time. Bots that work now stop."))
+                        point("calendar.badge.clock", AcornColor.sky, String(localized: "Routines that were due in the meantime do not run. They go on at their next time."))
+                        point("laptopcomputer.and.iphone", AcornColor.sky, String(localized: "Your devices stay signed in."))
                         if let m = backup.manifest, !m.hasKey {
-                            point("key", AcornColor.amber, "The key of the secrets is not in this backup: it was set on the server itself. Secrets work only on a server with the same key.")
+                            point("key", AcornColor.amber, String(localized: "The key of the secrets is not in this backup: it was set on the server itself. Secrets work only on a server with the same key."))
                         }
                     }
                     Toggle(isOn: $agrees) {
@@ -543,7 +558,7 @@ struct BackupRestoreSheet: View {
                     #endif
                     .tint(AcornColor.rust)
                     .padding(Space.m).frame(maxWidth: .infinity, alignment: .leading)
-                    .acornSurface()
+                    .acornGroup()
                     .accessibilityIdentifier("backup.restore.agree")
                 }
                 .padding(24)
@@ -552,10 +567,11 @@ struct BackupRestoreSheet: View {
     }
 
     static func holds(_ m: BackupManifest) -> String {
-        func n(_ c: Int, _ one: String, _ many: String) -> String? { c == 0 ? nil : c == 1 ? "1 \(one)" : "\(c.formatted()) \(many)" }
+        func n(_ c: Int, _ one: String, _ many: (String) -> String) -> String? { c == 0 ? nil : c == 1 ? one : many(c.formatted()) }
         let t = m.totals
-        return [n(t.bots, "bot", "bots"), n(t.groups, "group", "groups"), n(t.messages, "message", "messages"), n(t.routines, "routine", "routines"),
-                n(t.memories, "memory", "memories"), n(t.pages, "page", "pages"), n(t.secrets, "secret", "secrets"), n(m.files, "file", "files")]
+        return [n(t.bots, String(localized: "1 bot")) { String(localized: "\($0) bots") }, n(t.groups, String(localized: "1 group")) { String(localized: "\($0) groups") }, n(t.messages, String(localized: "1 message")) { String(localized: "\($0) messages") },
+                n(t.routines, String(localized: "1 routine")) { String(localized: "\($0) routines") }, n(t.memories, String(localized: "1 memory")) { String(localized: "\($0) memories") }, n(t.pages, String(localized: "1 page")) { String(localized: "\($0) pages") },
+                n(t.secrets, String(localized: "1 secret")) { String(localized: "\($0) secrets") }, n(m.files, String(localized: "1 file")) { String(localized: "\($0) files") }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -580,10 +596,10 @@ struct BackupDownloadSheet: View {
     private var ready: Bool { !protects || (password.count >= 8 && password == again) }
 
     var body: some View {
-        SheetScaffold("Download Backup", size: CGSize(width: 480, height: 420), confirm: SheetConfirm("Download", disabled: !ready, action: start)) {
+        SheetScaffold(String(localized: "Download Backup"), size: CGSize(width: 480, height: 420), confirm: SheetConfirm(String(localized: "Download"), disabled: !ready, action: start)) {
             Form {
                 Section {
-                    Toggle("Protect it with a password", isOn: $protects.animation(Motion.gentle(Motion.standard))).tint(AcornColor.moss)
+                    Toggle("Protect it with a password", isOn: $protects.animation(Motion.standard)).tint(AcornColor.moss)
                     if protects {
                         SecureField("Password", text: $password).textContentType(.newPassword).accessibilityIdentifier("backup.password")
                         SecureField("Again", text: $again).textContentType(.newPassword).accessibilityIdentifier("backup.password.again")
@@ -598,14 +614,14 @@ struct BackupDownloadSheet: View {
     }
 
     private var hint: String {
-        if !password.isEmpty, password.count < 8 { return "Use at least 8 characters." }
-        if !again.isEmpty, again != password { return "The two passwords are not the same." }
+        if !password.isEmpty, password.count < 8 { return String(localized: "Use at least 8 characters.") }
+        if !again.isEmpty, again != password { return String(localized: "The two passwords are not the same.") }
         return ""
     }
 
     private var note: String {
-        if !protects { return "The file holds your secrets, sign-ins and chats. Anyone who gets it can read them." }
-        return hint.isEmpty ? "The file holds your secrets, sign-ins and chats. Nobody can open it without the password, and nobody can find the password again: keep it safe." : hint
+        if !protects { return String(localized: "The file holds your secrets, sign-ins and chats. Anyone who gets it can read them.") }
+        return hint.isEmpty ? String(localized: "The file holds your secrets, sign-ins and chats. Nobody can open it without the password, and nobody can find the password again: keep it safe.") : hint
     }
 
     private func start() {
@@ -635,7 +651,7 @@ struct BackupUnlockSheet: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SheetScaffold("Unlock Backup", size: CGSize(width: 460, height: 320), confirm: SheetConfirm("Unlock", disabled: password.isEmpty || working, action: unlock)) {
+        SheetScaffold(String(localized: "Unlock Backup"), size: CGSize(width: 460, height: 320), confirm: SheetConfirm(String(localized: "Unlock"), disabled: password.isEmpty || working, action: unlock)) {
             Form {
                 Section {
                     SecureField("Password", text: $password).onSubmit(unlock).accessibilityIdentifier("backup.unlock.password")

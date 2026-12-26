@@ -2,7 +2,6 @@ package acp
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -72,6 +71,10 @@ func (f *fakeAgent) call(method string, params any) json.RawMessage {
 }
 
 func (f *fakeAgent) config() []map[string]any {
+	modes := []map[string]any{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}}
+	for _, m := range strings.Fields(os.Getenv("FAKE_MODES")) {
+		modes = append(modes, map[string]any{"value": m, "name": m})
+	}
 	return []map[string]any{
 		{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": f.model, "options": []map[string]any{
 			{"value": "default", "name": "Default (recommended)"},
@@ -82,7 +85,7 @@ func (f *fakeAgent) config() []map[string]any {
 			{"value": "low", "name": "Low"}, {"value": "high", "name": "High"},
 		}},
 		{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": f.mode, "options": []map[string]any{
-			{"group": "g", "name": "Modes", "options": []map[string]any{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}}},
+			{"group": "g", "name": "Modes", "options": modes},
 		}},
 	}
 }
@@ -194,6 +197,7 @@ func (f *fakeAgent) handle(id json.RawMessage, method string, params json.RawMes
 		_ = os.WriteFile(filepath.Join(p.Cwd, "mcp.json"), mustJSON(p.MCPServers), 0o644)
 		if method == "session/load" {
 			f.notify(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "REPLAYED HISTORY"}})
+			f.notify(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "old", "title": "cat big", "kind": "execute", "status": "completed", "rawInput": map[string]any{"command": "cat big"}})
 			f.reply(id, map[string]any{"configOptions": f.config()})
 			return
 		}
@@ -207,6 +211,10 @@ func (f *fakeAgent) handle(id json.RawMessage, method string, params json.RawMes
 			Value    string `json:"value"`
 		}
 		_ = json.Unmarshal(params, &p)
+		if p.ConfigID == "mode" && os.Getenv("FAKE_MODE_FAILS") != "" {
+			f.fail(id, -32603, "cannot set the mode")
+			return
+		}
 		switch p.ConfigID {
 		case "model":
 			f.model = p.Value
@@ -216,6 +224,9 @@ func (f *fakeAgent) handle(id json.RawMessage, method string, params json.RawMes
 			f.mode = p.Value
 		}
 		f.reply(id, map[string]any{"configOptions": f.config()})
+	case "_fake/hooks/list":
+		f.reply(id, map[string]any{"hooks": []map[string]any{{"key": "k", "command": "acorn hook", "currentHash": "h",
+			"eventName": "preToolUse", "enabled": true, "trustStatus": os.Getenv("FAKE_HOOK")}}})
 	case "session/close":
 		f.reply(id, map[string]any{})
 	case "_session/steering":
@@ -271,8 +282,24 @@ func (f *fakeAgent) say(s string) {
 	f.notify(map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": s}})
 }
 
+// compact plays /compact: FAKE_COMPACT holds the updates, one JSON object on
+// each line, and what the agent says beside them (a line without "{").
+func (f *fakeAgent) compact(id json.RawMessage) {
+	for _, line := range strings.Split(os.Getenv("FAKE_COMPACT"), "\n") {
+		if strings.HasPrefix(line, "{") {
+			f.send(map[string]any{"jsonrpc": "2.0", "method": "session/update",
+				"params": map[string]any{"sessionId": "s1", "update": json.RawMessage(line)}})
+		} else if line != "" {
+			f.say(line)
+		}
+	}
+	f.reply(id, map[string]any{"stopReason": "end_turn"})
+}
+
 func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 	switch {
+	case text == "/compact":
+		f.compact(id)
 	case strings.Contains(text, "DIE"):
 		fmt.Fprintln(os.Stderr, "fatal: boom")
 		os.Exit(3)
@@ -348,9 +375,7 @@ func (f *fakeAgent) prompt(id json.RawMessage, text string) {
 	default:
 		f.say("echo: ")
 		f.say(text)
-		f.say(fmt.Sprintf(" [model=%s effort=%s mode=%s sys=%s]", f.model, f.effort, f.mode, f.sysPromp))
+		f.say(fmt.Sprintf(" [model=%s effort=%s mode=%s sys=%s url=%s]", f.model, f.effort, f.mode, f.sysPromp, os.Getenv("ANTHROPIC_BASE_URL")))
 		f.reply(id, map[string]any{"stopReason": "end_turn"})
 	}
 }
-
-var _ = context.Background

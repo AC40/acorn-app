@@ -20,7 +20,7 @@ extension View {
     /// every theme.
     /// - tint: a fill colour for a main button (Send); nil for all else.
     @ViewBuilder
-    public func acornFloating(in shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
+    func acornFloating(in shape: some InsettableShape, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if os(macOS)
         background {
             shape.fill(.ultraThinMaterial.shadow(.drop(color: .black.opacity(0.14), radius: 10, y: 4)))
@@ -33,32 +33,44 @@ extension View {
     }
 
     /// The same, as a rounded box.
-    public func acornFloating(radius: CGFloat = Radius.l, interactive: Bool = false) -> some View {
-        acornFloating(in: RoundedRectangle(cornerRadius: radius, style: .continuous), interactive: interactive)
+    func acornFloating(radius: CGFloat = Radius.l) -> some View {
+        acornFloating(in: RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 
     /// A box in the page: fill and hairline border.
-    public func acornSurface(_ fill: Color = AcornColor.surface, radius: CGFloat = Radius.l, stroke: Color = AcornColor.hairline,
+    func acornSurface(_ fill: Color = AcornColor.surface, radius: CGFloat = Radius.card, stroke: Color = AcornColor.hairline,
                              lineWidth: CGFloat = 1, dash: [CGFloat] = []) -> some View {
         background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .acornOutline(radius: radius, stroke: stroke, lineWidth: lineWidth, dash: dash)
     }
 
     /// Content with its own background (a picture, a table) cut to the box's shape, with its border.
-    public func acornClipped(radius: CGFloat = Radius.l, stroke: Color = AcornColor.hairline) -> some View {
+    func acornClipped(radius: CGFloat = Radius.card, stroke: Color = AcornColor.hairline) -> some View {
         clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)).acornOutline(radius: radius, stroke: stroke)
     }
 
     /// Only the border: a choice that is on, a drop target.
-    public func acornOutline(radius: CGFloat = Radius.l, stroke: Color = AcornColor.hairline, lineWidth: CGFloat = 1, dash: [CGFloat] = []) -> some View {
+    func acornOutline(radius: CGFloat = Radius.card, stroke: Color = AcornColor.hairline, lineWidth: CGFloat = 1, dash: [CGFloat] = []) -> some View {
         overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
             .strokeBorder(stroke, style: StrokeStyle(lineWidth: lineWidth, dash: dash)).allowsHitTesting(false))
     }
 
     /// A pill in the page: fill and hairline border.
-    public func acornPill(_ fill: Color = AcornColor.surface, stroke: Color = AcornColor.hairline) -> some View {
+    func acornPill(_ fill: Color = AcornColor.surface, stroke: Color = AcornColor.hairline) -> some View {
         background(fill, in: Capsule())
             .overlay(Capsule().strokeBorder(stroke).allowsHitTesting(false))
+    }
+}
+
+/// The theme's page with nothing behind it to see: the lock screen, the share
+/// sheet and the widgets. A see-through theme gets a solid ground under it.
+public struct SolidPage: View {
+    public init() {}
+    public var body: some View {
+        ZStack {
+            if AcornTheme.current.isTranslucent { Color(light: .rgb(0xF4F6F9), dark: .rgb(0x17191D)) }
+            AcornColor.canvas
+        }
     }
 }
 
@@ -90,7 +102,7 @@ extension View {
     /// The details at the right of the window, made like the system's
     /// sidebar at the left: a pane of glass set in from the window's edges,
     /// with the sidebar's corners. Its content scrolls inside the pane.
-    public func acornSidePane() -> some View { modifier(SidePane()) }
+    func acornSidePane() -> some View { modifier(SidePane()) }
 }
 
 private struct SidePane: ViewModifier {

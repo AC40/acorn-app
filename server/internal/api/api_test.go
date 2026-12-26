@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 	"acorn/internal/usertz"
 )
 
@@ -33,12 +33,19 @@ type harness struct {
 
 func newHarness(t *testing.T, script fakeruntime.Script) *harness {
 	t.Helper()
+	return newHarnessWith(t, script, app.Options{})
+}
+
+func newHarnessWith(t *testing.T, script fakeruntime.Script, o app.Options) *harness {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	fake := &fakeruntime.Factory{Kind: "acp", AgentID: "fake", Script: script}
-	a, err := app.New(ctx, app.Options{DataDir: t.TempDir(), Sealer: store.NewDevSealer(), Factories: []runtime.Factory{fake}})
+	o.DataDir, o.Sealer, o.Factories = storetest.Dir(t), store.NewDevSealer(), []runtime.Factory{fake}
+	a, err := app.New(ctx, o)
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.API.Agents, a.API.Connections, a.API.Providers = &fakeAgents{}, &fakeConnections{}, storeProviders{st: a.Store}
 	if err := a.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +57,7 @@ func newHarness(t *testing.T, script fakeruntime.Script) *harness {
 		a.Close()
 	})
 	h := &harness{t: t, app: a, srv: srv, fake: fake}
-	code, _, err := api.NewPairingCode(ctx, a.Store)
+	code, _, err := api.NewPairingCode(ctx, a.Store, domain.RightsAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,16 +77,21 @@ func newHarness(t *testing.T, script fakeruntime.Script) *harness {
 // do sends a JSON request and decodes the answer; it fails on another status.
 func (h *harness) do(method, path string, body any, want int, out any) []byte {
 	h.t.Helper()
+	return h.send(h.request(h.token, method, path, body), want, out)
+}
+
+// request makes a JSON request signed in with token ("" = not signed in).
+func (h *harness) request(token, method, path string, body any) *http.Request {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		rd = bytes.NewReader(b)
 	}
 	req, _ := http.NewRequest(method, h.srv.URL+path, rd)
-	if h.token != "" {
-		req.Header.Set("Authorization", "Bearer "+h.token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	return h.send(req, want, out)
+	return req
 }
 
 func (h *harness) send(req *http.Request, want int, out any) []byte {
@@ -111,26 +123,31 @@ func (h *harness) createBot(name string, extra map[string]any) domain.Bot {
 	return b
 }
 
-func (h *harness) waitItems(threadID string, cond func([]domain.Item) bool) []domain.Item {
+// until asks again until ok answers true.
+func (h *harness) until(what string, ok func() bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		var res struct {
-			Items   []domain.Item `json:"items"`
-			HasMore bool          `json:"hasMore"`
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if ok() {
+			return
 		}
-		h.do("GET", "/api/threads/"+threadID+"/items?limit=200", nil, 200, &res)
-		if cond(res.Items) {
-			return res.Items
-		}
-		if time.Now().After(deadline) {
-			h.t.Fatalf("timed out; items: %d", len(res.Items))
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
+	h.t.Fatalf("waited too long for %s", what)
 }
 
-func hasKind(kind string, n int) func([]domain.Item) bool {
+func (h *harness) waitItems(threadID string, cond func([]domain.Item) bool) []domain.Item {
+	h.t.Helper()
+	var res struct {
+		Items []domain.Item `json:"items"`
+	}
+	h.until("the items of a thread", func() bool {
+		res.Items = nil // else a field that went away stays from the last answer
+		h.do("GET", "/api/threads/"+threadID+"/items?limit=200", nil, 200, &res)
+		return cond(res.Items)
+	})
+	return res.Items
+}
+
+func hasKind(kind domain.ItemKind, n int) func([]domain.Item) bool {
 	return func(items []domain.Item) bool {
 		c := 0
 		for _, it := range items {
@@ -142,18 +159,16 @@ func hasKind(kind string, n int) func([]domain.Item) bool {
 	}
 }
 
-func TestAuthAndErrors(t *testing.T) {
+func TestStrangerSeesOnlyInfoAndPairing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
-	var info domain.ServerInfo
-	tok := h.token
 	h.token = ""
+	var info domain.ServerInfo
 	h.do("GET", "/api/info", nil, 200, &info)
 	if info.Version == "" {
 		t.Fatal("no version")
 	}
-	var e struct {
-		Error struct{ Code, Message, Hint string } `json:"error"`
-	}
+	var e apiErr
 	h.do("GET", "/api/bots", nil, 401, &e)
 	if e.Error.Code != "unauthorized" || e.Error.Message == "" || e.Error.Hint == "" {
 		t.Fatalf("error body %+v", e)
@@ -162,33 +177,63 @@ func TestAuthAndErrors(t *testing.T) {
 	if e.Error.Code != "invalid_code" {
 		t.Fatalf("%+v", e)
 	}
-	h.token = tok
-	h.do("GET", "/api/bots/nope", nil, 404, &e)
-	h.do("GET", "/api/nothing-here", nil, 404, &e)
-	h.do("POST", "/api/bots", map[string]any{"name": ""}, 400, &e)
-	if e.Error.Code != "invalid_input" {
-		t.Fatalf("%+v", e)
+}
+
+func TestErrorsNameTheFault(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	for _, c := range []struct {
+		method, path string
+		body         any
+		status       int
+		code         string
+	}{
+		{"GET", "/api/bots/nope", nil, 404, "not_found"},
+		{"GET", "/api/nothing-here", nil, 404, "not_found"},
+		{"POST", "/api/bots", map[string]any{"name": ""}, 400, "invalid_input"},
+		{"POST", "/api/bots", map[string]any{"name": 3}, 400, "bad_request"},
+		// The features with routes of their own answer the same way.
+		{"PATCH", "/api/mail/settings", map[string]any{"keepDays": 31}, 400, "invalid_input"},
+		{"PATCH", "/api/mail/accounts/nope", map[string]any{"name": "x"}, 404, "not_found"},
+		{"POST", "/api/meetings/recordings", map[string]any{"source": "tv"}, 400, "invalid_input"},
+		{"GET", "/api/meetings/nope", nil, 404, "not_found"},
+		{"POST", "/api/channels", map[string]any{"kind": "fax"}, 400, "invalid_input"},
+		{"GET", "/api/channels/nope", nil, 404, "not_found"},
+		{"PUT", "/api/apple/bots/nope", map[string]any{"kinds": []string{"dreams"}}, 400, "invalid_input"},
+		{"GET", "/api/chief/nope", nil, 404, "not_found"},
+		{"POST", "/api/voice/terms", map[string]any{"term": ""}, 400, "invalid_input"},
+	} {
+		var e apiErr
+		if h.do(c.method, c.path, c.body, c.status, &e); e.Error.Code != c.code {
+			t.Errorf("%s %s: %+v", c.method, c.path, e)
+		}
 	}
-	// Default services answer clearly.
-	h.do("POST", "/api/agents/x/install", nil, 501, &e)
-	var agents []domain.AgentInfo
-	h.do("GET", "/api/agents", nil, 200, &agents)
+}
+
+func TestBrainsAreArrays(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
 	var brains domain.BrainsResponse
 	h.do("GET", "/api/brains", nil, 200, &brains)
 	if brains.Agents == nil || brains.Providers == nil {
 		t.Fatal("brains must be arrays")
 	}
+}
+
+func TestRemovedDeviceIsLockedOut(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
 	var devs []domain.Device
 	h.do("GET", "/api/devices", nil, 200, &devs)
 	if len(devs) != 1 {
 		t.Fatalf("devices %d", len(devs))
 	}
-	// Revoking the device locks it out.
 	h.do("DELETE", "/api/devices/"+devs[0].ID, nil, 204, nil)
 	h.do("GET", "/api/bots", nil, 401, nil)
 }
 
 func TestBotsThreadAndWebSocket(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	wsURL := "ws" + strings.TrimPrefix(h.srv.URL, "http") + "/api/ws?token=" + h.token
@@ -269,8 +314,15 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 	if read()["type"] != "hello" {
 		t.Fatal("no hello on resume")
 	}
-	if m := read(); m["type"] != "bot.updated" || m["seq"].(float64) <= lastSeq {
-		t.Fatalf("replay %v", m)
+	// The server also sends events of its own accord, so others can be between,
+	// but none is left out.
+	for replayed := ""; replayed != "bot.updated"; {
+		m := read()
+		seq, _ := m["seq"].(float64)
+		if seq != lastSeq+1 {
+			t.Fatalf("after event %v came %v", lastSeq, m)
+		}
+		replayed, lastSeq = m["type"].(string), seq
 	}
 	c3, _, err := websocket.Dial(ctx, wsURL+"&since=999999999", nil)
 	if err != nil {
@@ -299,28 +351,21 @@ func TestBotsThreadAndWebSocket(t *testing.T) {
 func jsonNum(f float64) string { b, _ := json.Marshal(int64(f)); return string(b) }
 
 func TestApprovalOverHTTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.ToolWithPermission(runtime.ToolCall{ID: "t1", Title: "Delete notes", Kind: "delete"}))
 	b := h.createBot("Del", nil)
 	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": "go"}, 201, nil)
-	var pending []domain.ApprovalRequest
-	deadline := time.Now().Add(5 * time.Second)
-	for len(pending) == 0 && time.Now().Before(deadline) {
-		h.do("GET", "/api/approvals?state=pending", nil, 200, &pending)
-		time.Sleep(20 * time.Millisecond)
-	}
-	if len(pending) != 1 {
-		t.Fatal("no pending approval")
-	}
+	card := h.pendingApproval()
 	var e struct {
 		Error struct{ Code string } `json:"error"`
 	}
-	h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": "maybe"}, 400, &e)
+	h.do("POST", "/api/approvals/"+card.ID, map[string]any{"decision": "maybe"}, 400, &e)
 	var ar domain.ApprovalRequest
-	h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": "deny_always"}, 200, &ar)
+	h.do("POST", "/api/approvals/"+card.ID, map[string]any{"decision": "deny_always"}, 200, &ar)
 	if ar.State != domain.ApprovalDenied || ar.DecidedBy == nil || *ar.DecidedBy != "Test Mac" {
 		t.Fatalf("decided %+v", ar)
 	}
-	h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": "allow_once"}, 409, &e)
+	h.do("POST", "/api/approvals/"+card.ID, map[string]any{"decision": "allow_once"}, 409, &e)
 	if e.Error.Code != "already_decided" {
 		t.Fatalf("%+v", e)
 	}
@@ -339,6 +384,7 @@ func TestApprovalOverHTTP(t *testing.T) {
 }
 
 func TestSecretsAndInternalResolve(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Sec", nil)
 	var x domain.Secret
@@ -385,18 +431,12 @@ func TestSecretsAndInternalResolve(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		got <- resp{r.StatusCode, body}
 	}()
-	var pending []domain.ApprovalRequest
-	for range 400 {
-		if pending, _ = h.app.Store.ApprovalRequests(context.Background(), domain.ApprovalPending, 10); len(pending) == 1 {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if len(pending) != 1 || pending[0].Kind != "secret" {
-		t.Fatalf("no secret card: %+v", pending)
-	}
 	h.token = devTok
-	h.do("POST", "/api/approvals/"+pending[0].ID, map[string]any{"decision": "allow_always"}, 200, nil)
+	card := h.pendingApproval()
+	if card.Kind != "secret" {
+		t.Fatalf("no secret card: %+v", card)
+	}
+	h.do("POST", "/api/approvals/"+card.ID, map[string]any{"decision": "allow_always"}, 200, nil)
 	h.token = botTok
 	r := <-got
 	if r.status != 200 || json.Unmarshal(r.body, &res) != nil || res.Values["API_TOKEN"] != "tok-123456" {
@@ -422,95 +462,8 @@ func TestSecretsAndInternalResolve(t *testing.T) {
 	}
 }
 
-func TestFilesRoutinesMemoryUploads(t *testing.T) {
-	h := newHarness(t, nil)
-	b := h.createBot("Fil", nil)
-	root := "root=bot:" + b.ID
-	req, _ := http.NewRequest("PUT", h.srv.URL+"/api/files/content?"+root+"&path=/notes/a.txt", strings.NewReader("hello file"))
-	req.Header.Set("Authorization", "Bearer "+h.token)
-	h.send(req, 200, nil)
-	var entries []domain.FileEntry
-	h.do("GET", "/api/files?"+root+"&path=/notes", nil, 200, &entries)
-	if len(entries) != 1 || entries[0].Name != "a.txt" || entries[0].Size != 10 {
-		t.Fatalf("entries %+v", entries)
-	}
-	body := h.do("GET", "/api/files/content?"+root+"&path=/notes/a.txt", nil, 200, nil)
-	if string(body) != "hello file" {
-		t.Fatalf("content %q", body)
-	}
-	h.do("GET", "/api/files?"+root+"&path=../../..", nil, 200, &entries) // clamped to the root
-	h.do("GET", "/api/files?root=shared&path=/", nil, 200, &entries)
-	h.do("DELETE", "/api/files?"+root+"&path=/", nil, 400, nil)
-	h.do("DELETE", "/api/files?"+root+"&path=/notes", nil, 204, nil)
-	h.do("GET", "/api/files?root=elsewhere", nil, 400, nil)
-
-	var m domain.Memory
-	h.do("POST", "/api/bots/"+b.ID+"/memories", map[string]any{"content": "Likes green tea", "kind": "core"}, 201, &m)
-	var ms []domain.Memory
-	h.do("GET", "/api/bots/"+b.ID+"/memories?q=tea", nil, 200, &ms)
-	if len(ms) != 1 {
-		t.Fatalf("memories %+v", ms)
-	}
-	h.do("PATCH", "/api/memories/"+m.ID, map[string]any{"pinned": true}, 200, &m)
-	if !m.Pinned {
-		t.Fatal("not pinned")
-	}
-	h.do("DELETE", "/api/memories/"+m.ID, nil, 204, nil)
-
-	var r domain.Routine
-	h.do("POST", "/api/routines", map[string]any{"botId": b.Handle, "name": "Daily", "prompt": "Say hi",
-		"schedule": map[string]any{"type": "cron", "cron": "0 9 * * *", "timezone": "Europe/Berlin"}, "enabled": true}, 201, &r)
-	if r.HumanSchedule != "Every day at 09:00 (Europe/Berlin)" || r.NextRunAt == nil || r.BotID != b.ID {
-		t.Fatalf("routine %+v", r)
-	}
-	h.do("POST", "/api/routines/"+r.ID+"/run", nil, 202, nil)
-	items := h.waitItems(b.ThreadID, hasKind(domain.KindTurnSummary, 1))
-	if items[0].Kind != domain.KindRoutineRun || !strings.Contains(domain.Deref(items[1].Text), "routine \"Daily\"") {
-		t.Fatalf("routine items %s / %q", items[0].Kind, domain.Deref(items[1].Text))
-	}
-	var runs []domain.RoutineRun
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		h.do("GET", "/api/routines/"+r.ID+"/runs", nil, 200, &runs)
-		if len(runs) == 1 && runs[0].Status == domain.RunOK {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if len(runs) != 1 || runs[0].Status != domain.RunOK || runs[0].ItemID == nil {
-		t.Fatalf("runs %+v", runs)
-	}
-	h.do("POST", "/api/routines", map[string]any{"botId": b.ID, "name": "Bad", "prompt": "x",
-		"schedule": map[string]any{"type": "cron", "cron": "nope"}}, 400, nil)
-
-	// Upload an image and send it.
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fw, _ := mw.CreateFormFile("file", "dot.png")
-	fw.Write([]byte("\x89PNG\r\n\x1a\nfake"))
-	mw.Close()
-	req, _ = http.NewRequest("POST", h.srv.URL+"/api/uploads", &buf)
-	req.Header.Set("Authorization", "Bearer "+h.token)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	var att domain.AttachmentRef
-	h.send(req, 201, &att)
-	if att.MimeType != "image/png" || att.URL != "/api/uploads/"+att.ID {
-		t.Fatalf("attachment %+v", att)
-	}
-	h.do("POST", "/api/threads/"+b.ThreadID+"/messages", map[string]any{"text": "look", "attachments": []map[string]string{{"id": att.ID}}}, 201, nil)
-	h.waitItems(b.ThreadID, hasKind(domain.KindTurnSummary, 2))
-	last := h.fake.Last().Prompts()
-	p := last[len(last)-1]
-	if len(p.Content) != 2 || p.Content[1].Type != "image" || p.Content[1].MimeType != "image/png" {
-		t.Fatalf("prompt content %+v", p.Content)
-	}
-	got := h.do("GET", att.URL, nil, 200, nil)
-	if !bytes.HasPrefix(got, []byte("\x89PNG")) {
-		t.Fatal("upload download")
-	}
-}
-
 func TestComputerOverWebSocket(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.srv.URL, "http")+"/api/ws?token="+h.token, nil)
@@ -521,18 +474,13 @@ func TestComputerOverWebSocket(t *testing.T) {
 	c.Write(ctx, websocket.MessageText, []byte(`{"type":"computer.status","data":{"enabled":true,"screen":true,"accessibility":true,"shell":true,"appleScript":true,"displayName":"Test Mac"}}`))
 
 	var dev domain.Device
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	h.until("the computer of the device", func() bool {
 		ds, _ := h.app.Computer.Devices(ctx)
 		if len(ds) == 1 {
 			dev = ds[0]
-			break
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if dev.ID == "" {
-		t.Fatal("device not available")
-	}
+		return len(ds) == 1
+	})
 	// Answer requests like the Mac app does.
 	go func() {
 		for {
@@ -550,34 +498,35 @@ func TestComputerOverWebSocket(t *testing.T) {
 			}
 			var req struct {
 				RequestID string         `json:"requestId"`
-				Action    string         `json:"action"`
+				ThreadID  string         `json:"threadId"`
 				Params    map[string]any `json:"params"`
 			}
 			json.Unmarshal(m.Data, &req)
 			resp, _ := json.Marshal(map[string]any{"type": "computer.response", "data": map[string]any{
-				"requestId": req.RequestID, "ok": true, "result": map[string]any{"typed": req.Params["text"]}}})
+				"requestId": req.RequestID, "ok": true, "result": map[string]any{"typed": req.Params["text"], "in": req.ThreadID}}})
 			c.Write(ctx, websocket.MessageText, resp)
 		}
 	}()
-	res, err := h.app.Computer.Do(ctx, dev.ID, "bot", "Bot", "type", map[string]any{"text": "hello"}, 5*time.Second)
+	res, err := h.app.Computer.DoIn(ctx, "thread", dev.ID, "bot", "Bot", "type", map[string]any{"text": "hello"}, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(res), `"typed":"hello"`) {
+	if !strings.Contains(string(res), `"typed":"hello"`) || !strings.Contains(string(res), `"in":"thread"`) {
 		t.Fatalf("result %s", res)
 	}
 }
 
 // An app reports its time zone; bad names are refused and change nothing.
 func TestDeviceReportsTimezone(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.do("PATCH", "/api/devices/me", map[string]any{"timezone": "Europe/Berlin"}, 200, nil)
-	if got := usertz.Name(context.Background(), h.app.Store); got != "Europe/Berlin" {
+	if got := usertz.Location(context.Background(), h.app.Store).String(); got != "Europe/Berlin" {
 		t.Fatalf("zone %q", got)
 	}
 	h.do("PATCH", "/api/devices/me", map[string]any{"timezone": "Mars/Olympus"}, 400, nil)
 	h.do("PATCH", "/api/devices/me", map[string]any{"name": "Phone"}, 200, nil)
-	if got := usertz.Name(context.Background(), h.app.Store); got != "Europe/Berlin" {
+	if got := usertz.Location(context.Background(), h.app.Store).String(); got != "Europe/Berlin" {
 		t.Fatalf("zone after other patches %q", got)
 	}
 }

@@ -33,6 +33,7 @@ func (u *usageRec) all() []usage.Event {
 }
 
 func TestTurnUsageRecorded(t *testing.T) {
+	t.Parallel()
 	rec := &usageRec{}
 	var fail atomic.Bool
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -100,6 +101,7 @@ func TestTurnUsageRecorded(t *testing.T) {
 // A session that is opened again counts its cost from where it was, so the
 // total of the session is booked once.
 func TestSessionCostIsNotBookedAgain(t *testing.T) {
+	t.Parallel()
 	rec := &usageRec{}
 	total := 0.0 // what the agent says the session has cost, over all restarts
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -117,7 +119,7 @@ func TestSessionCostIsNotBookedAgain(t *testing.T) {
 	b := e.bot("ada", domain.BotPermissions{})
 	for n := 1; n <= 4; n++ {
 		b.Instructions = []string{"", "a", "a", "b"}[n-1] // opens the session again at 2 and 4
-		if err := e.store.UpdateBot(e.ctx, b); err != nil {
+		if err := e.store.UpdateBot(e.ctx, b.ID, func(x *domain.Bot) error { *x = b; return nil }); err != nil {
 			t.Fatal(err)
 		}
 		e.send(b, engine.MessageInput{Text: "hi"})

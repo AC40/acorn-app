@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"acorn/internal/acp"
+	"acorn/internal/domain"
 	"acorn/internal/runtime"
 )
 
@@ -14,22 +14,23 @@ import (
 type scripted struct {
 	replies []ChatResponse
 	seen    [][]Message
+	asked   []ChatRequest
 }
 
 func (s *scripted) Chat(ctx context.Context, req ChatRequest, onEvent func(StreamEvent)) (ChatResponse, error) {
-	s.seen = append(s.seen, append([]Message(nil), req.Messages...))
+	s.seen, s.asked = append(s.seen, append([]Message(nil), req.Messages...)), append(s.asked, req)
 	if len(s.replies) == 0 {
 		return ChatResponse{}, &APIError{Status: 500, Message: "no more replies"}
 	}
 	r := s.replies[0]
 	s.replies = s.replies[1:]
-	if t := r.Message.TextOf(); t != "" {
+	if t := r.Message.TextOf(); t != "" && onEvent != nil {
 		onEvent(StreamEvent{Type: "text", Text: t})
 	}
 	return r, nil
 }
 
-func (s *scripted) Models(ctx context.Context) ([]acp.ModelInfo, error) { return nil, nil }
+func (s *scripted) Models(ctx context.Context) ([]domain.ModelInfo, error) { return nil, nil }
 
 func say(text string) ChatResponse {
 	return ChatResponse{Message: Message{Role: "assistant", Parts: []Part{{Type: "text", Text: text}}}, StopReason: "end_turn"}
@@ -116,8 +117,24 @@ func TestLastLookAsksForTheAnswerAfterMoreWork(t *testing.T) {
 	}
 }
 
+// A history that is made shorter just when the question is asked: the question
+// still leaves no trace, and the answer that the user has stands.
+func TestLastLookWithACompaction(t *testing.T) {
+	h := &host{}
+	p := &scripted{replies: []ChatResponse{bash("t1", "head -c 9000 /dev/zero | tr '\\0' x; exit 3"), say("It failed. " + strings.Repeat("why ", 2500)), say("SUMMARY"), say("ALL_DONE")}}
+	r := NewRuntime(runtime.Brain{Kind: "api", Model: "m"}, RuntimeOptions{Provider: p, WindowOf: windowOf(6000)})
+	r.Open(context.Background(), runtime.SessionConfig{WorkDir: t.TempDir()}, h)
+	res, err := r.Prompt(context.Background(), runtime.PromptRequest{Content: steerText("do it")})
+	if err != nil || !strings.HasPrefix(res.FinalText, "It failed.") || len(p.seen) != 4 {
+		t.Fatalf("%.40q %v after %d calls", res.FinalText, err, len(p.seen))
+	}
+	if hist := mustJSON(r.history); !strings.Contains(hist, "SUMMARY") || strings.Contains(hist, "Check from Acorn") || strings.Contains(hist, "ALL_DONE") {
+		t.Errorf("history: %.2000s", hist)
+	}
+}
+
 // The question is asked at most once per turn, only after a call that ran
-// and failed, and not when it is turned off.
+// and failed.
 func TestLastLookLimits(t *testing.T) {
 	// Once: the second stop of the same turn ends it.
 	p, res := runScript(t, &host{}, RuntimeOptions{},
@@ -134,11 +151,6 @@ func TestLastLookLimits(t *testing.T) {
 	p, _ = runScript(t, &host{answer: "reject_once"}, RuntimeOptions{}, bash("t1", "rm -rf x"), say("You denied it."))
 	if len(p.seen) != 2 {
 		t.Errorf("denied: %d calls", len(p.seen))
-	}
-	// Turned off.
-	p, _ = runScript(t, &host{}, RuntimeOptions{NoLastLook: true}, bash("t1", "exit 3"), say("failed"))
-	if len(p.seen) != 2 {
-		t.Errorf("off: %d calls", len(p.seen))
 	}
 }
 

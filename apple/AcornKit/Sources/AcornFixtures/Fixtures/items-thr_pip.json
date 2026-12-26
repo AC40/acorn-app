@@ -493,7 +493,7 @@
           {
             "id": "reject",
             "name": "Deny",
-            "kind": "reject_once"
+            "kind": "deny"
           }
         ],
         "state": "pending",

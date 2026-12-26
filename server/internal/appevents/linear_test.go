@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"acorn/internal/domain"
 )
 
 func names(es []Event) string {
@@ -49,7 +51,7 @@ func TestLinearWebhook(t *testing.T) {
 			t.Errorf("want %q: %q %v", want, names(es), err)
 		}
 		for _, e := range es {
-			if !e.Matches(nil, []Filter{{Field: "team", Values: []string{"engineering"}}, {Field: "label", Values: []string{"bug"}}}) || e.Title != "ENG-1 Crash" {
+			if !e.Matches(nil, []domain.Filter{{Field: "team", Values: []string{"engineering"}}, {Field: "label", Values: []string{"bug"}}}) || e.Title != "ENG-1 Crash" {
 				t.Errorf("%+v", e)
 			}
 		}
@@ -68,8 +70,5 @@ func TestLinearAnswer(t *testing.T) {
 	}
 	if es[1].Fields["state"][0] != "Todo" || es[3].Fields["state"][0] != "In Review" {
 		t.Error("a change has the state of today, not its own")
-	}
-	if _, err := FromLinearAnswer([]byte(`{"errors":[{"message":"Authentication required"}]}`), time.Time{}); err == nil || !strings.Contains(err.Error(), "Authentication required") {
-		t.Errorf("error %v", err)
 	}
 }

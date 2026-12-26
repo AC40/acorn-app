@@ -57,18 +57,18 @@ struct SidebarChats: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(on ? AcornColor.accent : AcornColor.inkSecondary)
-        .help(AppAction.unreadOnly.hint(on ? "Show all" : "Show unread only"))
+        .help(AppAction.unreadOnly.hint(on ? String(localized: "Show all") : String(localized: "Show unread only")))
         .accessibilityLabel("Unread only")
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("sidebar.unread")
         Menu {
-            Button("New Bot…", systemImage: "plus") { app.showsNewBot = true }
-            Button("New Group…", systemImage: "person.2") { app.showsNewGroup = true }
-                .disabled(store.bots.count < BotGroup.minMembers)
-            if store.supportsChatList {
-                Divider()
-                Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: nil) }
+            if store.maySetUp {
+                Button("New Bot…", systemImage: "plus") { app.showsNewBot = true }
+                Button("New Group…", systemImage: "person.2") { app.showsNewGroup = true }
+                    .disabled(store.bots.count < BotGroup.minMembers)
             }
+            if store.maySetUp { Divider() }
+            Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: nil) }
         } label: {
             Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
                 .frame(width: 18, height: 18).contentShape(Rectangle())

@@ -34,7 +34,7 @@ public struct ShareOutbox: Sendable {
             let name = Self.fileName(name ?? url.lastPathComponent)
             let values = try url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
             guard values.isDirectory != true else {
-                throw AcornError(code: "share_folder", message: "“\(name)” is a folder.", hint: "Compress it first, then share the ZIP file.")
+                throw AcornError(code: "share_folder", message: String(localized: "“\(name)” is a folder."), hint: String(localized: "Compress it first, then share the ZIP file."))
             }
             try Self.check(size: values.fileSize ?? 0, name: name)
             let file = ShareFile(name: name, mimeType: mimeType ?? ShareFile.mimeType(of: name), size: values.fileSize ?? 0)
@@ -60,13 +60,13 @@ public struct ShareOutbox: Sendable {
 
         static func check(size: Int, name: String) throws {
             guard size <= APIClient.maxUploadBytes else {
-                throw AcornError(code: "share_too_large", message: "“\(name)” is too large.", hint: "A file can have at most 100 MB.")
+                throw AcornError(code: "share_too_large", message: String(localized: "“\(name)” is too large."), hint: String(localized: "A file can have at most 100 MB."))
             }
         }
 
         static func disk(_ error: any Error) -> AcornError {
             if (error as NSError).code == NSFileWriteOutOfSpaceError {
-                return AcornError(code: "disk", message: "There is no space left on this device.")
+                return AcornError(code: "disk", message: String(localized: "There is no space left on this device."))
             }
             return AcornError.from(error)
         }
@@ -114,7 +114,15 @@ public struct ShareOutbox: Sendable {
         try? FileManager.default.removeItem(at: folder(of: id))
     }
 
-    /// The user signed out of a server, or in again: its items cannot go anywhere.
+    /// The device was paired again with the same server.
+    public func hand(from old: String, to new: String) {
+        for var i in items() where i.accountId == old {
+            i.accountId = new
+            update(i)
+        }
+    }
+
+    /// The user signed out of a server: its items cannot go anywhere.
     public func removeAll(account: String) { for i in items() where i.accountId == account { remove(i.id) } }
 
     /// Deletes what a share sheet left behind that was closed or stopped halfway.
@@ -154,12 +162,6 @@ public struct ShareOutbox: Sendable {
         guard fd >= 0 else { return nil }
         close(fd)
         return Claim(url: url)
-    }
-
-    public func isBeingSent(_ id: String, now: Date = Date()) -> Bool {
-        let url = folder(of: id).appendingPathComponent("claim")
-        guard let date = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date else { return false }
-        return abs(now.timeIntervalSince(date)) <= Self.claimLife
     }
 
     final class Claim: Sendable {
@@ -228,9 +230,9 @@ public struct ShareSender: Sendable {
         guard var item = outbox.item(id) else { return .busy }
         do {
             guard let account = credentials?.loadAccounts().first(where: { $0.id == item.accountId }) else {
-                throw AcornError(code: "share_signed_out", message: "Acorn is not connected to this server now.", hint: "Open Acorn and pair it again.")
+                throw AcornError(code: "share_signed_out", message: String(localized: "Acorn is not connected to this server now."), hint: String(localized: "Open Acorn and pair it again."))
             }
-            let api = APIClient(baseURL: account.serverURL, token: account.token, transport: transport)
+            let api = APIClient(account: account, transport: transport)
             let sent = try await post(&item, api: api, progress: progress)
             outbox.remove(id)
             outbox.noteUse(of: item.chatId)
@@ -239,7 +241,6 @@ public struct ShareSender: Sendable {
             let e = AcornError.from(error)
             // Stopped (the sheet was closed, the app went to sleep): not a failure.
             if e.code == "cancelled" { return .waiting(e) }
-            item.tries += 1
             item.problem = .init(e, isFinal: !Self.canRetry(e))
             outbox.update(item)
             return Self.canRetry(e) ? .waiting(e) : .refused(e)
@@ -255,14 +256,11 @@ public struct ShareSender: Sendable {
     }
 
     private func post(_ item: inout ShareItem, api: APIClient, progress: @escaping @Sendable (Double) -> Void) async throws -> String? {
-        // The answer to an earlier try may have been lost on the way. An
-        // older server would then make the message twice.
-        if item.tries > 0, let page = try? await api.items(thread: item.threadId, limit: 100),
-           let there = page.items.first(where: { $0.clientId == item.id }) { return there.id }
+        let hasOldFiles = item.files.contains { $0.ref != nil }
         try await uploadFiles(of: &item, api: api, progress: progress)
         do { return try await message(item, api: api).id } catch {
             // The server no longer has a file that was sent long ago.
-            guard AcornError.from(error).status == 400, item.tries > 0, item.files.contains(where: { $0.ref != nil }) else { throw error }
+            guard AcornError.from(error).status == 400, hasOldFiles else { throw error }
             for i in item.files.indices { item.files[i].ref = nil }
             try await uploadFiles(of: &item, api: api, progress: progress)
             return try await message(item, api: api).id
@@ -271,10 +269,7 @@ public struct ShareSender: Sendable {
 
     private func message(_ item: ShareItem, api: APIClient) async throws -> Item {
         let refs = item.files.compactMap(\.ref)
-        // Tries count from here: this request may arrive although its answer does not.
-        var tried = item
-        tried.tries += 1
-        outbox.update(tried)
+        // The server knows a repeated message by its client id, and answers with the one it has.
         return try await api.sendMessage(thread: item.threadId, SendMessageRequest(text: item.text, attachments: refs.isEmpty ? nil : refs, clientId: item.id))
     }
 

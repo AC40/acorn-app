@@ -1,10 +1,12 @@
 package approvals
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -36,11 +38,17 @@ func (s Spoken) ByVoice() bool { return s.Screen == "" }
 // spokenLimit is how much text a person can follow by ear before a yes.
 const spokenLimit = 240
 
-// computerByVoice are the actions on the user's own computer that say
-// everything in their summary. A click or typed text means nothing without
-// a look at the screen.
-var computerByVoice = map[string]bool{"computer_screenshot": true, "computer_window_screenshot": true, "computer_ui_tree": true,
-	"computer_open": true, "computer_read_file": true}
+// projectCommand is a command that builds or tests a project, or runs one of
+// its scripts.
+var projectCommand = regexp.MustCompile(`^((python3?|node) [^-]|(npm|pnpm|yarn|bun) (run )?(test|build|lint|check|typecheck)(-all)?( |$)|(npm|pnpm|yarn) (install|ci)$|(go|cargo) (build|test|vet|check)( |$)|make( (all|test|build|check))?$)`)
+
+// commandByVoice reports whether it is known that a command does no harm that
+// stays. No warning is not enough: most programs are not known here.
+func commandByVoice(line string) bool {
+	return commandDanger(line, 0) == "" || !readShell(line).unsafe && !slices.ContainsFunc(CommandWords(line), func(words []string) bool {
+		return !projectCommand.MatchString(strings.Join(words, " "))
+	})
+}
 
 // Speak puts a stored request into words for a call.
 func Speak(r domain.ApprovalRequest) Spoken {
@@ -50,7 +58,7 @@ func Speak(r domain.ApprovalRequest) Spoken {
 		out.What = Summary(req)
 	}
 	if out.What == "" {
-		out.What = lowerFirst(r.Title)
+		out.What = LowerFirst(r.Title)
 	}
 	if r.Because != nil {
 		out.Why = r.Because.Text
@@ -78,13 +86,15 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 		return "Please don't say it out loud, type it there."
 	case r.Kind == KindSecret:
 		return "A secret is only released on the screen."
-	case IsEmailTool(r.Server, r.Tool):
+	case r.Kind == KindSite:
+		return "You need to see the exact name of the website."
+	case r.Class.SendsEmail():
 		return "An email only goes out after you've seen it."
-	case SendsText(r.Kind, r.Tool):
+	case r.Class.SendsAsUser():
 		return "A message only goes out after you've seen it."
 	case r.Kind == KindMail:
 		return "You need to see which mails it means."
-	case NeedsPerson(r.Kind, r.Tool):
+	case r.Class.Asks == domain.Person:
 		return "Something like this is only decided on the screen."
 	// What the safety check marked. The text of other people may have led the
 	// bot to this, and its words could sound harmless on purpose. Most cards
@@ -113,8 +123,10 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 	switch {
 	case r.Risk != domain.RiskLow && r.Risk != domain.RiskMedium, removes(r.Tool):
 		return "It's risky, so I need you to look at it."
-	case r.Kind == "computer" && !computerByVoice[r.Tool]:
+	case r.Kind == KindComputer && r.Class.Effect != domain.Reads && !r.Class.Told:
 		return "You need to see your screen for that."
+	case r.Kind == KindExecute && !commandByVoice(cmp.Or(req.Preview, req.Title)):
+		return "I can't tell what that command does, so I need you to look at it."
 	case r.Tool == "routine_watch_command":
 		return "It would run again and again, so I need you to look at it."
 	}
@@ -125,18 +137,18 @@ func needsScreen(r domain.ApprovalRequest, req Request) string {
 func spokenDetails(req Request, what string) (details, screen string) {
 	const tooLong = "It's too much to read out loud."
 	switch {
-	case req.Kind == "execute":
-		c, ok := spokenCommand(orElse(req.Preview, req.Title))
+	case req.Kind == KindExecute:
+		c, ok := spokenCommand(cmp.Or(req.Preview, req.Title))
 		if !ok {
 			return "", "The command is too long or too odd to read out loud."
 		}
 		return "The command is: " + c + ".", ""
-	case req.Kind == "edit":
+	case req.Kind == KindEdit:
 		if _, _, own := ownFolder(req.Kind, req.Preview); !own {
 			return "", "It changes a file outside my own folder."
 		}
 		return "What I write in it is on your screen.", ""
-	case req.Kind == "fetch":
+	case req.Kind == KindFetch && (req.Tool != "web_search" || req.Preview != ""):
 		u, err := url.Parse(req.Preview)
 		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || len(req.Preview) > 100 {
 			return "", "The address is too long or too odd to read out loud."

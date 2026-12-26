@@ -33,14 +33,14 @@ public struct AnnouncementPolicy: Sendable {
             guard case .post(let alert) = action else { return nil }
             if alert.botId != ctx.focusedBotId {
                 guard appIsActive, alert.kind != .answer, alert.kind != .note, !ctx.prefs.allows(alert.kind),
-                      !ctx.prefs.isMuted(alert.botId), !ctx.isMuted(alert.botId) else { return nil }
+                      !ctx.isMuted(alert.botId) else { return nil }
             }
             return Self.announcement(alert)
         }
     }
 
     static func announcement(_ a: LocalAlert) -> Announcement {
-        let title = a.kind == .answer ? a.title + " answered" : [a.title, a.subtitle].compactMap { $0 }.joined(separator: ", ")
+        let title = a.kind == .answer ? String(localized: "\(a.title) answered") : [a.title, a.subtitle].compactMap { $0 }.joined(separator: ", ")
         return Announcement(a.body.isEmpty ? title : "\(title): \(a.body)", isUrgent: a.kind == .approval || a.kind == .question || a.kind == .error)
     }
 }

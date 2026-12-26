@@ -1,7 +1,6 @@
 package routines
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -19,7 +18,9 @@ import (
 	"unicode/utf8"
 
 	"acorn/internal/domain"
+	"acorn/internal/events"
 	"acorn/internal/outside"
+	"acorn/internal/sourcetext"
 	"acorn/internal/store"
 )
 
@@ -69,6 +70,8 @@ type seenDelivery struct {
 // Webhook handles a call of a webhook trigger. On success the run is
 // queued (not finished). With ErrRoutineOff, a skipped run is recorded.
 func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequest) (domain.RoutineRun, error) {
+	s.trigMu.Lock()
+	defer s.trigMu.Unlock()
 	t, err := s.store.RoutineTrigger(ctx, triggerID)
 	if err != nil || t.Type != domain.TriggerWebhook {
 		return domain.RoutineRun{}, store.ErrNotFound
@@ -78,7 +81,7 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 		return domain.RoutineRun{}, err
 	}
 	now := s.now()
-	if !keyMatches(req.Header, key) && (signing == "" || verifySignature(signing, req.Header, req.Body, now) != nil) {
+	if !keyMatches(req.Header, key) && (signing == "" || !signatureMatches(signing, req.Header, req.Body, now)) {
 		return domain.RoutineRun{}, ErrUnauthorized
 	}
 	deliveryID := strings.TrimSpace(req.Header.Get("webhook-id"))
@@ -92,18 +95,11 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 	if wait := s.allow(t.RoutineID, now); wait > 0 {
 		return domain.RoutineRun{}, &RateLimitError{RetryAfter: wait}
 	}
-
-	s.trigMu.Lock()
-	defer s.trigMu.Unlock()
 	r, err := s.store.Routine(ctx, t.RoutineID)
 	if err != nil {
 		return domain.RoutineRun{}, store.ErrNotFound
 	}
-	// Read the trigger again under the lock: it may have changed.
-	if t, err = s.store.RoutineTrigger(ctx, triggerID); err != nil {
-		return domain.RoutineRun{}, store.ErrNotFound
-	}
-	reqText, detail := webhookContext(ctx, t.RoutineID, req)
+	reqText, detail := webhookContext(ctx, req)
 	run := domain.RoutineRun{Trigger: domain.TriggerWebhook, Detail: &detail, Context: reqText}
 	if off := s.featureOff(ctx, r); !r.Enabled || t.Paused || off {
 		reason := "A webhook call came while the routine was off."
@@ -112,14 +108,20 @@ func (s *Service) Webhook(ctx context.Context, triggerID string, req WebhookRequ
 		} else if r.Enabled {
 			reason = "A webhook call came while this webhook was paused."
 		}
-		return s.skip(ctx, r, &t, run, reason), ErrRoutineOff
+		run = skipped(r, run, t.ID, reason, now)
+		if err := s.store.CreateRoutineRun(ctx, run); err != nil {
+			s.log.Error("routines: record skipped run", "routine", r.ID, "err", err)
+		} else {
+			s.bus.Publish(events.TypeRoutineRun, run)
+		}
+		return run, ErrRoutineOff
 	}
-	run, err = s.fire(ctx, r, &t, run)
+	run, err = s.fire(ctx, r, run, &t, effects{})
 	if err != nil {
 		return run, err
 	}
 	if deliveryID != "" {
-		s.rememberDelivery(triggerID+"/"+deliveryID, run.ID, now)
+		s.seenHook[triggerID+"/"+deliveryID] = seenDelivery{runID: run.ID, at: now}
 	}
 	return run, nil
 }
@@ -154,20 +156,20 @@ func signingKey(secret string) []byte {
 	return []byte(secret)
 }
 
-// verifySignature checks a Standard Webhooks signature
+// signatureMatches checks a Standard Webhooks signature
 // (webhook-id, webhook-timestamp, webhook-signature: "v1,<base64> …").
-func verifySignature(secret string, h http.Header, body []byte, now time.Time) error {
+func signatureMatches(secret string, h http.Header, body []byte, now time.Time) bool {
 	id, ts, sigs := h.Get("webhook-id"), h.Get("webhook-timestamp"), h.Get("webhook-signature")
 	if id == "" || ts == "" || sigs == "" {
-		return errors.New("no signature")
+		return false
 	}
 	sec, err := strconv.ParseInt(strings.TrimSpace(ts), 10, 64)
 	if err != nil {
-		return errors.New("bad timestamp")
+		return false
 	}
 	at := time.Unix(sec, 0)
 	if at.Before(now.Add(-signatureTolerance)) || at.After(now.Add(signatureTolerance)) {
-		return errors.New("timestamp too far off")
+		return false
 	}
 	mac := hmac.New(sha256.New, signingKey(secret))
 	mac.Write([]byte(id + "." + strings.TrimSpace(ts) + "."))
@@ -180,26 +182,15 @@ func verifySignature(secret string, h http.Header, body []byte, now time.Time) e
 		}
 		got, err := base64.StdEncoding.DecodeString(sig)
 		if err == nil && hmac.Equal(got, want) {
-			return nil
+			return true
 		}
 	}
-	return errors.New("signature does not match")
-}
-
-// SignWebhook makes a Standard Webhooks signature header value (tests and
-// the docs' example).
-func SignWebhook(secret, id string, ts time.Time, body []byte) string {
-	mac := hmac.New(sha256.New, signingKey(secret))
-	mac.Write([]byte(id + "." + strconv.FormatInt(ts.Unix(), 10) + "."))
-	mac.Write(body)
-	return "v1," + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return false
 }
 
 // allow counts a call against the routine's limit. It returns how long to
-// wait when the limit is reached.
+// wait when the limit is reached. Callers hold trigMu.
 func (s *Service) allow(routineID string, now time.Time) time.Duration {
-	s.limMu.Lock()
-	defer s.limMu.Unlock()
 	cut := now.Add(-WebhookWindow)
 	calls := s.limits[routineID]
 	i := 0
@@ -219,9 +210,8 @@ func (s *Service) allow(routineID string, now time.Time) time.Duration {
 	return 0
 }
 
+// seenDelivery is the run that a delivery has started. Callers hold trigMu.
 func (s *Service) seenDelivery(key string, now time.Time) (string, bool) {
-	s.limMu.Lock()
-	defer s.limMu.Unlock()
 	for k, v := range s.seenHook {
 		if now.Sub(v.at) > deliveryMemory {
 			delete(s.seenHook, k)
@@ -229,12 +219,6 @@ func (s *Service) seenDelivery(key string, now time.Time) (string, bool) {
 	}
 	v, ok := s.seenHook[key]
 	return v.runID, ok
-}
-
-func (s *Service) rememberDelivery(key, runID string, now time.Time) {
-	s.limMu.Lock()
-	defer s.limMu.Unlock()
-	s.seenHook[key] = seenDelivery{runID: runID, at: now}
 }
 
 // shownHeader reports whether a header goes to the run: the content type,
@@ -256,7 +240,7 @@ func shownHeader(name string) bool {
 // webhookContext writes the request for the run: method, query, the
 // headers that matter and the body (JSON pretty-printed, cut to 16 KB).
 // detail is a short line for the run history.
-func webhookContext(ctx context.Context, routineID string, req WebhookRequest) (string, string) {
+func webhookContext(ctx context.Context, req WebhookRequest) (string, string) {
 	var b strings.Builder
 	line := req.Method + " " + req.Path
 	if q := shownQuery(req.RawQuery); q != "" {
@@ -274,40 +258,34 @@ func webhookContext(ctx context.Context, routineID string, req WebhookRequest) (
 		b.WriteString(k + ": " + domain.Truncate(strings.Join(req.Header.Values(k), ", "), 300) + "\n")
 	}
 	kind := "Text"
-	body := req.Body
-	switch {
-	case len(bytes.TrimSpace(body)) == 0:
+	size := sourcetext.Size(int64(len(req.Body)))
+	switch text := string(req.Body); {
+	case strings.TrimSpace(text) == "":
 		kind = "No body"
 		b.WriteString("\n(No body.)\n")
-	case !utf8.Valid(body):
+	case !utf8.ValidString(text):
 		kind = "Binary"
-		fmt.Fprintf(&b, "\n(A binary body of %s, not shown.)\n", sizeText(len(body)))
+		fmt.Fprintf(&b, "\n(A binary body of %s, not shown.)\n", size)
 	default:
-		text := string(body)
-		var pretty bytes.Buffer
-		if json.Valid(body) && json.Indent(&pretty, bytes.TrimSpace(body), "", "  ") == nil {
+		if json.Valid(req.Body) {
 			kind = "JSON"
-			text = pretty.String()
+			text = sourcetext.JSON(text)
 		}
-		cut := false
-		if len(text) > webhookContextBody {
-			text = cutUTF8(text, webhookContextBody)
-			cut = true
-		}
-		b.WriteString("\n" + text + "\n")
-		if cut {
-			fmt.Fprintf(&b, "(The body was cut: %s in all, the first %s are shown.)\n", sizeText(len(body)), sizeText(webhookContextBody))
+		shown := sourcetext.Cut(text, webhookContextBody)
+		b.WriteString("\n" + shown + "\n")
+		if shown != text {
+			fmt.Fprintf(&b, "(The body was cut: %s in all, the first %s are shown.)\n", size, sourcetext.Size(webhookContextBody))
 		}
 	}
 	detail := kind
 	if kind != "No body" {
-		detail += ", " + sizeText(len(body))
+		detail += ", " + size
 	}
 	if ev := eventName(req.Header); ev != "" {
 		detail = ev + " · " + detail
 	}
 	// The run's turn marks itself: nobody knows its id yet.
-	return "The webhook request:\n" + outside.Wrap(ctx, outside.Source{Kind: "webhook", Label: "Webhook request"}, strings.TrimSpace(b.String())), detail
+	return "The webhook request:\n" + outside.Wrap("Webhook request", strings.TrimSpace(b.String())), detail
 }
 
 // eventName finds an event header such as X-GitHub-Event.
@@ -335,24 +313,4 @@ func shownQuery(raw string) string {
 		}
 	}
 	return q.Encode()
-}
-
-func cutUTF8(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
-}
-
-func sizeText(n int) string {
-	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1<<20:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	}
-	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 }

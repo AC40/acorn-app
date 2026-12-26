@@ -42,7 +42,7 @@
 #who stadt re="stadt|city|f(ö|oe)rder|grant|kulturamt" name="Kulturamt Leipzig" mail=foerderung@kulturamt.example
 #who bank re="bank|kredit|loan|darlehen|konto|account" name="Saalebank" mail=beratung@saalebank.example
 #who versich re="versicher|insur|police|policy" name="Nordstern Versicherung" mail=service@nordstern.example
-#who netz re="internet|telefon|anschluss|glasfaser|fib(er|re)|router|wlan|wi-?fi" name="Teleplus" mail=kunden@teleplus.example
+#who netz re="internet|telefon|anschluss|glasfaser|fib(er|re)|router|wlan|wi-?fi" name="Teleplus" mail=kunden@teleplus.example say="Internet"
 #who garten re="garten|garden|laube|allotment"
 #who rad re="rad\b|fahrrad|bike|bicycle"
 #who hund re="hund|dog|welpe|puppy|frieda"
@@ -478,8 +478,8 @@ Heute alles auf einmal: der Verkauf der Wohnung von Mama und Papa ist durch, fü
 
 #key hanna.cover re="hanna|vertret|cover|office|b(ü|ue)ro"
 #key rad.lender re="lastenrad|cargo|gelie|borrow|lent|lend"
-#key garten.builder re="laube|garden house|shed|summer ?house"
-#key klang.westrent re="westwerk"
+#key garten.builder re="laube|garden house|shed|summer ?house" say="Laube"
+#key klang.westrent re="westwerk" say="Westwerk"
 
 // ------------------------------------------------------------ after 6 months
 

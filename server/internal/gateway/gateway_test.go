@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +21,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"acorn/internal/domain"
 )
 
 // The test binary doubles as a stdio MCP server.
@@ -99,9 +104,9 @@ func (t *memTokens) DeleteOAuth(ctx context.Context, id string) error {
 type harness struct {
 	svc       *Service
 	srv       *httptest.Server
-	conns     map[string]Connection
+	conns     map[string]domain.Connection
 	approvals []ApprovalInput
-	audits    []AuditEvent
+	statuses  map[string][]Status
 	deny      map[string]bool
 	mu        sync.Mutex
 	tokens    *memTokens
@@ -115,12 +120,14 @@ var secrets = map[string]string{
 
 func newHarness(t *testing.T, publicURL string) *harness {
 	t.Helper()
-	h := &harness{conns: map[string]Connection{}, deny: map[string]bool{}, tokens: &memTokens{m: map[string]*OAuthState{}}}
+	h := &harness{conns: map[string]domain.Connection{}, deny: map[string]bool{}, statuses: map[string][]Status{}, tokens: &memTokens{m: map[string]*OAuthState{}}}
 	h.svc = New(Options{PublicURL: publicURL, ConnectTimeout: 30 * time.Second, T3Home: "-"}, Hooks{
-		Lookup: func(ctx context.Context, botID, connID string) (Connection, error) {
+		Lookup: func(ctx context.Context, botID, connID string) (domain.Connection, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
 			c, ok := h.conns[connID]
 			if !ok || botID == "intruder" {
-				return Connection{}, ErrNotFound
+				return domain.Connection{}, ErrNotFound
 			}
 			return c, nil
 		},
@@ -135,7 +142,7 @@ func newHarness(t *testing.T, publicURL string) *harness {
 			defer h.mu.Unlock()
 			h.approvals = append(h.approvals, in)
 			if h.deny[in.Tool] {
-				return false, "too risky"
+				return false, "The user did not allow this: too risky"
 			}
 			return true, ""
 		},
@@ -152,12 +159,17 @@ func newHarness(t *testing.T, publicURL string) *harness {
 		BotSecrets: func(ctx context.Context, botID string) (map[string]string, error) {
 			return map[string]string{"PW": secrets["PW"], "OTHER": secrets["OTHER"]}, nil
 		},
-		Audit: func(ctx context.Context, ev AuditEvent) {
+		OnStatus: func(id string, st Status) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			h.audits = append(h.audits, ev)
+			h.statuses[id] = append(h.statuses[id], st)
 		},
-		Tokens: h.tokens,
+		FromOutside: func(context.Context, ApprovalInput) (string, string) { return "", "" },
+		SignIn:      func(context.Context, SignInRequest) (bool, string) { return false, "" },
+		OnSignedIn:  func(string) {},
+		SaveTools:   func(string, []byte) {},
+		LoadTools:   func(context.Context, string) []byte { return nil },
+		Tokens:      h.tokens,
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/mcp/bots/{botId}/conn/{connId}", h.svc.Handler())
@@ -165,6 +177,33 @@ func newHarness(t *testing.T, publicURL string) *harness {
 	h.srv = httptest.NewServer(mux)
 	t.Cleanup(func() { h.svc.Close(); h.srv.Close() })
 	return h
+}
+
+// status waits until the last reported status of a connection has a state.
+func (h *harness) status(t *testing.T, id, state string) Status {
+	t.Helper()
+	var last Status
+	for range 1000 {
+		h.mu.Lock()
+		if all := h.statuses[id]; len(all) > 0 {
+			last = all[len(all)-1]
+		}
+		h.mu.Unlock()
+		if last.State == state {
+			return last
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("the status of %s is %+v, not %s", id, last, state)
+	return last
+}
+
+func httpConn(id, address string, headers ...domain.NameValue) domain.Connection {
+	return domain.Connection{ID: id, ConnectionInput: domain.ConnectionInput{Name: "Remote", Transport: "http", URL: &address, Headers: headers}}
+}
+
+func program(id, command string, args ...string) domain.Connection {
+	return domain.Connection{ID: id, ConnectionInput: domain.ConnectionInput{Name: "Program", Transport: "stdio", Command: &command, Args: args}}
 }
 
 type bearer struct {
@@ -181,7 +220,7 @@ func (h *harness) client(t *testing.T, ctx context.Context, botID, connID string
 	t.Helper()
 	c := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil)
 	cs, err := c.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:   h.srv.URL + EndpointPath(botID, connID),
+		Endpoint:   h.srv.URL + "/mcp/bots/" + botID + "/conn/" + connID,
 		HTTPClient: &http.Client{Transport: bearer{"tok-" + botID}},
 		MaxRetries: -1,
 	}, nil)
@@ -192,18 +231,18 @@ func (h *harness) client(t *testing.T, ctx context.Context, botID, connID string
 	return cs
 }
 
-func stdioConn(t *testing.T, id string) (Connection, string, string) {
+func stdioConn(t *testing.T, id string) (conn domain.Connection, echoLog, dangerLog string) {
 	dir := t.TempDir()
-	echoLog, dangerLog := dir+"/echo.log", dir+"/danger.log"
-	return Connection{
-		ID: id, Name: "Fake tools", Transport: "stdio", Command: os.Args[0],
-		Env: []NameValue{
-			{Name: "ACORN_GW_TEST_SERVER", Value: "1"},
-			{Name: "ECHO_LOG", Value: echoLog},
-			{Name: "DANGER_LOG", Value: dangerLog},
-			{Name: "CONN_KEY", SecretRef: "CONN_KEY"},
-		},
-	}, echoLog, dangerLog
+	echoLog, dangerLog = dir+"/echo.log", dir+"/danger.log"
+	conn = program(id, os.Args[0])
+	conn.Name = "Fake tools"
+	conn.Env = []domain.NameValue{
+		{Name: "ACORN_GW_TEST_SERVER", Value: domain.Ptr("1")},
+		{Name: "ECHO_LOG", Value: &echoLog},
+		{Name: "DANGER_LOG", Value: &dangerLog},
+		{Name: "CONN_KEY", SecretRef: domain.Ptr("CONN_KEY")},
+	}
+	return conn, echoLog, dangerLog
 }
 
 func allText(res *mcp.CallToolResult) string {
@@ -211,7 +250,7 @@ func allText(res *mcp.CallToolResult) string {
 	return string(b)
 }
 
-func TestSecretsApprovalScrubAudit(t *testing.T) {
+func TestSecretsApprovalScrub(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	h := newHarness(t, "")
@@ -241,7 +280,7 @@ func TestSecretsApprovalScrubAudit(t *testing.T) {
 	}
 	// ...the bot never sees it, in any form.
 	out := allText(res)
-	for _, leak := range []string{"SuperSecretPassword", base64.StdEncoding.EncodeToString([]byte("user:login made-up-password-value now"))[8:30], "connection-key-99999"} {
+	for _, leak := range []string{secrets["PW"], base64.StdEncoding.EncodeToString([]byte("user:login made-up-password-value now"))[8:30], "connection-key-99999"} {
 		if strings.Contains(out, leak) {
 			t.Fatalf("leak %q in %s", leak, out)
 		}
@@ -249,7 +288,6 @@ func TestSecretsApprovalScrubAudit(t *testing.T) {
 	if !strings.Contains(out, "got: login [secret:PW] now") || !strings.Contains(out, "env: [secret:CONN_KEY]") {
 		t.Fatalf("result %s", out)
 	}
-	t.Logf("scrubbed result: %s", out)
 
 	h.mu.Lock()
 	if len(h.approvals) != 1 || !strings.Contains(string(h.approvals[0].Args), "{{secret:PW}}") || h.approvals[0].ConnectionName != "Fake tools" {
@@ -258,12 +296,7 @@ func TestSecretsApprovalScrubAudit(t *testing.T) {
 	if a := h.approvals[0].Annotations; a.ReadOnlyHint == nil || !*a.ReadOnlyHint {
 		t.Errorf("annotations not passed: %+v", a)
 	}
-	ev := h.audits[0]
 	h.mu.Unlock()
-	if ev.Outcome != "ok" || len(ev.SecretsUsed) != 1 || ev.SecretsUsed[0] != "PW" || strings.Contains(ev.Result, "SuperSecret") {
-		t.Fatalf("audit %+v", ev)
-	}
-
 	// Denied: the upstream is never called.
 	h.deny["danger"] = true
 	res, _ = cs.CallTool(ctx, &mcp.CallToolParams{Name: "danger"})
@@ -301,24 +334,14 @@ func TestCrashRestartAndAccess(t *testing.T) {
 	if !res.IsError {
 		t.Fatalf("crash: %s", allText(res))
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if st := h.svc.Status("c2"); st.State == "error" && strings.Contains(st.Error, "simulated crash") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	st := h.svc.Status("c2")
-	if st.State != "error" || !strings.Contains(st.Error, "simulated crash") {
+	if st := h.status(t, "c2", "error"); !strings.Contains(st.Error, "simulated crash") {
 		t.Fatalf("status after crash: %+v", st)
 	}
 	res, err = cs.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: map[string]any{"text": "again"}})
 	if err != nil || res.IsError {
 		t.Fatalf("after restart: %v %s", err, allText(res))
 	}
-	if h.svc.Status("c2").State != "ok" {
-		t.Fatalf("status after restart: %+v", h.svc.Status("c2"))
-	}
+	h.status(t, "c2", "ok")
 
 	// A bot without access gets an error on tools/list.
 	c := h.client(t, ctx, "intruder", "c2")
@@ -331,15 +354,15 @@ func TestHumanErrors(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	h := newHarness(t, "")
-	st := h.svc.Test(ctx, Connection{ID: "x", Transport: "stdio", Command: "npx-does-not-exist"})
+	st := h.svc.Test(ctx, program("x", "npx-does-not-exist"))
 	if st.State != "error" || !strings.Contains(st.Error, "was not found") {
 		t.Fatalf("missing command: %+v", st)
 	}
-	st = h.svc.Test(ctx, Connection{ID: "y", Transport: "stdio", Command: "sh", Args: []string{"-c", "echo 'Error: missing API key' >&2; exit 1"}})
+	st = h.svc.Test(ctx, program("y", "sh", "-c", "echo 'Error: missing API key' >&2; exit 1"))
 	if st.State != "error" || !strings.Contains(st.Error, "missing API key") {
 		t.Fatalf("crashing command: %+v", st)
 	}
-	st = h.svc.Test(ctx, Connection{ID: "z", Transport: "http", URL: "http://127.0.0.1:1/mcp"})
+	st = h.svc.Test(ctx, httpConn("z", "http://127.0.0.1:1/mcp"))
 	if st.State != "error" || !strings.Contains(st.Error, "refused") {
 		t.Fatalf("refused: %+v", st)
 	}
@@ -347,16 +370,13 @@ func TestHumanErrors(t *testing.T) {
 		w.WriteHeader(401)
 	}))
 	defer locked.Close()
-	st = h.svc.Test(ctx, Connection{ID: "k", Transport: "http", URL: locked.URL + "/mcp",
-		Headers: []NameValue{{Name: "Authorization", Value: "Bearer {{secret:PW}}"}}})
+	st = h.svc.Test(ctx, httpConn("k", locked.URL+"/mcp",
+		domain.NameValue{Name: "Authorization", Value: domain.Ptr("Bearer {{secret:PW}}")}))
 	if st.State != "needs_auth" || st.Auth != "header" || !strings.Contains(st.Error, "did not accept") {
 		t.Fatalf("bad key: %+v", st)
 	}
-	if strings.Contains(st.Error+st.Hint, "SuperSecret") {
+	if strings.Contains(st.Error+st.Hint, secrets["PW"]) {
 		t.Fatal("secret in status")
-	}
-	for _, s := range []Status{st} {
-		t.Logf("%s: %s / %s", s.State, s.Error, s.Hint)
 	}
 }
 
@@ -425,6 +445,7 @@ func newFakeOAuthMCP(t *testing.T) *fakeOAuthMCP {
 		w.WriteHeader(201)
 		json.NewEncoder(w).Encode(m)
 	})
+	mux.HandleFunc("/broken", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
 		r.ParseForm()
 		w.Header().Set("Content-Type", "application/json")
@@ -459,7 +480,7 @@ func TestOAuthFlow(t *testing.T) {
 	remote := newFakeOAuthMCP(t)
 	h := newHarness(t, "")
 	h.svc.opts.PublicURL = h.srv.URL
-	conn := Connection{ID: "o1", Name: "Remote", Transport: "http", URL: remote.srv.URL + "/mcp"}
+	conn := httpConn("o1", remote.srv.URL+"/mcp")
 	h.conns["o1"] = conn
 
 	st := h.svc.Test(ctx, conn)
@@ -467,7 +488,7 @@ func TestOAuthFlow(t *testing.T) {
 		t.Fatalf("before sign-in: %+v", st)
 	}
 
-	start, err := h.svc.StartOAuth(ctx, conn)
+	start, err := h.svc.StartOAuth(ctx, conn, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,8 +501,8 @@ func TestOAuthFlow(t *testing.T) {
 	}
 	remote.challenge = q.Get("code_challenge")
 
-	// Wrong issuer is refused (RFC 9207).
-	if _, err := h.svc.StartOAuth(ctx, conn); err != nil { // registration is reused
+	// A second start uses the registration of the first.
+	if _, err := h.svc.StartOAuth(ctx, conn, ""); err != nil {
 		t.Fatal(err)
 	}
 	if remote.registered.Load() != 1 {
@@ -521,14 +542,8 @@ func TestOAuthFlow(t *testing.T) {
 	// The server rotates tokens: the stored one stops working, the gateway
 	// refreshes and saves the new one.
 	remote.access.Store("access-2")
-	h.svc.Invalidate("o1")
 	st = h.svc.Test(ctx, conn)
-	if st.State != "ok" {
-		// First attempt hits 401 and marks the token for refresh; the
-		// second attempt refreshes.
-		st = h.svc.Test(ctx, conn)
-	}
-	if st.State != "ok" || remote.refreshed.Load() == 0 {
+	if st.State != "ok" || remote.refreshed.Load() != 1 {
 		t.Fatalf("after refresh: %+v (refreshed %d)", st, remote.refreshed.Load())
 	}
 	saved, _ = h.tokens.LoadOAuth(ctx, "o1")
@@ -542,16 +557,16 @@ func TestOAuthCallbackWrongIssuer(t *testing.T) {
 	remote := newFakeOAuthMCP(t)
 	h := newHarness(t, "")
 	h.svc.opts.PublicURL = h.srv.URL
-	conn := Connection{ID: "o2", Transport: "http", URL: remote.srv.URL + "/mcp"}
-	start, err := h.svc.StartOAuth(ctx, conn)
+	conn := httpConn("o2", remote.srv.URL+"/mcp")
+	start, err := h.svc.StartOAuth(ctx, conn, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.svc.CompleteOAuth(ctx, start.State, "code-1", "https://evil.example"); err == nil {
+	if _, err := h.svc.FinishOAuth(ctx, url.Values{"state": {start.State}, "code": {"code-1"}, "iss": {"https://evil.example"}}); err == nil {
 		t.Fatal("wrong issuer accepted")
 	}
-	start, _ = h.svc.StartOAuth(ctx, conn)
-	if _, err := h.svc.CompleteOAuth(ctx, start.State, "code-1", ""); err == nil {
+	start, _ = h.svc.StartOAuth(ctx, conn, "")
+	if _, err := h.svc.FinishOAuth(ctx, url.Values{"state": {start.State}, "code": {"code-1"}}); err == nil {
 		t.Fatal("missing issuer accepted although the server advertises it")
 	}
 }
@@ -561,8 +576,8 @@ func TestOAuthCallbackReturnsToApp(t *testing.T) {
 	remote := newFakeOAuthMCP(t)
 	h := newHarness(t, "")
 	h.svc.opts.PublicURL = h.srv.URL
-	conn := Connection{ID: "o3", Transport: "http", URL: remote.srv.URL + "/mcp"}
-	start, err := h.svc.StartOAuth(ctx, conn)
+	conn := httpConn("o3", remote.srv.URL+"/mcp")
+	start, err := h.svc.StartOAuth(ctx, conn, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -589,12 +604,12 @@ func TestOAuthLoopback(t *testing.T) {
 	remote.strict = true
 	h := newHarness(t, "")
 	h.svc.opts.PublicURL = "http://acorn.example.net:7777"
-	conn := Connection{ID: "l1", Name: "Strict", Transport: "http", URL: remote.srv.URL + "/mcp"}
+	conn := httpConn("l1", remote.srv.URL+"/mcp")
 	h.conns["l1"] = conn
 
 	// Without a loopback address the registration is refused, and the
 	// message says what to do.
-	_, err := h.svc.StartOAuth(ctx, conn)
+	_, err := h.svc.StartOAuth(ctx, conn, "")
 	var he *HumanError
 	if !errors.As(err, &he) || !strings.Contains(he.Message, "plain http") || !strings.Contains(he.Hint, "Update the Acorn app") {
 		t.Fatalf("no loopback: %v", err)
@@ -605,13 +620,13 @@ func TestOAuthLoopback(t *testing.T) {
 		if _, ok := LoopbackRedirect(bad); ok {
 			t.Fatalf("%s accepted as loopback", bad)
 		}
-		if _, err := h.svc.StartOAuthVia(ctx, conn, bad); err == nil {
+		if _, err := h.svc.StartOAuth(ctx, conn, bad); err == nil {
 			t.Fatalf("start with %s did not fall back to the refused server address", bad)
 		}
 	}
 
 	const loopback = "http://127.0.0.1:47800/oauth/callback"
-	start, err := h.svc.StartOAuthVia(ctx, conn, loopback)
+	start, err := h.svc.StartOAuth(ctx, conn, loopback)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +637,7 @@ func TestOAuthLoopback(t *testing.T) {
 	remote.challenge = q.Get("code_challenge")
 
 	// The sign-in server reports an error: the flow ends with its words.
-	other, _ := h.svc.StartOAuthVia(ctx, conn, loopback)
+	other, _ := h.svc.StartOAuth(ctx, conn, loopback)
 	id, err := h.svc.FinishOAuth(ctx, url.Values{"state": {other.State}, "error": {"access_denied"}, "error_description": {"The user said no"}})
 	if id != "l1" || !errors.As(err, &he) || !strings.Contains(he.Message, "The user said no") {
 		t.Fatalf("error answer: %q %v", id, err)
@@ -642,7 +657,7 @@ func TestOAuthLoopback(t *testing.T) {
 
 	// With https the server receives the sign-in itself, on every device.
 	h.svc.opts.PublicURL = "https://acorn.example.net"
-	start, err = h.svc.StartOAuthVia(ctx, conn, loopback)
+	start, err = h.svc.StartOAuth(ctx, conn, loopback)
 	if err != nil || start.Callback != "server" || mustQuery(t, start.URL).Get("redirect_uri") != "https://acorn.example.net/oauth/callback" {
 		t.Fatalf("https start: %+v %v", start, err)
 	}
@@ -659,18 +674,34 @@ func mustQuery(t *testing.T, raw string) url.Values {
 
 func TestCatalog(t *testing.T) {
 	seen := map[string]bool{}
+	placeholder := regexp.MustCompile(`\{\{(?:input|secret):([^}]+)\}\}`)
 	for _, c := range Catalog() {
-		if c.ID == "" || c.Name == "" || c.Description == "" || c.DocsURL == "" || c.Verified == "" || seen[c.ID] {
+		if c.ID == "" || c.Name == "" || c.Description == "" || c.DocsURL == nil || seen[c.ID] {
 			t.Errorf("bad template %+v", c)
 		}
 		seen[c.ID] = true
-		if (c.Transport == "stdio") == (c.Command == "") || (c.Transport == "http") == (c.URL == "") {
+		in := c.Input
+		if (in.Transport == "stdio") != (in.Command != nil) || (in.Transport == "http") != (in.URL != nil) {
 			t.Errorf("%s: transport fields", c.ID)
 		}
-	}
-	for _, id := range []string{"kernel", "playwright", "github", "notion", "linear", "resend", "filesystem", "fetch", "brave-search"} {
-		if !seen[id] {
-			t.Errorf("missing %s", id)
+		// What the user has to fill in is asked for, and the other way round.
+		b, _ := json.Marshal(in)
+		uses, asks := map[string]bool{}, map[string]bool{}
+		for _, m := range placeholder.FindAllStringSubmatch(string(b), -1) {
+			uses[m[1]] = true
+		}
+		for _, nv := range slices.Concat(in.Env, in.Headers) {
+			if nv.SecretRef != nil {
+				uses[*nv.SecretRef] = true
+			}
+		}
+		for _, n := range c.Needs {
+			if n.ID != nil {
+				asks[*n.ID] = true
+			}
+		}
+		if !maps.Equal(uses, asks) {
+			t.Errorf("%s uses %v and asks for %v", c.ID, uses, asks)
 		}
 	}
 }

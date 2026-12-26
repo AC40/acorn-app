@@ -2,10 +2,8 @@ import AcornKit
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Set on an open page: its `acorn` blocks show live data.
-    @Entry var pageData: PageDataContext?
     /// Drawing for a file (PDF): no controls, no scrolling, every row.
-    @Entry var pageDataPrint = false
+    @Entry var onPaper = false
 }
 
 /// What the user set on one view of a page: it lasts while the app runs. The
@@ -22,7 +20,6 @@ struct DataViewState: Equatable {
 struct DataViewRef: Hashable, Identifiable {
     var spec: DataViewSpec
     var tableId: String
-    var key: String { tableId + "|" + "\(spec.hashValue)" }
     var id: Self { self }
 }
 
@@ -40,7 +37,8 @@ enum DataSheet: Identifiable {
     }
 }
 
-/// The data of an open page and what its views share.
+/// The data of an open page and what its views share. Only a page has one in
+/// its environment: there the `acorn` blocks show live data.
 @Observable
 final class PageDataContext {
     let data: PageDataStore
@@ -52,12 +50,14 @@ final class PageDataContext {
     /// A button that waits for the user to agree.
     var asking: PageAction?
     private(set) var pressing: Set<String> = []
-    private var states: [String: DataViewState]
+    private var states: [DataViewRef: DataViewState]
     @ObservationIgnored private var answer: ((Bool) -> Void)?
     @ObservationIgnored weak var undoManager: UndoManager?
+    /// Stands for this page on the window's undo list, which holds it weakly.
+    @ObservationIgnored private let undoTarget = NSObject()
     @ObservationIgnored let bridge = PageBridgeHost()
 
-    private static var remembered: [String: [String: DataViewState]] = [:]
+    private static var remembered: [String: [DataViewRef: DataViewState]] = [:]
 
     init(pageId: String, store: AcornStore, readOnly: Bool = false) {
         data = PageDataStore(pageId: pageId, store: store)
@@ -68,10 +68,13 @@ final class PageDataContext {
         bridge.session = PageBridgeSession(data: data) { [weak self] action in await self?.agree(action) ?? false }
     }
 
+    /// The window outlives the page: what only this page can take back leaves its undo list.
+    isolated deinit { undoManager?.removeAllActions(withTarget: undoTarget) }
+
     subscript(ref: DataViewRef) -> DataViewState {
-        get { states[ref.key] ?? DataViewState() }
+        get { states[ref] ?? DataViewState() }
         set {
-            states[ref.key] = newValue.isPlain ? nil : newValue
+            states[ref] = newValue.isPlain ? nil : newValue
             Self.remembered[data.pageId] = states
         }
     }
@@ -81,28 +84,28 @@ final class PageDataContext {
     /// Puts a change on the window's undo list, so Edit ▸ Undo, ⌘Z and a
     /// shake of the iPhone take it back.
     private func offerUndo(_ table: PageTableStore, _ changeId: String) {
-        guard let undoManager else { return }
-        undoManager.registerUndo(withTarget: self) { me in
-            MainActor.assumeIsolated { me.takeBack(table, changeId, undoManager) }
-        }
-        undoManager.setActionName("Change of “\(table.info.title)”")
+        onUndo { $0.takeBack(table, Task { changeId }) }
+        undoManager?.setActionName(String(localized: "Change of “\(table.info.title)”"))
     }
 
-    private func takeBack(_ table: PageTableStore, _ changeId: String, _ manager: UndoManager) {
-        // Undoing the undo does the change again. Its id is known only when
-        // the server answered, so the redo looks it up.
-        let box = ChangeBox()
-        manager.registerUndo(withTarget: self) { me in
-            MainActor.assumeIsolated { if let id = box.id { me.takeBack(table, id, manager) } }
+    private func onUndo(_ act: @escaping @MainActor (PageDataContext) -> Void) {
+        undoManager?.registerUndo(withTarget: undoTarget) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { act(self) } }
         }
-        Task {
-            do { box.id = try await table.undo(changeId).change?.id } catch {
+    }
+
+    /// Undoing the undo does the change again. Its id is known only when the
+    /// server has answered, so the next one in the row waits for it.
+    private func takeBack(_ table: PageTableStore, _ change: Task<String?, Never>) {
+        let undone = Task { () -> String? in
+            guard let id = await change.value else { return nil }
+            do { return try await table.undo(id).change?.id } catch {
                 data.notice = PageDataNotice(.failed, AcornError.from(error).message)
+                return nil
             }
         }
+        onUndo { $0.takeBack(table, undone) }
     }
-
-    private final class ChangeBox { var id: String? }
 
     // MARK: Buttons
 
@@ -152,12 +155,14 @@ final class PageDataContext {
         expanded = DataViewRef(spec: DataViewSpec(kind: .table, data: table.info.name), tableId: table.id)
     }
 
-    func saveCSV(_ table: PageTableStore, _ rows: [PageDataRow]? = nil, columns: [PageColumn]? = nil) {
-        do {
-            // The mark at the start tells Excel that the file is UTF-8.
-            let text = "\u{FEFF}" + PageExport.csv(table.info, rows ?? table.rows, columns: columns)
-            FileExport.saveOrShare(try FileExport.temporaryFile(Data(text.utf8), name: table.info.name + ".csv"))
-        } catch { data.notice = PageDataNotice(.failed, AcornError.from(error).message) }
+    func saveCSV(_ table: PageTableStore, _ rows: [PageDataRow]? = nil) {
+        Task {
+            do {
+                // The mark at the start tells Excel that the file is UTF-8.
+                let text = "\u{FEFF}" + PageExport.csv(table.info, rows ?? table.rows)
+                try await FileExport.saveOrShare(FileExport.temporaryFile(Data(text.utf8), name: table.info.name + ".csv"))
+            } catch { data.notice = PageDataNotice(.failed, AcornError.from(error).message) }
+        }
     }
 }
 
@@ -185,7 +190,7 @@ struct PageDataHost: ViewModifier {
             }
         }
         .animation(Motion.fade, value: context?.expanded)
-        .environment(\.pageData, context)
+        .environment(context)
         .overlay(alignment: .bottom) {
             if let context, let n = context.data.notice {
                 DataNoticeBar(notice: n) { if context.data.notice == n { context.data.notice = nil } }
@@ -194,7 +199,7 @@ struct PageDataHost: ViewModifier {
                     .transition(.riseFromBelow)
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: context?.data.notice)
+        .animation(Motion.standard, value: context?.data.notice)
         .sheet(item: Binding(get: { context?.sheet }, set: { context?.sheet = $0 })) { s in
             Group {
                 switch s {
@@ -203,7 +208,7 @@ struct PageDataHost: ViewModifier {
                 case .history(let t): DataHistorySheet(table: t)
                 }
             }
-            .environment(\.pageData, context)
+            .environment(context)
             .environment(store)
         }
         .alert(context?.asking.map { "\($0.label)?" } ?? "", isPresented: Binding(get: { context?.asking != nil }, set: { if !$0 { context?.reply(false) } }),
@@ -211,7 +216,7 @@ struct PageDataHost: ViewModifier {
             Button("Go Ahead") { context?.reply(true) }
             Button("Cancel", role: .cancel) { context?.reply(false) }
         } message: { a in
-            Text(a.does + "\n\nAcorn asks only the first time.")
+            Text(a.does + "\n\n" + String(localized: "Acorn asks only the first time."))
         }
         .onChange(of: undoManager, initial: true) { _, m in context?.undoManager = m }
         .onChange(of: context == nil) { context?.undoManager = undoManager }

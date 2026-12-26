@@ -7,6 +7,7 @@ import (
 )
 
 func TestSentinelFilter(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		pieces []string
@@ -45,6 +46,7 @@ func TestSentinelFilter(t *testing.T) {
 }
 
 func TestHasContent(t *testing.T) {
+	t.Parallel()
 	for s, want := range map[string]bool{"": false, " \n": false, "``.": false, "**": false, "ok": true, "97%": true, "é": true} {
 		if hasContent(s) != want {
 			t.Errorf("hasContent(%q) = %v", s, !want)
@@ -53,6 +55,7 @@ func TestHasContent(t *testing.T) {
 }
 
 func TestDenialFollowUpNamesActionAndNote(t *testing.T) {
+	t.Parallel()
 	got := denialFollowUp([]denialNote{{title: "rm -rf cache", note: "Move them to archive instead."}})
 	for _, want := range []string{"rm -rf cache", "Move them to archive instead.", "Do not run the denied action"} {
 		if !strings.Contains(got, want) {
@@ -62,6 +65,7 @@ func TestDenialFollowUpNamesActionAndNote(t *testing.T) {
 }
 
 func TestRoutineHeader(t *testing.T) {
+	t.Parallel()
 	for notify, want := range map[string]string{
 		"on_findings": "reply with exactly NOTHING_TO_REPORT and no other text",
 		"always":      "sends your final message to the user as a notification",

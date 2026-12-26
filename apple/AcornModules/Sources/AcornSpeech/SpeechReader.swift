@@ -7,15 +7,20 @@ import MediaPlayer
 
 /// Where the voice for a text comes from.
 public struct SpeechVoice: Sendable {
-    /// Sound (mp3) that the server made.
+    /// Sound (mp3 or wav) that the server made.
     public struct Sound: Sendable {
         public var data: Data
         /// The name of the voice, for the user.
         public var name: String?
-        public init(data: Data, name: String?) {
+        /// Whose voice it is.
+        public var maker: String
+        public init(data: Data, name: String?, maker: String = "ElevenLabs") {
             self.data = data
             self.name = name
+            self.maker = maker
         }
+        /// What a file of it is called: the player goes by it.
+        var fileExtension: String { data.starts(with: Data("RIFF".utf8)) ? "wav" : "mp3" }
     }
 
     /// The server has no voice (no key). The device reads, without a note.
@@ -39,7 +44,7 @@ public struct SpeechVoice: Sendable {
 }
 
 /// Reads one text aloud: play, pause, speed. Every piece becomes a sound
-/// first, from ElevenLabs or from the device, and one player plays them all.
+/// first, from the server or from the device, and one player plays them all.
 @MainActor
 @Observable
 public final class SpeechReader {
@@ -81,7 +86,12 @@ public final class SpeechReader {
     @ObservationIgnored private var run = 0
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var listener: UUID?
+    /// While it still loads: be ready, and wait for the user. Nothing sounds yet
+    /// that could be paused, but the wish must not be lost.
+    @ObservationIgnored private var pausesWhenReady = false
     @ObservationIgnored private var wasMissing = false
+    /// The speaker that "Automatic" uses, when the system lists it. The iPhone
+    /// lists only its own and tells itself when a headset goes.
     @ObservationIgnored private var route: AudioDevice?
     @ObservationIgnored private var tokens: [any NSObjectProtocol] = []
 
@@ -93,11 +103,7 @@ public final class SpeechReader {
     }
 
     public convenience init(devices: AudioDevices = .shared, defaults: UserDefaults = .standard) {
-        let silent = SpeechStandIn.current != nil
-        self.init(devices: devices, defaults: defaults) { url in
-            if silent { return try SilentPlayer(url) }
-            return try FilePlayer(url)
-        }
+        self.init(devices: devices, defaults: defaults) { try devices.hardware.makePlayer(for: $0) }
     }
 
     init(devices: AudioDevices, defaults: UserDefaults, makePlayer: @escaping @MainActor (URL) throws -> any SoundPlayer) {
@@ -122,8 +128,8 @@ public final class SpeechReader {
         }
         voiceName = ""
         phase = .loading
-        route = devices.system(.output)
-        wasMissing = devices.resolution(.output).isMissing
+        route = listedRoute
+        wasMissing = devices.resolution(.output) == .missing
         listener = devices.listen { [weak self] in self?.deviceChanged() }
         openSession()
         play(0)
@@ -132,12 +138,13 @@ public final class SpeechReader {
     public func toggle() {
         switch phase {
         case .playing: pause()
-        case .paused: resume()
-        case .idle, .loading: break
+        case .paused, .loading: resume()
+        case .idle: break
         }
     }
 
     public func pause() {
+        if phase == .loading { pausesWhenReady = true }
         guard phase == .playing else { return }
         player?.pause()
         phase = .paused
@@ -145,9 +152,10 @@ public final class SpeechReader {
     }
 
     public func resume() {
+        pausesWhenReady = false
         guard phase == .paused, let player else { return }
         activate()
-        if player.play() { phase = .playing } else { fail(SpeechProblem.voiceFailed("The sound did not start.")) }
+        if player.play() { phase = .playing } else { fail(SpeechProblem.voiceFailed(String(localized: "The sound did not start."))) }
         tellSystem()
     }
 
@@ -168,6 +176,7 @@ public final class SpeechReader {
         ticker?.cancel()
         player?.stop()
         player = nil
+        pausesWhenReady = false
         for (_, t) in sounds {
             t.cancel()
             Task { if let s = try? await t.value { try? FileManager.default.removeItem(at: s.url) } }
@@ -210,8 +219,13 @@ public final class SpeechReader {
                     if i + 1 < self.pieces.count { self.play(i + 1) } else { self.stop() }
                 }
                 player = p
-                guard p.play() else { throw SpeechProblem.voiceFailed("The sound did not start.") }
-                phase = .playing
+                if pausesWhenReady {
+                    pausesWhenReady = false
+                    phase = .paused
+                } else {
+                    guard p.play() else { throw SpeechProblem.voiceFailed(String(localized: "The sound did not start.")) }
+                    phase = .playing
+                }
                 tellSystem()
                 tick(mine)
                 if i + 1 < pieces.count { _ = make(i + 1) } // no gap
@@ -234,9 +248,9 @@ public final class SpeechReader {
             if let server = voice.server, last?.isDevice != true {
                 do {
                     let sound = try await server(text) // the server knows the terms
-                    let url = FileManager.default.temporaryDirectory.appending(path: "acorn-speech-\(UUID().uuidString).mp3")
+                    let url = FileManager.default.temporaryDirectory.appending(path: "acorn-speech-\(UUID().uuidString).\(sound.fileExtension)")
                     try sound.data.write(to: url)
-                    return Sound(url: url, voiceName: Self.name(server: sound.name))
+                    return Sound(url: url, voiceName: Self.name(server: sound.name, maker: sound.maker))
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch is SpeechVoice.NoServerVoice where !voice.isExact {
@@ -244,7 +258,7 @@ public final class SpeechReader {
                     throw SpeechProblem.voiceFailed(Self.words(error))
                 } catch {
                     try Task.checkCancellation()
-                    note = "\(Self.words(error)) This is the voice of your device."
+                    note = String(localized: "\(Self.words(error)) This is the voice of your device.")
                 }
             }
             let v = voice.isExact ? SystemVoice.find(voice.system) : SystemVoice.best(for: all, wanted: voice.system)
@@ -255,20 +269,20 @@ public final class SpeechReader {
         return t
     }
 
-    nonisolated static func name(server: String?) -> String { [server, "ElevenLabs"].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ") }
+    nonisolated static func name(server: String?, maker: String) -> String { [server, maker].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ") }
 
     nonisolated static func name(system v: SystemVoice?) -> String {
         #if os(macOS)
-        let here = "this Mac"
+        let here = String(localized: "this Mac (voice)", defaultValue: "this Mac")
         #else
-        let here = "this iPhone"
+        let here = String(localized: "this iPhone")
         #endif
         return [v?.name, here].compactMap { $0 }.joined(separator: " · ")
     }
 
     private nonisolated static func words(_ error: any Error) -> String {
         let s = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.isEmpty ? "ElevenLabs did not answer." : s.hasSuffix(".") ? s : s + "."
+        return s.isEmpty ? String(localized: "ElevenLabs did not answer.") : s.hasSuffix(".") ? s : s + "."
     }
 
     private func fail(_ error: any Error) {
@@ -295,20 +309,24 @@ public final class SpeechReader {
 
     private func deviceChanged() {
         let now = devices.resolution(.output)
-        let system = devices.system(.output)
         // The headphones are gone: what was private must not come out of the
         // loudspeaker. The user presses play when that is fine.
-        let lost = (now.isMissing && !wasMissing) || (devices.outputChoice == nil && route != nil && system != route && !devices.outputs.contains { $0.id == route?.id })
-        wasMissing = now.isMissing
-        route = system
+        let routeIsGone = now == .automatic && route.map { old in !devices.devices(.output).contains { $0.id == old.id } } == true
+        let lost = (now == .missing && !wasMissing) || routeIsGone
+        wasMissing = now == .missing
+        route = listedRoute
         if lost { pause() }
         player?.device = now.device?.id
+    }
+
+    private var listedRoute: AudioDevice? {
+        devices.system(.output).flatMap { now in devices.devices(.output).first { $0.id == now.id } }
     }
 
     private func openSession() {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        if devices.outputChoice?.id == SystemAudioHardware.receiver.id {
+        if devices.choice(.output)?.id == SystemAudioHardware.receiver.id {
             // Only this category can use the speaker at the ear.
             try? session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothA2DP])
         } else {
@@ -359,19 +377,6 @@ public final class SpeechReader {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: player.time, MPMediaItemPropertyPlaybackDuration: player.duration,
         ]
         #endif
-    }
-
-    // MARK: Previews
-
-    /// Freezes it in a state, for pictures.
-    public func show(phase: Phase, item: String?, title: String, voiceName: String, progress: Double, note: String? = nil, problem: SpeechProblem? = nil) {
-        self.phase = phase
-        self.item = item
-        self.title = title
-        self.voiceName = voiceName
-        self.progress = progress
-        self.note = note
-        self.problem = problem
     }
 }
 

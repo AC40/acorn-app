@@ -32,18 +32,10 @@ extension AppModel {
 }
 #else
 extension AppModel {
-    /// There is a sidebar and room for the details beside the chat.
-    var hasPanel: Bool { isWide && panelFits }
-
     /// The bot, group or task on screen.
     public var chatOnScreen: String? {
         if isWide { return openTask ?? currentChat?.id }
-        return phoneTab == .bots ? phonePath.last : nil
-    }
-
-    /// A tap on the chat's title: its details, beside it or as a page.
-    func showInfo(_ page: Binding<Bool>) {
-        if hasPanel { Motion.toggle(opening: !showsSidePanel) { showsSidePanel.toggle() } } else { page.wrappedValue = true }
+        return phoneTab == .bots ? phonePath.last?.id : nil
     }
 
     // MARK: Keyboard and menus
@@ -90,9 +82,9 @@ extension AppModel {
     private func selectWhatTabsShow() {
         switch phoneTab {
         case .bots:
-            guard let chat = phonePath.first.flatMap({ store?.chat($0) }) else { return }
+            guard case .chat(let id)? = phonePath.first, let chat = store?.chat(id) else { return }
             selection = chat.sidebarItem
-            if let last = phonePath.last, last != chat.id { openTask = last }
+            if case .task(let id)? = phonePath.last { panel = .task(id) }
         case .inbox: selection = .inbox
         case .library: if let phoneLibraryPage { selection = phoneLibraryPage }
         case .settings: break
@@ -103,18 +95,17 @@ extension AppModel {
         switch selection {
         case .bot(let id)?, .group(let id)?:
             phoneTab = .bots
-            phonePath = [id] + (openTask.map { [$0] } ?? [])
+            phonePath = [.chat(id)] + (openTask.map { [.task($0)] } ?? [])
             botListOnScreen = false
         case .inbox?, nil: phoneTab = .inbox
         case .page(let id)?: phonePage = id
         case .meeting(let id)?:
             phoneTab = .library
             phoneLibraryPage = selection
-            var path = NavigationPath([PhoneLibrary.Page.meetings])
+            var path = NavigationPath([LibraryPage.meetings])
             path.append(MeetingRoute(id: id))
             phoneLibraryPath = path
-        default:
-            guard let page = PhoneLibrary.Page.allCases.first(where: { $0.sidebarItem == selection }) else { return }
+        case .library(let page)?:
             phoneTab = .library
             phoneLibraryPage = selection
             var path = NavigationPath([page])
@@ -123,53 +114,6 @@ extension AppModel {
         }
         // The tab bar belongs to the lists, not to an open chat.
         if phonePath.isEmpty { botListOnScreen = true }
-    }
-}
-
-extension PhoneLibrary.Page {
-    var sidebarItem: SidebarItem {
-        switch self {
-        case .routines: .routines
-        case .meetings: .meetings
-        case .tasks: .tasks
-        case .files: .files
-        case .pages: .pages
-        case .skills: .skills
-        case .usage: .usage
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .routines: "Routines"
-        case .meetings: "Meetings"
-        case .tasks: "Tasks"
-        case .files: "Files"
-        case .pages: "Pages"
-        case .skills: "Skills"
-        case .usage: "Usage"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .routines: "clock.arrow.circlepath"
-        case .meetings: "person.wave.2.fill"
-        case .tasks: "square.stack.3d.up.fill"
-        case .files: "folder.fill"
-        case .pages: "doc.richtext.fill"
-        case .skills: "sparkles"
-        case .usage: "chart.bar.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .routines, .pages: AcornColor.sky
-        case .tasks, .files, .usage: AcornColor.accent
-        case .skills: AcornColor.moss
-        case .meetings: AcornColor.plum
-        }
     }
 }
 #endif

@@ -7,7 +7,6 @@ struct DataListView: View {
     var ref: DataViewRef
     var result: DataViewCache.Result
     var full: Bool
-    @Environment(\.pageData) private var context
 
     #if os(macOS)
     private static let inlineRows = 20
@@ -33,16 +32,15 @@ struct DataListView: View {
                 .acornSurface(radius: Radius.m)
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: result.version)
+        .animation(Motion.standard, value: result.version)
         .accessibilityElement(children: .contain).accessibilityLabel("List \(table.info.title)")
     }
 
     private func sections(_ groups: [DataGroup]) -> some View {
         ForEach(groups) { g in
             if !g.title.isEmpty {
-                HStack(spacing: 7) {
-                    if let o = g.option { OptionPill(option: o) } else { Text(g.title).font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary) }
-                    Text("\(g.count)").font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkTertiary)
+                HStack(spacing: 0) {
+                    GroupLabel(group: g)
                     Spacer()
                 }
                 .padding(.horizontal, 12).padding(.top, g.id == groups.first?.id ? 10 : 14).padding(.bottom, 6)
@@ -63,7 +61,7 @@ struct DataListRow: View {
     var hidden: String?
     /// Before the details, e.g. the time in the list of a day.
     var lead: String?
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
 
     var body: some View {
         let title = DataCells.titleColumn(columns)
@@ -78,10 +76,10 @@ struct DataListRow: View {
                     table.edit(row.id, [check.id: done ? .null : true])
                     Haptics.selection()
                 } label: { CheckMark(on: done, size: 17).frame(minWidth: 24, minHeight: 28).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).disabled(context?.readOnly ?? true)
+                    .buttonStyle(.plain).disabled(context.readOnly)
                     .accessibilityLabel(check.name).accessibilityValue(done ? "checked" : "not checked")
             }
-            Button { context?.sheet = .row(table, row.id) } label: {
+            Button { context.sheet = .row(table, row.id) } label: {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DataCells.title(row, columns)).font(.acornBody).foregroundStyle(done ? AcornColor.inkTertiary : AcornColor.ink)
@@ -97,8 +95,8 @@ struct DataListRow: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .contextMenu {
-            Button("Open Row", systemImage: "arrow.up.left.and.arrow.down.right") { context?.sheet = .row(table, row.id) }
-            if context?.readOnly == false { Button("Delete Row", systemImage: "trash", role: .destructive) { table.delete([row.id]) } }
+            Button("Open Row", systemImage: "arrow.up.left.and.arrow.down.right") { context.sheet = .row(table, row.id) }
+            if !context.readOnly { Button("Delete Row", systemImage: "trash", role: .destructive) { table.delete([row.id]) } }
         }
     }
 }
@@ -109,7 +107,7 @@ struct DataCalendarView: View {
     var plan: DataViewPlan
     var rows: [PageDataRow]
     var full: Bool
-    @Environment(\.pageData) private var context
+    @Environment(PageDataContext.self) private var context
     @State private var month: Date?
     @State private var day: String?
     @State private var target: String?
@@ -125,7 +123,7 @@ struct DataCalendarView: View {
             let shown = month ?? start(byDay)
             let selected = day ?? (wide ? nil : defaultDay(byDay, shown))
             VStack(alignment: .leading, spacing: 10) {
-                bar(shown, byDay)
+                bar(shown)
                 grid(shown, byDay, date, selected)
                 if let selected { dayList(selected, byDay[selected] ?? [], date) }
             }
@@ -148,7 +146,7 @@ struct DataCalendarView: View {
         return inMonth.first { $0 >= today } ?? inMonth.last
     }
 
-    private func bar(_ shown: Date, _ byDay: [String: [PageDataRow]]) -> some View {
+    private func bar(_ shown: Date) -> some View {
         HStack(spacing: 4) {
             Text(shown.formatted(.dateTime.month(.wide).year())).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                 .contentTransition(.opacity)
@@ -162,7 +160,7 @@ struct DataCalendarView: View {
     }
 
     private func go(_ d: Date?) {
-        withAnimation(Motion.gentle(Motion.quick)) { month = d; day = nil }
+        withAnimation(Motion.quick) { month = d; day = nil }
     }
 
     private func grid(_ shown: Date, _ byDay: [String: [PageDataRow]], _ date: PageColumn, _ selected: String?) -> some View {
@@ -219,7 +217,7 @@ struct DataCalendarView: View {
         .background(target == key ? AcornColor.accentSoft : isSelected ? AcornColor.accentSoft : .clear)
         .opens { withAnimation(Motion.quick) { day = isSelected && wide ? nil : key } }
         .dropDestination(for: String.self) { items, _ in
-            guard context?.readOnly == false, let id = RowDrag.row(items, table) else { return false }
+            guard !context.readOnly, let id = RowDrag.row(items, table) else { return false }
             // The time of day stays.
             let time = (table.row(id)?.cells[date.id]?.stringValue).map { $0.dropFirst(10) } ?? ""
             table.edit(id, [date.id: .string(key + time)])
@@ -227,7 +225,7 @@ struct DataCalendarView: View {
         } isTargeted: { on in target = on ? key : target == key ? nil : target }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(d.formatted(.dateTime.weekday(.wide).day().month(.wide)))
-        .accessibilityValue(rows.isEmpty ? "" : rows.count == 1 ? DataCells.title(rows[0], plan.columns) : "\(rows.count) rows")
+        .accessibilityValue(rows.isEmpty ? "" : rows.count == 1 ? DataCells.title(rows[0], plan.columns) : String(localized: "\(rows.count) rows"))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -241,8 +239,9 @@ struct DataCalendarView: View {
         .padding(.horizontal, 4).padding(.vertical, 2)
         .background(tint(r).opacity(0.13), in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture { context?.sheet = .row(table, r.id) }
-        .modifier(ChipDrag(text: context?.readOnly == false ? RowDrag.text(table, r.id) : nil))
+        .onTapGesture { context.sheet = .row(table, r.id) }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .modifier(ChipDrag(text: !context.readOnly ? RowDrag.text(table, r.id) : nil))
     }
 
     private func tint(_ r: PageDataRow) -> Color {
@@ -255,8 +254,8 @@ struct DataCalendarView: View {
                 Text(DataCells.parseDate(key)?.date.formatted(.dateTime.weekday(.wide).day().month(.wide)) ?? key)
                     .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
                 Spacer()
-                if context?.readOnly == false {
-                    Button { context?.sheet = .add(table, [date.id: .string(key)]) } label: { Image(systemName: "plus") }
+                if !context.readOnly {
+                    Button { context.sheet = .add(table, [date.id: .string(key)]) } label: { Image(systemName: "plus") }
                         .buttonStyle(.acornIcon(size: 26)).accessibilityLabel("Add on this day")
                 }
             }

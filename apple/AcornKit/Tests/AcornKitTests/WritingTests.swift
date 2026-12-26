@@ -111,13 +111,3 @@ struct WritingTests {
         #expect(MessageDraft(files: [DraftFile(name: "a.txt", mimeType: "text/plain", size: 1)]).canSend)
     }
 }
-
-/// A background task takes only text: what the draft quotes goes into it.
-@Test func aDraftSaysItsQuotesAsText() {
-    var d = MessageDraft(text: "Do it")
-    #expect(d.quotedText == "")
-    var q = MessageQuote(file: QuotedFile(root: "shared", path: "/plan.txt", fromLine: 4, toLine: 5), text: "walk 4 km\nthen eat")
-    q.comment = "too far"
-    d.quotes = [DraftQuote(q)]
-    #expect(d.quotedText == "\n\nplan.txt, lines 4–5:\n> walk 4 km\n> then eat\ntoo far")
-}

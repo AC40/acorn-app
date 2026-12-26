@@ -1,16 +1,18 @@
 package acorntools_test
 
 import (
-	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"acorn/internal/domain"
-	"acorn/internal/tools"
 )
 
 // A bot with "Manage bots" cannot mint a bot with more rights than its own.
 func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
+	t.Parallel()
 	a, ctx := setup(t)
 	now := domain.Now()
 	for _, n := range []string{"MINE", "OTHER"} {
@@ -34,7 +36,7 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 		Action: domain.ActionAllow, CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
-	ts, _ := a.Tools.ToolsFor(ctx, creator.ID)
+	ts, _ := a.BotTools.ToolsFor(ctx, creator.ID)
 	create := find(ts, "bot_create")
 
 	// Asking for everything gets only what the creator has.
@@ -49,7 +51,7 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := domain.BotPermissions{ManageBots: true, MessageBots: true, Shell: true}
-	if child.Permissions != want {
+	if !reflect.DeepEqual(child.Permissions, want) {
 		t.Errorf("permissions %+v, want %+v", child.Permissions, want)
 	}
 	if child.ApprovalPreset != domain.PresetCareful {
@@ -91,7 +93,62 @@ func TestBotCreateGivesAtMostTheCreatorsRights(t *testing.T) {
 	}
 }
 
-func toolCall(botID string, args any) tools.Call {
-	raw, _ := json.Marshal(args)
-	return tools.Call{BotID: botID, Args: raw}
+// A new bot is balanced unless something else is asked for, and never looser
+// than the bot that makes it.
+func TestBotCreateGivesNoLooserPreset(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	if err := a.Store.CreateRule(ctx, domain.ApprovalRule{ID: "r1", Match: domain.RuleMatch{Server: "acorn", Tool: "bot_create"},
+		Action: domain.ActionAllow, CreatedAt: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	const careful, balanced, autonomous = domain.PresetCareful, domain.PresetBalanced, domain.PresetAutonomous
+	for i, c := range []struct{ mine, asked, want domain.Preset }{
+		{autonomous, "", balanced}, {autonomous, autonomous, autonomous}, {autonomous, careful, careful},
+		{balanced, autonomous, balanced}, {balanced, careful, careful}, {careful, "", careful}, {autonomous, "wild", ""},
+	} {
+		me := mkBotWith(t, a, ctx, fmt.Sprint("Maker", i), domain.BotPermissions{ManageBots: true}, c.mine)
+		ts, _ := a.BotTools.ToolsFor(ctx, me.ID)
+		name := fmt.Sprint("Kid", i)
+		r := call(t, ctx, find(ts, "bot_create"), me.ID, map[string]any{"name": name, "role": "r", "instructions": "i", "approvalPreset": c.asked})
+		kid, err := a.Bots.Get(ctx, strings.ToLower(name))
+		if r.IsError != (c.want == "") || (err == nil) != (c.want != "") || kid.ApprovalPreset != c.want {
+			t.Errorf("a %s bot asks for %q: %q, %s", c.mine, c.asked, kid.ApprovalPreset, text(r))
+		}
+	}
+}
+
+// A bot that opens only some websites cannot make one that opens more.
+func TestBotCreateKeepsTheWebsites(t *testing.T) {
+	t.Parallel()
+	a, ctx := setup(t)
+	creator := mkBot(t, a, ctx, "Creator", domain.BotPermissions{ManageBots: true, Shell: true, Network: true,
+		Internet: domain.InternetSites, Sites: []string{"example.com"}})
+	if err := a.Store.CreateRule(ctx, domain.ApprovalRule{ID: "r1", Match: domain.RuleMatch{Server: "acorn", Tool: "bot_create"},
+		Action: domain.ActionAllow, CreatedAt: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	ts, _ := a.Tools.ToolsFor(ctx, creator.ID)
+	create := find(ts, "bot_create")
+	for name, tc := range map[string]struct {
+		ask  map[string]any
+		mode domain.InternetMode
+		want []string
+	}{
+		"one":   {map[string]any{"shell": true, "network": true}, domain.InternetSites, []string{"example.com"}},
+		"two":   {map[string]any{"shell": true, "internet": "all"}, domain.InternetSites, []string{"example.com"}},
+		"three": {map[string]any{"internet": "sites", "sites": []string{"docs.example.com", "evil.example"}}, domain.InternetSites, []string{"docs.example.com"}},
+	} {
+		res := call(t, ctx, create, creator.ID, map[string]any{"name": name, "role": "r", "instructions": "i", "permissions": tc.ask})
+		if res.IsError {
+			t.Fatalf("%s: %s", name, text(res))
+		}
+		child, err := a.Bots.Get(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := child.Permissions; p.Internet != tc.mode || !slices.Equal(p.Sites, tc.want) {
+			t.Errorf("%s: %+v", name, p)
+		}
+	}
 }

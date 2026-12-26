@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import AcornKit
@@ -19,6 +20,28 @@ struct ReleaseTests {
         #expect(AcornRelease.checksum(of: "Acorn-mac.zip", in: sums) == b.lowercased())
         #expect(AcornRelease.checksum(of: "VERSION", in: sums) == nil)
         #expect(AcornRelease.checksum(of: "Acorn-iOS.ipa", in: sums) == nil)
+    }
+
+    @Test func onlyASignedVersionIsTaken() throws {
+        let key = Curve25519.Signing.PrivateKey(), other = Curve25519.Signing.PrivateKey()
+        let own = key.publicKey.rawRepresentation.base64EncodedString()
+        let version = Data("0.4.0\n".utf8)
+        let sums = Data("\(SHA256.hash(data: version).map { String(format: "%02x", $0) }.joined())  VERSION\n".utf8)
+        let signature = try key.signature(for: sums)
+        func code(_ version: Data, _ sums: Data, _ signature: Data, _ keys: [String]) -> String {
+            do { return try AcornRelease.check(version: version, sums: sums, signature: signature, keys: keys) } catch { return AcornError.from(error).code }
+        }
+        #expect(code(version, sums, signature, [own]) == "0.4.0")
+        #expect(code(version, sums, signature, AcornRelease.keys + [own]) == "0.4.0", "a second key")
+        #expect(code(version, sums, signature, AcornRelease.keys) == "release_signature")
+        #expect(code(version, sums, try other.signature(for: sums), [own]) == "release_signature")
+        #expect(code(version, sums + Data("x".utf8), signature, [own]) == "release_signature")
+        #expect(code(version, sums, Data(), [own]) == "release_signature")
+        #expect(code(Data("0.9.0\n".utf8), sums, signature, [own]) == "bad_release", "an old release under a new number")
+    }
+
+    @Test func theKeysAreKeys() {
+        for key in AcornRelease.keys { #expect(Data(base64Encoded: key)?.count == 32) }
     }
 }
 

@@ -1,31 +1,8 @@
 import Foundation
+import Network
 import Testing
 @testable import AcornKit
 import AcornFixtures
-
-/// Answers by method and path; anything else comes from the fixtures.
-nonisolated private struct Answers: HTTPTransport {
-    actor Log {
-        var calls: [(String, [String: Any])] = []
-        func add(_ call: String, _ body: Data?) {
-            calls.append((call, body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]))
-        }
-        func keys() -> [String] { calls.map(\.0) }
-        func body(_ call: String) -> [String: String] { (calls.last { $0.0 == call }?.1 ?? [:]).mapValues { "\($0)" } }
-    }
-    let log = Log()
-    var json: [String: String]
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let url = request.url!
-        let call = request.httpMethod! + " " + url.path + (url.query.map { "?" + $0 } ?? "")
-        await log.add(call, request.httpBody)
-        if let text = json[request.httpMethod! + " " + url.path] {
-            return (Data(text.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
-        return try await QueuedEchoTransport().send(request)
-    }
-}
 
 private let overview = """
 {"backups":[{"id":"b2","kind":"auto","createdAt":"2026-12-22T03:30:00Z","size":1000,"locked":false,
@@ -39,6 +16,13 @@ private let overview = """
 @Suite("Backups, history, reach and file search")
 @MainActor
 struct UpkeepTests {
+    /// One answer of its own; the rest is the fixtures.
+    private func server(_ call: String, _ body: String) -> ScriptedServer {
+        let s = ScriptedServer(otherwise: QueuedEchoTransport())
+        s.on(call, 200, body)
+        return s
+    }
+
     @Test func anOverviewIsRead() throws {
         let o = try AcornJSON.decoder.decode(BackupOverview.self, from: Data(overview.utf8))
         #expect(o.backups.map(\.kind) == [.auto, .manual]) // a kind of a newer server
@@ -46,11 +30,36 @@ struct UpkeepTests {
         #expect(o.backups[0].manifest?.totals.groups == 0)
         #expect(o.backups[1].locked && o.backups[1].manifest == nil)
         #expect(o.job?.canCancel == false && o.job?.kind == .restore)
-        #expect(o.lastRestore?.safetyId == "s1" && o.last == nil)
+        #expect(o.lastRestore?.ok == true && o.last == nil)
+    }
+
+    /// A real transfer, from a server in this process that sends in two parts.
+    @Test(.timeLimit(.minutes(1))) func aBackupComesAsAFileAndTellsHowFarItIs() async throws {
+        let listener = try NWListener(using: .tcp, on: .any)
+        let half = Data(repeating: 7, count: 500)
+        listener.newConnectionHandler = { c in
+            c.start(queue: .global())
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { _, _, _, _ in
+                c.send(content: Data("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n".utf8) + half, completion: .contentProcessed { _ in
+                    c.send(content: half, isComplete: true, completion: .idempotent)
+                })
+            }
+        }
+        defer { listener.cancel() }
+        let port = await withCheckedContinuation { cont in
+            listener.stateUpdateHandler = { [listener] in if case .ready = $0 { cont.resume(returning: listener.port!.rawValue) } }
+            listener.start(queue: .global())
+        }
+        let backup = try #require(try AcornJSON.decoder.decode(BackupOverview.self, from: Data(overview.utf8)).backups.first)
+        let api = APIClient(baseURL: URL(string: "http://127.0.0.1:\(port)")!, token: "t")
+        let (parts, told) = AsyncStream<Double>.makeStream()
+        let file = try await api.downloadBackup(backup, password: "p", to: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)) { told.yield($0) }
+        #expect(try Data(contentsOf: file) == half + half)
+        for await part in parts where part == 1 { break }
     }
 
     @Test func theDiskWarningComesWithTheOverviewAndTheEvent() async throws {
-        let store = AcornStore(account: Fixtures.account, transport: Answers(json: ["GET /api/backups": overview]))
+        let store = AcornStore(account: Fixtures.account, transport: server("GET /api/backups", overview))
         try await store.refreshBackups()
         #expect(store.disk?.level == .low)
         store.apply(.serverDisk(ServerDisk(total: 100, free: 50, level: .ok, warnBelow: 5)))
@@ -60,32 +69,32 @@ struct UpkeepTests {
     /// The first `hello` only says where this app starts; another restore
     /// means that what the app holds may be newer than the truth.
     @Test func anotherRestoreMakesTheAppReadEverythingAgain() async throws {
-        let transport = Answers(json: ["GET /api/backups": overview])
+        let transport = server("GET /api/backups", overview)
         let store = AcornStore(account: Fixtures.account, transport: transport)
         await store.refreshAll()
-        func reads() async -> Int { await transport.log.keys().filter { $0.hasPrefix("GET /api/bots") }.count }
-        let start = await reads()
+        func reads() -> Int { transport.calls.filter { $0.hasPrefix("GET /api/bots") }.count }
+        let start = reads()
         store.noticeRestore("r1")
         store.noticeRestore("r1")
         try await Task.sleep(for: .milliseconds(150))
-        #expect(await reads() == start)
+        #expect(reads() == start)
         store.noticeRestore("r2")
-        for _ in 0..<40 where await reads() == start { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(await reads() > start)
+        try await until("read again") { reads() > start }
     }
 
     @Test func aRestoreIsConfirmedInTheRequest() async throws {
-        let transport = Answers(json: ["POST /api/backups/b2/restore": overview])
+        let transport = server("POST /api/backups/b2/restore", overview)
         _ = try await AcornStore(account: Fixtures.account, transport: transport).api.restoreBackup("b2")
-        #expect(await transport.log.body("POST /api/backups/b2/restore")["confirm"] == "1")
+        let sent = try JSONSerialization.jsonObject(with: #require(transport.bodies.last)) as? [String: Any]
+        #expect(sent?["confirm"] as? Bool == true)
     }
 
     @Test func aFileSearchAsksForTheWords() async throws {
         let hit = #"{"hits":[{"name":"a.md","path":"/notes/a.md","isDir":false,"size":3,"modifiedAt":"2026-12-22T03:30:00Z","mimeType":"text/markdown","line":4,"snippet":"the budget"}],"truncated":true}"#
-        let transport = Answers(json: ["GET /api/files/search": hit])
+        let transport = server("GET /api/files/search", hit)
         let page = try await AcornStore(account: Fixtures.account, transport: transport).api.searchFiles(root: .shared, "bud get", contents: true)
         #expect(page.truncated && page.hits.first?.line == 4 && page.hits.first?.entry.path == "/notes/a.md")
-        #expect(await transport.log.keys().last?.contains("q=bud%20get&contents=true") == true)
+        #expect(transport.requests.last?.url?.query(percentEncoded: true)?.contains("q=bud%20get&contents=true") == true)
     }
 
     @Test func theReachSaysWhatIsLeftOut() throws {
@@ -104,11 +113,9 @@ struct UpkeepTests {
 /// VoiceOver: what is said about the chat on screen.
 @Suite("Announcements")
 struct AnnouncementTests {
-    let base = NotificationPolicyTests()
-
     func turn(_ p: inout AnnouncementPolicy, _ ctx: NotificationPolicy.Context, active: Bool = true) -> [Announcement] {
         var out = p.handle(.turnStarted(TurnEvent(threadId: "t1", botId: "b1", turnId: "x", trigger: "user")), ctx, appIsActive: active)
-        out += p.handle(.itemCreated(base.item("a", .assistantMessage, turn: "x", text: "")), ctx, appIsActive: active)
+        out += p.handle(.itemCreated(item("a", .assistantMessage, turn: "x", text: "")), ctx, appIsActive: active)
         for word in ["It ", "is ", "**done**."] {
             out += p.handle(.itemDelta(ItemDelta(itemId: "a", threadId: "t1", seq: 1, textDelta: word)), NotificationPolicy.Context(), appIsActive: active)
         }
@@ -118,30 +125,30 @@ struct AnnouncementTests {
 
     @Test func aCompleteAnswerOfTheOpenChatIsSaidOnce() {
         var p = AnnouncementPolicy()
-        #expect(turn(&p, base.ctx(focused: "b1")) == [Announcement("Pip answered: It is done.")])
+        #expect(turn(&p, ctx(focused: "b1")) == [Announcement("Pip answered: It is done.")])
     }
 
     @Test func otherChatsAreLeftToTheNotifications() {
         var p = AnnouncementPolicy()
-        #expect(turn(&p, base.ctx(focused: "b2")).isEmpty)
-        #expect(p.handle(.approvalRequested(base.approval("q")), base.ctx(focused: "b2"), appIsActive: true).isEmpty)
+        #expect(turn(&p, ctx(focused: "b2")).isEmpty)
+        #expect(p.handle(.approvalRequested(approval("q")), ctx(focused: "b2"), appIsActive: true).isEmpty)
     }
 
     @Test func aRequestInterruptsEvenWithNotificationsOff() {
         var off = NotificationPrefs()
         off.enabled = false
         var p = AnnouncementPolicy()
-        let here = p.handle(.approvalRequested(base.approval("q1")), base.ctx(focused: "b1", prefs: off), appIsActive: true)
+        let here = p.handle(.approvalRequested(approval("q1")), ctx(focused: "b1", prefs: off), appIsActive: true)
         #expect(here.count == 1 && here[0].isUrgent && here[0].text.hasPrefix("Pip needs your OK"))
         // Another chat: no notification will say it, so this does, while the app is in front.
-        #expect(p.handle(.approvalRequested(base.approval("q2")), base.ctx(prefs: off), appIsActive: true).count == 1)
-        #expect(p.handle(.approvalRequested(base.approval("q3")), base.ctx(prefs: off), appIsActive: false).isEmpty)
+        #expect(p.handle(.approvalRequested(approval("q2")), ctx(prefs: off), appIsActive: true).count == 1)
+        #expect(p.handle(.approvalRequested(approval("q3")), ctx(prefs: off), appIsActive: false).isEmpty)
     }
 
     @Test func anErrorIsSaidAndAReplayIsNot() {
         var p = AnnouncementPolicy()
-        let e = p.handle(.itemCreated(base.item("e", .error, turn: nil, text: "No key")), base.ctx(focused: "b1"), appIsActive: true)
+        let e = p.handle(.itemCreated(item("e", .error, turn: nil, text: "No key")), ctx(focused: "b1"), appIsActive: true)
         #expect(e == [Announcement("Pip stopped with an error: No key", isUrgent: true)])
-        #expect(p.handle(.itemCreated(base.item("e2", .error, turn: nil, text: "No key")), base.ctx(focused: "b1", replayed: true), appIsActive: true).isEmpty)
+        #expect(p.handle(.itemCreated(item("e2", .error, turn: nil, text: "No key")), ctx(focused: "b1", replayed: true), appIsActive: true).isEmpty)
     }
 }

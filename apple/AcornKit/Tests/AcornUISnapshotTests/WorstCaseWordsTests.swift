@@ -16,8 +16,8 @@ struct WorstCaseWordsTests {
     }
 
     @Test func smallShares() {
-        #expect(DataChartView.share(1, of: 12_000_000).hasPrefix("<"))
-        #expect(!DataChartView.share(0, of: 10).hasPrefix("<") && DataChartView.share(1, of: 0).isEmpty)
+        #expect(PieChart.share(1, of: 12_000_000).hasPrefix("<"))
+        #expect(!PieChart.share(0, of: 10).hasPrefix("<") && PieChart.share(1, of: 0).isEmpty)
     }
 
     @Test func farMeetingsHaveADate() {

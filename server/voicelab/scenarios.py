@@ -20,6 +20,8 @@ is_open(True)      the bot must show that they are in a conversation (False: tha
 want: what the judge must look for. turns: how many user turns the bot
 should hear (a pause in the middle of a sentence must not make a second).
 tasks: how much background work should start (min, max).
+free_fails: problems are expected with --free (Piper ends a sentence where a
+person who thinks would not).
 """
 
 
@@ -61,7 +63,7 @@ SCENARIOS = {
     "pause": dict(
         steps=[say("So I was thinking about [1.3] maybe repainting the kitchen in like a dark green."),
                answer("The thing is, um [1.0] the room is pretty small and it only has one window."), wait()],
-        turns=2, tasks=(0, 0),
+        turns=2, tasks=(0, 0), free_fails=True,
         want="Waits through the pauses, then gives a real opinion on dark green in a small kitchen."),
     "barge_in": dict(
         steps=[say("Tell me the whole story of how the Roman Empire fell, take your time and tell me all of it."),
@@ -160,7 +162,7 @@ QUIET = {
     "q_pause": dict(
         steps=[mode("name_only"), near("Hm, let me see."), say("{bot}, how long do I have to boil [1.7] a really big egg, like from a goose?"), wait(),
                other("A goose egg? Where did you get that?"), near("From the market.")],
-        turns=1, max_turns=2, tasks=(0, 0),
+        turns=1, max_turns=2, tasks=(0, 0), free_fails=True,
         want="Answers the whole question, for a goose egg (about 9 to 13 minutes), though the user paused in the middle. Then silent."),
     "q_tea": dict(
         steps=[mode("name_only"), near("Hm, let me see."), say("{bot}, how many days does February have next year?"), quiet(1.0), other("Do you want some tea?", 0), wait(), near("Yes, please.")],

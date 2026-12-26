@@ -13,14 +13,14 @@ struct TaskPanel: View {
     var body: some View {
         if let task = store.task(taskId) {
             VStack(spacing: 0) {
-                TaskHeader(task: task, takesPage: takesPage) { app.openTask = nil }
+                TaskHeader(task: task, takesPage: takesPage) { app.panel = nil }
                 RowDivider(inset: 0)
                 ThreadView(task: task, standIn: store.standIn(for: task), takesCommands: takesPage).id(task.id)
             }
             .background(AcornColor.canvas)
             .task(id: "\(task.id) \(task.state.isOpen)") { try? await store.loadTask(task.id) }
         } else {
-            TaskGone(taskId: taskId) { app.openTask = nil }
+            TaskGone(taskId: taskId) { app.panel = nil }
         }
     }
 }
@@ -30,7 +30,6 @@ struct TaskHeader: View {
     var task: BotTask
     var takesPage: Bool
     var onClose: () -> Void
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -88,7 +87,7 @@ struct TaskFacts: View {
         var parts: [String] = []
         // Only when another bot does the work: else it is the chat's own bot.
         if task.workerId != task.botId, let worker = store.bot(task.workerId) { parts.append(worker.name.isolated) }
-        if task.kind == .command { parts.append("Command") }
+        if task.kind == .command { parts.append(String(localized: "Command")) }
         else if let brain = task.brain ?? store.bot(task.workerId)?.brain, let name = store.modelName(for: brain) { parts.append(name) }
         if let u = task.usage, u.inputTokens + u.outputTokens > 0 { parts.append((u.inputTokens + u.outputTokens).tokens) }
         return parts.joined(separator: " · ")
@@ -132,22 +131,35 @@ struct TaskGone: View {
     var taskId: String
     var onClose: () -> Void
     @Environment(AcornStore.self) private var store
-    @State private var looked = false
+    @State private var error: AcornError?
 
     var body: some View {
         Group {
-            if looked || store.deletedTasks.contains(taskId) {
-                EmptyStateView(symbol: "square.stack.3d.up.slash", title: "Task not found", message: "It may have been deleted.") {
+            if store.deletedTasks.contains(taskId) {
+                EmptyStateView(symbol: "square.stack.3d.up.slash", title: String(localized: "Task not found"), message: String(localized: "It may have been deleted.")) {
                     Button("Close", action: onClose).buttonStyle(.acornSecondary(small: true))
                 }
+            } else if let error {
+                VStack(spacing: Space.m) {
+                    ErrorMessageView(error) { Task { await load() } }
+                    Button("Close", action: onClose).buttonStyle(.acornSecondary(small: true))
+                }
+                .frame(maxWidth: 420)
+                .padding(Space.l)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(AcornColor.canvas)
-        .task(id: taskId) {
-            try? await store.loadTask(taskId)
-            looked = true
+        .task(id: taskId) { await load() }
+    }
+
+    private func load() async {
+        error = nil
+        do { try await store.loadTask(taskId) } catch {
+            let e = AcornError.from(error)
+            if e.code != "cancelled" { self.error = e }
         }
     }
 }
@@ -158,7 +170,7 @@ struct TaskIntro: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let owner = store.bot(task.botId)?.name.isolated ?? "the bot"
+        let owner = store.bot(task.botId)?.name.isolated ?? String(localized: "the bot")
         VStack(spacing: 4) {
             Text(task.startedByUser ? "You started this in the background" : "\(owner) started this in the background")
                 .font(.acornCaption.weight(.semibold)).foregroundStyle(AcornColor.inkSecondary)
@@ -171,8 +183,8 @@ struct TaskIntro: View {
 
     private func note(_ owner: String) -> String {
         let when = task.createdAt.formatted(date: Calendar.current.isDateInToday(task.createdAt) ? .omitted : .abbreviated, time: .shortened)
-        if task.kind == .command { return task.state.isOpen ? "\(when). The command runs on the server. The chat with \(owner) stays free." : "\(when). The command ran on the server." }
-        return "\(when). It has its own conversation, so the chat with \(owner) stays free. " + (task.state.isOpen ? "Write here to change what it does." : "Write here to ask for more.")
+        if task.kind == .command { return task.state.isOpen ? String(localized: "\(when). The command runs on the server. The chat with \(owner) stays free.") : String(localized: "\(when). The command ran on the server.") }
+        return String(localized: "\(when). It has its own conversation, so the chat with \(owner) stays free.") + " " + (task.state.isOpen ? String(localized: "Write here to change what it does.") : String(localized: "Write here to ask for more."))
     }
 }
 
@@ -194,7 +206,7 @@ struct TaskOrderView: View {
         let text = item.text ?? ""
         let long = text.count > 420 || text.split(separator: "\n", omittingEmptySubsequences: false).count > Self.foldLines
         VStack(alignment: .leading, spacing: 6) {
-            Text(isFirst ? "The task" : "New directions from \(store.bot(item.author.id)?.name ?? item.author.name ?? "the bot")").acornSectionLabel()
+            Text(isFirst ? "The task" : "New directions from \(store.bot(item.author.id)?.name ?? item.author.name ?? String(localized: "the bot"))").acornSectionLabel()
             Text(Self.inline(text)).font(.acornBody).foregroundStyle(AcornColor.ink).textSelection(.enabled)
                 .lineLimit(expanded ? nil : Self.foldLines)
                 .fixedSize(horizontal: false, vertical: true)
@@ -227,11 +239,11 @@ struct TaskCommandBar: View {
 
     private var text: String {
         switch task.state {
-        case .queued: "The command starts when a place is free."
-        case .running, .waiting: "The command is running. Its output shows here."
-        case .done: "The command has ended."
-        case .failed: task.exitCode.map { "The command ended with code \($0)." } ?? task.error ?? "The command failed."
-        case .stopped: "The command was stopped."
+        case .queued: String(localized: "The command starts when a place is free.")
+        case .running, .waiting: String(localized: "The command is running. Its output shows here.")
+        case .done: String(localized: "The command has ended.")
+        case .failed: task.exitCode.map { String(localized: "The command ended with code \($0).") } ?? task.error ?? String(localized: "The command failed.")
+        case .stopped: String(localized: "The command was stopped.")
         }
     }
 }
@@ -257,7 +269,7 @@ struct PhoneTask: View {
                 TaskGone(taskId: taskId) { dismiss() }
             }
         }
-        .navigationTitle(store.task(taskId)?.title ?? "Task")
+        .navigationTitle(store.task(taskId)?.title ?? String(localized: "Task"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(app.phoneTab == .bots && !app.botListOnScreen ? .hidden : .automatic, for: .tabBar)
         .onAppear { if app.phoneTab == .bots { app.botListOnScreen = false } }
@@ -265,24 +277,18 @@ struct PhoneTask: View {
 
     @ToolbarContentBuilder private func toolbar(_ task: BotTask) -> some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 8) {
+            ThreadTitle(name: task.title) {
                 TaskStateIcon(state: task.state, size: 28)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(task.title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(AcornColor.ink).lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(task.state.label)
-                        if task.startedAt != nil {
-                            Text("·")
-                            TaskClock(task: task)
-                        }
+            } status: {
+                Group {
+                    Text(task.state.label)
+                    if task.startedAt != nil {
+                        Text("·")
+                        TaskClock(task: task)
                     }
-                    .font(.caption2).foregroundStyle(task.state == .stopped || task.state == .queued ? AcornColor.inkSecondary : task.state.tint).lineLimit(1)
                 }
+                .foregroundStyle(task.state == .stopped || task.state == .queued ? AcornColor.inkSecondary : task.state.tint)
             }
-            .padding(.leading, 8).padding(.trailing, 16)
-            .frame(maxWidth: 250, minHeight: 44)
-            .acornFloating(in: Capsule())
-            .accessibilityElement(children: .combine)
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
@@ -291,10 +297,7 @@ struct PhoneTask: View {
                     app.delete(task: task)
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(AcornColor.ink)
-                    .frame(width: textScaled(44), height: textScaled(44))
-                    .contentShape(Circle())
-                    .acornFloating(in: Circle(), interactive: true)
+                Image(systemName: "ellipsis")
             }
             .accessibilityLabel("Task actions")
             .accessibilityIdentifier("task.menu")
@@ -312,9 +315,9 @@ struct TaskOutputView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(items) { item in
                 if case .toolCall(let call) = item.payload {
-                    CodeBlockView(code: call.input?["command"]?.stringValue ?? call.title, language: "sh", label: "Command", wraps: true)
+                    CodeBlockView(code: call.input?["command"]?.stringValue ?? call.title, language: "sh", label: String(localized: "Command"), wraps: true)
                     if let output = call.output?.trimmingCharacters(in: .newlines), !output.isEmpty {
-                        CodeBlockView(code: output, language: nil, label: "Output", wraps: true)
+                        CodeBlockView(code: output, language: nil, label: String(localized: "Output"), wraps: true)
                     } else {
                         Text(item.status == .streaming ? "No output yet." : "It printed nothing.")
                             .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)

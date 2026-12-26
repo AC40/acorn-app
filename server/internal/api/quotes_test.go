@@ -12,6 +12,7 @@ import (
 // A message sent twice with one clientId (the app never got the first
 // answer) is one message and one turn.
 func TestRepeatedSendAddsNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.Echo)
 	b := h.createBot("Once", nil)
 	url := "/api/threads/" + b.ThreadID + "/messages"
@@ -39,7 +40,7 @@ func TestRepeatedSendAddsNothing(t *testing.T) {
 		}
 	}
 	h.do("POST", url, map[string]any{"text": "last"}, 201, nil)
-	waitPrompts(t, h, 3)
+	h.waitPrompts(3)
 	h.waitStatus(b.ID, func(st domain.BotStatus) bool { return st.State == domain.StateIdle && st.QueueLength == 0 })
 	n := 0
 	for _, r := range h.fake.Runtimes() {
@@ -67,6 +68,7 @@ func TestRepeatedSendAddsNothing(t *testing.T) {
 }
 
 func TestQuotesAPI(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.Echo)
 	b := h.createBot("Quo", nil)
 	url := "/api/threads/" + b.ThreadID + "/messages"

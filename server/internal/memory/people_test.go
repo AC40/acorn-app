@@ -7,16 +7,17 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
 
 func TestPeopleByRelation(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "a.db"), store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, filepath.Join(t.TempDir(), "a.db")), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	s := New(st)
+	s := New(st, nil)
 	ids := map[string]string{}
 	for k, c := range map[string]string{
 		"lena":  "Sister Paula has a daughter, Lena, who wants to study geology",

@@ -23,7 +23,7 @@ struct DeletedView: View {
             }
             if let things = store.deletedThings {
                 if things.isEmpty {
-                    EmptyStateView(symbol: "trash", title: "Nothing deleted", message: "Bots, groups, routines, meetings, memories, rules and notes you delete show here.")
+                    EmptyStateView(symbol: "trash", title: String(localized: "Nothing deleted"), message: String(localized: "Bots, groups, routines, meetings, memories, rules and notes you delete show here."))
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                 } else {
                     VStack(spacing: 0) {
@@ -32,20 +32,14 @@ struct DeletedView: View {
                             row(thing)
                         }
                     }
-                    .acornSurface()
+                    .acornGroup()
                 }
             } else if loading {
                 SkeletonRows(count: 3)
             }
         }
-        .animation(Motion.gentle(Motion.standard), value: store.deletedThings)
+        .animation(Motion.standard, value: store.deletedThings)
         .task { await load() }
-        .confirmationDialog("Delete \(removing?.title ?? "it") for good?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                            titleVisibility: .visible, presenting: removing) { thing in
-            Button("Delete for Good", role: .destructive) { purge(thing) }
-        } message: { thing in
-            Text(thing.kind == .bot ? "Its chat, memory, routines and files are removed from the server. This cannot be undone." : "This cannot be undone.")
-        }
         .accessibilityIdentifier("settings.deleted.page")
     }
 
@@ -69,9 +63,15 @@ struct DeletedView: View {
                     .accessibilityIdentifier("deleted.restore.\(t.name)")
                 Button { removing = t } label: { Image(systemName: "trash") }
                     .buttonStyle(.acornIcon()).help("Delete for good").accessibilityLabel("Delete \(t.title) for good")
+                    .confirmationDialog("Delete \(removing?.title ?? "it") for good?", isPresented: $removing.holds(t),
+                                        titleVisibility: .visible, presenting: removing) { thing in
+                        Button("Delete for Good", role: .destructive) { purge(thing) }
+                    } message: { thing in
+                        Text(thing.kind == .bot ? "Its chat, memory, routines and files are removed from the server. This cannot be undone." : "This cannot be undone.")
+                    }
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 9)
+        .groupRow(vertical: 9)
         .accessibilityElement(children: .contain)
     }
 
@@ -80,9 +80,9 @@ struct DeletedView: View {
         if !t.detail.isEmpty { parts.append(t.detail) }
         if let end = t.purgeAt {
             let days = max(0, Int((end.timeIntervalSinceNow / 86400).rounded(.up)))
-            parts.append(days <= 1 ? "last day" : "\(days) days left")
+            parts.append(days <= 1 ? String(localized: "last day") : String(localized: "\(days) days left"))
         } else {
-            parts.append("kept until you remove it")
+            parts.append(String(localized: "kept until you remove it"))
         }
         return parts.joined(separator: " · ")
     }
@@ -94,8 +94,7 @@ struct DeletedView: View {
             try await store.loadDeleted()
             error = nil
         } catch {
-            let e = AcornError.from(error)
-            self.error = e.status == 404 ? AcornError(code: "old_server", message: "This server cannot bring deleted things back.", hint: "Update the Acorn server.") : e
+            self.error = AcornError.from(error)
         }
     }
 
@@ -107,7 +106,7 @@ struct DeletedView: View {
             do {
                 let r = try await store.restore(t.kind, id: t.id)
                 Haptics.success()
-                note = ["\(t.title) is back.", r.note].filter { !$0.isEmpty }.joined(separator: " ")
+                note = [String(localized: "\(t.title) is back."), r.note].filter { !$0.isEmpty }.joined(separator: " ")
             } catch { self.error = AcornError.from(error) }
             working.remove(t.rowId)
         }
@@ -130,15 +129,15 @@ private extension DeletedThing {
 private extension DeletedKind {
     var label: String {
         switch self {
-        case .bot: "Bot"
-        case .group: "Group"
-        case .routine: "Routine"
-        case .memory: "Memory"
-        case .rule: "Rule"
-        case .secret: "Secret"
-        case .notification: "Note"
-        case .meeting: "Meeting"
-        case .unknown: "Item"
+        case .bot: String(localized: "Bot")
+        case .group: String(localized: "Group")
+        case .routine: String(localized: "Routine")
+        case .memory: String(localized: "Memory (one)", defaultValue: "Memory")
+        case .rule: String(localized: "Rule")
+        case .secret: String(localized: "Secret")
+        case .notification: String(localized: "Note")
+        case .meeting: String(localized: "Meeting")
+        case .unknown: String(localized: "Item")
         }
     }
 

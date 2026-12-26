@@ -119,9 +119,22 @@ type ChangeDetail struct {
 	To     string `json:"to"`
 }
 
+// OpKind is what one ChangeOp did. The history of a table stores these words.
+type OpKind string
+
+const (
+	OpAdd     OpKind = "add"
+	OpCells   OpKind = "cells"
+	OpDelete  OpKind = "delete"
+	OpRestore OpKind = "restore" // a deleted row
+	OpColumns OpKind = "columns"
+	OpDrop    OpKind = "drop" // the table itself
+	OpUndrop  OpKind = "undrop"
+)
+
 // ChangeOp is what one change did, with what is needed to take it back.
 type ChangeOp struct {
-	Op  string `json:"op"` // add | cells | delete | restore | columns | drop | undrop
+	Op  OpKind `json:"op"`
 	Row string `json:"row,omitempty"`
 	// Before and After hold only the changed cells; null is an empty cell.
 	Before map[string]any `json:"before,omitempty"`

@@ -2,14 +2,12 @@ package bots
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
+	"slices"
 	"strings"
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
-	"acorn/internal/store"
 )
 
 // Delete stops a bot and archives its files. It can come back with Restore
@@ -20,18 +18,28 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	now := domain.Now()
-	trash := domain.BotTrash{Archive: s.files.ArchiveName(b.Handle, now)}
-	if gs, err := s.store.GroupsOfBot(ctx, b.ID); err == nil {
-		for _, g := range gs {
-			for i, m := range g.MemberIDs {
-				if m == b.ID {
-					trash.Groups = append(trash.Groups, domain.TrashedMembership{GroupID: g.ID, Index: i, Emptied: len(g.MemberIDs) == 1})
-				}
-			}
-		}
+	gs, err := s.store.GroupsOfBot(ctx, b.ID)
+	if err != nil {
+		return err
 	}
+	var trash domain.BotTrash
+	for _, g := range gs {
+		trash.Groups = append(trash.Groups, domain.TrashedMembership{GroupID: g.ID, Index: slices.Index(g.MemberIDs, b.ID), Emptied: len(g.MemberIDs) == 1})
+	}
+	// Without the lock: this waits for the turns of the bot, and a turn can
+	// wait for the lock. It leaves its groups first, so that no round starts a
+	// turn of it any more.
+	s.groups.BotRemoved(ctx, b.ID)
 	s.engine.BotRemoved(ctx, b.ID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b, err = s.store.Bot(ctx, b.ID); err != nil { // its handle can have changed
+		return err
+	}
+	now := domain.Now()
+	if trash.Archive, err = s.files.ArchiveName(b.Handle, now); err != nil {
+		return fmt.Errorf("archive the bot's files: %w", err)
+	}
 	if err := s.store.DeleteBot(ctx, b.ID, now, trash); err != nil {
 		return err
 	}
@@ -50,9 +58,12 @@ func (s *Service) Restore(ctx context.Context, id string) (out domain.Bot, note 
 	if err != nil {
 		return out, "", err
 	}
-	s.createMu.Lock()
-	defer s.createMu.Unlock()
-	handle := s.freeHandle(ctx, d.Handle)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	handle, err := s.freeHandle(ctx, d.Handle)
+	if err != nil {
+		return out, "", err
+	}
 	name := d.Trash.Archive
 	if name == "" {
 		name = s.files.FindArchive(d.Handle, d.DeletedAt)
@@ -79,31 +90,12 @@ func (s *Service) Restore(ctx context.Context, id string) (out domain.Bot, note 
 	if !moved {
 		notes = append(notes, "Its files were not in the archive any more; it starts with an empty folder.")
 	}
-	out, err = s.Get(ctx, d.ID)
-	if err != nil {
+	if out, err = s.announce(ctx, d.ID); err != nil {
 		return out, "", err
 	}
-	s.bus.Publish(events.TypeBotUpdated, out)
-	s.engine.PutBackInGroups(ctx, d.ID, d.Trash.Groups)
-	if s.Routines != nil {
-		s.Routines.BotRestored(ctx, d.ID)
-	}
+	s.groups.PutBack(ctx, d.ID, d.Trash.Groups)
+	s.routines.BotRestored(ctx, d.ID)
 	return out, strings.Join(notes, " "), nil
-}
-
-// freeHandle returns base, or base-2, base-3 … when a live bot or a
-// leftover folder has it.
-func (s *Service) freeHandle(ctx context.Context, base string) string {
-	h := base
-	for i := 2; ; i++ {
-		_, err := s.store.Bot(ctx, h)
-		_, dirErr := os.Lstat(s.files.BotDir(h))
-		if errors.Is(err, store.ErrNotFound) && errors.Is(dirErr, os.ErrNotExist) {
-			return h
-		}
-		suffix := fmt.Sprintf("-%d", i)
-		h = strings.TrimRight(base[:min(len(base), 32-len(suffix))], "-_") + suffix
-	}
 }
 
 // Purge removes a deleted bot for good: its files first, so that nothing is
@@ -159,7 +151,9 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		name = s.copyName(ctx, src.Name)
+		if name, err = s.copyName(ctx, src.Name); err != nil {
+			return src, err
+		}
 	}
 	avatar := src.Avatar
 	other := RandomAvatar() // same colours, another shape
@@ -172,35 +166,30 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 	if src.Voice != nil {
 		voice.Value = *src.Voice
 	}
-	b, err := s.Create(ctx, domain.BotInput{Name: &name, Role: &src.Role, Avatar: &avatar, Instructions: &src.Instructions,
+	return s.CreateWith(ctx, domain.BotInput{Name: &name, Role: &src.Role, Avatar: &avatar, Instructions: &src.Instructions,
 		Brain: &src.Brain, Permissions: &src.Permissions, ApprovalPreset: &src.ApprovalPreset,
-		ConnectionIDs: &src.ConnectionIDs, SecretIDs: secrets, Fallback: src.Fallback, Voice: voice})
-	if err != nil {
-		return b, err
-	}
-	if err := s.store.CopyBotAccess(ctx, src.ID, b.ID, domain.Now()); err != nil {
-		return b, err
-	}
-	if in.Memory {
-		if err := s.store.CopyMemories(ctx, src.ID, b.ID); err != nil {
-			return b, err
+		ConnectionIDs: &src.ConnectionIDs, SecretIDs: secrets, Fallback: src.Fallback, Voice: voice, Limits: src.Limits}, func(id string) error {
+		if in.Memory {
+			if err := s.store.CopyMemories(ctx, src.ID, id); err != nil {
+				return err
+			}
 		}
-	}
-	return s.Get(ctx, b.ID)
+		return s.store.CopyBotAccess(ctx, src.ID, id, domain.Now())
+	})
 }
 
-// copyName is "Ada copy", "Ada copy 2" …
-func (s *Service) copyName(ctx context.Context, name string) string {
-	taken := map[string]bool{}
-	if bs, err := s.store.Bots(ctx); err == nil {
-		for _, b := range bs {
-			taken[strings.ToLower(b.Name)] = true
+// copyName is "Ada copy", "Ada copy 2" … A long name gets shorter for it.
+func (s *Service) copyName(ctx context.Context, name string) (string, error) {
+	bs, err := s.store.Bots(ctx)
+	if err != nil {
+		return "", err
+	}
+	base, suffix := []rune(name), " copy"
+	for i := 2; ; i++ {
+		out := strings.TrimSpace(string(base[:min(len(base), maxName-len(suffix))])) + suffix
+		if !slices.ContainsFunc(bs, func(b domain.Bot) bool { return strings.EqualFold(b.Name, out) }) {
+			return out, nil
 		}
+		suffix = fmt.Sprintf(" copy %d", i)
 	}
-	base := name + " copy"
-	out := base
-	for i := 2; taken[strings.ToLower(out)]; i++ {
-		out = fmt.Sprintf("%s %d", base, i)
-	}
-	return out
 }

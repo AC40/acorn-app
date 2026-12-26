@@ -4,51 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"acorn/internal/domain"
-	"acorn/internal/meetings/stack"
-	"acorn/internal/tools"
 )
-
-// front puts a proxy before the fake Attendee that a test can hook.
-func front(t *testing.T, r *rig, hook func(w http.ResponseWriter, q *http.Request, next http.Handler)) {
-	u, _ := url.Parse(r.at.URL)
-	p := httputil.NewSingleHostReverseProxy(u)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) { hook(w, q, p) }))
-	t.Cleanup(srv.Close)
-	f := filepath.Join(r.s.DataDir, stack.Folder, "connection.json")
-	_ = os.WriteFile(f, domain.MustJSON(stack.Connection{URL: srv.URL, Key: "key", CallbackKey: "cb", Ready: true}), 0o600)
-	_ = os.Chtimes(f, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
-}
-
-func (r *rig) join() string {
-	return r.call("POST", "/api/meetings", map[string]any{"url": meet}, 201)["id"].(string)
-}
-
-func (r *rig) live() string {
-	id := r.join()
-	r.at.set("joined_recording", "joined_meeting")
-	r.reach(id, domain.MeetingLive)
-	return id
-}
-
-func (r *rig) down(on bool) { r.at.mu.Lock(); r.at.down = on; r.at.mu.Unlock() }
-
-func (r *rig) left() int    { r.at.mu.Lock(); defer r.at.mu.Unlock(); return r.at.left }
-func (r *rig) deleted() int { r.at.mu.Lock(); defer r.at.mu.Unlock(); return r.at.deleted }
-
-func (r *rig) nothingLeft() {
-	r.t.Helper()
-	r.until("nothing is left at the joiner", func() bool { return len(leftoversOf(context.Background(), r.st)) == 0 })
-}
 
 func TestACancelWhileTheBotIsBeingMade(t *testing.T) {
 	t.Parallel()
@@ -168,7 +129,7 @@ func TestADeletedCallIsLeftAndCanComeBack(t *testing.T) {
 	id := r.live()
 	r.down(true)
 	r.call("DELETE", "/api/meetings/"+id, nil, 204)
-	if len(leftoversOf(context.Background(), r.st)) != 1 || !r.s.busy(context.Background()) {
+	if r.leftovers() != 1 || !r.s.busy(context.Background()) {
 		t.Fatal("the bot is forgotten")
 	}
 	r.stop() // a restart does not lose it
@@ -214,120 +175,4 @@ func TestADeletedCallThatComesBackAtOnce(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	r.nothingLeft()
-}
-
-func TestOnlyTheUsersOwnLinkNeedsNoQuestion(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	for said, want := range map[string]bool{"summarise this web page please": false, "join abc-defg-hij": true, "go to " + meet: true} {
-		r.user = []string{said}
-		for _, u := range []string{meet, meet + "/", meet + "?a=/"} {
-			l, ok := FindLink(u)
-			got := r.s.userGave(context.Background(), tools.Call{BotID: r.bot.ID}, l)
-			if !ok || got != want && !(said == "go to "+meet && u != meet) {
-				t.Errorf("%q, %s: %v", said, u, got)
-			}
-		}
-	}
-}
-
-func TestAPlanMovedByHand(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	now := time.Now()
-	rec := r.s.newRecord(r.bot.ID, "x", domain.MeetingBot)
-	at, end := now.Add(10*time.Minute), now.Add(40*time.Minute)
-	rec.State, rec.JoinAt, rec.Platform, rec.URL, rec.Work.EventEnd, rec.EventID = domain.MeetingScheduled, &at, domain.PlatformMeet, meet, &end, "e"
-	if _, err := r.s.create(context.Background(), rec); err != nil {
-		t.Fatal(err)
-	}
-	r.call("PATCH", "/api/meetings/"+rec.ID, map[string]any{"joinAt": now.Add(3 * time.Hour).UTC().Format(time.RFC3339)}, 200)
-	r.stop()
-	r.s.Now = func() time.Time { return now.Add(3*time.Hour - 30*time.Second) }
-	r.start()
-	r.until("the bot goes", func() bool { return r.meeting(rec.ID).State == domain.MeetingJoining })
-}
-
-func TestALineWithABreakInIt(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	rec := r.s.newRecord(r.bot.ID, "x", domain.MeetingMac)
-	rec.State = domain.MeetingDone
-	rec.Speakers = []domain.MeetingSpeaker{{ID: "s1", Name: "A"}}
-	if _, err := r.s.create(context.Background(), rec); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.st.PutSegments(context.Background(), rec.ID, []domain.MeetingSegment{
-		{Key: "a", SpeakerID: "s1", StartMs: 0, EndMs: 1, Text: strings.Repeat("word ", 9000) + "\nsecond line", Final: true},
-		{Key: "b", SpeakerID: "s1", StartMs: 90_000, EndMs: 90_001, Text: "later", Final: true}}, false); err != nil {
-		t.Fatal(err)
-	}
-	res, err := r.s.toolRead(context.Background(), tools.Call{BotID: r.bot.ID}, struct{ ID, Part, From, To, Cursor string }{ID: rec.ID, Part: "transcript"})
-	if err != nil || !strings.Contains(res.Content[0].Text, "next: 1:30") {
-		t.Fatal(err, res)
-	}
-}
-
-func TestASignedLinkStaysSecret(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	front(t, r, func(w http.ResponseWriter, q *http.Request, next http.Handler) {
-		if strings.HasSuffix(q.URL.Path, "/recording") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"url": "http://127.0.0.1:1/rec.mp3?X-Amz-Signature=SECRETSIG", "start_timestamp_ms": 1})
-			return
-		}
-		next.ServeHTTP(w, q)
-	})
-	rec, _ := r.st.Meeting(context.Background(), r.live())
-	err := r.s.fetch(context.Background(), rec, r.s.joiner())
-	if err == nil || strings.Contains(err.Error(), "SECRETSIG") || strings.Contains(problemOf(err, "", "").Hint, "rec.mp3") {
-		t.Fatal(err)
-	}
-}
-
-func TestOldWorkGoesOnAfterARestart(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.stop()
-	ctx := context.Background()
-	rec := r.s.newRecord(r.bot.ID, "old", domain.MeetingMac)
-	rec.State, rec.Notes.State = domain.MeetingDone, domain.PartWriting
-	rec.CreatedAt = time.Now().Add(-1000 * time.Hour)
-	if err := r.st.CreateMeeting(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	for range 60 {
-		x := r.s.newRecord(r.bot.ID, "new", domain.MeetingMac)
-		x.State = domain.MeetingDone
-		if err := r.st.CreateMeeting(ctx, x); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r.start()
-	r.until("the notes", func() bool { return r.meeting(rec.ID).Notes.State == domain.PartReady })
-}
-
-func TestInUse(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	ctx := context.Background()
-	rec := r.s.newRecord(r.bot.ID, "x", domain.MeetingBot)
-	at := time.Now()
-	rec.State, rec.StartedAt, rec.EndedAt, rec.Work.JoinerID, rec.Problem = domain.MeetingFailed, &at, &at, "bot_1", problem("no_audio", "x", "", true)
-	if err := r.st.CreateMeeting(ctx, rec); err != nil {
-		t.Fatal(err)
-	}
-	if calls, unsaved, err := InUse(ctx, r.st); calls != 0 || unsaved != 1 || err != nil {
-		t.Fatal(calls, unsaved, err)
-	}
-	if err := r.s.Disconnect(ctx); err == nil {
-		t.Fatal("the only copy of a recording was removed")
-	}
-	// Deleted by the user, and gone at the joiner: nothing is in the way.
-	r.at.set("ended", "meeting_ended")
-	r.call("DELETE", "/api/meetings/"+rec.ID, nil, 204)
-	r.nothingLeft()
-	if err := r.s.Disconnect(ctx); err != nil {
-		t.Fatal(err)
-	}
 }

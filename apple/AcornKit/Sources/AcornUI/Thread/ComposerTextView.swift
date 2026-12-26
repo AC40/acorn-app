@@ -15,30 +15,23 @@ struct ComposerKey {
     var plain: Bool { !shift && !option && !command && !control }
 }
 
-/// What the composer can ask of its text view: focus, place the cursor,
-/// and where the cursor is.
+/// What the composer can ask of its text view: focus, and where the cursor is.
 @MainActor
 final class ComposerEditor {
     fileprivate weak var view: ComposerNSTextView?
 
-    var hasFocus: Bool { view.map { $0.window?.firstResponder === $0 } ?? false }
+    /// Focus was asked for before the view was in a window.
+    private var wantsFocus = false
 
     func focus() {
-        guard let view, let window = view.window else { return }
+        guard let view, let window = view.window else { wantsFocus = true; return }
+        wantsFocus = false
         if window.firstResponder !== view { window.makeFirstResponder(view) }
     }
 
-    /// Puts the cursor at a UTF-16 offset (clamped) and shows it.
-    func select(_ range: NSRange) {
-        guard let view else { return }
-        let length = (view.string as NSString).length
-        let s = min(max(range.location, 0), length)
-        let e = min(s + max(range.length, 0), length)
-        view.setSelectedRange(NSRange(location: s, length: e - s))
-        view.scrollRangeToVisible(view.selectedRange())
+    fileprivate func enteredWindow() {
+        if wantsFocus { focus() }
     }
-
-    func moveToEnd() { select(NSRange(location: (view?.string as NSString?)?.length ?? 0, length: 0)) }
 
     /// The cursor is on the first or last line as drawn (long lines wrap).
     func cursorOnFirstLine() -> Bool { view?.cursorOnEdgeLine(first: true) ?? true }
@@ -53,7 +46,6 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
     /// The selection in UTF-16 units, as the text view reports it.
     @Binding var selection: NSRange
-    @Binding var isFocused: Bool
     var editor: ComposerEditor
     var font: NSFont = .systemFont(ofSize: 14)
     var maxLines: Int = 12
@@ -66,6 +58,8 @@ struct ComposerTextView: NSViewRepresentable {
     /// A long text pasted from the clipboard.
     var onLongText: (String) -> Void
     var onDropTargeted: (Bool) -> Void = { _ in }
+    /// A key that moves the thread.
+    var onPage: (ThreadPage) -> Void = { _ in }
     /// While the user dictates: the text without the dictated words. The words
     /// change many times; all of them are one step to undo at the end.
     var dictating: String?
@@ -112,6 +106,7 @@ struct ComposerTextView: NSViewRepresentable {
         view.minSize = .zero
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         view.setAccessibilityIdentifier("composer.text")
+        view.setAccessibilityLabel(String(localized: "Message"))
         view.registerForDraggedTypes([.fileURL])
         scroll.documentView = view
         editor.view = view
@@ -167,14 +162,7 @@ struct ComposerTextView: NSViewRepresentable {
             let quiet = before != nil || parent.dictating != nil
             if quiet { view.undoManager?.disableUndoRegistration() }
             defer { if quiet { view.undoManager?.enableUndoRegistration() } }
-            let whole = NSRange(location: 0, length: (view.string as NSString).length)
-            if view.shouldChangeText(in: whole, replacementString: text) {
-                // With the field's font and colour (an empty view has none to pass on).
-                view.textStorage?.replaceCharacters(in: whole, with: NSAttributedString(string: text, attributes: view.typingAttributes))
-                view.didChangeText()
-            } else {
-                view.string = text
-            }
+            if !replace(all: view, with: text) { view.string = text }
             updating = false
             let length = (text as NSString).length
             let selection = parent.selection
@@ -207,16 +195,20 @@ struct ComposerTextView: NSViewRepresentable {
             view.breakUndoCoalescing()
             replace(all: view, with: now)
             view.breakUndoCoalescing()
-            view.undoManager?.setActionName("Dictation")
+            view.undoManager?.setActionName(String(localized: "Dictation"))
             view.setSelectedRange(cursor)
             updating = false
         }
 
-        private func replace(all view: NSTextView, with text: String) {
+        /// One undoable step. False when the view refuses the change.
+        @discardableResult
+        private func replace(all view: NSTextView, with text: String) -> Bool {
             let whole = NSRange(location: 0, length: (view.string as NSString).length)
-            guard view.shouldChangeText(in: whole, replacementString: text) else { return }
+            guard view.shouldChangeText(in: whole, replacementString: text) else { return false }
+            // With the field's font and colour (an empty view has none to pass on).
             view.textStorage?.replaceCharacters(in: whole, with: NSAttributedString(string: text, attributes: view.typingAttributes))
             view.didChangeText()
+            return true
         }
 
         func apply(to view: NSTextView) {
@@ -251,10 +243,6 @@ struct ComposerTextView: NSViewRepresentable {
             guard !updating, let view = notification.object as? NSTextView, !view.hasMarkedText() else { return }
             let r = view.selectedRange()
             if parent.selection != r { parent.selection = r }
-        }
-
-        func focusChanged(_ focused: Bool) {
-            if parent.isFocused != focused { parent.isFocused = focused }
         }
 
         /// Pastes and drops: files and pictures are attachments; an address
@@ -326,16 +314,9 @@ final class ComposerNSTextView: NSTextView {
 
     override var acceptsFirstResponder: Bool { true }
 
-    override func becomeFirstResponder() -> Bool {
-        let ok = super.becomeFirstResponder()
-        if ok { owner?.focusChanged(true) }
-        return ok
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let ok = super.resignFirstResponder()
-        if ok { owner?.focusChanged(false) }
-        return ok
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { owner?.parent.editor.enteredWindow() }
     }
 
     /// Applies an edit as one undoable step, as typing would.
@@ -534,7 +515,11 @@ final class ComposerNSTextView: NSTextView {
             nextResponder?.doCommand(by: selector)
             return
         }
-        if ThreadPaging.handle(selector, in: self) { return }
+        // A message longer than its field scrolls itself, as in any text.
+        if let page = ThreadPage(selector), let own = enclosingScrollView, frame.height <= own.contentSize.height + 1 {
+            owner?.parent.onPage(page)
+            return
+        }
         super.doCommand(by: selector)
     }
 }

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 
 	"acorn/internal/domain"
 )
@@ -19,36 +18,24 @@ type connConfig struct {
 
 const connCols = `id, name, config, bot_ids, status, auth, tools, last_error, oauth_sealed, created_at, updated_at`
 
-func scanConn(sc interface{ Scan(...any) error }) (domain.Connection, error) {
-	var c domain.Connection
-	var cfg, tools string
-	var bots, lastErr sql.NullString
-	var oauth []byte
-	var created, updated int64
-	if err := sc.Scan(&c.ID, &c.Name, &cfg, &bots, &c.Status, &c.Auth, &tools, &lastErr, &oauth, &created, &updated); err != nil {
-		return c, notFound(err)
-	}
+func scanConn(row scanner) (c domain.Connection, err error) {
 	var cc connConfig
-	_ = fromJSON(cfg, &cc)
-	c.Transport, c.URL, c.Headers, c.Command, c.Args, c.Env = cc.Transport, cc.URL, cc.Headers, cc.Command, cc.Args, cc.Env
-	c.BotIDs = idsFromNull(bots)
 	c.Tools = []domain.ConnectionTool{}
-	_ = fromJSON(tools, &c.Tools)
-	c.LastError = strFromNull(lastErr)
-	c.OAuthSealed = oauth
-	c.CreatedAt, c.UpdatedAt = fromMs(created), fromMs(updated)
-	return c, nil
+	err = row.Scan(&c.ID, &c.Name, asJSON(&cc), asJSON(&c.BotIDs), &c.Status, &c.Auth, asJSON(&c.Tools), &c.LastError, &c.OAuthSealed,
+		asTime(&c.CreatedAt), asTime(&c.UpdatedAt))
+	c.Transport, c.URL, c.Headers, c.Command, c.Args, c.Env = cc.Transport, cc.URL, cc.Headers, cc.Command, cc.Args, cc.Env
+	return c, rowErr("connection", c.ID, err)
 }
 
-func (c connConfig) of(in domain.ConnectionInput) connConfig {
+func configOf(in domain.ConnectionInput) connConfig {
 	return connConfig{Transport: in.Transport, URL: in.URL, Headers: in.Headers, Command: in.Command, Args: in.Args, Env: in.Env}
 }
 
 // CreateConnection stores a connection.
 func (s *Store) CreateConnection(ctx context.Context, c domain.Connection) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO connections (`+connCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.Name, toJSON(connConfig{}.of(c.ConnectionInput)), nullableIDs(c.BotIDs), c.Status, c.Auth,
-		toJSON(domain.NonNil(c.Tools)), nullStr(c.LastError), c.OAuthSealed, ms(c.CreatedAt), ms(c.UpdatedAt))
+		c.ID, c.Name, toJSON(configOf(c.ConnectionInput)), jsonOrNull(c.BotIDs), c.Status, c.Auth,
+		toJSON(domain.NonNil(c.Tools)), c.LastError, c.OAuthSealed, ms(c.CreatedAt), ms(c.UpdatedAt))
 	return err
 }
 
@@ -56,8 +43,8 @@ func (s *Store) CreateConnection(ctx context.Context, c domain.Connection) error
 func (s *Store) UpdateConnection(ctx context.Context, c domain.Connection) error {
 	return checkAffected(s.db.ExecContext(ctx, `UPDATE connections SET name = ?, config = ?, bot_ids = ?, status = ?, auth = ?,
 		tools = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-		c.Name, toJSON(connConfig{}.of(c.ConnectionInput)), nullableIDs(c.BotIDs), c.Status, c.Auth,
-		toJSON(domain.NonNil(c.Tools)), nullStr(c.LastError), ms(c.UpdatedAt), c.ID))
+		c.Name, toJSON(configOf(c.ConnectionInput)), jsonOrNull(c.BotIDs), c.Status, c.Auth,
+		toJSON(domain.NonNil(c.Tools)), c.LastError, ms(c.UpdatedAt), c.ID))
 }
 
 // Connection returns one connection.
@@ -67,20 +54,7 @@ func (s *Store) Connection(ctx context.Context, id string) (domain.Connection, e
 
 // Connections lists connections by name.
 func (s *Store) Connections(ctx context.Context) ([]domain.Connection, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+connCols+` FROM connections ORDER BY name, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Connection{}
-	for rows.Next() {
-		c, err := scanConn(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return list(ctx, s.db, scanConn, `SELECT `+connCols+` FROM connections ORDER BY name, id`)
 }
 
 // DeleteConnection removes a connection.

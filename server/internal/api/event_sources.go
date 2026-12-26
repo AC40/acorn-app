@@ -3,19 +3,25 @@ package api
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
 	"acorn/internal/appevents"
 	"acorn/internal/appsources"
 	"acorn/internal/domain"
+	"acorn/internal/httpx"
 	"acorn/internal/mailaccounts"
-	"acorn/internal/mailbox"
 	"acorn/internal/routines"
 )
 
-// --- apps whose events start routines ---
+func (s *Server) eventSourceRoutes() {
+	s.public("POST /hooks/events/{triggerId}", s.eventWebhook)
+	s.device("GET /api/event-sources", s.eventSources)
+	s.device("POST /api/event-sources/sample", s.eventSample)
+	s.device("POST /api/event-accounts", s.connectEventAccount)
+	s.device("DELETE /api/event-accounts/{id}", s.deleteEventAccount)
+	s.device("GET /api/event-accounts/{id}/options", s.eventOptions)
+}
 
 // eventSources lists the apps with their events and filters, and the
 // accounts the user connected.
@@ -24,17 +30,7 @@ func (s *Server) eventSources(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"sources": appevents.Catalog(), "accounts": accounts})
-	return nil
-}
-
-// mailProvider says how the mailbox of an address is reached.
-func (s *Server) mailProvider(w http.ResponseWriter, r *http.Request) error {
-	p, known := mailbox.Guess(r.URL.Query().Get("address"))
-	if p.Auth != "" && p.Unsupported == "" { // apps that ask here only know passwords
-		p.Unsupported = p.Name + " has its own sign-in. Add this address in Settings › Connections."
-	}
-	writeJSON(w, 200, map[string]any{"provider": p, "known": known})
+	httpx.Write(w, 200, map[string]any{"sources": appevents.Catalog(), "accounts": accounts})
 	return nil
 }
 
@@ -51,13 +47,13 @@ func sourceErr(err error) error {
 	case errors.As(err, &bad):
 		return invalidErr(bad.Msg)
 	case errors.Is(err, appevents.ErrSignIn):
-		return errf(422, "sign_in", err.Error(), "Connect the account again.")
+		return httpx.Err(422, "sign_in", err.Error(), "Connect the account again.")
 	case errors.Is(err, appevents.ErrGone):
-		return errf(422, "not_found", err.Error(), "Check the name, or connect an account that may see it.")
+		return httpx.Err(422, "not_found", err.Error(), "Check the name, or connect an account that may see it.")
 	case errors.As(err, &limit):
-		return errf(429, "rate_limited", err.Error(), "Try again then.")
+		return httpx.Err(429, "rate_limited", err.Error(), "Try again then.")
 	}
-	return errf(502, "source_failed", err.Error(), "Try again in a moment.")
+	return httpx.Err(502, "source_failed", err.Error(), "Try again in a moment.")
 }
 
 func (s *Server) connectEventAccount(w http.ResponseWriter, r *http.Request) error {
@@ -71,7 +67,7 @@ func (s *Server) connectEventAccount(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return sourceErr(err)
 	}
-	writeJSON(w, 201, a)
+	httpx.Write(w, 201, a)
 	return nil
 }
 
@@ -91,7 +87,7 @@ func (s *Server) eventOptions(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return sourceErr(err)
 	}
-	writeJSON(w, 200, o)
+	httpx.Write(w, 200, o)
 	return nil
 }
 
@@ -107,25 +103,24 @@ func (s *Server) eventSample(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return sourceErr(err)
 	}
-	writeJSON(w, 200, out)
+	httpx.Write(w, 200, out)
 	return nil
 }
 
 // eventWebhook takes a call of GitHub or Linear (public: the signature is
 // the auth).
 func (s *Server) eventWebhook(w http.ResponseWriter, r *http.Request) error {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxAppWebhook+1))
+	// GitHub sends up to 25 MB, but a payload of the events here is far
+	// smaller.
+	body, err := readBody(r, 5<<20)
 	if err != nil {
-		return errf(400, "bad_request", "The request body could not be read.", "Send the request again.")
-	}
-	if len(body) > maxAppWebhook {
-		return errf(413, "too_large", "The request body is too large.", "Send less data.")
+		return err
 	}
 	err = s.Routines.EventWebhook(r.Context(), r.PathValue("triggerId"), routines.WebhookRequest{Header: r.Header, Body: body})
 	var bad appsources.InvalidError
 	switch {
 	case errors.Is(err, routines.ErrUnauthorized):
-		return errf(401, "unauthorized", "The signature is missing or wrong.", "Enter the same secret in Acorn and in the app.")
+		return httpx.Err(401, "unauthorized", "The signature is missing or wrong.", "Enter the same secret in Acorn and in the app.")
 	case errors.As(err, &bad):
 		return invalidErr(bad.Msg)
 	case err != nil:
@@ -134,7 +129,3 @@ func (s *Server) eventWebhook(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(204)
 	return nil
 }
-
-// maxAppWebhook: GitHub sends up to 25 MB, but a payload of the events here
-// is far smaller.
-const maxAppWebhook = 5 << 20

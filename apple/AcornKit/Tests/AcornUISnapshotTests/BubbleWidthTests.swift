@@ -16,8 +16,7 @@ import Testing
         view.show(content(text))
         var seen: [CGFloat] = []
         for width in [532, 24, ProseTextView.unlimited, 532, 400] as [CGFloat] { seen.append(view.size(width: width).width) }
-        print("widths", text, seen)
-        #expect(seen[0] < 250 && seen[2] < 250 && seen[3] < 250 && seen[4] < 250)
+        #expect(seen[0] < 250 && seen[2] < 250 && seen[3] < 250 && seen[4] < 250, "\(seen)")
     }
 
     @Test func theBubbleHugsIt() {
@@ -28,8 +27,7 @@ import Testing
         host.layoutSubtreeIfNeeded()
         func text(_ v: NSView) -> ProseTextView? { (v as? ProseTextView) ?? v.subviews.lazy.compactMap(text).first }
         let width = text(host)?.frame.width ?? 0
-        print("bubble", width)
-        #expect(width > 0 && width < 250)
+        #expect(width > 0 && width < 250, "\(width)")
     }
 }
 #endif

@@ -15,7 +15,6 @@ public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date
     /// Why the last try did not work.
     public var problem: Problem?
-    @Lenient public var tries: Int
 
     public struct Problem: Codable, Hashable, Sendable {
         public var message: String
@@ -42,7 +41,6 @@ public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
         self.files = files
         self.createdAt = createdAt
         problem = nil
-        tries = 0
     }
 
     /// Waits for the server and goes out by itself.
@@ -52,7 +50,7 @@ public struct ShareItem: Codable, Hashable, Identifiable, Sendable {
     public var title: String {
         if let line = Glance.line(text) { return line }
         if files.count == 1 { return files[0].name }
-        return files.isEmpty ? "Message" : "\(files.count) files"
+        return files.isEmpty ? String(localized: "Message") : String(localized: "\(files.count) files")
     }
 }
 

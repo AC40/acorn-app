@@ -60,6 +60,10 @@ public struct BotPermissions: Codable, Hashable, Sendable {
     @Lenient public var shell: Bool
     @Lenient public var network: Bool
     @Lenient public var messageBots: Bool
+    /// nil on an older server. `network` follows it.
+    public var internet: InternetAccess?
+    /// The websites for `.sites`, with their subdomains.
+    public var sites: [String]?
 
     public init(manageBots: Bool = false, useComputer: Bool = false, shell: Bool = true, network: Bool = true, messageBots: Bool = true) {
         self.manageBots = manageBots
@@ -93,6 +97,7 @@ public enum BotDoing: String, OpenEnum {
 
 public struct BotStatus: Codable, Hashable, Sendable {
     /// `detail` while the bot waits for the answer to a question, not for an approval.
+    /// The word of the server, in English.
     public static let asksDetail = "Waiting for your answer"
     public var state: BotState
     public var detail: String?
@@ -146,7 +151,7 @@ public struct AnswerNow: Codable, Hashable, Sendable {
     public var status: BotStatus { BotStatus(state: state, detail: detail, currentTurnId: turnId, doing: doing) }
 }
 
-public struct Bot: Codable, Hashable, Identifiable, Sendable {
+public struct Bot: Codable, Hashable, Identifiable, Sendable, ChatRow {
     public var id: String
     public var handle: String
     public var name: String
@@ -176,8 +181,8 @@ public struct Bot: Codable, Hashable, Identifiable, Sendable {
     public var context: BotContext?
     /// Its own voice; nil = the one in Settings › Voice.
     public var voice: BotVoice?
-
-    public var sortDate: Date { lastActivityAt ?? updatedAt }
+    /// Its own limits; nil = the ones for all bots.
+    public var limits: BotLimits?
 }
 
 /// `POST /api/bots` body, and the base of partial updates.
@@ -223,10 +228,12 @@ public struct BotPatch: Encodable, Sendable {
     public var fallback: BrainFallback?
     /// `.some(nil)`: back to the voice in Settings.
     public var voice: BotVoice??
+    /// Replaces the own limits; an empty one goes back to the ones for all.
+    public var limits: BotLimits?
 
     public init(name: String? = nil, role: String? = nil, avatar: Avatar? = nil, instructions: String? = nil, permissions: BotPermissions? = nil,
                 approvalPreset: ApprovalPreset? = nil, connectionIds: [String]? = nil, secretIds: [String]?? = nil, fallback: BrainFallback? = nil,
-                voice: BotVoice?? = nil) {
+                voice: BotVoice?? = nil, limits: BotLimits? = nil) {
         self.name = name
         self.role = role
         self.avatar = avatar
@@ -237,9 +244,10 @@ public struct BotPatch: Encodable, Sendable {
         self.secretIds = secretIds
         self.fallback = fallback
         self.voice = voice
+        self.limits = limits
     }
 
-    enum CodingKeys: String, CodingKey { case name, role, avatar, instructions, permissions, approvalPreset, connectionIds, secretIds, fallback, voice }
+    enum CodingKeys: String, CodingKey { case name, role, avatar, instructions, permissions, approvalPreset, connectionIds, secretIds, fallback, voice, limits }
 
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -251,6 +259,7 @@ public struct BotPatch: Encodable, Sendable {
         try c.encodeIfPresent(approvalPreset, forKey: .approvalPreset)
         try c.encodeIfPresent(connectionIds, forKey: .connectionIds)
         try c.encodeIfPresent(fallback, forKey: .fallback)
+        try c.encodeIfPresent(limits, forKey: .limits)
         if let secretIds {
             if let ids = secretIds { try c.encode(ids, forKey: .secretIds) } else { try c.encodeNil(forKey: .secretIds) }
         }

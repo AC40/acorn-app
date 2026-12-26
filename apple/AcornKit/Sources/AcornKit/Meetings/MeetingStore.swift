@@ -85,6 +85,15 @@ public final class MeetingLines {
         changed()
     }
 
+    /// The server went back in time: what is here may be newer than what is true.
+    func forget() {
+        segments = []
+        rev = 0
+        hasLoaded = false
+        error = nil
+        version += 1
+    }
+
     func merge(_ a: MeetingSegments) {
         rev = max(rev, a.rev)
         guard !a.segments.isEmpty || !a.removed.isEmpty else { return }
@@ -96,6 +105,11 @@ public final class MeetingLines {
         for s in a.segments { Self.put(s, in: &list) }
         segments = list
         changed()
+    }
+
+    /// Takes a refused change back, if the line is still as the change left it.
+    func undo(_ changed: MeetingSegment, to old: MeetingSegment) {
+        if segments.contains(changed) { set(old) }
     }
 
     /// Shows a change at once; the server's answer replaces it.
@@ -142,6 +156,12 @@ public final class MeetingLines {
         }
         return low == 0 ? nil : low - 1
     }
+
+    /// The line to show for a moment. Chapters start at a whole second, so the
+    /// first one can begin before the first word.
+    public static func shown(at ms: Int, in list: [MeetingSegment]) -> Int? {
+        index(at: ms, in: list) ?? (list.isEmpty ? nil : 0)
+    }
 }
 
 /// The user's meetings: the list, open ones, what comes up, and the setup.
@@ -159,8 +179,6 @@ public final class MeetingStore {
     public private(set) var isLoadingMore = false
     /// There are older ones on the server.
     public private(set) var hasMore = false
-    /// False when the server is older than meetings.
-    public private(set) var isSupported = true
     /// Why the list could not be read; it shows what it has.
     public private(set) var error: AcornError?
     /// Deleted since the app started (their cards say so).
@@ -170,16 +188,32 @@ public final class MeetingStore {
     public private(set) var sources: [MeetingCalendar] = []
     public private(set) var hasLoadedUpcoming = false
     public private(set) var isReadingCalendars = false
+    /// Why the calendars could not be read; `upcoming` is then the last answer.
+    public private(set) var upcomingError: AcornError?
     /// When the calendar was read last, to read it again on screen.
     @ObservationIgnored private var upcomingAt = Date.distantPast
     /// Goes up when the server says the calendar changed.
     public private(set) var upcomingTick = 0
 
-    public private(set) var setup: MeetingSetup?
+    /// The setup as the server said it, with the changes that are on their way.
+    public var setup: MeetingSetup? {
+        guard var s = confirmedSetup else { return nil }
+        for p in patches { s.settings = p.patch.applied(to: s.settings) }
+        return s
+    }
+    private var confirmedSetup: MeetingSetup?
+    private var patches: [(id: UUID, patch: MeetingSettingsPatch)] = []
+    /// Why the setup could not be read.
+    public private(set) var setupError: AcornError?
 
     /// The notes in full, with the time they belong to.
     private var texts: [String: Text] = [:]
     struct Text: Codable, Hashable { var markdown: String; var updatedAt: Date? }
+    /// Changes that are on their way to the server, by meeting. `meetings`
+    /// shows them; `confirmed` is the meeting without them.
+    @ObservationIgnored private var changes: [String: [Change]] = [:]
+    @ObservationIgnored private var confirmed: [String: Meeting] = [:]
+    private struct Change { var id = UUID(); var edit: (inout Meeting) -> Void }
     @ObservationIgnored private var lines: [String: MeetingLines] = [:]
 
     init(api: APIClient, directory: URL?) {
@@ -203,7 +237,10 @@ public final class MeetingStore {
     public var past: [Meeting] { meetings.filter { !$0.state.isNow && $0.state != .scheduled } }
 
     /// The notes in full; nil while they are not here.
-    public func markdown(of id: String) -> String? { texts[id]?.markdown }
+    public func markdown(of id: String) -> String? {
+        guard let t = texts[id] else { return nil }
+        return meeting(id)?.notes.markdown ?? t.markdown
+    }
 
     /// The transcript of a meeting. It reads its lines when `load` is called.
     public func transcript(_ id: String) -> MeetingLines {
@@ -215,36 +252,41 @@ public final class MeetingStore {
     }
 
     public func load() async {
+        let known = Set(meetings.map(\.id)), gone = deleted
         do {
             let page = try await api.meetings()
-            isSupported = true
-            // Older pages stay, but what the first page covers is as the server says.
             let ids = Set(page.meetings.map(\.id))
+            // Deleted before the question and in the answer: it was restored.
+            deleted.subtract(gone.intersection(ids))
+            // Came in while the answer was on its way.
+            let new = meetings.filter { !known.contains($0.id) && !ids.contains($0.id) }
+            // Older pages stay, but what the first page covers is as the server says.
             let end = page.meetings.filter { !$0.state.isOpen }.map(\.date).min() ?? .distantFuture
-            let older = page.more ? meetings.filter { !ids.contains($0.id) && !$0.state.isOpen && $0.date < end } : []
-            meetings = Self.sorted(page.meetings.map(filled) + older)
+            let older = page.more ? meetings.filter { !ids.contains($0.id) && known.contains($0.id) && !$0.state.isOpen && $0.date < end } : []
+            meetings = Self.sorted(page.meetings.compactMap { taken($0) } + older + new)
             if older.isEmpty { hasMore = page.more }
             hasLoaded = true
             error = nil
             save()
         } catch {
             let e = AcornError.from(error)
-            if e.status == 404 { isSupported = false; hasLoaded = true; return }
             if e.code != "cancelled" { self.error = e }
         }
     }
 
     public func loadMore() async {
-        guard hasMore, !isLoadingMore, let last = meetings.last(where: { !$0.state.isOpen }) else { return }
+        guard hasMore, !isLoadingMore else { return }
+        let last = meetings.last { !$0.state.isOpen }
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
-            let page = try await api.meetings(state: "ended", before: last.startedAt ?? last.createdAt)
+            let page = try await api.meetings(state: "ended", before: last.map { $0.startedAt ?? $0.createdAt })
             let known = Set(meetings.map(\.id))
-            let new = page.meetings.filter { !known.contains($0.id) }
+            let new = page.meetings.filter { !known.contains($0.id) && !deleted.contains($0.id) }
             meetings = Self.sorted(meetings + new)
             // An answer with nothing new must not be asked for again and again.
             hasMore = page.more && !new.isEmpty
+            error = nil
         } catch {
             let e = AcornError.from(error)
             if e.code != "cancelled" { self.error = e }
@@ -254,9 +296,11 @@ public final class MeetingStore {
     /// Reads one meeting with its notes.
     @discardableResult
     public func open(_ id: String) async throws -> Meeting {
+        let wasDeleted = deleted.contains(id)
         do {
             let m = try await api.meeting(id)
-            adopt(m)
+            if wasDeleted { deleted.remove(id) } // it was restored
+            take(m, inFull: true)
             return m
         } catch {
             let e = AcornError.from(error)
@@ -276,10 +320,10 @@ public final class MeetingStore {
         case .meetingUpdated(let m):
             // Events come in order: one after the end means it was restored.
             deleted.remove(m.id)
-            upsert(m)
+            take(m)
         case .meetingSegments(let e): if let id = e.meetingId { lines[id]?.apply(e) }
         case .meetingDeleted(let id): drop(id)
-        case .meetingSetup(let s): setup = s; save()
+        case .meetingSetup(let s): take(s)
         case .meetingsUpcoming:
             upcomingAt = .distantPast
             upcomingTick += 1
@@ -299,16 +343,33 @@ public final class MeetingStore {
     }
 
     func forgetForRestore() {
+        saving?.cancel()
+        saving = nil
         meetings = []
+        hasMore = false
+        error = nil
         texts = [:]
-        lines = [:]
+        changes = [:]
+        confirmed = [:]
         deleted = []
         upcoming = []
-        setup = nil
+        sources = []
+        upcomingError = nil
+        confirmedSetup = nil
+        setupError = nil
         hasLoaded = false
         hasLoadedUpcoming = false
         if let directory { try? FileManager.default.removeItem(at: directory) }
-        Task { await load() }
+        // A page that is open keeps its object with the lines.
+        let open = lines.values.filter(\.hasLoaded)
+        for l in lines.values { l.forget() }
+        upcomingAt = .distantPast
+        upcomingTick += 1
+        Task {
+            await load()
+            await loadSetup()
+            for l in open { await l.load() }
+        }
     }
 
     /// The notes here are older than what the list says there are.
@@ -317,23 +378,36 @@ public final class MeetingStore {
         return t.updatedAt != m.notes.updatedAt
     }
 
-    /// Takes a meeting as `GET /api/meetings/{id}` gives it: with its notes.
-    func adopt(_ m: Meeting) {
-        texts[m.id] = Text(markdown: m.notes.markdown, updatedAt: m.notes.updatedAt)
-        deleted.remove(m.id)
-        put(m)
-        write(m, id: m.id)
-        save()
+    /// The one way in for a meeting of the server, from an answer or an event.
+    /// - inFull: it comes with its notes, so an empty text means there are none.
+    func take(_ m: Meeting, inFull: Bool = false) {
+        guard let shown = taken(m, inFull: inFull) else { return }
+        put(shown)
+        if inFull, !isStale(shown) { write(confirmed[m.id] ?? shown, id: m.id) }
+        if inFull || !m.state.isNow { save() }
     }
 
-    /// Takes a meeting as lists and events carry it. An answer that comes after the meeting was deleted does not bring it back.
-    func upsert(_ m: Meeting) {
-        guard !deleted.contains(m.id) else { return }
-        // An older answer that was on its way while a newer event came in.
-        if let old = meeting(m.id), m.updatedAt.timeIntervalSince(old.updatedAt) < -0.002 { return }
-        if !m.notes.markdown.isEmpty { texts[m.id] = Text(markdown: m.notes.markdown, updatedAt: m.notes.updatedAt) }
-        put(filled(m))
-        if !m.state.isNow { save() }
+    /// The meeting to show for one the server sent. Answers can be late: nil
+    /// for a meeting that was deleted meanwhile, the one that is here when it is newer.
+    private func taken(_ m: Meeting, inFull: Bool = false) -> Meeting? {
+        guard !deleted.contains(m.id) else { return nil }
+        let here = confirmed[m.id] ?? meeting(m.id), text = texts[m.id]
+        let isOlder = here.map { m.updatedAt.timeIntervalSince($0.updatedAt) < -0.002 } ?? false
+        // An answer to a change may leave out the notes when they are as before.
+        let leavesOut = m.notes.markdown.isEmpty && text?.markdown.isEmpty == false && text?.updatedAt == m.notes.updatedAt
+        // The notes have their own time: an answer that lost the race with an event can still bring the newest.
+        let hasNews = !isOlder || (m.notes.updatedAt ?? .distantPast) > (text?.updatedAt ?? .distantPast)
+        if inFull || !m.notes.markdown.isEmpty, text == nil || hasNews, !leavesOut {
+            texts[m.id] = Text(markdown: m.notes.markdown, updatedAt: m.notes.updatedAt)
+        }
+        return withChanges(filled(isOlder ? here! : m))
+    }
+
+    /// The meeting with the changes that are on their way.
+    private func withChanges(_ m: Meeting) -> Meeting {
+        guard let changes = changes[m.id] else { return m }
+        confirmed[m.id] = m
+        return changes.reduce(into: m) { $1.edit(&$0) }
     }
 
     private func put(_ m: Meeting) {
@@ -348,7 +422,7 @@ public final class MeetingStore {
 
     private func filled(_ m: Meeting) -> Meeting {
         var m = m
-        if m.notes.markdown.isEmpty, let t = texts[m.id] { m.notes.markdown = t.markdown }
+        if let t = texts[m.id] { m.notes.markdown = t.markdown }
         return m
     }
 
@@ -356,6 +430,8 @@ public final class MeetingStore {
         meetings.removeAll { $0.id == id }
         texts[id] = nil
         lines[id] = nil
+        changes[id] = nil
+        confirmed[id] = nil
         deleted.insert(id)
         for i in upcoming.indices where upcoming[i].meetingId == id { upcoming[i].meetingId = nil }
         remove(id)
@@ -366,20 +442,34 @@ public final class MeetingStore {
 
     // MARK: Changes
 
-    /// Shows a change at once and takes it back when the server refuses it.
-    private func change(_ id: String, _ edit: (inout Meeting) -> Void, _ send: () async throws -> Meeting) async throws {
-        let before = meeting(id)
-        if var m = before { edit(&m); put(m); if texts[id] != nil { texts[id]?.markdown = m.notes.markdown } }
-        do { adoptAnswer(try await send()) } catch {
-            if let before { put(before); if texts[id] != nil { texts[id]?.markdown = before.notes.markdown } }
+    /// Shows a change at once and takes only this change back when the server
+    /// refuses it. `send` returns nil when the server answers without the meeting.
+    private func change(_ id: String, _ edit: @escaping (inout Meeting) -> Void = { _ in }, _ send: () async throws -> Meeting?) async throws {
+        let change = Change(edit: edit)
+        if let m = confirmed[id] ?? meeting(id) {
+            changes[id, default: []].append(change)
+            put(withChanges(m))
+        }
+        do {
+            let answer = try await send()
+            end(change, of: id, keep: answer == nil)
+            if let answer { take(answer, inFull: true) }
+        } catch {
+            end(change, of: id, keep: false)
             throw AcornError.from(error)
         }
     }
 
-    /// The answer to a change holds the notes in full; one without them
-    /// (an empty text where there was one) keeps what is here.
-    private func adoptAnswer(_ m: Meeting) {
-        if m.notes.markdown.isEmpty, let t = texts[m.id], !t.markdown.isEmpty, m.notes.updatedAt == t.updatedAt { upsert(m) } else { adopt(m) }
+    private func end(_ change: Change, of id: String, keep: Bool) {
+        guard var m = confirmed[id] else { return } // deleted meanwhile
+        if keep { change.edit(&m) }
+        changes[id]?.removeAll { $0.id == change.id }
+        if changes[id]?.isEmpty == true {
+            changes[id] = nil
+            confirmed[id] = nil
+        }
+        // Not when a list that came meanwhile left it out: it is gone on the server.
+        if meeting(id) != nil { put(withChanges(filled(m))) }
     }
 
     /// Sends a bot to a call.
@@ -387,8 +477,7 @@ public final class MeetingStore {
     public func join(_ body: MeetingJoinRequest) async throws -> Meeting {
         do {
             let m = try await api.joinMeeting(body)
-            deleted.remove(m.id)
-            upsert(m)
+            take(m)
             return meeting(m.id) ?? m
         } catch { throw AcornError.from(error) }
     }
@@ -397,7 +486,7 @@ public final class MeetingStore {
     public func newRecording(_ body: NewRecording) async throws -> Meeting {
         do {
             let m = try await api.newRecording(body)
-            upsert(m)
+            take(m)
             return meeting(m.id) ?? m
         } catch { throw AcornError.from(error) }
     }
@@ -418,9 +507,9 @@ public final class MeetingStore {
             try await api.updateMeeting(id, MeetingPatch(notes: .init(summary: summary)))
         }
     }
-    public func leave(_ id: String) async throws { try await change(id, { _ in }) { try await api.leaveMeeting(id) } }
-    public func abandon(_ id: String) async throws { try await change(id, { _ in }) { try await api.abandonMeeting(id) } }
-    public func retry(_ id: String) async throws { try await change(id, { _ in }) { try await api.retryMeeting(id) } }
+    public func leave(_ id: String) async throws { try await change(id) { try await api.leaveMeeting(id) } }
+    public func abandon(_ id: String) async throws { try await change(id) { try await api.abandonMeeting(id) } }
+    public func retry(_ id: String) async throws { try await change(id) { try await api.retryMeeting(id) } }
     public func transcribe(_ id: String) async throws {
         try await change(id, { $0.transcript.state = .working; $0.transcript.problem = nil }) { try await api.transcribeMeeting(id) }
     }
@@ -454,23 +543,19 @@ public final class MeetingStore {
             guard let i = m.notes.actions.firstIndex(where: { $0.id == action }) else { return }
             if let done = patch.done { m.notes.actions[i].done = done }
             if let text = patch.text { m.notes.actions[i].text = text }
-            if let owner = patch.owner { m.notes.actions[i].owner = owner }
-            if let due = patch.due { m.notes.actions[i].due = due }
         }) { try await api.updateMeetingAction(id, action: action, patch) }
     }
     public func addAction(_ id: String, _ text: String) async throws {
-        try await change(id, { _ in }) { try await api.addMeetingAction(id, text: text) }
+        try await change(id) { try await api.addMeetingAction(id, text: text) }
     }
     public func deleteAction(_ id: String, _ action: String) async throws {
-        let before = meeting(id)
-        if var m = before { m.notes.actions.removeAll { $0.id == action }; put(m) }
-        do { try await api.deleteMeetingAction(id, action: action) } catch {
-            if let before { put(before) }
-            throw AcornError.from(error)
+        try await change(id, { m in m.notes.actions.removeAll { $0.id == action } }) {
+            try await api.deleteMeetingAction(id, action: action)
+            return nil
         }
     }
     public func give(_ id: String, _ action: String, to botId: String) async throws {
-        try await change(id, { _ in }) { try await api.giveMeetingAction(id, action: action, botId: botId) }
+        try await change(id) { try await api.giveMeetingAction(id, action: action, botId: botId) }
     }
 
     public func correct(_ id: String, _ segment: MeetingSegment, text: String? = nil, speakerId: String? = nil) async throws {
@@ -480,7 +565,7 @@ public final class MeetingStore {
         if let speakerId { new.speakerId = speakerId }
         l.set(new)
         do { l.set(try await api.updateSegment(id, segment: segment.id, text: text, speakerId: speakerId)) } catch {
-            l.set(segment)
+            l.undo(new, to: segment)
             throw AcornError.from(error)
         }
     }
@@ -495,7 +580,6 @@ public final class MeetingStore {
 
     /// It came back from the deleted things.
     func returned(_ id: String) async {
-        deleted.remove(id)
         if (try? await open(id)) == nil { await load() }
     }
 
@@ -511,9 +595,11 @@ public final class MeetingStore {
             sources = u.sources
             hasLoadedUpcoming = true
             upcomingAt = Date()
+            upcomingError = nil
             save()
         } catch {
-            if AcornError.from(error).status == 404 { hasLoadedUpcoming = true }
+            let e = AcornError.from(error)
+            if e.code != "cancelled" { upcomingError = e }
         }
     }
 
@@ -524,7 +610,7 @@ public final class MeetingStore {
         if let botId { new.botId = botId }
         set(new)
         do { set(try await api.planMeeting(event.id, plan, botId: botId)) } catch {
-            set(event)
+            if upcoming.contains(new) { set(event) }
             throw AcornError.from(error)
         }
     }
@@ -533,51 +619,55 @@ public final class MeetingStore {
 
     #if DEBUG
     /// Pictures and tests.
-    public func show(setup s: MeetingSetup) { setup = s }
+    public func show(setup s: MeetingSetup) { confirmedSetup = s }
     #endif
 
     public func loadSetup() async {
-        if let s = try? await api.meetingSetup() { setup = s; save() }
+        do { take(try await api.meetingSetup()) } catch {
+            let e = AcornError.from(error)
+            if e.code != "cancelled" { setupError = e }
+        }
+    }
+
+    private func take(_ s: MeetingSetup) {
+        confirmedSetup = s
+        setupError = nil
+        save()
     }
 
     /// Shows the change at once; the answer holds the whole setup.
     public func update(_ patch: MeetingSettingsPatch) async throws {
-        let before = setup
-        if let s = setup { setup?.settings = patch.applied(to: s.settings) }
-        try await setting(orBack: before) { try await api.updateMeetingSettings(patch) }
+        let id = UUID()
+        patches.append((id, patch))
+        defer { patches.removeAll { $0.id == id } }
+        try await setting { try await api.updateMeetingSettings(patch) }
     }
 
-    private func setting(orBack before: MeetingSetup?, _ send: () async throws -> MeetingSetup) async throws {
-        do {
-            setup = try await send()
-            save()
-        } catch {
-            setup = before
-            throw AcornError.from(error)
-        }
+    private func setting(_ send: () async throws -> MeetingSetup) async throws {
+        do { take(try await send()) } catch { throw AcornError.from(error) }
     }
 
-    public func installJoiner() async throws { try await setting(orBack: setup) { try await api.installJoiner() } }
-    public func connectJoiner(url: String, apiKey: String) async throws { try await setting(orBack: setup) { try await api.connectJoiner(url: url, apiKey: apiKey) } }
+    public func installJoiner() async throws { try await setting { try await api.installJoiner() } }
+    public func connectJoiner(url: String, apiKey: String) async throws { try await setting { try await api.connectJoiner(url: url, apiKey: apiKey) } }
     public func setZoomKeys(clientId: String, clientSecret: String) async throws {
-        try await setting(orBack: setup) { try await api.setZoomKeys(clientId: clientId, clientSecret: clientSecret) }
+        try await setting { try await api.setZoomKeys(clientId: clientId, clientSecret: clientSecret) }
     }
     public func removeJoiner() async throws {
         do { try await api.removeJoiner() } catch { throw AcornError.from(error) }
         await loadSetup()
     }
-    public func connectCal(apiKey: String, url: String?) async throws { try await setting(orBack: setup) { try await api.connectCal(apiKey: apiKey, url: url) } }
+    public func connectCal(apiKey: String, url: String?) async throws { try await setting { try await api.connectCal(apiKey: apiKey, url: url) } }
     public func disconnectCal() async throws {
         do { try await api.disconnectCal() } catch { throw AcornError.from(error) }
         await loadSetup()
     }
     public func addFeed(url: String, name: String?) async throws {
-        try await setting(orBack: setup) { try await api.addCalendarFeed(url: url, name: name) }
+        try await setting { try await api.addCalendarFeed(url: url, name: name) }
         await loadUpcoming(refresh: true)
     }
     public func removeFeed(_ id: String) async throws {
         do { try await api.removeCalendarFeed(id) } catch { throw AcornError.from(error) }
-        setup?.feeds.removeAll { $0.id == id }
+        confirmedSetup?.feeds.removeAll { $0.id == id }
         await loadUpcoming(refresh: true)
     }
 
@@ -611,7 +701,7 @@ public final class MeetingStore {
             m.notes.markdown = ""
             return m
         }
-        write(Kept(meetings: kept, upcoming: UpcomingMeetings(events: upcoming, sources: sources), setup: setup, more: hasMore || meetings.count > 60), id: "list")
+        write(Kept(meetings: kept, upcoming: UpcomingMeetings(events: upcoming, sources: sources), setup: confirmedSetup, more: hasMore || meetings.count > 60), id: "list")
         for (id, l) in lines where l.hasLoaded && l.isDirty {
             l.isDirty = false
             write(l.cache, id: id + ".lines")
@@ -623,7 +713,7 @@ public final class MeetingStore {
         meetings = Self.sorted(k.meetings)
         upcoming = k.upcoming.events
         sources = k.upcoming.sources
-        setup = k.setup
+        confirmedSetup = k.setup
         hasMore = k.more
         hasLoaded = true
         hasLoadedUpcoming = true
@@ -633,7 +723,7 @@ public final class MeetingStore {
     public func restoreText(_ id: String) {
         guard texts[id] == nil, let m: Meeting = read(id) else { return }
         texts[id] = Text(markdown: m.notes.markdown, updatedAt: m.notes.updatedAt)
-        if let now = meeting(id) { put(filled(now)) } else { put(m) }
+        if let now = confirmed[id] ?? meeting(id) { put(withChanges(filled(now))) } else { put(m) }
     }
 
     private func file(_ id: String) -> URL? {

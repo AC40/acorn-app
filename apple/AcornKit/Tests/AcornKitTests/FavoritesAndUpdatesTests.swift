@@ -36,9 +36,6 @@ struct FavoritesAndUpdatesTests {
         await Fixtures.load(store, threadsFor: [])
         return store
     }
-    private func event(_ type: String, _ data: String) throws -> ServerEvent {
-        try AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"\#(type)","seq":1,"data":\#(data)}"#.utf8)).event
-    }
 
     @Test func aStarHoldsForTheModelAndNotForItsOptions() async throws {
         let store = await loaded()

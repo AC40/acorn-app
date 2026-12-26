@@ -6,6 +6,7 @@ import (
 
 	"acorn/internal/domain"
 	"acorn/internal/events"
+	"acorn/internal/store"
 )
 
 // lateGrace is how old a missed run may be to still run after a restore (a
@@ -19,10 +20,14 @@ func (s *Service) Restore(ctx context.Context, id string) (domain.Routine, error
 	if err := s.store.Unmark(ctx, domain.DeletedRoutine, id); err != nil {
 		return domain.Routine{}, err
 	}
-	if err := s.resume(ctx, id); err != nil {
-		return domain.Routine{}, err
+	r, err := s.store.Routine(ctx, id)
+	if err != nil {
+		return r, err
 	}
-	out, err := s.load(ctx, id)
+	if err := settle(ctx, s.store, r, s.now(), rest{grace: lateGrace}); err != nil {
+		return r, err
+	}
+	out, err := s.Get(ctx, id)
 	if err != nil {
 		return out, err
 	}
@@ -41,7 +46,7 @@ func (s *Service) BotRestored(ctx context.Context, botID string) {
 		return
 	}
 	for _, r := range rs {
-		if err := s.resume(ctx, r.ID); err != nil {
+		if err := settle(ctx, s.store, r, s.now(), rest{grace: lateGrace}); err != nil {
 			s.log.Error("routines: restore", "routine", r.ID, "err", err)
 		}
 		s.publish(ctx, r.ID)
@@ -49,114 +54,55 @@ func (s *Service) BotRestored(ctx context.Context, botID string) {
 	s.poke()
 }
 
-// resume moves the schedules of a routine that was away on to their next
-// time, so that runs it missed do not all start at once. A one-time
-// schedule whose time has passed switches a routine off that has no other
-// trigger. Callers hold trigMu.
-func (s *Service) resume(ctx context.Context, id string) error {
-	r, err := s.store.Routine(ctx, id)
-	if err != nil {
-		return err
-	}
-	ts, err := s.store.RoutineTriggers(ctx, id)
-	if err != nil {
-		return err
-	}
-	now := s.now()
-	for i := range ts {
-		t := &ts[i]
-		if t.Type == domain.TriggerEvent {
-			if t.Paused {
-				continue
-			}
-			// The mail of the days it was away is no news: it starts from now.
-			t.State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, NextRunAt: &now}
-			if err := s.store.SaveTriggerCheck(ctx, t.ID, false, t.State, "", now); err != nil {
-				return err
-			}
-			continue
-		}
-		due := t.State.NextRunAt
-		if due == nil || now.Sub(*due) < lateGrace {
-			continue
-		}
-		switch {
-		case t.Type == domain.TriggerSchedule && t.Schedule != nil && t.Schedule.Type == domain.ScheduleOnce:
-			t.Paused = true
-			t.State.NextRunAt = nil
-			if len(ts) == 1 {
-				r.Enabled = false
-				t.Paused = false
-				// Recorded as done, or the scheduler would run it late.
-				t.State.LastFiredAt = due
-			}
-		case t.Type == domain.TriggerSchedule && t.Schedule != nil:
-			t.State.NextRunAt = Next(*t.Schedule, now, &now)
-		default:
-			continue // a watch checks again now: a change since then is news
-		}
-		if err := s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now); err != nil {
-			return err
-		}
-	}
-	r.NextRunAt = nextOf(r, ts)
-	r.UpdatedAt = now
-	return s.store.UpdateRoutine(ctx, r)
+// rest says how a routine was away and what still counts of that time.
+type rest struct {
+	// grace is how old a missed run may be to still run.
+	grace time.Duration
+	// watchesToo: watches start again from what they see now. Without it a
+	// change since their last check is news.
+	watchesToo bool
+	// backup: the store went back in time, so what the paused triggers
+	// remember is out of date, too.
+	backup bool
 }
 
-// AfterBackup makes every routine ready after the server went back to a
-// backup. Nothing that lies between the backup and now counts: schedules go
-// on at their next time, a one-time run whose time has passed is over, and
-// watches and app events start again from what they see now.
-func (s *Service) AfterBackup(ctx context.Context) error {
-	s.trigMu.Lock()
-	defer s.trigMu.Unlock()
-	rs, err := s.store.Routines(ctx, "")
+// settle makes a routine that was away ready to run again. What happened
+// meanwhile is the past: schedules go on at their next time, a one-time run
+// whose time has passed is over, and app events count from now. A trigger that
+// the server paused keeps its reason. In a running service, callers hold trigMu.
+func settle(ctx context.Context, st *store.Store, r domain.Routine, now time.Time, away rest) error {
+	ts, err := st.RoutineTriggers(ctx, r.ID)
 	if err != nil {
 		return err
 	}
-	now := s.now()
-	for _, r := range rs {
-		ts, err := s.store.RoutineTriggers(ctx, r.ID)
+	for i := range ts {
+		t := &ts[i]
+		if due := t.State.NextRunAt; t.Schedule != nil && due != nil && due.Before(now.Add(-away.grace)) {
+			passOver(t, now)
+			err = st.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now)
+		} else if (t.Event != nil || t.Watch != nil && away.watchesToo) && (!t.Paused || away.backup) {
+			startOver(t, now)
+			err = st.SaveTriggerCheck(ctx, t.ID, t.Paused, t.State, "", now)
+		}
 		if err != nil {
 			return err
 		}
-		once := len(ts) > 0
-		for i := range ts {
-			t := &ts[i]
-			if t.Type != domain.TriggerSchedule || t.Schedule == nil {
-				once = once && t.Type == domain.TriggerSchedule
-				t.State = domain.TriggerState{LastFiredAt: t.State.LastFiredAt, PausedReason: t.State.PausedReason, PausedItemID: t.State.PausedItemID}
-				if err := s.store.SaveTriggerCheck(ctx, t.ID, t.Paused, t.State, "", now); err != nil {
-					return err
-				}
-				continue
-			}
-			due := t.State.NextRunAt
-			if t.Schedule.Type != domain.ScheduleOnce {
-				once = false
-				t.State.NextRunAt = Next(*t.Schedule, now, &now)
-			} else if t.Schedule.At != nil && !t.Schedule.At.After(now) {
-				t.State.NextRunAt = nil
-				if t.State.LastFiredAt == nil { // or the scheduler would run it late
-					if due == nil {
-						due = t.Schedule.At
-					}
-					t.State.LastFiredAt = due
-				}
-			} else {
-				once = false // still to come
-			}
-			if err := s.store.UpdateTriggerState(ctx, t.ID, t.Paused, t.State, now); err != nil {
-				return err
-			}
-		}
-		if once {
-			r.Enabled = false
-		}
-		r.NextRunAt = nextOf(r, ts)
-		r.UpdatedAt = now
-		if err := s.store.UpdateRoutine(ctx, r); err != nil {
+	}
+	planNext(&r, ts, nil)
+	r.UpdatedAt = now
+	return st.UpdateRoutine(ctx, r)
+}
+
+// AfterBackup makes every routine ready after the server went back to a
+// backup. Nothing that lies between the backup and now counts. It works on the
+// database alone, before the server is there.
+func AfterBackup(ctx context.Context, st *store.Store, now time.Time) error {
+	rs, err := st.Routines(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if err := settle(ctx, st, r, now, rest{watchesToo: true, backup: true}); err != nil {
 			return err
 		}
 	}

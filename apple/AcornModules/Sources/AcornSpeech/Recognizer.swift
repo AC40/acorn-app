@@ -8,8 +8,9 @@ protocol Recognizer: AnyObject, Sendable {
     /// Gets ready. `onStep` tells about a longer step (a download).
     func prepare(onStep: @escaping @MainActor (String) -> Void) async throws
     /// Starts; `onWords` gets the text of the piece being spoken and whether
-    /// it is final. A final piece never changes again.
-    func start(onWords: @escaping @MainActor (_ text: String, _ isFinal: Bool) -> Void) async throws
+    /// it is final. A final piece never changes again. `onFailure`: it broke
+    /// off by itself and writes down nothing more.
+    func start(onWords: @escaping @MainActor (_ text: String, _ isFinal: Bool) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) async throws
     nonisolated func feed(_ buffer: AVAudioPCMBuffer)
     /// Writes down what is still open, then returns.
     func finish() async throws
@@ -33,17 +34,14 @@ final class DeviceRecognizer: Recognizer {
     }
 
     private let locale: Locale
-    private let mustMatch: Bool
     private let terms: [String]
     private var module: Module?
     private var analyzer: SpeechAnalyzer?
     private var reading: Task<Void, any Error>?
     private let feeder = Feeder()
 
-    /// `mustMatch`: the user picked this language, so no other will do.
-    init(locale: Locale, mustMatch: Bool, terms: [String]) {
+    init(locale: Locale, terms: [String]) {
         self.locale = locale
-        self.mustMatch = mustMatch
         self.terms = terms
     }
 
@@ -69,15 +67,13 @@ final class DeviceRecognizer: Recognizer {
     }
 
     func prepare(onStep: @escaping @MainActor (String) -> Void) async throws {
-        var found = await pick(locale)
-        if found == nil, !mustMatch { found = await pick(Locale(identifier: "en_US")) }
-        guard let found else {
+        guard let found = await pick(locale) else {
             throw SpeechProblem.languageMissing(Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier)
         }
         module = found
         do {
             if let request = try await AssetInventory.assetInstallationRequest(supporting: [found.any]) {
-                onStep("Downloading the language…")
+                onStep(String(localized: "Downloading the language…"))
                 try await request.downloadAndInstall()
             }
         } catch is CancellationError {
@@ -92,20 +88,25 @@ final class DeviceRecognizer: Recognizer {
             try? await analyzer.setContext(context)
         }
         guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [found.any]) else {
-            throw SpeechProblem.recognitionFailed("No audio format fits.")
+            throw SpeechProblem.recognitionFailed(String(localized: "No audio format fits."))
         }
         try await analyzer.prepareToAnalyze(in: format)
         feeder.format = format
         self.analyzer = analyzer
     }
 
-    func start(onWords: @escaping @MainActor (String, Bool) -> Void) async throws {
-        guard let analyzer, let module else { throw SpeechProblem.recognitionFailed("Not ready.") }
-        switch module {
-        case .speech(let m):
-            reading = Task { for try await r in m.results { onWords(String(r.text.characters), r.isFinal) } }
-        case .dictation(let m):
-            reading = Task { for try await r in m.results { onWords(String(r.text.characters), r.isFinal) } }
+    func start(onWords: @escaping @MainActor (String, Bool) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) async throws {
+        guard let analyzer, let module else { throw SpeechProblem.recognitionFailed(String(localized: "Not ready.")) }
+        reading = Task {
+            do {
+                switch module {
+                case .speech(let m): for try await r in m.results { onWords(String(r.text.characters), r.isFinal) }
+                case .dictation(let m): for try await r in m.results { onWords(String(r.text.characters), r.isFinal) }
+                }
+            } catch {
+                if !Task.isCancelled { onFailure(error) }
+                throw error
+            }
         }
         try await analyzer.start(inputSequence: feeder.stream)
     }
@@ -123,21 +124,6 @@ final class DeviceRecognizer: Recognizer {
         reading?.cancel()
         let analyzer = analyzer
         Task { await analyzer?.cancelAndFinishNow() }
-    }
-}
-
-extension Dictation {
-    /// For checks: is the language of each model on this device?
-    public static func assetState(_ language: String) async -> String {
-        let locale = Locale(identifier: language)
-        var out: [String] = ["speech model \(SpeechTranscriber.isAvailable ? "works here" : "does not work here")"]
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
-            out.append("speech \(await AssetInventory.status(forModules: [SpeechTranscriber(locale: l, preset: .progressiveTranscription)]))")
-        }
-        if let l = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
-            out.append("dictation \(await AssetInventory.status(forModules: [DictationTranscriber(locale: l, preset: .progressiveLongDictation)]))")
-        }
-        return out.joined(separator: ", ")
     }
 }
 
@@ -194,7 +180,7 @@ final class ScriptedRecognizer: Recognizer {
 
     func prepare(onStep: @escaping @MainActor (String) -> Void) async throws {}
 
-    func start(onWords: @escaping @MainActor (String, Bool) -> Void) async throws {
+    func start(onWords: @escaping @MainActor (String, Bool) -> Void, onFailure: @escaping @MainActor (any Error) -> Void) async throws {
         self.onWords = onWords
         task = Task { [words, pace] in
             for w in words {

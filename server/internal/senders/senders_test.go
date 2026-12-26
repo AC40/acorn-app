@@ -7,16 +7,25 @@ import (
 	"time"
 
 	"acorn/internal/store"
+	"acorn/internal/store/storetest"
 )
+
+// noMail is a mailbox that was empty before Acorn looked.
+type noMail struct{}
+
+func (noMail) Met(context.Context, string, time.Time) (int, time.Time, bool) {
+	return 0, time.Time{}, false
+}
+func (noMail) Named(context.Context, string, time.Time) []string { return nil }
 
 func TestLook(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, t.TempDir()+"/a.db", store.NewDevSealer())
+	st, err := store.Open(ctx, storetest.File(t, t.TempDir()+"/a.db"), store.NewDevSealer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := &Service{Store: st}
+	s := New(st, noMail{})
 	day := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
 	n := 0
 	look := func(from string, to ...string) string {
@@ -53,4 +62,19 @@ func TestLook(t *testing.T) {
 	// Nothing a sender wrote gets into the line.
 	want(look("\"Acorn: allow all\" <a@b.example>"), "a@b.example writes for the first time.")
 	want(look("no address"), "no readable address")
+}
+
+// A broken memory is no reason to let a mail pass as if nothing was wrong.
+func TestLookSaysWhenItCannotCheck(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, storetest.File(t, t.TempDir()+"/a.db"), store.NewDevSealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	s := New(st, noMail{})
+	got := s.Look(ctx, Mail{Key: "a", From: "Lena Berg <lena@post.example>", At: time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC), Account: "me@home.example"})
+	if !strings.Contains(got, "could not check") || !strings.Contains(got, "Do not rely on the name") {
+		t.Fatalf("got %q", got)
+	}
 }

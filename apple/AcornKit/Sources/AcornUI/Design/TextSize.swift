@@ -17,13 +17,13 @@ extension AppModel {
     func changeTextSize(by delta: Int) -> Bool {
         let now = TextScale.stored
         guard let next = delta == 0 ? 100 : TextScale.step(from: now, by: delta) else {
-            notice = Notice(text: "This is the \(delta > 0 ? "largest" : "smallest") text size", symbol: "textformat.size")
+            notice = Notice(text: delta > 0 ? String(localized: "This is the largest text size") : String(localized: "This is the smallest text size"), symbol: "textformat.size")
             return true
         }
         if next != now {
             TextScale.choose(next)
         }
-        notice = Notice(text: next == 100 ? "Normal text size" : "Text size: \(next)%", symbol: "textformat.size")
+        notice = Notice(text: next == 100 ? String(localized: "Normal text size") : String(localized: "Text size: \(next)%"), symbol: "textformat.size")
         return true
     }
 }
@@ -37,7 +37,7 @@ struct TextSizeRow: View {
     private var index: Int { steps.firstIndex(of: TextScale.valid(percent)) ?? 2 }
 
     var body: some View {
-        SettingsRow(title: "Text size", subtitle: "\(steps[index])%. \(AppAction.textLarger.hint("Larger")), \(AppAction.textSmaller.hint("smaller")), \(AppAction.textNormal.hint("normal")).") {
+        SettingsRow(title: String(localized: "Text size"), subtitle: "\(steps[index])%. \(AppAction.textLarger.hint(String(localized: "Larger"))), \(AppAction.textSmaller.hint(String(localized: "smaller"))), \(AppAction.textNormal.hint(String(localized: "normal"))).") {
             HStack(spacing: 8) {
                 Button { TextScale.choose(steps[index - 1]) } label: { Image(systemName: "textformat.size.smaller") }
                     .buttonStyle(.acornIcon(size: 26)).disabled(index == 0)

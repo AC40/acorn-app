@@ -4,10 +4,12 @@
 package computer
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +41,11 @@ type Request struct {
 	RequestID string `json:"requestId"`
 	BotID     string `json:"botId"`
 	BotName   string `json:"botName"`
-	Action    string `json:"action"`
-	Params    any    `json:"params"`
+	// ThreadID is where the bot works on this. Stop on the device cancels
+	// the work there.
+	ThreadID string `json:"threadId,omitempty"`
+	Action   string `json:"action"`
+	Params   any    `json:"params"`
 }
 
 type pending struct {
@@ -48,21 +53,22 @@ type pending struct {
 	ch       chan Response
 }
 
+// defaultTimeout bounds a request without its own timeout.
+const defaultTimeout = 60 * time.Second
+
 // Broker sends requests and matches responses.
 type Broker struct {
 	sender Sender
 	store  *store.Store
-
-	// DefaultTimeout bounds a request without its own timeout.
-	DefaultTimeout time.Duration
+	log    *slog.Logger
 
 	mu      sync.Mutex
 	pending map[string]pending
 }
 
 // New returns a broker.
-func New(sender Sender, s *store.Store) *Broker {
-	return &Broker{sender: sender, store: s, DefaultTimeout: 60 * time.Second, pending: map[string]pending{}}
+func New(sender Sender, s *store.Store, log *slog.Logger) *Broker {
+	return &Broker{sender: sender, store: s, log: log, pending: map[string]pending{}}
 }
 
 // Errors returned to tools (their text is shown to the model).
@@ -71,10 +77,16 @@ var (
 	ErrTimeout  = errors.New("the computer did not answer in time")
 )
 
-// DeviceError is an error of the device that names its kind.
+// DeviceError is an error of the device that names its kind. Message is ""
+// when the device gave no text with the code.
 type DeviceError struct{ Code, Message string }
 
-func (e *DeviceError) Error() string { return e.Message }
+func (e *DeviceError) Error() string {
+	if e.Message == "" {
+		return "the computer reported an error (" + e.Code + ")"
+	}
+	return e.Message
+}
 
 // Devices returns devices that are online with the computer enabled.
 func (b *Broker) Devices(ctx context.Context) ([]domain.Device, error) {
@@ -105,7 +117,7 @@ func (b *Broker) Pick(ctx context.Context, ref string) (domain.Device, error) {
 		return ds[0], nil
 	}
 	for _, d := range ds {
-		if d.ID == ref || strings.EqualFold(d.Name, ref) || (d.Computer != nil && strings.EqualFold(d.Computer.DisplayName, ref)) {
+		if d.ID == ref || strings.EqualFold(d.Name, ref) || strings.EqualFold(d.Computer.DisplayName, ref) {
 			return d, nil
 		}
 	}
@@ -114,10 +126,15 @@ func (b *Broker) Pick(ctx context.Context, ref string) (domain.Device, error) {
 
 // Do sends an action to a device and waits for the result.
 func (b *Broker) Do(ctx context.Context, deviceID, botID, botName, action string, params any, timeout time.Duration) (json.RawMessage, error) {
+	return b.DoIn(ctx, "", deviceID, botID, botName, action, params, timeout)
+}
+
+// DoIn is Do for work in a thread that the device can stop.
+func (b *Broker) DoIn(ctx context.Context, threadID, deviceID, botID, botName, action string, params any, timeout time.Duration) (json.RawMessage, error) {
 	if timeout <= 0 {
-		timeout = b.DefaultTimeout
+		timeout = defaultTimeout
 	}
-	req := Request{RequestID: domain.NewID(), BotID: botID, BotName: botName, Action: action, Params: params}
+	req := Request{RequestID: domain.NewID(), BotID: botID, BotName: botName, ThreadID: threadID, Action: action, Params: params}
 	if req.Params == nil {
 		req.Params = map[string]any{}
 	}
@@ -141,14 +158,14 @@ func (b *Broker) Do(ctx context.Context, deviceID, botID, botName, action string
 	select {
 	case resp := <-ch:
 		if !resp.OK {
-			msg := "the computer reported an error"
-			if resp.Error != nil && *resp.Error != "" {
+			msg := ""
+			if resp.Error != nil {
 				msg = *resp.Error
 			}
 			if resp.Code != "" {
 				return nil, &DeviceError{Code: resp.Code, Message: msg}
 			}
-			return nil, errors.New(msg)
+			return nil, errors.New(cmp.Or(msg, "the computer reported an error"))
 		}
 		return resp.Result, nil
 	case <-t.C:
@@ -164,6 +181,7 @@ func (b *Broker) Do(ctx context.Context, deviceID, botID, botName, action string
 func (b *Broker) HandleResponse(_ context.Context, deviceID string, data json.RawMessage) {
 	var r Response
 	if err := json.Unmarshal(data, &r); err != nil {
+		b.log.Warn("computer: unreadable response", "device", deviceID, "err", err)
 		return
 	}
 	b.mu.Lock()
@@ -182,7 +200,10 @@ func (b *Broker) HandleResponse(_ context.Context, deviceID string, data json.Ra
 func (b *Broker) HandleStatus(ctx context.Context, deviceID string, data json.RawMessage) {
 	var c domain.ComputerCapabilities
 	if err := json.Unmarshal(data, &c); err != nil {
+		b.log.Warn("computer: unreadable status", "device", deviceID, "err", err)
 		return
 	}
-	_, _ = b.store.UpdateDevice(ctx, deviceID, store.DevicePatch{Computer: &c})
+	if _, err := b.store.UpdateDevice(ctx, deviceID, store.DevicePatch{Computer: &c}); err != nil {
+		b.log.Error("computer: store the status", "device", deviceID, "err", err)
+	}
 }

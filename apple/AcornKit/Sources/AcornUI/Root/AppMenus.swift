@@ -14,8 +14,8 @@ public enum AppMenu: String, CaseIterable, Sendable {
 
     public var groups: [[AppAction]] {
         switch self {
-        case .app: [[.settings, .lock], [.shortcuts, .feedback]]
-        case .file: [[.newBot, .newGroup, .quickMessage], [.joinCall, .recordCall], [.openWindow]]
+        case .app: [[.settings, .lock], [.whatsNew, .shortcuts, .feedback]]
+        case .file: [[.newBot, .newGroup, .importBot, .quickMessage], [.joinCall, .recordCall], [.openWindow]]
         case .find: [[.find, .findNext, .findPrevious], [.searchMessages]]
         case .view: [[.sidebar, .details, .unreadOnly], [.toolCalls, .theme], [.textLarger, .textSmaller, .textNormal], [.reconnect]]
         case .go: [[.back, .forward], [.palette], [.inbox, .routines, .meetings, .tasks, .files, .pages, .skills, .usage], [.connections, .secrets],
@@ -23,7 +23,7 @@ public enum AppMenu: String, CaseIterable, Sendable {
         case .message: [[.focusMessage, .reply], [.attach, .captureWindow, .captureArea], [.dictate, .voice],
                         [.previousQuestion, .nextQuestion], [.copyAnswer, .readAloud], [.editQueued, .steerQueued, .sendQueuedNow]]
         case .bot: [[.botSettings, .memory, .openWork], [.brain, .moreEffort, .lessEffort], [.sideQuestion, .compact, .freshSession, .stop],
-                    [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot]]
+                    [.markUnread, .pinChat, .muteChat, .hideChat], [.renameChat, .duplicateBot, .shareBot, .exportChat]]
         // The buttons on an approval card. They are keys, not menu items.
         case .approvals: [[.approve, .allowAlways, .deny, .denyWithNote]]
         }
@@ -66,11 +66,11 @@ extension AppAction {
     /// The name of the action as a menu item: what a click will do to this chat now.
     public func title(for chat: ChatFacts?) -> String {
         switch self {
-        case .pinChat: chat?.isPinned == true ? "Unpin" : "Pin"
-        case .muteChat: chat?.isMuted == true ? "Unmute" : "Mute"
-        case .hideChat: chat?.isHidden == true ? "Show in List" : "Hide"
-        case .markUnread: chat?.isUnread == true ? "Mark as Read" : "Mark as Unread"
-        case .botSettings where chat?.isGroup == true: "Edit Group…"
+        case .pinChat: chat?.isPinned == true ? String(localized: "Unpin") : String(localized: "Pin")
+        case .muteChat: chat?.isMuted == true ? String(localized: "Unmute") : String(localized: "Mute")
+        case .hideChat: chat?.isHidden == true ? String(localized: "Show in List") : String(localized: "Hide")
+        case .markUnread: chat?.isUnread == true ? String(localized: "Mark as Read") : String(localized: "Mark as Unread")
+        case .botSettings where chat?.isGroup == true: String(localized: "Edit Group…")
         default: title
         }
     }
@@ -116,37 +116,43 @@ public struct MenuState: Equatable, Sendable {
 
     public init() {}
 
-    @MainActor init(app: AppModel, showsSidebar: Bool) {
+    @MainActor init(app: AppModel) {
         let list = app.root
         bots = list.visibleChats.prefix(9).map { .init(id: $0.id, name: $0.name) }
         chat = app.store.flatMap { store in app.currentChat.map { ChatFacts($0, in: store) } }
         enabled = Set(AppAction.allCases.filter(app.canPerform))
         off = Set(Feature.allCases.filter { app.store?.has($0) == false })
         showsDetails = app.detailsShow
-        self.showsSidebar = showsSidebar
+        showsSidebar = list.showsSidebar
         unreadOnly = list.chatPrefs.unreadOnly
         isRecording = list.recordings.isRecording
     }
 
     public func title(_ action: AppAction) -> String {
         switch action {
-        case .details: showsDetails ? "Hide Details" : "Show Details"
-        case .sidebar: showsSidebar ? "Hide Sidebar" : "Show Sidebar"
-        case .unreadOnly: unreadOnly ? "Show All Bots" : "Show Unread Only"
-        case .recordCall where isRecording: "Stop Recording"
+        case .details: showsDetails ? String(localized: "Hide Details") : String(localized: "Show Details")
+        case .sidebar: showsSidebar ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar")
+        case .unreadOnly: unreadOnly ? String(localized: "Show All Bots") : String(localized: "Show Unread Only")
+        case .recordCall where isRecording: String(localized: "Stop Recording")
         default: action.title(for: chat)
         }
     }
 }
 
 extension AppModel {
+    /// There is a sidebar and room for the details beside the chat.
+    var hasPanel: Bool { isWide && panelFits }
+
     /// The details stand beside the chat now.
-    var detailsShow: Bool {
-        #if os(iOS)
-        hasPanel && showsSidePanel
-        #else
-        showsSidePanel
-        #endif
+    var detailsShow: Bool { hasPanel && showsSidePanel }
+
+    /// An item of the menu bar can run. When no window of the app is in
+    /// front, only what needs none.
+    func allowsInMenu(_ action: AppAction, _ menu: MenuState?) -> Bool {
+        // Behind the lock screen nothing works, and no menu says more than its name.
+        if isLocked { return false }
+        if let menu { return menu.enabled.contains(action) }
+        return [.settings, .feedback, .whatsNew, .lock].contains(action) && canPerform(action)
     }
 }
 
@@ -171,17 +177,16 @@ extension View {
     /// Tells the menu bar about this window. A view of its own, so that what
     /// the menus depend on (a bot starts to work, a message waits) does not
     /// draw the window again.
-    func publishesMenuState(_ app: AppModel, showsSidebar: Bool = true) -> some View {
-        modifier(PublishesMenuState(app: app, showsSidebar: showsSidebar))
+    func publishesMenuState(_ app: AppModel) -> some View {
+        modifier(PublishesMenuState(app: app))
     }
 }
 
 private struct PublishesMenuState: ViewModifier {
     var app: AppModel
-    var showsSidebar: Bool
 
     func body(content: Content) -> some View {
-        let state = MenuState(app: app, showsSidebar: showsSidebar)
+        let state = MenuState(app: app)
         #if os(iOS)
         content.onChange(of: state, initial: true) { app.menuState = $1 }
         #else
@@ -206,18 +211,18 @@ public struct AcornCommands: Commands {
             Menu("Find") { MenuGroups(app: app, menu: .find) }
         }
         CommandGroup(replacing: .sidebar) { ViewItems(app: app) }
-        CommandMenu(AppMenu.go.rawValue) {
+        CommandMenu(AppMenu.go.title) {
             MenuGroups(app: app, menu: .go)
             BotList(app: app)
         }
-        CommandMenu(AppMenu.message.rawValue) { MessageItems(app: app) }
-        CommandMenu(AppMenu.bot.rawValue) {
+        CommandMenu(AppMenu.message.title) { MessageItems(app: app) }
+        CommandMenu(AppMenu.bot.title) {
             MenuGroups(app: app, menu: .bot)
             Divider()
             DeleteChatItem(app: app)
         }
         #if os(macOS)
-        CommandGroup(replacing: .help) { MenuItems(app: app, actions: [.shortcuts, .feedback]) }
+        CommandGroup(replacing: .help) { MenuItems(app: app, actions: [.whatsNew, .shortcuts, .feedback]) }
         #endif
     }
 }
@@ -259,17 +264,8 @@ private struct MenuItems: View {
         ForEach(actions.filter { $0.isInMenus(menu) }) { action in
             Button(menu?.title(action) ?? action.title(for: nil)) { app.performFromMenu(action) }
                 .keyboardShortcut(custom.combo(for: action)?.keyboardShortcut)
-                .disabled(!enabled(action, menu))
+                .disabled(!app.allowsInMenu(action, menu))
         }
-    }
-
-    private func enabled(_ action: AppAction, _ menu: MenuState?) -> Bool {
-        // Behind the lock screen nothing works, and no menu says more than its name.
-        if app.isLocked { return false }
-        // These also with no window of the app in front.
-        if action == .settings || action == .feedback { return true }
-        if action == .lock { return app.system?.lock.settings.isOn == true }
-        return menu?.enabled.contains(action) == true
     }
 }
 
@@ -354,7 +350,7 @@ private struct DeleteChatItem: View {
         Button(chat?.isGroup == true ? "Delete Group" : "Delete Bot", role: .destructive) {
             if let chat = app.store?.chat(chat?.id) { app.requestDelete(chat) }
         }
-        .disabled(chat == nil)
+        .disabled(chat == nil || app.store?.maySetUp == false)
     }
 }
 
@@ -371,25 +367,29 @@ struct ChatMenuItems: View {
         #if os(macOS)
         if app.windowChat == nil { item(.openWindow) }
         #endif
-        item(.botSettings)
-        Divider()
-        if store.supportsChatList {
-            item(.markUnread)
-            item(.pinChat)
-        }
-        item(.muteChat)
-        if store.supportsChatList {
+        if store.maySetUp {
+            item(.botSettings)
             Divider()
-            MoveChatMenu(chat: chat)
-            item(.hideChat)
         }
+        item(.markUnread)
+        item(.pinChat)
+        item(.muteChat)
+        Divider()
+        MoveChatMenu(chat: chat)
+        item(.hideChat)
         Divider()
         if case .bot = chat {
-            if store.turnsSupported { item(.freshSession) }
-            if store.supportsChatList { item(.duplicateBot) }
-            Divider()
+            item(.freshSession)
+            if store.maySetUp {
+                item(.duplicateBot)
+                item(.shareBot)
+            }
         }
-        Button("Delete", systemImage: "trash", role: .destructive) { app.requestDelete(chat) }
+        item(.exportChat)
+        if store.maySetUp {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) { app.requestDelete(chat) }
+        }
     }
 
     private func item(_ action: AppAction) -> some View {
@@ -419,46 +419,6 @@ private struct MoveChatMenu: View {
             if section != nil { Button("No Section") { app.move(chat.id, toSection: nil) } }
             Divider()
             Button("New Section…", systemImage: "folder.badge.plus") { app.namingSection = .new(chatId: chat.id) }
-        }
-    }
-}
-
-// MARK: - Doing it
-
-extension AppModel {
-    /// Does something to one chat, open or not: from its menu, or to the open
-    /// one from a key. False for an action that is not about a chat.
-    @discardableResult
-    func perform(_ action: AppAction, on chat: ChatEntry) -> Bool {
-        guard let store else { return false }
-        let facts = ChatFacts(chat, in: store)
-        switch action {
-        case .pinChat: setPinned(chat.id, !facts.isPinned)
-        case .markUnread: if facts.isUnread { markRead(chat) } else { markUnread(chat) }
-        case .muteChat: setMuted(chat.id, !facts.isMuted)
-        case .hideChat: setHidden(chat.id, !facts.isHidden)
-        case .renameChat: renamingChat = chat.id
-        case .openWindow: openChatWindow?(chat.id)
-        case .botSettings:
-            switch chat {
-            case .bot(let b): botSettings = .init(botId: b.id)
-            case .group(let g): editGroup = .init(groupId: g.id)
-            }
-        case .duplicateBot:
-            guard case .bot(let b) = chat else { return false }
-            duplicatingBot = BotRef(id: b.id)
-        case .freshSession:
-            guard case .bot(let b) = chat else { return false }
-            freshSession(b)
-        default: return false
-        }
-        return true
-    }
-
-    func requestDelete(_ chat: ChatEntry) {
-        switch chat {
-        case .bot(let b): requestDelete(Deletion.bot(b))
-        case .group(let g): requestDelete(Deletion.group(g))
         }
     }
 }

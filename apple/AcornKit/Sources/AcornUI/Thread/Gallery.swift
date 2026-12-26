@@ -3,24 +3,30 @@ import SwiftUI
 
 /// One picture of a gallery: a file of the server, or a drawing made here.
 struct GalleryPicture: Identifiable, Equatable {
+    enum Content: Equatable {
+        /// With the place where the bot has it (Show in Files).
+        case file(AttachmentRef, FileSource?)
+        case drawing(Drawing)
+    }
+
     var id: String
     var name: String
-    var file: AttachmentRef?
-    /// Where the bot has it (Show in Files).
-    var source: FileSource?
-    var drawing: Drawing?
+    var content: Content
 
     init(_ file: AttachmentRef, source: FileSource? = nil) {
         id = file.id
         name = file.name
-        self.file = file
-        self.source = source
+        content = .file(file, source)
     }
 
     init(id: String, name: String, drawing: Drawing) {
         self.id = id
         self.name = name
-        self.drawing = drawing
+        content = .drawing(drawing)
+    }
+
+    var source: FileSource? {
+        if case .file(_, let source) = content { source } else { nil }
     }
 
     /// All pictures of a thread, oldest first.
@@ -58,7 +64,9 @@ extension View {
 struct GalleryView: View {
     var pictures: [GalleryPicture]
     @State private var current: String
+    #if os(macOS)
     @State private var zoom = GalleryZoom()
+    #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(AcornStore.self) private var store: AcornStore?
     @Environment(AppModel.self) private var app: AppModel?
@@ -70,7 +78,7 @@ struct GalleryView: View {
 
     private var index: Int { pictures.firstIndex { $0.id == current } ?? 0 }
     private var picture: GalleryPicture? { pictures.indices.contains(index) ? pictures[index] : nil }
-    private var place: String { pictures.count > 1 ? "\(index + 1) of \(pictures.count)" : "" }
+    private var place: String { pictures.count > 1 ? String(localized: "\(index + 1) of \(pictures.count)") : "" }
 
     private func go(_ by: Int) {
         let next = index + by
@@ -85,7 +93,7 @@ struct GalleryView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(picture?.name ?? "Picture").font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
+                    Text(picture?.name ?? String(localized: "Picture")).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).truncationMode(.middle)
                     if !place.isEmpty { Text(place).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).monospacedDigit() }
                 }
                 Spacer(minLength: 12)
@@ -93,7 +101,7 @@ struct GalleryView: View {
                     Button { zoom.step(1 / 1.5) } label: { Image(systemName: "minus.magnifyingglass") }.keyboardShortcut("-", modifiers: .command).help("Zoom out (⌘−)").accessibilityLabel("Zoom out")
                     Button { zoom.step(1.5) } label: { Image(systemName: "plus.magnifyingglass") }.keyboardShortcut("+", modifiers: .command).help("Zoom in (⌘+)").accessibilityLabel("Zoom in")
                     Button { zoom.reset() } label: { Image(systemName: "arrow.down.right.and.arrow.up.left") }.keyboardShortcut("0", modifiers: .command).help("Fit (⌘0)").accessibilityLabel("Fit the window")
-                    if let source = picture?.source, source.fileRoot != nil, let app {
+                    if let source = picture?.source, source.fileRoot != nil, let app, app.store?.maySetUp != false {
                         Button { dismiss(); app.showInFiles(source) } label: { Image(systemName: "folder") }.help("Show in Files").accessibilityLabel("Show in Files")
                     }
                     Button(action: save) { Image(systemName: "square.and.arrow.down") }.keyboardShortcut("s", modifiers: .command).help("Save… (⌘S)").accessibilityLabel("Save the picture")
@@ -109,9 +117,9 @@ struct GalleryView: View {
                 }
                 if pictures.count > 1 {
                     HStack {
-                        arrow("chevron.left", "Previous picture", -1, .leftArrow)
+                        arrow("chevron.left", String(localized: "Previous picture"), -1, .leftArrow)
                         Spacer()
-                        arrow("chevron.right", "Next picture", 1, .rightArrow)
+                        arrow("chevron.right", String(localized: "Next picture"), 1, .rightArrow)
                     }
                     .padding(.horizontal, 14)
                 }
@@ -125,14 +133,14 @@ struct GalleryView: View {
         NavigationStack {
             TabView(selection: $current) {
                 ForEach(pictures) { p in
-                    GalleryPage(picture: p, zoom: p.id == current ? zoom : nil, onSwipe: { _ in }).tag(p.id)
+                    GalleryPage(picture: p).tag(p.id)
                         .ignoresSafeArea()
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .ignoresSafeArea()
             .background(AcornColor.canvas)
-            .navigationTitle(place.isEmpty ? (picture?.name ?? "Picture") : place)
+            .navigationTitle(place.isEmpty ? (picture?.name ?? String(localized: "Picture")) : place)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -161,35 +169,41 @@ struct GalleryView: View {
         guard let picture else { return }
         Task {
             do {
-                if let d = picture.drawing {
-                    guard let png = d.png else { return }
-                    FileExport.saveOrShare(try FileExport.temporaryFile(png, name: picture.name))
-                } else if let file = picture.file, let store {
-                    FileExport.saveOrShare(try await FilePreviewLoader.load(attachment: file, api: store.api))
+                switch picture.content {
+                case .drawing(let drawing):
+                    guard let png = drawing.png else { throw AcornError(code: "image", message: String(localized: "Couldn't make a picture of this drawing.")) }
+                    try await FileExport.saveOrShare(FileExport.temporaryFile(png, name: picture.name))
+                case .file(let file, _):
+                    guard let store else { return }
+                    try await FileExport.saveOrShare(FilePreviewLoader.load(attachment: file, api: store.api))
                 }
             } catch { store?.report(error) }
         }
     }
 }
 
+#if os(macOS)
 /// Lets the bar's buttons reach the picture on screen.
 final class GalleryZoom {
     var step: (CGFloat) -> Void = { _ in }
     var reset: () -> Void = {}
 }
+#endif
 
 private struct GalleryPage: View {
     var picture: GalleryPicture
-    var zoom: GalleryZoom?
+    #if os(macOS)
+    var zoom: GalleryZoom
     var onSwipe: (Int) -> Void
+    #endif
     @Environment(AcornStore.self) private var store: AcornStore?
     @State private var image: CGImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
-            if let image = picture.drawing?.image ?? image {
-                ZoomImage(image: image, zoom: zoom, onSwipe: onSwipe)
+            if let image = shown {
+                zoomable(image)
                     .accessibilityElement()
                     .accessibilityLabel("Picture \(picture.name)")
                     .accessibilityAddTraits(.isImage)
@@ -207,8 +221,20 @@ private struct GalleryPage: View {
         .task { await load() }
     }
 
+    private var shown: CGImage? {
+        if case .drawing(let drawing) = picture.content { drawing.image } else { image }
+    }
+
+    private func zoomable(_ image: CGImage) -> some View {
+        #if os(macOS)
+        ZoomImage(image: image, zoom: zoom, onSwipe: onSwipe)
+        #else
+        ZoomImage(image: image)
+        #endif
+    }
+
     private func load() async {
-        guard picture.drawing == nil, image == nil, let file = picture.file, let store else { return }
+        guard case .file(let file, _) = picture.content, image == nil, let store else { return }
         failed = false
         // Larger than any screen; the file itself is what Save gives.
         image = await Pictures.load(file.url, maxPixel: 5000, api: store.api, keep: false)?.cg
@@ -221,14 +247,14 @@ private struct GalleryPage: View {
 #if os(macOS)
 private struct ZoomImage: NSViewRepresentable {
     var image: CGImage
-    var zoom: GalleryZoom?
+    var zoom: GalleryZoom
     var onSwipe: (Int) -> Void
 
     func makeNSView(context: Context) -> ZoomScroll { ZoomScroll(image) }
     func updateNSView(_ v: ZoomScroll, context: Context) {
         v.onSwipe = onSwipe
-        zoom?.step = { [weak v] in v?.zoom(by: $0) }
-        zoom?.reset = { [weak v] in v?.fit(animated: true) }
+        zoom.step = { [weak v] in v?.zoom(by: $0) }
+        zoom.reset = { [weak v] in v?.fit(animated: true) }
     }
 }
 
@@ -327,8 +353,6 @@ private final class ZoomScroll: NSScrollView {
 #else
 private struct ZoomImage: UIViewRepresentable {
     var image: CGImage
-    var zoom: GalleryZoom?
-    var onSwipe: (Int) -> Void
 
     func makeUIView(context: Context) -> ZoomScroll { ZoomScroll(image) }
     func updateUIView(_ v: ZoomScroll, context: Context) {}
@@ -416,7 +440,7 @@ private struct Thumbnail: View {
                     RemoteImage(url: file.url, api: store.api, maxPixel: 780).frame(maxWidth: 260, maxHeight: 200)
                 }
             }
-            .acornClipped()
+            .acornClipped(radius: Radius.l)
             .contentShape(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -437,6 +461,6 @@ private struct Thumbnail: View {
     private func open() { if focus?.showGallery(file.id) != true { large = true } }
 
     private func save() {
-        Task { do { FileExport.saveOrShare(try await FilePreviewLoader.load(attachment: file, api: store.api)) } catch { store.report(error) } }
+        Task { do { try await FileExport.saveOrShare(FilePreviewLoader.load(attachment: file, api: store.api)) } catch { store.report(error) } }
     }
 }

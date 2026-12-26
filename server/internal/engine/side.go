@@ -12,8 +12,6 @@ import (
 	"acorn/internal/events"
 	"acorn/internal/runtime"
 	"acorn/internal/store"
-	"acorn/internal/threads"
-	"acorn/internal/tools"
 )
 
 // Side questions. The user asks a bot something without disturbing the work
@@ -24,14 +22,10 @@ import (
 // ErrSideBusy: the bot still answers in the side chat.
 var ErrSideBusy = errors.New("the bot is still answering")
 
-const sideIDEnv = "ACORN_SIDE_ID"
-
-func sideKey(botID, sideID string) string { return tools.SideSessionOf(botID, sideID) }
-
 func (e *Engine) sideOut(r store.SideRecord) domain.SideChat {
 	s := r.SideChat
 	s.Status = domain.BotStatus{State: domain.StateIdle, Queue: []string{}}
-	if a := e.existingActor(sideKey(r.BotID, r.ID)); a != nil {
+	if a := e.existingActor(domain.SideSession(r.BotID, r.ID)); a != nil {
 		s.Status = a.status()
 	}
 	return s
@@ -79,49 +73,31 @@ func (e *Engine) AskSide(ctx context.Context, botID string, m MessageInput) (dom
 
 // MessageSide writes into a side chat.
 func (e *Engine) MessageSide(ctx context.Context, sideID string, m MessageInput) (domain.Item, error) {
+	// Not while the side chat moves or closes: the message would go with it.
+	e.sideMu.Lock()
+	defer e.sideMu.Unlock()
 	r, err := e.Store.Side(ctx, sideID)
 	if err != nil {
 		return domain.Item{}, err
 	}
-	if m.Empty() {
-		return domain.Item{}, errors.New("the message is empty")
-	}
-	// An app that got no answer sends again: the message counts once.
-	if it, ok := e.sentBefore(ctx, r.ThreadID, m.ClientID); ok {
-		return it, nil
-	}
-	mentions, err := cleanMentions(m.Mentions)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	in := domain.Bot{ThreadID: r.ThreadID}
-	reply, err := e.replyRef(ctx, in, m.ReplyTo, m.ReplyQuote)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	quotes, err := e.quoteRefs(ctx, in, m.Quotes)
-	if err != nil {
-		return domain.Item{}, err
-	}
-	it := domain.Item{ThreadID: r.ThreadID, Kind: domain.KindUserMessage, Author: threads.UserAuthor(), Status: domain.ItemQueued, Text: &m.Text,
-		Data: domain.MustJSON(domain.UserMessageData{Attachments: domain.NonNil(m.Attachments), Voice: m.Voice, ClientID: domain.StrPtr(m.ClientID), Mentions: mentions,
-			ReplyTo: reply, Quotes: quotes})}
-	if err := e.Writer.Create(ctx, &it); err != nil {
+	it, msg, repeat, err := e.newMessage(ctx, r.ThreadID, m)
+	if err != nil || repeat {
 		return it, err
 	}
-	e.actorFor(sideKey(r.BotID, r.ID)).enqueue(&input{kind: triggerUser, itemID: it.ID, seq: it.Seq, text: m.Text,
-		attachments: m.Attachments, voice: m.Voice, mentions: mentions, replyTo: reply, quotes: quotes})
+	e.actorFor(domain.SideSession(r.BotID, r.ID)).enqueue(&input{kind: domain.TurnByUser, message: msg})
 	return it, nil
 }
 
 // CancelSide stops the answer in a side chat.
 func (e *Engine) CancelSide(botID, sideID string) bool {
-	a := e.existingActor(sideKey(botID, sideID))
+	a := e.existingActor(domain.SideSession(botID, sideID))
 	return a != nil && a.cancelTurn()
 }
 
 // CloseSide ends a side chat and removes its thread.
 func (e *Engine) CloseSide(ctx context.Context, sideID string) error {
+	e.sideMu.Lock()
+	defer e.sideMu.Unlock()
 	r, err := e.Store.Side(ctx, sideID)
 	if err != nil {
 		return err
@@ -135,18 +111,16 @@ func (e *Engine) CloseSide(ctx context.Context, sideID string) error {
 }
 
 func (e *Engine) stopSide(ctx context.Context, botID, sideID string) {
-	key := sideKey(botID, sideID)
+	session := domain.SideSession(botID, sideID)
 	e.mu.Lock()
-	a := e.actors[key]
-	delete(e.actors, key)
+	a := e.actors[session]
+	delete(e.actors, session)
 	e.mu.Unlock()
 	if a != nil {
 		a.stop()
 	}
-	if e.Approvals != nil {
-		if r, err := e.Store.Side(ctx, sideID); err == nil {
-			e.Approvals.CancelPendingInThread(ctx, r.ThreadID)
-		}
+	if r, err := e.Store.Side(ctx, sideID); err == nil {
+		e.Approvals.CancelPendingInThread(ctx, r.ThreadID)
 	}
 }
 
@@ -161,14 +135,14 @@ func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, erro
 	if err != nil {
 		return first, err
 	}
-	if a := e.existingActor(sideKey(r.BotID, r.ID)); a != nil && (a.currentTurnID() != "" || a.hasQueue()) {
+	if a := e.existingActor(domain.SideSession(r.BotID, r.ID)); a != nil && (a.currentTurnID() != "" || a.hasQueue()) {
 		return first, ErrSideBusy
 	}
 	bot, err := e.Store.Bot(ctx, r.BotID)
 	if err != nil {
 		return first, err
 	}
-	items, err := e.Store.ItemsByKind(ctx, r.ThreadID, []string{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindFiles}, 0, 200)
+	items, err := e.Store.ItemsByKind(ctx, r.ThreadID, []domain.ItemKind{domain.KindUserMessage, domain.KindAssistantMessage, domain.KindFiles}, 0, 200)
 	if err != nil {
 		return first, err
 	}
@@ -178,8 +152,14 @@ func (e *Engine) MoveSide(ctx context.Context, sideID string) (domain.Item, erro
 		if it.Status == domain.ItemCancelled || text == "" && it.Kind == domain.KindAssistantMessage {
 			continue
 		}
-		out := domain.Item{ThreadID: bot.ThreadID, Kind: it.Kind, Author: it.Author, Status: domain.ItemDone, Text: it.Text, Data: markSide(it.Data, r.ID)}
-		if err := e.Writer.Create(ctx, &out); err != nil {
+		// A move that broke off is tried again: what the chat has already
+		// is found by its id.
+		out, err := e.Store.Item(ctx, it.ID+"-moved")
+		if errors.Is(err, store.ErrNotFound) {
+			out = domain.Item{ID: it.ID + "-moved", ThreadID: bot.ThreadID, Kind: it.Kind, Author: it.Author, Status: domain.ItemDone, Text: it.Text, Data: markSide(it.Data, r.ID)}
+			err = e.Writer.Create(ctx, &out)
+		}
+		if err != nil {
 			return first, err
 		}
 		if first.ID == "" {
@@ -221,7 +201,7 @@ func (e *Engine) publishSide(botID string, s *domain.SideChat) {
 
 // sideChanged tells clients how a side chat stands.
 func (a *actor) sideChanged() {
-	r, err := a.e.Store.Side(context.WithoutCancel(a.ctx), a.side)
+	r, err := a.e.Store.Side(context.WithoutCancel(a.ctx), a.ID)
 	if err != nil {
 		return
 	}
@@ -231,23 +211,8 @@ func (a *actor) sideChanged() {
 
 // --- its session ---
 
-// sideConfig makes a session config that of a side chat.
-func (e *Engine) sideConfig(cfg *runtime.SessionConfig, sideID string) {
-	if sideID == "" {
-		return
-	}
-	cfg.Env[sideIDEnv] = sideID
-	for i := range cfg.MCPServers {
-		h := map[string]string{tools.SideHeader: sideID}
-		for k, v := range cfg.MCPServers[i].Headers {
-			h[k] = v
-		}
-		cfg.MCPServers[i].Headers = h
-	}
-	if tools.IsFront(sideID) {
-		return // see chatConfig
-	}
-	cfg.SystemPrompt += `
+// sidePrompt says what the session of a side chat is for.
+const sidePrompt = `
 ## This session
 
 The user asks you something on the side, next to your chat. You start with what the chat holds, and the chat goes on without you: it may be working right now, in the same home folder. So answer the question and leave the work to the chat:
@@ -256,11 +221,10 @@ The user asks you something on the side, next to your chat. You start with what 
 - Reading, searching and looking things up is fine.
 - Keep the answer short. What you say here does not reach the chat, unless the user moves it there.
 `
-}
 
 // sideHandoff is what a side chat starts with: the chat as it is now, what
 // the chat is working on, and what was said in the side chat before.
-func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, sideID string, beforeSeq int64) *runtime.Handoff {
+func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, beforeSeq int64) *runtime.Handoff {
 	chat, err := e.Store.Bot(ctx, bot.ID)
 	if err != nil {
 		return nil
@@ -269,12 +233,12 @@ func (e *Engine) sideHandoff(ctx context.Context, bot domain.Bot, sideID string,
 	if h == nil {
 		h = &runtime.Handoff{}
 	}
-	if a := e.existingActor(bot.ID); a != nil {
+	if a := e.existingActor(domain.ChatSession(bot.ID)); a != nil {
 		if line := e.chatWork(ctx, chat, a); line != "" {
 			h.Recent = append(h.Recent, runtime.HandoffTurn{Role: "system", Author: "Acorn", Text: line})
 		}
 	}
-	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, beforeSeq, e.cfg.RecentMessages)
+	items, err := e.itemsSeen(ctx, bot.ID, bot.ThreadID, handoffKinds, beforeSeq, recentMessages)
 	if err == nil && len(items) > 0 {
 		h.Recent = append(h.Recent, runtime.HandoffTurn{Role: "system", Author: "Acorn", Text: "The side talk starts here:"})
 		for _, it := range items {

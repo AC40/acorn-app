@@ -53,13 +53,6 @@ public struct ScreenGeometry: Sendable, Equatable {
                        y: min(max(py, displayBounds.minY), displayBounds.maxY - 1))
     }
 
-    /// Converts a global screen point to screenshot pixels.
-    public func imagePoint(screen p: CGPoint) -> CGPoint {
-        let size = imageSize
-        return CGPoint(x: (p.x - displayBounds.minX) * Double(size.width) / displayBounds.width - 0.5,
-                       y: (p.y - displayBounds.minY) * Double(size.height) / displayBounds.height - 0.5)
-    }
-
     /// True if the coordinate is inside the screenshot (with a little tolerance for rounding).
     public func contains(imageX x: Double, imageY y: Double) -> Bool {
         let size = imageSize

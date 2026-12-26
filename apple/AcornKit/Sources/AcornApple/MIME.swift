@@ -185,9 +185,11 @@ enum HTMLText {
             guard s.count >= t.count, from <= s.count - t.count else { return nil }
             return (from...(s.count - t.count)).first { p in t.indices.allSatisfy { s[p + $0].properties.lowercaseMapping == t[$0].properties.lowercaseMapping } }
         }
+        /// Any other "<" is text that the sender did not escape.
+        func startsTag(_ next: Unicode.Scalar) -> Bool { next.isASCII && next.properties.isAlphabetic || "/!?".unicodeScalars.contains(next) }
         while i < s.count {
             let c = s[i]
-            if c == "<" {
+            if c == "<", i + 1 < s.count, startsTag(s[i + 1]) {
                 if i + 3 < s.count, s[i + 1] == "!", s[i + 2] == "-", s[i + 3] == "-" { i = find("-->", from: i).map { $0 + 3 } ?? s.count; continue }
                 guard let end = s[i...].firstIndex(of: ">") else { break }
                 let tag = String(String.UnicodeScalarView(s[(i + 1)..<end]))

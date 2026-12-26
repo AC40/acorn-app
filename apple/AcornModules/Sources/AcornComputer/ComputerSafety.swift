@@ -62,21 +62,23 @@ public final class ComputerSafety {
         didSet { onCapabilitiesChanged?() }
     }
     /// After Stop, requests are refused for this long (or until `resume()`).
-    public var stopCooldown: TimeInterval = 30
-    /// The indicator stays this long after the last action.
-    public var idleTimeout: TimeInterval = 6
+    private static let stopCooldown: TimeInterval = 30
+    /// The indicator stays this long after the last action, and after Stop. Tests shorten both.
+    @ObservationIgnored var idleTimeout: TimeInterval = 6
+    @ObservationIgnored var stoppedNotice: TimeInterval = 2.5
     /// Show the floating panel and the screen border while a bot acts.
     public var showsIndicator = true
 
-    public private(set) var isActive = false
-    public private(set) var activeBot: ComputerBotAppearance?
-    public private(set) var activeBotId: String?
-    public private(set) var lastEntry: ComputerLogEntry?
+    /// Bots act now, or did a moment ago: the time the indicator is on screen.
+    private(set) var isActive = false
+    private(set) var activeBot: ComputerBotAppearance?
+    private var activeBotId: String?
+    private(set) var lastEntry: ComputerLogEntry?
     public private(set) var log: [ComputerLogEntry] = []
-    public private(set) var stoppedUntil: Date?
-    public private(set) var runningCount = 0
+    private var stoppedUntil: Date?
+    private(set) var runningCount = 0
     /// Progress of the Esc hold (0...1) for the indicator.
-    public private(set) var escapeHoldProgress: Double = 0
+    var escapeHoldProgress: Double = 0
 
     public var isStopped: Bool {
         guard let stoppedUntil else { return false }
@@ -88,17 +90,15 @@ public final class ComputerSafety {
     /// Called when the user stops computer use, with the bots that were acting.
     /// The app should cancel their turns (`POST /api/threads/{id}/cancel`).
     @ObservationIgnored public var onStop: ((_ botIds: Set<String>) -> Void)?
-    /// Every log entry when it starts and when it finishes.
-    @ObservationIgnored public var onLog: ((ComputerLogEntry) -> Void)?
     /// Something that changes `ComputerCapabilities` changed (send `computer.status`).
     @ObservationIgnored public var onCapabilitiesChanged: (() -> Void)?
 
     @ObservationIgnored var cancelRunning: (() -> Void)?
+    /// The bots of this stretch of activity: Stop means them, not one that acted hours ago.
     @ObservationIgnored private var recentBots: Set<String> = []
     @ObservationIgnored private var idleTask: Task<Void, Never>?
     @ObservationIgnored private var escapeTask: Task<Void, Never>?
     @ObservationIgnored private var indicator: ComputerIndicator?
-    @ObservationIgnored let maxLogEntries = 300
 
     public init(isEnabled: Bool = false) {
         self.isEnabled = isEnabled
@@ -107,9 +107,9 @@ public final class ComputerSafety {
     // MARK: Stop
 
     /// Stops everything now: cancels running actions (and kills their processes), refuses new
-    /// ones for `stopCooldown`, and calls `onStop` so the app can cancel the bots' turns.
+    /// ones for 30 s, and calls `onStop` so the app can cancel the bots' turns.
     public func stopAll() {
-        stoppedUntil = Date().addingTimeInterval(stopCooldown)
+        stoppedUntil = Date().addingTimeInterval(Self.stopCooldown)
         cancelRunning?()
         let bots = recentBots
         recentBots = []
@@ -117,8 +117,8 @@ public final class ComputerSafety {
         onStop?(bots)
         escapeHoldProgress = 0
         // Keep the indicator a moment so the user sees it worked.
-        indicatorState(stopped: true)
-        scheduleIdle(after: 2.5)
+        indicator?.fit()
+        hideWhenIdle()
     }
 
     /// Allows actions again before the cooldown ends (for example when the user sends a new message).
@@ -126,11 +126,9 @@ public final class ComputerSafety {
         stoppedUntil = nil
     }
 
-    public func clearLog() { log.removeAll() }
-
     // MARK: Executor hooks
 
-    func begin(action: ComputerAction, params: [String: JSONValue], botId: String, botName: String) throws -> UUID {
+    func begin(_ command: ComputerCommand, _ action: ComputerAction, botId: String, botName: String) throws -> UUID {
         guard isEnabled else {
             throw ComputerError(.disabled, "Computer use is turned off on this Mac.",
                                 hint: "The user can turn on \"Let bots use this Mac\" in Acorn's settings.")
@@ -144,9 +142,9 @@ public final class ComputerSafety {
             throw ComputerError(.actionNotAllowed, "The user does not allow \(action.rawValue) on this Mac.")
         }
         let entry = ComputerLogEntry(id: UUID(), date: Date(), botId: botId, botName: botName, action: action.rawValue,
-                                     summary: Self.summary(action, params), symbol: Self.symbol(action),
-                                     outcome: .running, duration: nil)
-        append(entry)
+                                     summary: command.summary, symbol: command.symbol, outcome: .running, duration: nil)
+        log.append(entry)
+        if log.count > 300 { log.removeFirst() }
         runningCount += 1
         recentBots.insert(botId)
         lastEntry = entry
@@ -156,7 +154,8 @@ public final class ComputerSafety {
     }
 
     func end(_ id: UUID, outcome: ComputerLogEntry.Outcome) {
-        runningCount = max(0, runningCount - 1)
+        runningCount -= 1
+        hideWhenIdle()
         guard let i = log.lastIndex(where: { $0.id == id }) else { return }
         log[i].outcome = outcome
         log[i].duration = Date().timeIntervalSince(log[i].date)
@@ -164,14 +163,6 @@ public final class ComputerSafety {
         if case .failed(let msg) = outcome {
             computerLog.notice("\(self.log[i].action, privacy: .public) failed: \(msg, privacy: .public)")
         }
-        onLog?(log[i])
-        if !isStopped { scheduleIdle(after: idleTimeout) }
-    }
-
-    private func append(_ entry: ComputerLogEntry) {
-        log.append(entry)
-        if log.count > maxLogEntries { log.removeFirst(log.count - maxLogEntries) }
-        onLog?(entry)
     }
 
     // MARK: Indicator
@@ -182,32 +173,28 @@ public final class ComputerSafety {
             activeBotId = botId
             activeBot = appearance?(botId, botName) ?? ComputerBotAppearance(name: botName, colors: [], seed: Self.stableSeed(botId))
         }
-        if !isActive {
-            isActive = true
-            startEscapeMonitor()
-        }
+        isActive = true
+        if escapeTask == nil { startEscapeMonitor() }
         if showsIndicator {
             if indicator == nil { indicator = ComputerIndicator(safety: self) }
             indicator?.show()
         }
-        indicatorState(stopped: false)
     }
 
-    private func indicatorState(stopped: Bool) {
-        indicator?.refreshLayout()
-    }
-
-    private func scheduleIdle(after seconds: TimeInterval) {
+    /// Takes the indicator away once nothing runs. An action that Stop could not
+    /// end at once keeps it, and hides it when it is over.
+    private func hideWhenIdle() {
         idleTask?.cancel()
-        idleTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard let self, !Task.isCancelled, self.runningCount == 0 else { return }
-            self.hideIndicator()
+        guard runningCount == 0 else { return }
+        idleTask = Task { [weak self, wait = isStopped ? stoppedNotice : idleTimeout] in
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { self?.hideIndicator() }
         }
     }
 
     private func hideIndicator() {
         isActive = false
+        recentBots = []
         escapeTask?.cancel()
         escapeTask = nil
         escapeHoldProgress = 0
@@ -217,12 +204,11 @@ public final class ComputerSafety {
     /// Watches the hardware Esc key while a bot is active. Uses the HID key state, which
     /// ignores the key events bots post and needs no extra permission.
     private func startEscapeMonitor() {
-        escapeTask?.cancel()
         escapeTask = Task { [weak self] in
             var heldSince: Date?
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(80))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 let down = CGEventSource.keyState(.hidSystemState, key: CGKeyCode(53))
                 if down {
                     let since = heldSince ?? Date()
@@ -230,7 +216,7 @@ public final class ComputerSafety {
                     let held = Date().timeIntervalSince(since)
                     self.escapeHoldProgress = min(1, held / 1.0)
                     if held >= 1.0 {
-                        heldSince = nil
+                        self.escapeTask = nil
                         self.stopAll()
                         return
                     }
@@ -246,93 +232,6 @@ public final class ComputerSafety {
         var h: UInt64 = 1_469_598_103_934_665_603
         for b in s.utf8 { h = (h ^ UInt64(b)) &* 1_099_511_628_211 }
         return Int(h % 100_000)
-    }
-
-    // MARK: Text
-
-    static func symbol(_ action: ComputerAction) -> String {
-        switch action {
-        case .screenshot: return "camera.viewfinder"
-        case .click: return "cursorarrow.click"
-        case .move: return "cursorarrow.motionlines"
-        case .drag: return "hand.draw"
-        case .type: return "keyboard"
-        case .key: return "command"
-        case .scroll: return "scroll"
-        case .open: return "arrow.up.forward.app"
-        case .shell: return "terminal"
-        case .applescript: return "applescript"
-        case .readFile: return "doc.text.magnifyingglass"
-        case .writeFile: return "square.and.pencil"
-        case .listApps: return "square.grid.2x2"
-        case .frontmost: return "macwindow"
-        case .uiTree: return "list.bullet.indent"
-        case .uiPress: return "hand.tap"
-        case .uiSetValue: return "character.cursor.ibeam"
-        case .windowScreenshot: return "macwindow.on.rectangle"
-        }
-    }
-
-    static func summary(_ action: ComputerAction, _ p: [String: JSONValue]) -> String {
-        func n(_ k: String) -> String { p[k]?.intValue.map(String.init) ?? "?" }
-        func short(_ s: String, _ max: Int = 60) -> String {
-            let one = s.replacingOccurrences(of: "\n", with: " ⏎ ")
-            return one.count > max ? String(one.prefix(max - 1)) + "…" : one
-        }
-        func path(_ s: String) -> String { (s as NSString).abbreviatingWithTildeInPath }
-        switch action {
-        case .screenshot: return "Took a screenshot"
-        case .click:
-            let count = p["count"]?.intValue ?? 1
-            let button = p["button"]?.stringValue ?? "left"
-            let verb = button == "right" ? "Right-clicked" : (count == 2 ? "Double-clicked" : (count >= 3 ? "Triple-clicked" : "Clicked"))
-            return "\(verb) at \(n("x")), \(n("y"))"
-        case .move: return "Moved the pointer to \(n("x")), \(n("y"))"
-        case .drag: return "Dragged from \(n("fromX")), \(n("fromY")) to \(n("toX")), \(n("toY"))"
-        case .type:
-            let count = p["text"]?.stringValue?.count ?? 0
-            return "Typed \(count) character\(count == 1 ? "" : "s")"
-        case .key:
-            let keys = p["keys"]?.stringValue ?? ""
-            let pretty = (try? KeyCombo.parseSequence(keys))?.map(\.description).joined(separator: " ") ?? keys
-            return "Pressed \(pretty)"
-        case .scroll:
-            let dy = p["dy"]?.intValue ?? 0, dx = p["dx"]?.intValue ?? 0
-            let dir = abs(dy) >= abs(dx) ? (dy >= 0 ? "down" : "up") : (dx >= 0 ? "right" : "left")
-            return "Scrolled \(dir) at \(n("x")), \(n("y"))"
-        case .open: return "Opened \(short(p["target"]?.stringValue ?? "?", 50))"
-        case .shell: return "Ran \(short(p["command"]?.stringValue ?? "?"))"
-        case .applescript: return "Ran an AppleScript"
-        case .readFile: return "Read \(path(p["path"]?.stringValue ?? "?"))"
-        case .writeFile:
-            let bytes = p["contentBase64"]?.stringValue.map { $0.count * 3 / 4 } ?? 0
-            return "Wrote \(path(p["path"]?.stringValue ?? "?")) (\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))"
-        case .listApps: return "Listed the open apps"
-        case .frontmost: return "Checked the front app"
-        case .uiTree: return "Read the window of \(short((p["app"]?.stringValue ?? p["app"]?.intValue.map(String.init) ?? "?"), 40))"
-        case .uiPress:
-            let what = p["query"]?.stringValue.map { "\"\(short($0, 40))\"" } ?? p["element"]?.stringValue ?? "?"
-            return "Pressed \(what) in \(short((p["app"]?.stringValue ?? p["app"]?.intValue.map(String.init) ?? "?"), 30))"
-        case .uiSetValue:
-            let count = p["text"]?.stringValue?.count ?? 0
-            return "Filled in \(count) character\(count == 1 ? "" : "s") in \(short((p["app"]?.stringValue ?? p["app"]?.intValue.map(String.init) ?? "?"), 30))"
-        case .windowScreenshot: return "Took a screenshot of \(short((p["app"]?.stringValue ?? p["app"]?.intValue.map(String.init) ?? "?"), 40))"
-        }
-    }
-}
-
-extension ComputerSafety {
-    func applyPreview(bot: ComputerBotAppearance, lastAction: ComputerAction, params: [String: JSONValue],
-                      running: Bool, stopped: Bool, escapeProgress: Double) {
-        activeBot = bot
-        activeBotId = "preview"
-        isActive = true
-        runningCount = running ? 1 : 0
-        lastEntry = ComputerLogEntry(id: UUID(), date: Date(), botId: "preview", botName: bot.name, action: lastAction.rawValue,
-                                     summary: Self.summary(lastAction, params), symbol: Self.symbol(lastAction),
-                                     outcome: running ? .running : .succeeded, duration: nil)
-        stoppedUntil = stopped ? Date().addingTimeInterval(3600) : nil
-        escapeHoldProgress = escapeProgress
     }
 }
 #endif

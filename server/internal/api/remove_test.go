@@ -8,6 +8,7 @@ import (
 
 // A brain a bot runs on cannot be removed; the error names the bot.
 func TestRemoveBrainInUse(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, fakeruntime.Echo)
 	h.createBot("Ada", nil)
 	var e apiErr

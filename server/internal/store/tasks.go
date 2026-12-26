@@ -9,7 +9,7 @@ import (
 )
 
 // tasksMigration adds background tasks. A task's thread has task_id set and
-// bot_id ”, like the thread of a group.
+// an empty bot_id, like the thread of a group.
 const tasksMigration = `
 CREATE TABLE tasks (
 	id              TEXT PRIMARY KEY,
@@ -55,47 +55,12 @@ const taskCols = `id, batch_id, owner_id, worker_id, group_id, thread_id, card_i
 	started_by, report, state, result, error, exit_code, stopped_by, resumes, timeout_minutes, activity, steps, origin,
 	created_at, updated_at, started_at, finished_at, delivered_at`
 
-func scanTask(sc interface{ Scan(...any) error }) (domain.Task, error) {
-	var t domain.Task
-	var group, brain, result, errText sql.NullString
-	var exit, started, finished, delivered sql.NullInt64
-	var origin string
-	var created, updated int64
-	err := sc.Scan(&t.ID, &t.BatchID, &t.OwnerID, &t.WorkerID, &group, &t.ThreadID, &t.CardItemID, &t.Kind, &t.Title, &t.Prompt,
-		&t.WithChat, &brain, &t.StartedBy, &t.Report, &t.State, &result, &errText, &exit, &t.StoppedBy, &t.Resumes,
-		&t.TimeoutMinutes, &t.Activity, &t.Steps, &origin, &created, &updated, &started, &finished, &delivered)
-	if err != nil {
-		return t, notFound(err)
-	}
-	t.GroupID, t.Result, t.Error = strFromNull(group), strFromNull(result), strFromNull(errText)
-	if brain.Valid && brain.String != "" {
-		var b domain.Brain
-		if fromJSON(brain.String, &b) == nil {
-			t.Brain = &b
-		}
-	}
-	if exit.Valid {
-		c := int(exit.Int64)
-		t.ExitCode = &c
-	}
-	_ = fromJSON(origin, &t.Origin)
-	t.CreatedAt, t.UpdatedAt = fromMs(created), fromMs(updated)
-	t.StartedAt, t.FinishedAt, t.DeliveredAt = fromNullMs(started), fromNullMs(finished), fromNullMs(delivered)
-	return t, nil
-}
-
-func taskBrain(b *domain.Brain) any {
-	if b == nil {
-		return nil
-	}
-	return toJSON(b)
-}
-
-func intPtr(v *int) any {
-	if v == nil {
-		return nil
-	}
-	return *v
+func scanTask(row scanner) (t domain.Task, err error) {
+	err = row.Scan(&t.ID, &t.BatchID, &t.OwnerID, &t.WorkerID, &t.GroupID, &t.ThreadID, &t.CardItemID, &t.Kind, &t.Title, &t.Prompt,
+		&t.WithChat, asJSON(&t.Brain), &t.StartedBy, &t.Report, &t.State, &t.Result, &t.Error, &t.ExitCode, &t.StoppedBy, &t.Resumes,
+		&t.TimeoutMinutes, &t.Activity, &t.Steps, asJSON(&t.Origin), asTime(&t.CreatedAt), asTime(&t.UpdatedAt),
+		asOptionalTime(&t.StartedAt), asOptionalTime(&t.FinishedAt), asOptionalTime(&t.DeliveredAt))
+	return t, rowErr("task", t.ID, err)
 }
 
 // CreateTasks stores the tasks of a batch and their threads, all or none.
@@ -108,8 +73,8 @@ func (s *Store) CreateTasks(ctx context.Context, ts []domain.Task) error {
 			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO tasks (`+taskCols+`, origin_id, run_id)
 				VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				t.ID, t.BatchID, t.OwnerID, t.WorkerID, nullStr(t.GroupID), t.ThreadID, t.CardItemID, t.Kind, t.Title, t.Prompt,
-				t.WithChat, taskBrain(t.Brain), t.StartedBy, t.Report, t.State, nullStr(t.Result), nullStr(t.Error), intPtr(t.ExitCode),
+				t.ID, t.BatchID, t.OwnerID, t.WorkerID, t.GroupID, t.ThreadID, t.CardItemID, t.Kind, t.Title, t.Prompt,
+				t.WithChat, jsonOrNull(t.Brain), t.StartedBy, t.Report, t.State, t.Result, t.Error, t.ExitCode,
 				t.StoppedBy, t.Resumes, t.TimeoutMinutes, t.Activity, t.Steps, toJSON(t.Origin), ms(t.CreatedAt), ms(t.UpdatedAt),
 				msPtr(t.StartedAt), msPtr(t.FinishedAt), msPtr(t.DeliveredAt), t.Origin.ID, t.Origin.RunID); err != nil {
 				return err
@@ -119,12 +84,20 @@ func (s *Store) CreateTasks(ctx context.Context, ts []domain.Task) error {
 	})
 }
 
-// UpdateTask writes what changes while a task lives.
+// UpdateTask writes what changes while a task lives. The rules made for the
+// task end together with it.
 func (s *Store) UpdateTask(ctx context.Context, t domain.Task) error {
-	return checkAffected(s.db.ExecContext(ctx, `UPDATE tasks SET title = ?, report = ?, state = ?, result = ?, error = ?, exit_code = ?,
-		stopped_by = ?, resumes = ?, activity = ?, steps = ?, updated_at = ?, started_at = ?, finished_at = ?, delivered_at = ? WHERE id = ?`,
-		t.Title, t.Report, t.State, nullStr(t.Result), nullStr(t.Error), intPtr(t.ExitCode), t.StoppedBy, t.Resumes,
-		t.Activity, t.Steps, ms(t.UpdatedAt), msPtr(t.StartedAt), msPtr(t.FinishedAt), msPtr(t.DeliveredAt), t.ID))
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if t.Ended() {
+			if err := endTaskRules(ctx, tx, t.ID, domain.Now()); err != nil {
+				return err
+			}
+		}
+		return checkAffected(tx.ExecContext(ctx, `UPDATE tasks SET title = ?, report = ?, state = ?, result = ?, error = ?, exit_code = ?,
+			stopped_by = ?, resumes = ?, activity = ?, steps = ?, updated_at = ?, started_at = ?, finished_at = ?, delivered_at = ? WHERE id = ?`,
+			t.Title, t.Report, t.State, t.Result, t.Error, t.ExitCode, t.StoppedBy, t.Resumes,
+			t.Activity, t.Steps, ms(t.UpdatedAt), msPtr(t.StartedAt), msPtr(t.FinishedAt), msPtr(t.DeliveredAt), t.ID))
+	})
 }
 
 // Task returns one task.
@@ -144,7 +117,7 @@ type TaskFilter struct {
 	WorkerID    string
 	BatchID     string
 	OriginID    string
-	States      []string
+	States      []domain.TaskState
 	Undelivered bool // the owner has not read the result
 	Live        bool // not the tasks of bots and groups that are deleted
 	Limit       int
@@ -179,7 +152,7 @@ func (s *Store) Tasks(ctx context.Context, f TaskFilter) ([]domain.Task, error) 
 		add(`NOT EXISTS (SELECT 1 FROM groups g WHERE g.id = group_id AND g.deleted_at IS NOT NULL)`)
 	}
 	if len(f.States) > 0 {
-		add(`state IN (?`+strings.Repeat(`,?`, len(f.States)-1)+`)`, anys(f.States)...)
+		add(`state`+inList, jsonList(f.States))
 	}
 	q := `SELECT ` + taskCols + ` FROM tasks`
 	if len(conds) > 0 {
@@ -194,55 +167,17 @@ func (s *Store) Tasks(ctx context.Context, f TaskFilter) ([]domain.Task, error) 
 		q += ` LIMIT ?`
 		args = append(args, f.Limit)
 	}
-	rows, err := s.db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Task{}
-	for rows.Next() {
-		t, err := scanTask(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-func anys(ss []string) []any {
-	out := make([]any, len(ss))
-	for i, s := range ss {
-		out[i] = s
-	}
-	return out
+	return list(ctx, s.db, scanTask, q, args...)
 }
 
 // DeleteTask removes a task with its thread and its agent sessions.
 func (s *Store) DeleteTask(ctx context.Context, t domain.Task) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		for _, q := range []struct {
-			sql string
-			arg any
-		}{
-			{`DELETE FROM items WHERE thread_id = ?`, t.ThreadID},
-			{`DELETE FROM threads WHERE id = ?`, t.ThreadID},
-			{`DELETE FROM runtime_sessions WHERE harness LIKE ?`, "%#" + t.ID},
-			{`DELETE FROM tasks WHERE id = ?`, t.ID},
-		} {
-			if _, err := tx.ExecContext(ctx, q.sql, q.arg); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return s.tx(ctx, func(tx *sql.Tx) error { return purgeTask(ctx, tx, t.ID, t.ThreadID) })
 }
 
 // TaskUsage is the token use and cost of all turns of a task.
 func (s *Store) TaskUsage(ctx context.Context, threadID string) (in, out int64, cost float64, err error) {
-	var i, o sql.NullInt64
-	var c sql.NullFloat64
-	err = s.db.QueryRowContext(ctx, `SELECT SUM(input_tokens + cache_read_tokens + cache_write_tokens), SUM(output_tokens), SUM(cost_usd)
-		FROM usage_records WHERE turn_id IN (SELECT id FROM turns WHERE thread_id = ?)`, threadID).Scan(&i, &o, &c)
-	return i.Int64, o.Int64, c.Float64, err
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens), 0), COALESCE(SUM(output_tokens), 0), COALESCE(SUM(cost_usd), 0)
+		FROM usage_records WHERE turn_id IN (SELECT id FROM turns WHERE thread_id = ?)`, threadID).Scan(&in, &out, &cost)
+	return in, out, cost, err
 }

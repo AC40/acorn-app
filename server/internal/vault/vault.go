@@ -6,8 +6,8 @@
 // (base64 text, mode 0600, created on first use).
 //
 // Sealed format: 0x01 | keyID (4 bytes) | nonce (12 bytes) | ciphertext+tag.
-// keyID is the first 4 bytes of SHA-256(key). It lets a Keyring open values
-// that were sealed with an older key during key rotation.
+// keyID is the first 4 bytes of SHA-256(key). It tells a value of another key
+// from a damaged one.
 package vault
 
 import (
@@ -22,7 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // Sealer encrypts and decrypts small values (secret values, OAuth tokens).
@@ -47,7 +46,7 @@ const (
 )
 
 var (
-	// ErrWrongKey means the value was sealed with a key that is not loaded.
+	// ErrWrongKey means the value was sealed with another key than this one.
 	ErrWrongKey = errors.New("vault: value was sealed with another master key")
 	// ErrCorrupt means the sealed value is damaged or was changed.
 	ErrCorrupt = errors.New("vault: sealed value is damaged or was changed")
@@ -72,9 +71,7 @@ func New(key []byte) (*AESGCM, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &AESGCM{aead: aead}
-	s.keyID = KeyID(key)
-	return s, nil
+	return &AESGCM{aead: aead, keyID: KeyID(key)}, nil
 }
 
 // KeyID returns the 4-byte id stored in front of sealed values.
@@ -122,66 +119,33 @@ func (s *AESGCM) Open(sealed []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// SealedKeyID returns the key id of a sealed value.
-func SealedKeyID(sealed []byte) ([keyIDLen]byte, bool) {
-	if len(sealed) < headerLen || sealed[0] != formatV1 {
-		return [keyIDLen]byte{}, false
-	}
-	return [keyIDLen]byte(sealed[1 : 1+keyIDLen]), true
-}
-
-// Keyring seals with the primary key and opens with any of its keys. Use it
-// while values sealed with an old key are re-sealed.
-type Keyring struct {
-	Primary *AESGCM
-	Old     []*AESGCM
-}
-
-func (k *Keyring) Seal(p []byte) ([]byte, error) { return k.Primary.Seal(p) }
-
-func (k *Keyring) Open(sealed []byte) ([]byte, error) {
-	id, ok := SealedKeyID(sealed)
-	if !ok {
-		return nil, ErrCorrupt
-	}
-	for _, s := range append([]*AESGCM{k.Primary}, k.Old...) {
-		if s.keyID == id {
-			return s.Open(sealed)
-		}
-	}
-	return nil, ErrWrongKey
-}
-
-// NeedsReseal reports whether a sealed value uses a key other than the
-// primary key.
-func (k *Keyring) NeedsReseal(sealed []byte) bool {
-	id, ok := SealedKeyID(sealed)
-	return ok && id != k.Primary.keyID
-}
-
-// LoadKey returns the master key. It uses ACORN_MASTER_KEY when set; else it
-// reads dataDir/master.key and creates it (mode 0600) when it does not exist.
-func LoadKey(dataDir string) ([]byte, error) {
+// CurrentKey returns the master key in use without making one: from
+// ACORN_MASTER_KEY (fromEnv), else from dataDir/master.key. A missing key
+// file gives an error that wraps fs.ErrNotExist.
+func CurrentKey(dataDir string) (key []byte, fromEnv bool, err error) {
 	if v := strings.TrimSpace(os.Getenv(EnvMasterKey)); v != "" {
-		k, err := decodeKey(v)
+		key, err = decodeKey(v)
 		if err != nil {
-			return nil, fmt.Errorf("vault: %s is not a valid key: %w (make one with: head -c 32 /dev/urandom | base64)", EnvMasterKey, err)
+			err = fmt.Errorf("vault: %s is not a valid key: %w (make one with: head -c 32 /dev/urandom | base64)", EnvMasterKey, err)
 		}
-		return k, nil
+		return key, true, err
+	}
+	key, err = readKeyFile(filepath.Join(dataDir, KeyFileName))
+	return key, false, err
+}
+
+// LoadKey is CurrentKey, but it makes the key file (mode 0600) when there is
+// no key yet.
+func LoadKey(dataDir string) ([]byte, error) {
+	k, _, err := CurrentKey(dataDir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return k, err
+	}
+	if k, err = GenerateKey(); err != nil {
+		return nil, err
 	}
 	path := filepath.Join(dataDir, KeyFileName)
-	k, err := readKeyFile(path)
-	if err == nil {
-		return k, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
-	k, err = GenerateKey()
-	if err != nil {
-		return nil, err
-	}
-	if err := writeKeyFile(path, k, false); err != nil {
+	if err := writeKeyFile(path, k); err != nil {
 		if errors.Is(err, fs.ErrExist) { // another process won the race
 			return readKeyFile(path)
 		}
@@ -231,15 +195,11 @@ func readKeyFile(path string) ([]byte, error) {
 	return k, nil
 }
 
-func writeKeyFile(path string, key []byte, overwrite bool) error {
+func writeKeyFile(path string, key []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
-	if overwrite {
-		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
-	}
-	f, err := os.OpenFile(path, flags, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -252,80 +212,4 @@ func writeKeyFile(path string, key []byte, overwrite bool) error {
 		return err
 	}
 	return f.Close()
-}
-
-// RotateKeyFile makes a new master key and re-seals all stored values with
-// it. reseal gets a Keyring that opens old and new values and seals with the
-// new key; it must re-seal every stored value (for example in one database
-// transaction) and return nil only when all are done.
-//
-// Steps: the new key is written to master.key.new; reseal runs; on success
-// the old key file is kept as master.key.old-<unix time> and master.key.new
-// becomes master.key. If reseal fails, master.key is unchanged.
-//
-// Rotation is not possible when the key comes from ACORN_MASTER_KEY: use
-// RotateWith and set the new key in the environment yourself.
-func RotateKeyFile(dataDir string, reseal func(k *Keyring) error) error {
-	if os.Getenv(EnvMasterKey) != "" {
-		return fmt.Errorf("vault: the master key comes from %s; rotate with RotateWith and update the variable", EnvMasterKey)
-	}
-	path := filepath.Join(dataDir, KeyFileName)
-	oldKey, err := readKeyFile(path)
-	if err != nil {
-		return err
-	}
-	newKey, err := GenerateKey()
-	if err != nil {
-		return err
-	}
-	tmp := path + ".new"
-	if err := writeKeyFile(tmp, newKey, true); err != nil {
-		return err
-	}
-	if err := RotateWith(oldKey, newKey, reseal); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	backup := fmt.Sprintf("%s.old-%d", path, time.Now().Unix())
-	if err := os.Rename(path, backup); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
-
-// RotateWith runs reseal with a Keyring of newKey (primary) and oldKey.
-func RotateWith(oldKey, newKey []byte, reseal func(k *Keyring) error) error {
-	o, err := New(oldKey)
-	if err != nil {
-		return err
-	}
-	n, err := New(newKey)
-	if err != nil {
-		return err
-	}
-	return reseal(&Keyring{Primary: n, Old: []*AESGCM{o}})
-}
-
-// Reseal opens sealed with k and seals it again with the primary key.
-func Reseal(k *Keyring, sealed []byte) ([]byte, error) {
-	if !k.NeedsReseal(sealed) {
-		return sealed, nil
-	}
-	p, err := k.Open(sealed)
-	if err != nil {
-		return nil, err
-	}
-	return k.Primary.Seal(p)
-}
-
-// CurrentKey returns the master key in use without making one: from
-// ACORN_MASTER_KEY (fromEnv), else from the key file. A missing key file
-// gives an error that wraps fs.ErrNotExist.
-func CurrentKey(dataDir string) (key []byte, fromEnv bool, err error) {
-	if v := strings.TrimSpace(os.Getenv(EnvMasterKey)); v != "" {
-		key, err = decodeKey(v)
-		return key, true, err
-	}
-	key, err = readKeyFile(filepath.Join(dataDir, KeyFileName))
-	return key, false, err
 }

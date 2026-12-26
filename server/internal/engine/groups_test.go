@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"acorn/internal/engine/fakeruntime"
 	"acorn/internal/events"
 	"acorn/internal/runtime"
+	"acorn/internal/store"
 )
 
 // groupBrain answers group turns from a table: what each bot (by handle)
@@ -30,7 +32,7 @@ func (g *groupBrain) script(ctx context.Context, r *fakeruntime.Runtime, req run
 	cfg := r.Config()
 	p := fakeruntime.PromptText(req)
 	g.mu.Lock()
-	g.turns = append(g.turns, groupTurn{handle: cfg.BotHandle, group: cfg.MCPServers[0].Headers[engine.GroupHeader], prompt: p})
+	g.turns = append(g.turns, groupTurn{handle: cfg.BotHandle, group: fakeruntime.SessionOf(cfg).GroupID(), prompt: p})
 	fn := g.answers[cfg.BotHandle]
 	g.mu.Unlock()
 	answer := "ok from " + cfg.BotHandle
@@ -61,19 +63,6 @@ func newGroupEnv(t *testing.T, answers map[string]func(string) string) (*env, *g
 	gb := &groupBrain{answers: answers}
 	e := newEnv(t, gb.script)
 	return e, gb
-}
-
-func (e *env) group(members ...domain.Bot) domain.Group {
-	e.t.Helper()
-	var ids []string
-	for _, b := range members {
-		ids = append(ids, b.ID)
-	}
-	g, err := e.eng.CreateGroup(e.ctx, domain.GroupInput{MemberIDs: ids})
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	return g
 }
 
 func (e *env) groupItems(g domain.Group) []domain.Item {
@@ -114,35 +103,11 @@ func (e *env) waitAnswers(g domain.Group, n int) []domain.Item {
 	e.waitFor("answers", func() bool {
 		return len(answersBy(e.groupItems(g))) >= n && e.groupIdle(g)
 	})
-	time.Sleep(50 * time.Millisecond) // nothing more may follow
 	return e.groupItems(g)
 }
 
-func TestGroupCreateValidates(t *testing.T) {
-	e, _ := newGroupEnv(t, nil)
-	a := e.bot("ana", domain.BotPermissions{})
-	b := e.bot("ben", domain.BotPermissions{})
-	if _, err := e.eng.CreateGroup(e.ctx, domain.GroupInput{MemberIDs: []string{a.ID}}); err == nil {
-		t.Fatal("a group of one was made")
-	}
-	if _, err := e.eng.CreateGroup(e.ctx, domain.GroupInput{MemberIDs: []string{a.ID, "nobody"}}); err == nil {
-		t.Fatal("an unknown member was taken")
-	}
-	g, err := e.eng.CreateGroup(e.ctx, domain.GroupInput{MemberIDs: []string{"@ben", a.ID, b.ID}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g.Name != "Ben and Ana" || len(g.MemberIDs) != 2 || g.MemberIDs[0] != b.ID || g.MaxAnswers != 3 {
-		t.Fatalf("group %+v", g)
-	}
-	if bad := 0; true {
-		if _, err := e.eng.UpdateGroup(e.ctx, g.ID, domain.GroupInput{MaxAnswers: &bad}); err == nil {
-			t.Fatal("maxAnswers 0 was taken")
-		}
-	}
-}
-
 func TestGroupMentionsRouteToNamedBots(t *testing.T) {
+	t.Parallel()
 	e, gb := newGroupEnv(t, nil)
 	a := e.bot("ana", domain.BotPermissions{})
 	b := e.bot("ben", domain.BotPermissions{})
@@ -181,6 +146,7 @@ func TestGroupMentionsRouteToNamedBots(t *testing.T) {
 }
 
 func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
+	t.Parallel()
 	e, gb := newGroupEnv(t, map[string]func(string) string{
 		// The lead answers and asks everybody; the cap (2) lets one more in.
 		"ana": func(string) string { return "My take. @cy @ben @dan, add yours." },
@@ -191,7 +157,7 @@ func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
 	d := e.bot("dan", domain.BotPermissions{})
 	g := e.group(a, b, c, d)
 	two := 2
-	if _, err := e.eng.UpdateGroup(e.ctx, g.ID, domain.GroupInput{MaxAnswers: &two}); err != nil {
+	if _, err := e.groups.Update(e.ctx, g.ID, domain.GroupInput{MaxAnswers: &two}); err != nil {
 		t.Fatal(err)
 	}
 	e.sendGroup(g, engine.MessageInput{Text: "What should we cook tonight?"})
@@ -225,6 +191,7 @@ func TestGroupPlainMessageLeadRoutesUpToCap(t *testing.T) {
 }
 
 func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
+	t.Parallel()
 	e, gb := newGroupEnv(t, nil)
 	a := e.bot("ana", domain.BotPermissions{})
 	b := e.bot("ben", domain.BotPermissions{})
@@ -239,13 +206,13 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 	e.waitAnswers(g, 2)
 
 	// Two runtimes for ana: her own and the group's; the group one was
-	// opened once and reused, with the group in its prompt and MCP header.
+	// opened once and reused, with the group in its prompt and token.
 	var own, grp []*fakeruntime.Runtime
 	for _, r := range e.fake.Runtimes() {
 		if r.Config().BotID != a.ID {
 			continue
 		}
-		if r.Config().MCPServers[0].Headers[engine.GroupHeader] == g.ID {
+		if fakeruntime.SessionOf(r.Config()).GroupID() == g.ID {
 			grp = append(grp, r)
 		} else {
 			own = append(own, r)
@@ -256,7 +223,7 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 	}
 	cfg := grp[0].Config()
 	if !strings.Contains(cfg.SystemPrompt, "group chat \""+g.Name+"\"") || !strings.Contains(cfg.SystemPrompt, "- @ana: Ana (lead, you)") ||
-		!strings.Contains(cfg.SystemPrompt, "- @ben: Ben") || cfg.Env["ACORN_GROUP_ID"] != g.ID {
+		!strings.Contains(cfg.SystemPrompt, "- @ben: Ben") || fakeruntime.SessionOf(cfg).GroupID() != g.ID {
 		t.Fatalf("group session config %q %v", cfg.SystemPrompt, cfg.Env)
 	}
 	if strings.Contains(fakeruntime.PromptText(grp[0].Prompts()[0]), "private hello") {
@@ -277,6 +244,7 @@ func TestGroupSessionsAreSeparateAndKnowTheGroup(t *testing.T) {
 }
 
 func TestGroupBotToBotMentionsAreLimited(t *testing.T) {
+	t.Parallel()
 	e, _ := newGroupEnv(t, map[string]func(string) string{
 		"ana": func(string) string { return "over to you @ben" },
 		"ben": func(string) string { return "no, you @ana" },
@@ -301,6 +269,7 @@ func TestGroupBotToBotMentionsAreLimited(t *testing.T) {
 }
 
 func TestGroupDeleteAndBotRemoval(t *testing.T) {
+	t.Parallel()
 	e, _ := newGroupEnv(t, nil)
 	a := e.bot("ana", domain.BotPermissions{})
 	b := e.bot("ben", domain.BotPermissions{})
@@ -315,17 +284,18 @@ func TestGroupDeleteAndBotRemoval(t *testing.T) {
 	}
 
 	// A deleted bot leaves the group.
+	e.groups.BotRemoved(e.ctx, c.ID)
 	e.eng.BotRemoved(e.ctx, c.ID)
 	_ = e.store.DeleteBot(e.ctx, c.ID, domain.Now(), domain.BotTrash{})
-	got, err := e.eng.Group(e.ctx, g.ID)
+	got, err := e.groups.Get(e.ctx, g.ID)
 	if err != nil || len(got.MemberIDs) != 2 {
 		t.Fatalf("after bot removal %+v %v", got, err)
 	}
 
-	if err := e.eng.DeleteGroup(e.ctx, g.ID); err != nil {
+	if err := e.groups.Delete(e.ctx, g.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.eng.Group(e.ctx, g.ID); err == nil {
+	if _, err := e.groups.Get(e.ctx, g.ID); err == nil {
 		t.Fatal("group still there")
 	}
 	if _, err := e.store.RuntimeSession(e.ctx, a.ID, domain.HarnessKey(a.Brain)+"@"+g.ID); err == nil {
@@ -356,13 +326,14 @@ func TestGroupDeleteAndBotRemoval(t *testing.T) {
 }
 
 func TestGroupUnreadAndActivity(t *testing.T) {
+	t.Parallel()
 	e, _ := newGroupEnv(t, nil)
 	a := e.bot("ana", domain.BotPermissions{})
 	b := e.bot("ben", domain.BotPermissions{})
 	g := e.group(a, b)
 	e.sendGroup(g, engine.MessageInput{Text: "@everyone hi"})
 	e.waitAnswers(g, 2)
-	got, _ := e.eng.Group(e.ctx, g.ID)
+	got, _ := e.groups.Get(e.ctx, g.ID)
 	if got.UnreadCount != 2 || domain.Deref(got.LastItemPreview) != "Ben: ok from ben" || !got.LastActivityAt.After(g.LastActivityAt) {
 		t.Fatalf("group %+v", got)
 	}
@@ -370,12 +341,13 @@ func TestGroupUnreadAndActivity(t *testing.T) {
 	if err := e.store.MarkRead(e.ctx, g.ThreadID, items[len(items)-1].Seq); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ = e.eng.Group(e.ctx, g.ID); got.UnreadCount != 0 {
+	if got, _ = e.groups.Get(e.ctx, g.ID); got.UnreadCount != 0 {
 		t.Fatalf("unread %d", got.UnreadCount)
 	}
 }
 
 func TestGroupCancelStopsTheRound(t *testing.T) {
+	t.Parallel()
 	gb := &groupBrain{}
 	e := newEnv(t, func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
 		if r.Config().BotHandle == "ana" {
@@ -394,13 +366,105 @@ func TestGroupCancelStopsTheRound(t *testing.T) {
 		t.Fatal("nothing to cancel")
 	}
 	e.waitFor("idle", func() bool { return e.groupIdle(g) })
-	time.Sleep(50 * time.Millisecond)
 	if n := len(gb.who()); n != 0 {
 		t.Fatalf("ben still answered: %v", gb.who())
 	}
 }
 
+// A message that the user sends while the members still answer the one before
+// reaches every member with its text.
+func TestGroupMessageSentDuringARoundIsRead(t *testing.T) {
+	t.Parallel()
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	e, gb := newGroupEnv(t, map[string]func(string) string{"ana": func(string) string {
+		once.Do(func() { close(started); <-release })
+		return "ok from ana"
+	}})
+	g := e.group(e.bot("ana", domain.BotPermissions{}), e.bot("ben", domain.BotPermissions{}))
+	e.sendGroup(g, engine.MessageInput{Text: "@everyone what is for lunch?"})
+	<-started
+	e.sendGroup(g, engine.MessageInput{Text: "@everyone and for dinner?"})
+	close(release)
+	items := e.waitAnswers(g, 4)
+	if got := strings.Join(answersBy(items), ","); got != "ana,ben,ana,ben" {
+		t.Fatalf("answers %s", got)
+	}
+	for i, want := range []string{"what is for lunch?", "what is for lunch?", "and for dinner?", "and for dinner?"} {
+		other := []string{"and for dinner?", "what is for lunch?"}[i/2]
+		if p := gb.turn(i).prompt; !strings.Contains(p, "User: @everyone "+want) || strings.Contains(p, other) {
+			t.Errorf("turn %d: %q", i, p)
+		}
+	}
+	// In the thread it stands where its answers begin.
+	if d := items[len(items)-1]; d.Kind != domain.KindTurnSummary || domain.Deref(items[len(items)-5].Text) != "@everyone and for dinner?" {
+		t.Errorf("thread %v", kinds(items))
+	}
+}
+
+// Stop also counts for a member whose turn has not begun, because its session
+// is still at something else.
+func TestGroupCancelStopsAWaitingMember(t *testing.T) {
+	t.Parallel()
+	s := newLateWork(t)
+	s.sendGroup(s.group, engine.MessageInput{Text: "@ana and now?"})
+	s.waitFor("the message waits for ana", func() bool { return domain.Deref(s.eng.GroupStatusOf(s.group.ID).BotID) == s.ana.ID })
+	if !s.eng.CancelGroup(s.ctx, s.group.ID) {
+		t.Fatal("nothing to cancel")
+	}
+	s.waitFor("idle", func() bool { return s.groupIdle(s.group) })
+	s.sendGroup(s.group, engine.MessageInput{Text: "@ben are you there?"})
+	s.waitFor("ben answers", func() bool {
+		return strings.Join(answersBy(s.groupItems(s.group)), ",") == "ana,ben" && s.groupIdle(s.group)
+	})
+}
+
+// Stop before a member has read the results of its background tasks counts as
+// read, as it does while it reads them: nothing stays in the queue, and a
+// restart does not bring them again.
+func TestGroupCancelStopsWaitingTaskResults(t *testing.T) {
+	t.Parallel()
+	s := newLateWork(t)
+	if _, err := s.eng.StartTasks(s.ctx, engine.TaskStart{OwnerID: s.ana.ID, GroupID: s.group.ID, Specs: prompts("and now?")}); err != nil {
+		t.Fatal(err)
+	}
+	s.waitFor("the results wait for ana", func() bool { return domain.Deref(s.eng.GroupStatusOf(s.group.ID).BotID) == s.ana.ID })
+	if !s.eng.CancelGroup(s.ctx, s.group.ID) {
+		t.Fatal("nothing to cancel")
+	}
+	s.waitFor("idle", func() bool { return s.groupIdle(s.group) })
+	for _, it := range s.groupItems(s.group) {
+		if it.Kind == domain.KindTaskResults && it.Status != domain.ItemDone {
+			t.Errorf("the results are %s", it.Status)
+		}
+	}
+	ts, err := s.eng.Tasks(s.ctx, store.TaskFilter{OwnerID: s.ana.ID})
+	if err != nil || len(ts) != 1 || ts[0].DeliveredAt == nil {
+		t.Errorf("tasks %+v, %v", ts, err)
+	}
+}
+
+func TestGroupWithoutBotsSaysSo(t *testing.T) {
+	t.Parallel()
+	e, _ := newGroupEnv(t, nil)
+	a, b := e.bot("ana", domain.BotPermissions{}), e.bot("ben", domain.BotPermissions{})
+	g := e.group(a, b)
+	for _, x := range []domain.Bot{a, b} {
+		if err := e.store.DeleteBot(e.ctx, x.ID, domain.Now(), domain.BotTrash{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.sendGroup(g, engine.MessageInput{Text: "hello?"})
+	e.waitFor("the note", func() bool { return count(e.groupItems(g), domain.KindSystem) == 1 })
+	note := e.groupItems(g)[1]
+	var d domain.SystemData
+	if err := json.Unmarshal(note.Data, &d); err != nil || d.Code != nil || !strings.Contains(domain.Deref(note.Text), "has no bots") {
+		t.Fatalf("note %q with code %q", domain.Deref(note.Text), domain.Deref(d.Code))
+	}
+}
+
 func TestGroupApprovalGoesToTheGroupThread(t *testing.T) {
+	t.Parallel()
 	tc := runtime.ToolCall{ID: "t1", Title: "Delete build", Kind: "delete", Input: []byte(`{"command":"rm -rf build"}`)}
 	e := newEnv(t, fakeruntime.ToolWithPermission(tc))
 	a := e.bot("ana", domain.BotPermissions{Shell: true})

@@ -10,6 +10,7 @@ import (
 )
 
 func TestPagesOverHTTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b := h.createBot("Writer", nil)
 	o := h.createBot("Other", nil)

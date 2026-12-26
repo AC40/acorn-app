@@ -2,9 +2,7 @@ package life
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
-	"sync"
 	"testing"
 
 	"acorn/eval/month"
@@ -17,10 +15,6 @@ import (
 //
 // Run it when the judge's model or one of its prompts changes.
 func TestJudgeAgainstHand(t *testing.T) {
-	name := os.Getenv("JUDGE")
-	if name == "" {
-		t.Skip("set JUDGE to a model")
-	}
 	raw, err := os.ReadFile("testdata/judged.json")
 	if err != nil {
 		t.Fatal(err)
@@ -37,24 +31,25 @@ func TestJudgeAgainstHand(t *testing.T) {
 	for _, a := range s.Asks {
 		asks[a.ID] = a
 	}
+	for _, v := range all {
+		if v.Asked == "answer" && asks[v.ID] == nil {
+			t.Fatalf("the set has no question %s any more: label its answers anew", v.ID)
+		}
+	}
+	name := os.Getenv("JUDGE")
+	if name == "" {
+		t.Skip("set JUDGE to a model")
+	}
 	j := Model{&month.Model{Name: name, Cache: t.TempDir(), Log: t.Logf}}
 	got := make([]string, len(all))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
-	for i, v := range all {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			if v.Asked == "note" {
-				got[i] = map[bool]string{true: "true", false: "no"}[j.Keeps(v.Text, v.Claim)]
-				return
-			}
-			got[i] = j.Answer(asks[v.ID], v.Text)
-		}()
-	}
-	wg.Wait()
+	month.Each(len(all), func(i int) {
+		v := all[i]
+		if v.Asked == "note" {
+			got[i] = map[bool]string{true: "true", false: "no"}[j.Keeps(v.Text, v.Claim)]
+			return
+		}
+		got[i] = j.Answer(asks[v.ID], v.Text)
+	})
 	wrong, score := 0, 0
 	for i, v := range all {
 		if got[i] == v.Hand {
@@ -67,6 +62,8 @@ func TestJudgeAgainstHand(t *testing.T) {
 		}
 		t.Logf("%s %s: judge %q, by hand %q", v.Asked, v.ID, got[i], v.Hand)
 	}
-	fmt.Printf("judge %s: %d of %d not as by hand (%.0f%%), %d of them change the score (%.0f%%)\n",
-		name, wrong, len(all), 100*float64(wrong)/float64(len(all)), score, 100*float64(score)/float64(len(all)))
+	t.Logf("%s: %d of %d differ from the hand labels, %d of them change the score", name, wrong, len(all), score)
+	if score*100 > 8*len(all) {
+		t.Errorf("more than 8%% change the score")
+	}
 }

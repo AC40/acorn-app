@@ -1,66 +1,65 @@
 package channels
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"html"
-	"mime"
-	"net/mail"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine"
+	"acorn/internal/httpx"
+	"acorn/internal/mailbox"
 )
 
-// Email providers.
-const ProviderZoho = "zoho"
+// Provider is what stands behind an email channel.
+type Provider string
+
+const (
+	// ProviderAccount is a mail account of the user from Settings › Connections,
+	// over IMAP and SMTP (mailaccount.go).
+	ProviderAccount Provider = "account"
+	// ProviderZoho is Zoho Mail over its API (zoho.go).
+	ProviderZoho Provider = "zoho"
+)
 
 // emailConfig is the stored setup and state of an email channel.
 type emailConfig struct {
-	Provider    string `json:"provider"`
-	DataCenter  string `json:"dataCenter"`
-	AccountsURL string `json:"accountsUrl,omitempty"` // overrides the data center (tests, proxies)
-	APIURL      string `json:"apiUrl,omitempty"`
-
-	ClientID           string `json:"clientId"`
-	ClientSecretSecret string `json:"clientSecretSecret"`
-	RefreshTokenSecret string `json:"refreshTokenSecret"`
-
+	Provider       Provider `json:"provider"`
 	AccountAddress string   `json:"accountAddress"`
-	AccountID      string   `json:"accountId,omitempty"`
 	BotAddresses   []string `json:"botAddresses"`
 	MatchAll       bool     `json:"matchAll"`
 	WatchFolder    string   `json:"watchFolder"`
-	WatchFolderID  string   `json:"watchFolderId,omitempty"`
 	Folder         string   `json:"folder"`
-	FolderID       string   `json:"folderId,omitempty"`
 	Move           bool     `json:"move"`
 	PollSeconds    int      `json:"pollSeconds"`
 	AllowedSenders []string `json:"allowedSenders,omitempty"`
 
 	// Found at setup.
 	FromAddress string   `json:"fromAddress,omitempty"`
-	FromBot     bool     `json:"fromBot,omitempty"`
 	OwnAddrs    []string `json:"ownAddrs,omitempty"`
 
-	// Poll state.
-	Primed       bool     `json:"primed,omitempty"`
-	MovedAtStart *int     `json:"movedAtStart,omitempty"`
-	Watermark    int64    `json:"watermark,omitempty"` // newest receivedTime seen (ms)
-	Seen         []string `json:"seen,omitempty"`
-	Delivered    int      `json:"delivered,omitempty"`
-	Skipped      int      `json:"skipped,omitempty"`
-	LastSkipped  string   `json:"lastSkipped,omitempty"`
+	// What was read. Primed: the first look is over.
+	Primed      bool     `json:"primed,omitempty"`
+	Seen        []string `json:"seen,omitempty"`
+	Delivered   int      `json:"delivered,omitempty"`
+	Skipped     int      `json:"skipped,omitempty"`
+	LastSkipped string   `json:"lastSkipped,omitempty"`
+	SkipReason  string   `json:"skipReason,omitempty"`
+
+	// Only the one of the provider is in use.
+	zohoMailbox
+	accountMailbox
 }
 
 // EmailInfo is the email part of a channel's public view.
 type EmailInfo struct {
-	Provider           string   `json:"provider"`
+	Provider           Provider `json:"provider"`
+	MailAccountID      string   `json:"mailAccountId,omitempty"`
 	DataCenter         string   `json:"dataCenter"`
 	AccountAddress     string   `json:"accountAddress"`
 	BotAddresses       []string `json:"botAddresses"`
@@ -81,37 +80,107 @@ type EmailInfo struct {
 	LastSkippedFrom    *string  `json:"lastSkippedFrom"`
 }
 
-func (e *emailConfig) info() *EmailInfo {
+// EmailInput sets up an email channel: "zoho" (Zoho Mail API), or "account"
+// with a mail account of the user.
+type EmailInput struct {
+	Provider       *Provider `json:"provider,omitempty"`
+	MailAccountID  *string   `json:"mailAccountId,omitempty"`
+	DataCenter     *string   `json:"dataCenter,omitempty"`
+	AccountAddress *string   `json:"accountAddress,omitempty"`
+	BotAddresses   *[]string `json:"botAddresses,omitempty"`
+	MatchAll       *bool     `json:"matchAll,omitempty"`
+	WatchFolder    *string   `json:"watchFolder,omitempty"`
+	Folder         *string   `json:"folder,omitempty"`
+	Move           *bool     `json:"move,omitempty"`
+	PollSeconds    *int      `json:"pollSeconds,omitempty"`
+	AllowedSenders *[]string `json:"allowedSenders,omitempty"`
+	ClientID       *string   `json:"clientId,omitempty"`
+	// The client secret: pasted, or the name of a vault secret.
+	ClientSecret       *string `json:"clientSecret,omitempty"`
+	ClientSecretSecret *string `json:"clientSecretSecret,omitempty"`
+	// The sign-in: a one-time Self Client code that Acorn trades for a
+	// refresh token, a pasted refresh token, or a vault secret holding one.
+	GrantCode          *string `json:"grantCode,omitempty"`
+	RefreshToken       *string `json:"refreshToken,omitempty"`
+	RefreshTokenSecret *string `json:"refreshTokenSecret,omitempty"`
+	// Advanced: other hosts than the data center's (tests, proxies).
+	AccountsURL *string `json:"accountsUrl,omitempty"`
+	APIURL      *string `json:"apiUrl,omitempty"`
+}
+
+func (e *emailConfig) clone() *emailConfig {
 	if e == nil {
 		return nil
 	}
-	in := &EmailInfo{Provider: e.Provider, DataCenter: e.DataCenter, AccountAddress: e.AccountAddress,
+	c := *e
+	c.BotAddresses, c.AllowedSenders, c.OwnAddrs = slices.Clone(e.BotAddresses), slices.Clone(e.AllowedSenders), slices.Clone(e.OwnAddrs)
+	c.Seen, c.Unmoved, c.UnmovedMails = slices.Clone(e.Seen), slices.Clone(e.Unmoved), slices.Clone(e.UnmovedMails)
+	return &c
+}
+
+func (e *emailConfig) title() string {
+	if len(e.BotAddresses) > 0 {
+		return e.BotAddresses[0]
+	}
+	return e.AccountAddress
+}
+
+func (e *emailConfig) show(c *Channel) {
+	c.Email = &EmailInfo{Provider: e.Provider, MailAccountID: e.MailAccountID, DataCenter: e.DataCenter, AccountAddress: e.AccountAddress,
 		BotAddresses: domain.NonNil(e.BotAddresses), MatchAll: e.MatchAll, WatchFolder: e.WatchFolder, Folder: e.Folder,
 		Move: e.Move, PollSeconds: e.PollSeconds, AllowedSenders: domain.NonNil(e.AllowedSenders), ClientID: e.ClientID,
 		ClientSecretSecret: e.ClientSecretSecret, RefreshTokenSecret: e.RefreshTokenSecret, MovedAtStart: e.MovedAtStart,
-		Delivered: e.Delivered, Skipped: e.Skipped, LastSkippedFrom: domain.StrPtr(e.LastSkipped)}
-	if e.FromAddress != "" {
-		from := e.FromAddress
-		in.FromAddress = &from
-		var note string
-		if e.FromBot {
-			note = "Mail from the bot is sent from " + from + "."
-		} else {
-			note = "Zoho does not let this account send from the bot address, so mail from the bot is sent from " + from +
-				". Add the bot address as an alias in Zoho Mail to send from it (the Zoho API cannot set Reply-To)."
-		}
-		in.FromNote = &note
-	}
-	return in
+		Delivered: e.Delivered, Skipped: e.Skipped, LastSkippedFrom: domain.StrPtr(e.LastSkipped),
+		FromAddress: domain.StrPtr(e.FromAddress), FromNote: domain.StrPtr(e.fromNote())}
 }
 
-func (e *emailConfig) defaults() {
+// fromNote says where mail from the bot comes from, when that needs a word.
+func (e *emailConfig) fromNote() string {
+	switch {
+	case e.FromAddress == "":
+		return ""
+	case e.Provider == ProviderAccount:
+		if a := e.answersTo(); a != "" {
+			return "Mail from the bot is sent from " + e.FromAddress + ". Answers to it come back to " + a + "."
+		}
+		return ""
+	case e.FromBot:
+		return "Mail from the bot is sent from " + e.FromAddress + "."
+	}
+	return "Zoho does not let this account send from the bot address, so mail from the bot is sent from " + e.FromAddress +
+		". Add the bot address as an alias in Zoho Mail to send from it (the Zoho API cannot set Reply-To)."
+}
+
+// setText writes a text that was given, without the space around it.
+func setText(dst, v *string) {
+	if v != nil {
+		*dst = strings.TrimSpace(*v)
+	}
+}
+
+// merge takes over what in sets. What was read stays, unless this is another
+// mailbox.
+func (e *emailConfig) merge(in *EmailInput) {
+	old := *e
+	set(&e.Provider, in.Provider)
 	if e.Provider == "" {
 		e.Provider = ProviderZoho
 	}
-	if e.DataCenter == "" {
-		e.DataCenter = "eu"
+	if old.Provider == "" {
+		// In a mailbox of the user mail moves only when they say so.
+		e.Move = e.Provider != ProviderAccount
 	}
+	set(&e.Move, in.Move)
+	set(&e.MatchAll, in.MatchAll)
+	setText(&e.WatchFolder, in.WatchFolder)
+	setText(&e.Folder, in.Folder)
+	if in.BotAddresses != nil {
+		e.BotAddresses = cleanList(*in.BotAddresses)
+	}
+	if in.AllowedSenders != nil {
+		e.AllowedSenders = cleanList(*in.AllowedSenders)
+	}
+	set(&e.PollSeconds, in.PollSeconds)
 	if e.WatchFolder == "" {
 		e.WatchFolder = "Inbox"
 	}
@@ -121,60 +190,88 @@ func (e *emailConfig) defaults() {
 	if e.PollSeconds <= 0 {
 		e.PollSeconds = 60
 	}
-	if e.PollSeconds < 15 {
-		e.PollSeconds = 15
+	e.PollSeconds = max(e.PollSeconds, 15)
+	if e.Provider == ProviderAccount {
+		setText(&e.MailAccountID, in.MailAccountID)
+	} else {
+		e.mergeZoho(in)
+	}
+	if e.otherMailbox(old) {
+		e.startAnew()
+	}
+	if e.otherMailbox(old) || !e.Move {
+		e.Unmoved, e.UnmovedMails = nil, nil
 	}
 }
 
-func (e *emailConfig) hosts() (accounts, api string, err error) {
-	accounts, api = e.AccountsURL, e.APIURL
-	if accounts == "" || api == "" {
-		h, ok := zohoDCs[e.DataCenter]
-		if !ok {
-			return "", "", fmt.Errorf("unknown Zoho data center %q", e.DataCenter)
+// startAnew makes the next look the first one.
+func (e *emailConfig) startAnew() {
+	e.Primed, e.Seen, e.Watermark, e.MovedAtStart, e.Cursor = false, nil, 0, nil, mailbox.Cursor{}
+}
+
+func (e *emailConfig) otherMailbox(old emailConfig) bool {
+	return old.AccountAddress != e.AccountAddress || old.MailAccountID != e.MailAccountID || old.DataCenter != e.DataCenter || old.APIURL != e.APIURL ||
+		!strings.EqualFold(old.WatchFolder, e.WatchFolder)
+}
+
+func cleanList(in []string) []string {
+	var out []string
+	for _, v := range in {
+		for _, p := range strings.Split(v, ",") {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p != "" && !slices.Contains(out, p) {
+				out = append(out, p)
+			}
 		}
-		if accounts == "" {
-			accounts = h[0]
-		}
-		if api == "" {
-			api = h[1]
-		}
 	}
-	return accounts, api, nil
+	return out
 }
 
-func (s *Service) zohoClientFor(ctx context.Context, r record) (*zohoClient, error) {
-	e := r.Email
-	if e == nil {
-		return nil, errors.New("not an email channel")
+// check tries the setup with the provider.
+func (e *emailConfig) check(ctx context.Context, s *Service, _ string, all Input) (setup, error) {
+	in, old := all.Email, *e
+	switch {
+	case in == nil:
+		return setup{}, nil
+	case in.Provider != nil && e.Provider != "" && *in.Provider != e.Provider:
+		return setup{}, httpx.Invalid("A channel cannot change to another kind of mailbox.", "Remove it and add a new one.")
 	}
-	accounts, api, err := e.hosts()
-	if err != nil {
-		return nil, err
+	e.merge(in)
+	switch {
+	case e.Provider != ProviderAccount && e.Provider != ProviderZoho:
+		return setup{}, httpx.Invalid("Unknown kind of mailbox. Use account or zoho.", "")
+	case len(e.BotAddresses) == 0 && !e.MatchAll:
+		return setup{}, httpx.Invalid("Enter the bot's address (the address mail for the bot is sent to).", "Or let every mail in the folder go to the bot.")
+	case e.Move && strings.EqualFold(strings.Trim(e.Folder, "/"), strings.Trim(e.WatchFolder, "/")):
+		return setup{}, httpx.Invalid("The bot's folder must differ from the watched folder.", "")
+	case e.Provider == ProviderAccount:
+		return s.checkMailAccount(ctx, e, in, old)
 	}
-	secret, err := s.secretValue(ctx, e.ClientSecretSecret)
-	if err != nil {
-		return nil, fmt.Errorf("client secret: %w", err)
-	}
-	refresh, err := s.secretValue(ctx, e.RefreshTokenSecret)
-	if err != nil {
-		return nil, fmt.Errorf("sign-in: %w", err)
-	}
-	return &zohoClient{http: s.HTTP, accountsURL: accounts, apiURL: api, clientID: strings.TrimSpace(e.ClientID),
-		clientSecret: strings.TrimSpace(secret), refreshToken: strings.TrimSpace(refresh)}, nil
+	return s.checkZoho(ctx, e, in, old)
 }
 
-// pollLocks keeps one poll per channel at a time (runner and "Check now").
-var pollLocks sync.Map
-
-func pollLock(id string) *sync.Mutex {
-	m, _ := pollLocks.LoadOrStore(id, &sync.Mutex{})
-	return m.(*sync.Mutex)
+// mailState is what the runner of a mail channel, "Check now" and the tools
+// share.
+type mailState struct {
+	poll  sync.Mutex // one check at a time
+	token zohoToken
 }
 
-// runEmail polls the mailbox until ctx ends. Zoho has no push for new
-// mail, so it lists the watched folder every PollSeconds.
-func (s *Service) runEmail(ctx context.Context, id string, kick <-chan struct{}) {
+func (s *Service) mailState(id string) *mailState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.mail[id]
+	if m == nil {
+		m = &mailState{}
+		s.mail[id] = m
+	}
+	return m
+}
+
+// run polls the mailbox until ctx ends. Zoho has no push for new
+// mail, so it lists the watched folder every PollSeconds. A mail account
+// kicks when mail has come in.
+func (e *emailConfig) run(ctx context.Context, s *Service, id string, kick <-chan struct{}) {
 	fails := 0
 	for ctx.Err() == nil {
 		r, ok := s.get(id)
@@ -183,40 +280,49 @@ func (s *Service) runEmail(ctx context.Context, id string, kick <-chan struct{})
 		}
 		wait := time.Duration(r.Email.PollSeconds) * time.Second
 		err := s.checkEmail(ctx, id)
-		if ctx.Err() != nil {
-			return
-		}
 		switch {
+		case ctx.Err() != nil:
+			return
 		case errors.Is(err, errZohoSignIn):
 			// Nothing works until the user signs in again (a new code).
 			wait = time.Hour
 		case err != nil:
 			fails++
-			wait = backoff(fails)
-			if pw := time.Duration(r.Email.PollSeconds) * time.Second; wait < pw {
-				wait = pw
-			}
+			wait = max(wait, backoff(fails))
 		default:
 			fails = 0
 		}
-		if !sleep(ctx, wait, kick) {
+		if !sleepOrKick(ctx, wait, kick) {
 			return
 		}
 	}
 }
 
+// signInProblem is what the user must do when the mailbox does not take the
+// stored sign-in any more; "" for all other errors.
+func signInProblem(err error) string {
+	switch {
+	case errors.Is(err, mailbox.ErrSignIn):
+		return "The mail server does not accept the password any more. Enter it again in Settings › Connections."
+	case errors.Is(err, errZohoSignIn):
+		return "Sign in again: Zoho no longer accepts the stored sign-in. Make a new code in the Zoho API Console and paste it."
+	}
+	return ""
+}
+
 // checkEmail runs one poll and records the outcome as the channel status.
 func (s *Service) checkEmail(ctx context.Context, id string) error {
 	err := s.pollEmail(ctx, id)
-	switch {
-	case errors.Is(err, errZohoSignIn):
-		s.setStatus(id, StateNeedsSignIn, "Sign in again: Zoho no longer accepts the stored sign-in. Make a new code in the Zoho API Console and paste it.")
+	switch again := signInProblem(err); {
+	case ctx.Err() != nil: // the runner ends; the next one says how it is
+	case again != "":
+		s.setStatus(id, StateNeedsSignIn, again)
 	case err != nil:
 		s.setStatus(id, StateError, err.Error())
 	default:
 		msg := ""
-		if r, ok := s.get(id); ok && r.Email.LastSkipped != "" {
-			msg = fmt.Sprintf("Mail from %s was moved but not delivered: the sender is not on the list.", r.Email.LastSkipped)
+		if r, ok := s.get(id); ok {
+			msg = r.Email.skipped()
 		}
 		s.setStatus(id, StateConnected, msg)
 	}
@@ -224,288 +330,100 @@ func (s *Service) checkEmail(ctx context.Context, id string) error {
 }
 
 func (s *Service) pollEmail(ctx context.Context, id string) error {
-	mu := pollLock(id)
-	mu.Lock()
-	defer mu.Unlock()
-	r, ok := s.get(id)
-	if !ok {
-		return store404
+	state := s.mailState(id)
+	state.poll.Lock()
+	defer state.poll.Unlock()
+	if r, ok := s.get(id); ok && r.Email.Provider == ProviderAccount {
+		return s.pollAccount(ctx, r)
 	}
-	c, err := s.zohoClientFor(ctx, r)
-	if err != nil {
-		return err
-	}
-	if r.Email.AccountID == "" || r.Email.WatchFolderID == "" || (r.Email.Move && r.Email.FolderID == "") || r.Email.FromAddress == "" {
-		if r, err = s.setupZoho(ctx, id, c); err != nil {
-			return err
-		}
-	}
-	if !r.Email.Primed {
-		return s.primeEmail(ctx, r, c)
-	}
-	return s.newMail(ctx, r, c)
+	return s.pollZoho(ctx, id)
 }
 
-var store404 = errors.New("the channel is gone")
+func (e *emailConfig) test(ctx context.Context, s *Service, r record) (ok bool, message string) {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if err := s.checkEmail(ctx, r.ID); err != nil {
+		return false, cmp.Or(signInProblem(err), err.Error())
+	}
+	message = "The mailbox was checked."
+	if r, ok := s.get(r.ID); ok && domain.Deref(r.Email.MovedAtStart) > 0 {
+		mails := "1 mail"
+		if n := *r.Email.MovedAtStart; n > 1 {
+			mails = fmt.Sprintf("%d mails", n)
+		}
+		message += " Already there, and moved to " + r.Email.Folder + " without delivery: " + mails + "."
+	}
+	return true, message
+}
 
-// setupZoho finds the account, the folders and the sender address.
-func (s *Service) setupZoho(ctx context.Context, id string, c *zohoClient) (record, error) {
-	r, _ := s.get(id)
-	e := r.Email
-	accs, err := c.accounts(ctx)
-	if err != nil {
-		return r, err
+// --- one mail ---
+
+// Why a mail for the bot is not delivered.
+const (
+	skipSender  = "the sender is not on the list"
+	skipForged  = "the mail server says that it does not come from this address"
+	skipAuto    = "it is an automatic answer"
+	skipSenders = "it names no sender, or several"
+)
+
+// skipped tells the user of the last mail that the bot did not get.
+func (e *emailConfig) skipped() string {
+	if e.LastSkipped == "" {
+		return ""
 	}
-	if len(accs) == 0 {
-		return r, errors.New("Zoho Mail lists no mail account for this sign-in")
-	}
-	acc := accs[0]
-	if e.AccountAddress != "" {
-		found := false
-		for _, a := range accs {
-			if contains(a.addresses(), strings.ToLower(e.AccountAddress)) {
-				acc, found = a, true
-				break
-			}
+	return fmt.Sprintf("Mail from %s was not delivered: %s.", e.LastSkipped, cmp.Or(e.SkipReason, skipSender))
+}
+
+// handled notes that a mail for the bot is done, before it moves and also when
+// the runner is stopped just now: what goes wrong from here on must not bring
+// the mail to the bot a second time. skip says why it was not delivered.
+func (s *Service) handled(ctx context.Context, id, key, from, skip string, toMove func(e *emailConfig)) error {
+	_, err := s.update(context.WithoutCancel(ctx), id, true, func(r *record) bool {
+		e := r.Email
+		e.see(key)
+		if e.Move {
+			toMove(e)
 		}
-		if !found {
-			return r, fmt.Errorf("the Zoho sign-in has no mail account %s", e.AccountAddress)
+		if skip == "" {
+			e.Delivered++
+		} else {
+			e.Skipped++
+			e.LastSkipped, e.SkipReason = domain.Truncate(from, 100), skip
 		}
-	}
-	own := acc.addresses()
-	from, fromBot := strings.ToLower(acc.PrimaryEmailAddress), false
-	if from == "" && len(own) > 0 {
-		from = own[0]
-	}
-	for _, b := range e.BotAddresses {
-		b = strings.ToLower(strings.TrimSpace(b))
-		if b != "" && !strings.ContainsAny(b, "*?") && contains(own, b) {
-			from, fromBot = b, true
-			break
-		}
-	}
-	folders, err := c.folders(ctx, string(acc.AccountID))
-	if err != nil {
-		return r, err
-	}
-	watch := findFolder(folders, e.WatchFolder)
-	if watch == nil {
-		return r, fmt.Errorf("Zoho Mail has no folder %q to watch", e.WatchFolder)
-	}
-	var dest *zohoFolder
-	if e.Move {
-		dest = findFolder(folders, e.Folder)
-		if dest == nil {
-			f, err := c.createFolder(ctx, string(acc.AccountID), strings.Trim(e.Folder, "/"))
-			if err != nil {
-				return r, fmt.Errorf("cannot make the folder %q: %w", e.Folder, err)
-			}
-			dest = &f
-		}
-		if dest.FolderID == watch.FolderID {
-			return r, errors.New("the bot's folder is the watched folder; choose another folder")
-		}
-	}
-	return s.update(ctx, id, true, func(r *record) bool {
-		r.Email.AccountID = string(acc.AccountID)
-		if r.Email.AccountAddress == "" {
-			r.Email.AccountAddress = acc.PrimaryEmailAddress
-		}
-		r.Email.WatchFolderID = string(watch.FolderID)
-		if dest != nil {
-			r.Email.FolderID = string(dest.FolderID)
-		}
-		r.Email.FromAddress, r.Email.FromBot, r.Email.OwnAddrs = from, fromBot, own
 		return true
 	})
-}
-
-func findFolder(fs []zohoFolder, name string) *zohoFolder {
-	want := strings.ToLower(strings.Trim(strings.TrimSpace(name), "/"))
-	for i, f := range fs {
-		if strings.ToLower(strings.Trim(f.Path, "/")) == want {
-			return &fs[i]
-		}
+	if err == nil && skip == "" {
+		s.touched(ctx, id)
 	}
-	for i, f := range fs {
-		if strings.ToLower(f.FolderName) == want {
-			return &fs[i]
-		}
-	}
-	return nil
-}
-
-func msTime(z zid) int64 {
-	n, _ := strconv.ParseInt(string(z), 10, 64)
-	return n
-}
-
-// primeEmail is the first poll: mail for the bot that is already in the
-// folder is moved, not delivered.
-func (s *Service) primeEmail(ctx context.Context, r record, c *zohoClient) error {
-	e := r.Email
-	var msgs []zohoMessage
-	for page := 0; page < 4; page++ {
-		ms, err := c.list(ctx, e.AccountID, e.WatchFolderID, 1+page*50, 50)
-		if err != nil {
-			return err
-		}
-		msgs = append(msgs, ms...)
-		if len(ms) < 50 {
-			break
-		}
-	}
-	moved := 0
-	var mark int64
-	var seen []string
-	for _, m := range msgs {
-		mark = max(mark, msTime(m.ReceivedTime))
-		seen = append(seen, string(m.MessageID))
-		if !e.Move {
-			continue
-		}
-		ok, err := s.mailForBot(ctx, e, c, m)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			continue
-		}
-		if err := c.move(ctx, e.AccountID, e.FolderID, string(m.MessageID)); err != nil {
-			return fmt.Errorf("cannot move a mail to %q: %w", e.Folder, err)
-		}
-		moved++
-	}
-	_, err := s.update(ctx, r.ID, true, func(r *record) bool {
-		r.Email.Primed, r.Email.Watermark, r.Email.Seen = true, mark, keepLast(seen, 500)
-		r.Email.MovedAtStart = &moved
-		return true
-	})
 	return err
 }
 
-func keepLast(ids []string, n int) []string {
-	if len(ids) > n {
-		return append([]string(nil), ids[len(ids)-n:]...)
-	}
-	return ids
-}
+func (e *emailConfig) see(key string) { e.Seen = keepLast(append(e.Seen, key), 500) }
 
-// watermarkSlack lets mail that Zoho lists a little late still count as new.
-const watermarkSlack = 10 * 60 * 1000
+func keepLast(ids []string, n int) []string { return ids[max(0, len(ids)-n):] }
 
-// newMail handles mail that arrived since the last poll, oldest first.
-func (s *Service) newMail(ctx context.Context, r record, c *zohoClient) error {
-	e := r.Email
-	var fresh []zohoMessage
-	mark := e.Watermark
-pages:
-	for page := 0; page < 10; page++ {
-		ms, err := c.list(ctx, e.AccountID, e.WatchFolderID, 1+page*50, 50)
-		if err != nil {
-			return err
-		}
-		for _, m := range ms {
-			t := msTime(m.ReceivedTime)
-			if t < e.Watermark-watermarkSlack {
-				break pages
-			}
-			mark = max(mark, t)
-			if contains(e.Seen, string(m.MessageID)) {
-				continue
-			}
-			fresh = append(fresh, m)
-		}
-		if len(ms) < 50 {
-			break
-		}
-	}
-	sort.SliceStable(fresh, func(i, j int) bool { return msTime(fresh[i].ReceivedTime) < msTime(fresh[j].ReceivedTime) })
-	for _, m := range fresh {
-		if err := s.handleMail(ctx, r.ID, c, m); err != nil {
-			return err
-		}
-	}
-	_, err := s.update(ctx, r.ID, false, func(r *record) bool {
-		if mark <= r.Email.Watermark {
-			return false
-		}
-		r.Email.Watermark = mark
-		return true
-	})
-	return err
-}
-
-// handleMail moves and delivers one new mail when it is for the bot, and
-// marks it seen. Mail that is not for the bot is not read beyond its
-// headers and never changed.
-func (s *Service) handleMail(ctx context.Context, id string, c *zohoClient, m zohoMessage) error {
+// moveMails moves what was handled to the bot's folder. A mail leaves the
+// watched folder only after it was delivered: else a failure in between would
+// lose it. What could not be moved is tried again at the next look. list is
+// where the provider keeps these mails.
+func moveMails[T comparable](ctx context.Context, s *Service, id string, list func(e *emailConfig) *[]T, move func(e *emailConfig, mail T) error) error {
 	r, ok := s.get(id)
 	if !ok {
-		return store404
+		return nil
 	}
-	e := r.Email
-	markSeen := func(delivered, skippedFrom string) error {
-		_, err := s.update(ctx, id, delivered != "" || skippedFrom != "", func(r *record) bool {
-			r.Email.Seen = keepLast(append(r.Email.Seen, string(m.MessageID)), 500)
-			if delivered != "" {
-				r.Email.Delivered++
-			}
-			if skippedFrom != "" {
-				r.Email.Skipped++
-				r.Email.LastSkipped = skippedFrom
-			}
+	for _, m := range *list(r.Email) {
+		if err := move(r.Email, m); err != nil {
+			return err
+		}
+		if _, err := s.update(ctx, id, false, func(r *record) bool {
+			l := list(r.Email)
+			*l = slices.DeleteFunc(*l, func(x T) bool { return x == m })
 			return true
-		})
-		return err
-	}
-	forBot, err := s.mailForBot(ctx, e, c, m)
-	if err != nil {
-		return err
-	}
-	if !forBot {
-		return markSeen("", "")
-	}
-	folder := e.WatchFolderID
-	if e.Move {
-		if err := c.move(ctx, e.AccountID, e.FolderID, string(m.MessageID)); err != nil {
-			return fmt.Errorf("cannot move a mail to %q: %w", e.Folder, err)
+		}); err != nil {
+			return err
 		}
-		folder = e.FolderID
 	}
-	fromAddr := strings.ToLower(strings.TrimSpace(m.FromAddress))
-	if len(e.AllowedSenders) > 0 && !matchesAddress(fromAddr, e.AllowedSenders) {
-		return markSeen("", fromAddr)
-	}
-	if err := s.deliverMail(ctx, r, c, m, folder); err != nil {
-		return err
-	}
-	if err := markSeen("delivered", ""); err != nil {
-		return err
-	}
-	s.touched(ctx, id)
 	return nil
-}
-
-// mailForBot decides from the list entry and, when needed, the headers.
-func (s *Service) mailForBot(ctx context.Context, e *emailConfig, c *zohoClient, m zohoMessage) (bool, error) {
-	if e.MatchAll {
-		return true, nil
-	}
-	if anyMatches(addressesIn(m.ToAddress, m.CcAddress), e.BotAddresses) {
-		return true, nil
-	}
-	raw, err := c.header(ctx, e.AccountID, e.WatchFolderID, string(m.MessageID))
-	if err != nil {
-		return false, err
-	}
-	h := parseHeaders(raw)
-	for _, name := range recipientHeaders {
-		if anyMatches(addressesIn(h.Values(name)...), e.BotAddresses) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // maxMailAttachment and maxMailAttachments bound what one mail brings in.
@@ -515,106 +433,66 @@ const (
 	maxMailText        = 100_000
 )
 
-// deliverMail puts a mail into the bot's thread.
-func (s *Service) deliverMail(ctx context.Context, r record, c *zohoClient, m zohoMessage, folder string) error {
-	e := r.Email
-	msgID := string(m.MessageID)
-	raw, err := c.header(ctx, e.AccountID, folder, msgID)
-	if err != nil {
-		return err
-	}
-	h := parseHeaders(raw)
-	body, err := c.content(ctx, e.AccountID, folder, msgID)
-	if err != nil {
-		return err
-	}
-	text := htmlToText(body)
-	if n := len([]rune(text)); n > maxMailText {
-		text = string([]rune(text)[:maxMailText]) + "\n\n[The rest of the email was cut off.]"
-	}
-	var atts []domain.AttachmentRef
-	var notes []string
-	if hasAtt := string(m.HasAttachment); hasAtt != "" && hasAtt != "0" && hasAtt != "false" {
-		list, err := c.attachments(ctx, e.AccountID, folder, msgID)
+// mailContent is a mail as the bot gets it.
+type mailContent struct {
+	text  string
+	cut   bool // the provider gave only the beginning
+	files []domain.AttachmentRef
+	notes []string // what is missing
+}
+
+// mailFile is a file of a mail that is still at the provider.
+type mailFile struct {
+	name, mimeType string
+	size           int64 // 0 = not known
+	load           func(limit int64) ([]byte, error)
+}
+
+// takeFiles brings in the files of a mail. An error means that the whole mail
+// must come later.
+func (s *Service) takeFiles(ctx context.Context, m *mailContent, files []mailFile) error {
+	left := int64(maxMailAttachments)
+	for _, f := range files {
+		name, limit := domain.Truncate(f.name, 120), min(maxMailAttachment, left)
+		data, err := []byte(nil), mailbox.ErrTooBig
+		if f.size <= limit {
+			data, err = f.load(limit)
+		}
+		switch {
+		case errors.Is(err, mailbox.ErrTooBig):
+			m.notes = append(m.notes, name+" was too large to bring in")
+			continue
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case errors.Is(err, mailbox.ErrUnreachable), errors.Is(err, mailbox.ErrBusy), errors.Is(err, mailbox.ErrSignIn):
+			return err
+		case err != nil:
+			m.notes = append(m.notes, name+" could not be downloaded")
+			continue
+		}
+		left -= int64(len(data))
+		ref, err := s.saveUpload(ctx, f.name, f.mimeType, data)
 		if err != nil {
-			notes = append(notes, "the attachments could not be listed")
+			m.notes = append(m.notes, name+" could not be stored")
+			continue
 		}
-		var total int64
-		for _, a := range list {
-			if a.AttachmentSize > maxMailAttachment || total+a.AttachmentSize > maxMailAttachments {
-				notes = append(notes, a.AttachmentName+" was too large to bring in")
-				continue
-			}
-			data, err := c.attachment(ctx, e.AccountID, folder, msgID, string(a.AttachmentID))
-			if err != nil {
-				notes = append(notes, a.AttachmentName+" could not be downloaded")
-				continue
-			}
-			total += int64(len(data))
-			ref, err := s.saveUpload(ctx, a.AttachmentName, "", data)
-			if err != nil {
-				notes = append(notes, a.AttachmentName+" could not be stored")
-				continue
-			}
-			atts = append(atts, ref)
-		}
+		m.files = append(m.files, ref)
 	}
-	if len(notes) > 0 {
-		text += "\n\n[Acorn: " + strings.Join(notes, "; ") + ".]"
+	return ctx.Err() // a file that was not stored for that reason is not lost
+}
+
+// deliverMail puts a mail into the bot's thread.
+func (s *Service) deliverMail(ctx context.Context, botID string, m mailContent, src *domain.MessageSource) error {
+	text := domain.Truncate(m.text, maxMailText)
+	if m.cut || text != m.text {
+		text += "\n\n[The rest of the email was cut off.]"
 	}
-	if strings.TrimSpace(text) == "" && len(atts) == 0 {
+	if len(m.notes) > 0 {
+		text += "\n\n[Acorn: " + strings.Join(m.notes, "; ") + ".]"
+	}
+	if strings.TrimSpace(text) == "" && len(m.files) == 0 {
 		text = "(The email has no text.)"
 	}
-	src := &domain.MessageSource{Kind: domain.SourceEmail, ChannelID: r.ID, Ref: msgID,
-		FromAddress: strings.ToLower(m.FromAddress), Subject: strings.TrimSpace(m.Subject), MessageID: h.Get("Message-Id")}
-	src.From = mailFrom(h.Get("From"), m.Sender, m.FromAddress)
-	src.To = decodeHeader(h.Get("To"))
-	if src.To == "" {
-		src.To = htmlUnescape(m.ToAddress)
-	}
-	if cc := decodeHeader(h.Get("Cc")); cc != "" {
-		src.Cc = cc
-	}
-	if src.Subject == "" {
-		src.Subject = decodeHeader(h.Get("Subject"))
-	}
-	if d, err := mail.ParseDate(h.Get("Date")); err == nil {
-		d = d.UTC()
-		src.Date = &d
-	} else if t := msTime(m.SentDateInGMT); t > 0 {
-		d := time.UnixMilli(t).UTC()
-		src.Date = &d
-	}
-	src.FromUser = contains(e.OwnAddrs, src.FromAddress) && !matchesAddress(src.FromAddress, e.BotAddresses)
-	_, err = s.Engine.SendUserMessage(ctx, r.BotID, engine.MessageInput{Text: text, Attachments: atts, Source: src})
+	_, err := s.Engine.SendUserMessage(context.WithoutCancel(ctx), botID, engine.MessageInput{Text: text, Attachments: m.files, Source: src})
 	return err
-}
-
-func mailFrom(header, sender, addr string) string {
-	if a, err := mail.ParseAddress(decodeHeader(header)); err == nil {
-		if a.Name != "" {
-			return a.Name + " <" + a.Address + ">"
-		}
-		return a.Address
-	}
-	if sender != "" && !strings.EqualFold(sender, addr) {
-		return sender + " <" + addr + ">"
-	}
-	return addr
-}
-
-func decodeHeader(v string) string {
-	d := new(mime.WordDecoder)
-	if out, err := d.DecodeHeader(v); err == nil {
-		return strings.TrimSpace(out)
-	}
-	return strings.TrimSpace(v)
-}
-
-func htmlUnescape(s string) string {
-	s = html.UnescapeString(s)
-	if s == "Not Provided" {
-		return ""
-	}
-	return s
 }

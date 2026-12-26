@@ -17,14 +17,21 @@ public struct Learned: Decodable, Hashable, Identifiable, Sendable {
     public init(from decoder: any Decoder) throws {
         memory = try Memory(from: decoder)
         let c = try decoder.container(keyedBy: Keys.self)
-        changed = (try? c.decodeIfPresent(String.self, forKey: .change)) == "changed"
-        instead = try? c.decodeIfPresent(Memory.self, forKey: .instead)
+        changed = try c.decode(Lenient<String>.self, forKey: .change).wrappedValue == "changed"
+        instead = try c.decode(Lenient<Memory?>.self, forKey: .instead).wrappedValue
     }
 
-    /// What it said before, the newest first: "Kita ends at 15:00".
-    public var before: [String] {
-        let past = (memory.past ?? "").split(separator: "\n").map(String.init)
-        return (instead.map { [$0.content] } ?? []) + past
+    public enum Before: Hashable, Sendable {
+        /// The text of the older memory.
+        case memory(String)
+        /// A line of the memory's own past: "until 3 Mar 2027: Kita ends at 15:00".
+        case past(String)
+    }
+
+    /// What it said before, the newest first.
+    public var before: [Before] {
+        let past = (memory.past ?? "").split(separator: "\n").map { Before.past(String($0)) }
+        return (instead.map { [.memory($0.content)] } ?? []) + past
     }
 }
 

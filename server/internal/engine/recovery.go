@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"acorn/internal/bots"
 	"acorn/internal/domain"
 	"acorn/internal/routines"
 	"acorn/internal/runtime"
@@ -46,11 +49,6 @@ type resumeEntry struct {
 	By string    `json:"by"`
 }
 
-// routineRetrier is the part of routines.Service that runs a routine again.
-type routineRetrier interface {
-	RetryRun(ctx context.Context, runID string, prepare func(newRunID string)) (domain.RoutineRun, error)
-}
-
 // --- settings ---
 
 // TurnSettings returns the server-wide settings for turns that fail.
@@ -62,8 +60,16 @@ func (e *Engine) TurnSettings(ctx context.Context) domain.TurnSettings {
 	return s
 }
 
-// SetTurnSettings stores them.
+// SetTurnSettings stores them. A fallback must be a brain that can run here.
 func (e *Engine) SetTurnSettings(ctx context.Context, s domain.TurnSettings) error {
+	if s.Fallback != nil {
+		if err := s.Fallback.Check(); err != nil {
+			return fmt.Errorf("%w: %w", bots.ErrInvalid, err)
+		}
+		if !e.CanRun(*s.Fallback) {
+			return ErrNoRuntime
+		}
+	}
 	return e.Store.SetSetting(ctx, settingsKey, string(domain.MustJSON(s)))
 }
 
@@ -85,9 +91,13 @@ func (a *actor) turnFailed(ctx context.Context, bot domain.Bot, t *turnState, in
 	}
 	text := humanError(err)
 	rec := a.recoveryOf(ctx, bot, t.id, in, f.cause)
+	rec.Spending = e.spendingStop(ctx, bot, err)
+	if errors.Is(err, errNoRecord) {
+		rec.CanRetry = false // nothing says which message it was
+	}
 	if f.cause == domain.CauseLimit {
 		code = "limit_reached"
-		if bot.Brain.Kind == "acp" {
+		if bot.Brain.Kind == runtime.BrainACP {
 			text = rec.Source.Name + " has reached its plan limit."
 			hint = "Wait until the limit starts again, or switch this bot to another brain."
 		}
@@ -131,7 +141,7 @@ func (a *actor) recoveryOf(ctx context.Context, bot domain.Bot, turnID string, i
 	if in.runID != "" && in.routine != nil {
 		rec.Routine = &domain.AnswerRoutine{ID: in.routine.ID, Name: in.routine.Name}
 	}
-	rec.CanRetry = a.e.canRetry(a.taskID, in)
+	rec.CanRetry = a.e.canRetry(a.TaskID(), in)
 	return rec
 }
 
@@ -143,12 +153,11 @@ func (e *Engine) canRetry(taskID string, in *input) bool {
 		return false
 	}
 	switch in.kind {
-	case triggerUser, triggerBot, triggerGroup:
+	case domain.TurnByUser, domain.TurnByBot, domain.TurnByGroup:
 		return true
-	case triggerRoutine:
-		_, ok := e.Routines.(routineRetrier)
-		return ok && in.runID != ""
-	case triggerTaskResults:
+	case domain.TurnByRoutine:
+		return in.runID != ""
+	case domain.TurnByTaskResults:
 		return in.runID == ""
 	}
 	return false
@@ -278,6 +287,8 @@ func whyText(cause, by string) string {
 	switch {
 	case by == byRestart || cause == domain.CauseInterrupted:
 		return "the server was restarted"
+	case cause == domain.CauseSpending:
+		return "the user's spending limit was reached; they let you go on"
 	case cause == domain.CauseLimit && by == byAuto:
 		return "the usage limit was reached; it is over now"
 	case cause == domain.CauseLimit:
@@ -296,51 +307,48 @@ func (e *Engine) inputAgain(ctx context.Context, errItem domain.Item, r domain.R
 	if err != nil {
 		return nil, nil, ErrCannotRetry
 	}
-	if turn.Trigger == triggerRoutine {
+	if turn.Trigger == domain.TurnByRoutine {
 		var d domain.RoutineRunData
 		_ = json.Unmarshal(it.Data, &d)
-		rr, ok := e.Routines.(routineRetrier)
-		if !ok || d.RunID == "" {
+		if d.RunID == "" {
 			return nil, nil, ErrCannotRetry
 		}
-		return &input{kind: triggerRoutine}, func(in *input) error {
-			_, err := rr.RetryRun(ctx, d.RunID, func(id string) { e.runsAgain.Store(id, in.again) })
+		return &input{kind: domain.TurnByRoutine}, func(in *input) error {
+			_, err := e.Routines.RetryRun(ctx, d.RunID, func(id string) { e.runsAgain.Store(id, in.again) })
 			return err
 		}, nil
 	}
 	if g, err := e.Store.GroupByThread(ctx, turn.ThreadID); err == nil {
-		m := groupMsgFromItem(it)
-		in := &input{kind: triggerGroup, itemID: it.ID, seq: it.Seq, text: m.text, attachments: m.attachments, voice: m.voice,
-			mentions: m.mentions, replyTo: m.replyTo, groupID: g.ID, groupReason: reasonMention}
-		if turn.Trigger == triggerTaskResults {
+		in := &input{kind: domain.TurnByGroup, message: userMessage(it), groupID: g.ID, groupReason: reasonMention}
+		if turn.Trigger == domain.TurnByTaskResults {
 			if in, err = e.resultsAgain(ctx, it); err != nil {
 				return nil, nil, err
 			}
 			in.groupID = g.ID
 		}
-		if !isMember(g, turn.BotID) {
+		if !g.Has(turn.BotID) {
 			return nil, nil, ErrCannotRetry
 		}
 		return in, func(in *input) error {
-			e.groupRunnerFor(g.ID).enqueue(&groupMsg{itemID: it.ID, seq: it.Seq, botID: turn.BotID, direct: in})
+			e.groupRunnerFor(g.ID).enqueue(&groupMsg{message: message{itemID: it.ID, seq: it.Seq}, botID: turn.BotID, direct: in})
 			return nil
 		}, nil
 	}
 	if _, err := e.Store.Bot(ctx, turn.BotID); err != nil {
 		return nil, nil, ErrCannotRetry
 	}
-	key := turn.BotID
+	session := domain.ChatSession(turn.BotID)
 	if s, err := e.Store.SideByThread(ctx, turn.ThreadID); err == nil {
-		key = sideKey(s.BotID, s.ID)
+		session = domain.SideSession(s.BotID, s.ID)
 	} else if _, err := e.Store.BotByThread(ctx, turn.ThreadID); err != nil {
 		return nil, nil, ErrCannotRetry
 	}
-	start := func(in *input) error { e.actorFor(key).enqueue(in); return nil }
-	if turn.Trigger == triggerTaskResults {
+	start := func(in *input) error { e.actorFor(session).enqueue(in); return nil }
+	if turn.Trigger == domain.TurnByTaskResults {
 		in, err := e.resultsAgain(ctx, it)
 		return in, start, err
 	}
-	in, ok := inputFromItem(ctx, e.Store, it)
+	in, ok := inputFromItem(it)
 	if !ok {
 		return nil, nil, ErrCannotRetry
 	}
@@ -351,7 +359,7 @@ func (e *Engine) inputAgain(ctx context.Context, errItem domain.Item, r domain.R
 func (e *Engine) resultsAgain(ctx context.Context, it domain.Item) (*input, error) {
 	var d domain.TaskResultsData
 	_ = json.Unmarshal(it.Data, &d)
-	in := &input{kind: triggerTaskResults, itemID: it.ID, seq: it.Seq, batchID: d.BatchID, source: d.Source}
+	in := &input{kind: domain.TurnByTaskResults, message: message{itemID: it.ID, seq: it.Seq, source: d.Source}, batchID: d.BatchID}
 	for _, id := range d.TaskIDs {
 		if t, err := e.Store.Task(ctx, id); err == nil {
 			in.results = append(in.results, t)
@@ -385,7 +393,15 @@ func (a *actor) takeUp(ctx context.Context, in *input) bool {
 	if in.runID != "" {
 		_ = e.Store.DeleteSetting(ctx, runAgainPrefix+in.runID)
 	}
-	if taken, err := e.Store.TakeSetting(ctx, c.claim); err != nil || !taken {
+	taken, err := e.Store.TakeSetting(ctx, c.claim)
+	if err != nil {
+		e.Log.Error("engine: take a claim", "claim", c.claim, "err", err)
+		// The claim of an error item stays, and resumeDue tries it again.
+		// Nobody else takes that of a restart: without this turn the work
+		// would be lost.
+		return c.Item == ""
+	}
+	if !taken {
 		return false
 	}
 	if c.Item != "" {
@@ -412,18 +428,10 @@ func (a *actor) sayTakeUp(ctx context.Context, bot domain.Bot, turnID string, in
 		if n := len(a.e.workOf(ctx, bot.ThreadID, c.Turns).ran); n == 1 {
 			text += " One action had already run and is not repeated."
 		} else if n > 1 {
-			text += " " + countWord(n) + " actions had already run and are not repeated."
+			text += " " + strconv.Itoa(n) + " actions had already run and are not repeated."
 		}
 		a.writeSystem(ctx, bot, turnID, "info", "restarted", text)
 	}
-}
-
-func countWord(n int) string {
-	words := []string{"No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"}
-	if n < len(words) {
-		return words[n]
-	}
-	return string(domain.MustJSON(n))
 }
 
 // runTakesUpAgain gives a waiting run that a restart put back the earlier
@@ -465,7 +473,7 @@ func (e *Engine) dropResume(itemID string) {
 		}
 		a.mu.Unlock()
 		if i >= 0 {
-			in.finish(turnOutcome{cancelled: true})
+			in.finish(turnOutcome{})
 			a.publishStatus()
 			e.endUnstartedRun(in)
 			return
@@ -476,7 +484,7 @@ func (e *Engine) dropResume(itemID string) {
 
 // endUnstartedRun ends the routine run of an input that will not start.
 func (e *Engine) endUnstartedRun(in *input) {
-	if in.runID != "" && e.Routines != nil {
+	if in.runID != "" {
 		_ = e.Store.DeleteSetting(context.Background(), runAgainPrefix+in.runID)
 		e.Routines.FinishRun(context.Background(), in.runID, routines.RunResult{Cancelled: true, Reason: "Stopped before it started."})
 	}
@@ -562,5 +570,3 @@ func (e *Engine) resumeDue(ctx context.Context) time.Duration {
 	}
 	return max(wait, 10*time.Millisecond)
 }
-
-var _ routineRetrier = (*routines.Service)(nil)

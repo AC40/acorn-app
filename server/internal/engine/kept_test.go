@@ -2,24 +2,29 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"acorn/internal/domain"
 	"acorn/internal/engine"
 	"acorn/internal/engine/fakeruntime"
+	"acorn/internal/outside"
 	"acorn/internal/runtime"
 )
 
 type kept struct {
+	lost     error // it cannot read what a run needs
 	turn     string
 	reported []string
+	mu       sync.Mutex
 	answered []string
 }
 
-func (*kept) ChatNews(_ context.Context, _ string, fresh bool) (string, []string) {
+func (*kept) ChatNews(_ context.Context, _ string, fresh bool) (string, []outside.Source) {
 	return "[News, fresh: " + fmt.Sprint(fresh) + "]\n\n", nil
 }
 
@@ -28,16 +33,22 @@ func (k *kept) Reported(_ context.Context, _ string, _ domain.Routine, text stri
 	k.reported = append(k.reported, text)
 	return text + " Is it over?"
 }
-func (k *kept) Answered(_ context.Context, _, text string) { k.answered = append(k.answered, text) }
 
-func (k *kept) RunContext(_ context.Context, _ domain.Bot, r domain.Routine, turnID string) string {
+func (k *kept) Answered(_ context.Context, _, text string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.answered = append(k.answered, text)
+}
+
+func (k *kept) RunContext(_ context.Context, _ domain.Bot, r domain.Routine, turnID string) (string, error) {
 	k.turn = turnID
-	return "What Acorn knows for " + r.Name + ".\n\n"
+	return "What Acorn knows for " + r.Name + ".\n\n", k.lost
 }
 
 // A routine that Acorn keeps runs with a short prompt and without the
 // agent's own tools; its words are for nobody, and it asks nobody.
 func TestKeptRun(t *testing.T) {
+	t.Parallel()
 	sk, k := &sink{}, &kept{}
 	var decision runtime.PermissionDecision
 	script := func(ctx context.Context, r *fakeruntime.Runtime, req runtime.PromptRequest) (runtime.TurnResult, error) {
@@ -48,8 +59,7 @@ func TestKeptRun(t *testing.T) {
 		r.Host().Emit(runtime.TextDelta{Channel: "message", Text: "I have noted it."})
 		return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
 	}
-	e := newEnvWith(t, script, sk, func(_ string, d *engine.Deps) {})
-	e.eng.SetKept(k)
+	e := newEnvCfg(t, script, sk, engine.Config{Kept: k})
 	b := e.bot("ria", domain.BotPermissions{})
 	r := domain.Routine{ID: domain.NewID(), CreatedBy: domain.CreatedByChief, RoutineInput: domain.RoutineInput{BotID: b.ID, Name: "New mail", Prompt: "Read it.",
 		Notify: domain.NotifyNever, RoutineOptions: domain.RoutineOptions{Beside: true}}}
@@ -84,9 +94,8 @@ func TestKeptRun(t *testing.T) {
 	if len(k.reported) != 0 {
 		t.Errorf("nobody got the answer of this run: %q", k.reported)
 	}
-	if len(k.answered) != 1 {
-		t.Errorf("answers in the chat: %q", k.answered)
-	}
+	// The bot shows as idle a moment before this is told.
+	e.waitFor("the answer in the chat", func() bool { k.mu.Lock(); defer k.mu.Unlock(); return len(k.answered) == 1 })
 	r.ID, r.Name, r.Notify = domain.NewID(), "Morning brief", domain.NotifyAlways
 	if err := e.store.CreateRoutine(e.ctx, r); err != nil {
 		t.Fatal(err)
@@ -105,5 +114,52 @@ func TestKeptRun(t *testing.T) {
 	items, _, _ := e.store.ListItems(e.ctx, b.ThreadID, 0, 0, 50)
 	if !slices.ContainsFunc(items, func(it domain.Item) bool { return domain.Deref(it.Text) == "I have noted it. Is it over?" }) {
 		t.Error("the message has the old text")
+	}
+}
+
+// When Acorn cannot read whose routine it is, the run gets no session: one with
+// all tools of the bot would read mail that nobody watches.
+func TestKeptRunWithoutItsRoutineDoesNotOpen(t *testing.T) {
+	t.Parallel()
+	sk := &sink{}
+	e := newEnvCfg(t, nil, sk, engine.Config{Kept: &kept{}})
+	b := e.bot("ria", domain.BotPermissions{Shell: true})
+	r := domain.Routine{ID: domain.NewID(), CreatedBy: domain.CreatedByChief, RoutineInput: domain.RoutineInput{BotID: b.ID, Name: "New mail", Prompt: "Read it.",
+		Notify: domain.NotifyNever, RoutineOptions: domain.RoutineOptions{Beside: true}}}
+	e.inStore("ALTER TABLE routines RENAME TO gone")
+	if err := e.eng.EnqueueRoutine(e.ctx, r, domain.RoutineRun{ID: domain.NewID(), RoutineID: r.ID, ScheduledFor: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor("run finished", func() bool { _, n := sk.last(); return n == 1 })
+	if n := len(e.promptTexts()); n != 0 {
+		t.Fatalf("it ran with %+v", e.fake.Last().Config())
+	}
+}
+
+// A brief from half of what Acorn knows would say that nothing is due: the run
+// fails instead, and the brain is not asked.
+func TestAKeptRunFailsWithoutWhatItNeeds(t *testing.T) {
+	t.Parallel()
+	sk, k := &sink{}, &kept{lost: errors.New("the database is locked")}
+	e := newEnvCfg(t, func(context.Context, *fakeruntime.Runtime, runtime.PromptRequest) (runtime.TurnResult, error) {
+		t.Error("the brain got a prompt")
+		return runtime.TurnResult{StopReason: runtime.StopEndTurn}, nil
+	}, sk, engine.Config{Kept: k})
+	b := e.bot("ria", domain.BotPermissions{})
+	r := domain.Routine{ID: domain.NewID(), CreatedBy: domain.CreatedByChief, RoutineInput: domain.RoutineInput{BotID: b.ID, Name: "Morning brief", Prompt: "Write it.",
+		Notify: domain.NotifyAlways, RoutineOptions: domain.RoutineOptions{Beside: true}}}
+	if err := e.store.CreateRoutine(e.ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.eng.EnqueueRoutine(e.ctx, r, domain.RoutineRun{ID: domain.NewID(), RoutineID: r.ID, ScheduledFor: domain.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor("the end of the run", func() bool { _, n := sk.last(); return n == 1 })
+	if sk.mu.Lock(); sk.oks[0] {
+		t.Error("the run counts as good")
+	}
+	sk.mu.Unlock()
+	if !slices.ContainsFunc(e.items(b), func(it domain.Item) bool { return strings.Contains(domain.Deref(it.Text), "the database is locked") }) {
+		t.Error("the user does not see why")
 	}
 }

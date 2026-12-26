@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"acorn/internal/httpx"
 	"acorn/internal/linkpreview"
 )
 
@@ -14,27 +15,21 @@ func (s *Server) linkRoutes() {
 	s.device("PUT /api/link-previews/settings", s.putLinkSettings)
 }
 
-var errNoPreview = errf(404, "no_preview", "This link has no preview.", "Open the link to see the page.")
+var errNoPreview = httpx.Err(404, "no_preview", "This link has no preview.", "Open the link to see the page.")
 
 func (s *Server) linkPreview(w http.ResponseWriter, r *http.Request) error {
-	if s.Links == nil {
-		return errNoPreview
-	}
 	p, err := s.Links.Get(r.Context(), r.URL.Query().Get("url"))
 	if errors.Is(err, linkpreview.ErrOff) {
-		return errf(404, "previews_off", "Link previews are turned off.", "Turn them on in Settings › Appearance.")
+		return httpx.Err(404, "previews_off", "Link previews are turned off.", "Turn them on in Settings › Appearance.")
 	}
 	if err != nil {
 		return errNoPreview
 	}
-	writeJSON(w, 200, p)
+	httpx.Write(w, 200, p)
 	return nil
 }
 
 func (s *Server) linkIcon(w http.ResponseWriter, r *http.Request) error {
-	if s.Links == nil {
-		return errNoPreview
-	}
 	data, ctype, ok := s.Links.Icon(r.PathValue("key"))
 	if !ok {
 		return errNoPreview
@@ -53,14 +48,11 @@ type linkSettings struct {
 }
 
 func (s *Server) linkSettings(w http.ResponseWriter, r *http.Request) error {
-	writeJSON(w, 200, linkSettings{Enabled: s.Links != nil && s.Links.Enabled(r.Context())})
+	httpx.Write(w, 200, linkSettings{Enabled: s.Links.Enabled(r.Context())})
 	return nil
 }
 
 func (s *Server) putLinkSettings(w http.ResponseWriter, r *http.Request) error {
-	if s.Links == nil {
-		return errNoPreview
-	}
 	var in struct {
 		Enabled *bool `json:"enabled"`
 	}
@@ -73,6 +65,6 @@ func (s *Server) putLinkSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Links.SetEnabled(r.Context(), *in.Enabled); err != nil {
 		return err
 	}
-	writeJSON(w, 200, linkSettings{Enabled: *in.Enabled})
+	httpx.Write(w, 200, linkSettings{Enabled: *in.Enabled})
 	return nil
 }
