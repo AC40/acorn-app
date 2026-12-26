@@ -76,7 +76,8 @@ done
 pids=()
 for p in "${parts[@]}"; do ("$p") > "$tmp/$p.log" 2>&1 & pids+=($!); done
 bad=0
+# Of a check that failed: what is not the line of a test that passed.
 for i in "${!parts[@]}"; do
-  if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; tail -n 60 "$tmp/${parts[$i]}.log" | sed 's/^/    /'; fi
+  if wait "${pids[$i]}"; then echo "✓ ${parts[$i]}"; else bad=1; echo "✗ ${parts[$i]}"; grep -vE '^(ok  |\?   |[◇✔➜] )' "$tmp/${parts[$i]}.log" | tail -n 200 | sed 's/^/    /'; fi
 done
 exit $bad

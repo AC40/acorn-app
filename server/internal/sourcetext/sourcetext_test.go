@@ -82,9 +82,11 @@ func TestPathCannotBeRaced(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(home, "link")); err != nil {
 		t.Fatal(err)
 	}
-	stop := make(chan struct{})
-	defer close(stop)
+	// The test waits for the renames to end: the folders are removed after it.
+	stop, ended := make(chan struct{}), make(chan struct{})
+	defer func() { close(stop); <-ended }()
 	go func() {
+		defer close(ended)
 		at := func(n string) string { return filepath.Join(home, n) }
 		for {
 			select {
