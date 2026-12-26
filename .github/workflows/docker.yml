@@ -1,5 +1,5 @@
-# The Docker image of a release: ghcr.io/ac40/acorn-app:<version> and :latest,
-# for x86-64 and ARM64, with a signed note of where it was built.
+# The Docker image of a release: ghcr.io/ac40/acorn-app:<version>, :latest and
+# :nightly (only :nightly for a nightly version), for x86-64 and ARM64, with a signed note of where it was built.
 name: Docker image
 on:
   release:
@@ -7,7 +7,8 @@ on:
 permissions: {}
 jobs:
   image:
-    if: github.repository == 'AC40/acorn-app'
+    # The release "nightly" only names the newest nightly version.
+    if: github.repository == 'AC40/acorn-app' && github.event.release.tag_name != 'nightly'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -30,6 +31,7 @@ jobs:
             echo "version=$version"
             echo "tags<<END"
             echo "ghcr.io/ac40/acorn-app:$version"
+            echo "ghcr.io/ac40/acorn-app:nightly"
             [ "$PRERELEASE" = true ] || echo "ghcr.io/ac40/acorn-app:latest"
             echo END
           } >> "$GITHUB_OUTPUT"

@@ -34,6 +34,9 @@ public struct AcornRootView: View {
         .sheet(isPresented: Bindable(app).showsFeedback) { FeedbackSheet().environment(app) }
         .sheet(isPresented: Bindable(app).showsWhatsNew) { WhatsNewSheet() }
         .task { await app.offerWhatsNew() }
+        .task(id: app.store?.serverInfo?.nightlies) {
+            if !Demo.isOn, let nightlies = app.store?.serverInfo?.nightlies { await AppUpdate.shared.follow(nightlies: nightlies) }
+        }
         .acornThemed()
         .preferredColorScheme(appearance.colorScheme)
         #if os(iOS)

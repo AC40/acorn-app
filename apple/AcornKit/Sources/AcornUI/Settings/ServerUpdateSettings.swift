@@ -28,6 +28,7 @@ struct ServerUpdateGroup: View {
                 SettingsGroup(String(localized: "Server update"), footer: s.state == .running ? nil : String(localized: "Before an update the server makes a backup. If the new version does not start, the one from before comes back.")) {
                     content(s)
                     auto(s)
+                    if s.canNightlies { nightlies(s) }
                     if let error { RowDivider(); ErrorMessageView(error).groupRow(vertical: Space.m) }
                 }
             } else if let readError {
@@ -119,13 +120,37 @@ struct ServerUpdateGroup: View {
     @ViewBuilder private func auto(_ s: ServerUpdate) -> some View {
         if s.canAuto {
             RowDivider(inset: 52)
-            SettingsRow(icon: "moon.zzz", title: String(localized: "Update automatically"), subtitle: String(localized: "At night, a day after a version comes out, when no bot works.")) {
+            SettingsRow(icon: "moon.zzz", title: String(localized: "Update automatically"), subtitle: s.nightlies ? String(localized: "At night, when no bot works.") : String(localized: "At night, a day after a version comes out, when no bot works.")) {
                 Toggle("Update automatically", isOn: Binding(get: { status?.auto == true }, set: { on in run { try await store.api.setServerAutoUpdate(on) } }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.auto")
             }
         } else if let hint = s.autoHint {
             RowDivider(inset: 52)
             byHand(String(localized: "Update automatically"), hint, s.autoCommand)
+        }
+    }
+
+    private func nightlies(_ s: ServerUpdate) -> some View {
+        Group {
+            RowDivider(inset: 52)
+            SettingsRow(icon: "sparkles", title: String(localized: "Nightly versions"), subtitle: s.nightlies
+                ? String(localized: "The server and its apps get new things early. If you turn this off, the version you have stays until the next release.")
+                : String(localized: "New things before the next release, for the server and its apps. Less tested, so expect faults.")) {
+                Toggle("Nightly versions", isOn: Binding(get: { status?.nightlies == true }, set: { on in choose(nightlies: on) }))
+                    .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.nightlies")
+            }
+        }
+    }
+
+    /// The server looks for a new version at once, and so does this device.
+    private func choose(nightlies on: Bool) {
+        run {
+            let new = try await store.api.setServerNightlies(on)
+            Task {
+                await found.follow(nightlies: new.nightlies)
+                await UpdateNotice.shared.read()
+            }
+            return new
         }
     }
 

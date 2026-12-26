@@ -21,6 +21,8 @@ type ServerInfo struct {
 	// Can names what came later, so that an app does not offer it on a server
 	// that is too old for it.
 	Can []string `json:"can"`
+	// Nightlies: the apps of this server take nightly versions, too.
+	Nightlies bool `json:"nightlies"`
 }
 
 // Platforms of a device.

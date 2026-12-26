@@ -10210,6 +10210,17 @@
         }
       }
     },
+    "At night, when no bot works." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachts, wenn kein Bot arbeitet."
+          }
+        }
+      }
+    },
     "At the limit, %@ stops work on an API key until you raise it or a new month starts. Subscriptions are not counted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10993,6 +11004,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beta"
+          }
+        }
+      }
+    },
+    "beta early preview test channel nightly builds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "beta früh vorschau test kanal nightly vorabversion"
           }
         }
       }
@@ -29133,6 +29155,17 @@
         }
       }
     },
+    "New things before the next release, for the server and its apps. Less tested, so expect faults." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues schon vor der nächsten Version, für den Server und seine Apps. Weniger getestet, also rechne mit Fehlern."
+          }
+        }
+      }
+    },
     "New Topic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29459,6 +29492,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "nacht schlaf stille nicht stören"
+          }
+        }
+      }
+    },
+    "Nightly versions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nightly-Versionen"
           }
         }
       }
@@ -47736,6 +47780,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "das Geheimnis"
+          }
+        }
+      }
+    },
+    "The server and its apps get new things early. If you turn this off, the version you have stays until the next release." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server und seine Apps bekommen Neues früher. Wenn du das ausschaltest, bleibt deine jetzige Version bis zur nächsten regulären."
           }
         }
       }

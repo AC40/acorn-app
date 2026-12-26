@@ -46,7 +46,7 @@ import (
 )
 
 // Version is the server version (set at build time with -ldflags).
-var Version = "0.4.4-dev"
+var Version = "0.4.5-dev"
 
 // Options wires the API to the services.
 type Options struct {
@@ -350,7 +350,7 @@ func (s *Server) serverInfo(ctx context.Context) domain.ServerInfo {
 	host, _ := os.Hostname()
 	return domain.ServerInfo{Name: name, Version: Version, SetupComplete: done == "1", Hostname: host,
 		OS: goruntime.GOOS, Arch: goruntime.GOARCH, DataDir: s.DataDir, UptimeSeconds: int64(time.Since(s.started).Seconds()),
-		Can: abilities}
+		Can: abilities, Nightlies: s.Updates != nil && s.Updates.Nightlies(ctx)}
 }
 
 // info answers anyone. Where the server runs is only for paired devices.

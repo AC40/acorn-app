@@ -82,7 +82,13 @@ func (a *App) limitSources(ctx context.Context) []usage.Source {
 			r := &usage.CodexReader{Home: home, Bin: a.AgentSvc.SiblingBin(ag.ID, "codex"), Env: a.AgentSvc.AgentEnv(ag.ID),
 				Client: client, Version: api.Version}
 			src.Read = r.Read
-		default:
+		case "antigravity-acp":
+			if bin := a.AgentSvc.SiblingBin(ag.ID, "antigravity"); bin != "" {
+				r := &usage.AntigravityReader{Home: home, Bin: bin, Env: a.AgentSvc.AgentEnv(ag.ID)}
+				src.Read = r.Read
+			}
+		}
+		if src.Read == nil {
 			src.NotReported = src.Name + " does not report plan limits."
 		}
 		out = append(out, src)

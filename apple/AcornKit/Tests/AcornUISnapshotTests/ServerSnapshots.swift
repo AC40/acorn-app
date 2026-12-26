@@ -90,6 +90,8 @@ struct ServerSnapshots {
         ]
         for (name, s) in states { try await record("update-\(name)", app, height: 200) { ServerUpdateGroup(status: s) } }
         try await record("update-auto", app, height: 240) { ServerUpdateGroup(status: try! status { $0.canAuto = true; $0.auto = true }) }
+        try await record("update-nightlies-off", app, height: 320) { ServerUpdateGroup(status: try! status { $0.canAuto = true; $0.canNightlies = true }) }
+        try await record("update-nightlies", app, height: 320) { ServerUpdateGroup(status: try! status { $0.latest = "0.4.1-nightly.1234"; $0.canAuto = true; $0.auto = true; $0.canNightlies = true; $0.nightlies = true }) }
         try await record("update-auto-hint", app, height: 330) { ServerUpdateGroup(status: try! status { $0.can = false; $0.reason = "This server was installed for the whole machine, so it may not change its own program."; $0.command = "sudo acorn update"; $0.autoHint = "Run the installer on the server once more. It adds what nightly updates need, and keeps everything else."; $0.autoCommand = "curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install.sh | sudo bash" }) }
         try await record("update-question", app, height: 240) { AutoUpdateQuestion(status: try! status { $0.canAuto = true }) }
         // The notice and its details.

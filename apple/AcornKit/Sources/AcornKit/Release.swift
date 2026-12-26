@@ -16,8 +16,14 @@ public struct AcornRelease: Sendable {
     /// which says how a key changes.
     public static let keys = ["O8KqWtTdfbPvlsO2VOd2oFW9FP56+AJmfh3C1iwGeHg="]
 
+    /// Has only the `VERSION` of the newest nightly version and its signed
+    /// checksums. The files are beside this folder, in "v" and the version.
+    public static let nightly = URL(string: "https://github.com/AC40/acorn-app/releases/download/nightly")!
+
     public var folder: URL
     public var keys: [String]
+    /// Takes nightly versions, too ("0.4.5-nightly.1234").
+    public var nightlies = false
     public init(folder: URL = Self.standard, keys: [String] = Self.keys) {
         self.folder = folder
         self.keys = keys
@@ -36,13 +42,29 @@ public struct AcornRelease: Sendable {
 
     public func latest() async throws -> String { try await signed().version }
 
+    private typealias Signed = (version: String, sums: String, folder: URL)
+
+    /// The newest version this device may have, and where its files are.
+    private func signed() async throws -> Signed {
+        let release = try await signed(in: folder)
+        // Releases from another place have no nightly versions.
+        guard nightlies, folder == Self.standard else { return release }
+        do {
+            let night = try await signed(in: Self.nightly)
+            return Self.takes(night.version, over: release.version) ? (night.version, night.sums, Self.files(ofNightly: night.version)) : release
+        } catch let error as AcornError where error.status == 404 { return release } // there is none yet
+    }
+
+    static func takes(_ nightly: String, over release: String) -> Bool { night(nightly) != nil && isNewer(nightly, than: release) }
+    static func files(ofNightly version: String) -> URL { nightly.deletingLastPathComponent().appendingPathComponent("v\(version)") }
+
     /// The version and the checksums, after a check of who signed them.
-    private func signed() async throws -> (version: String, sums: String) {
-        let version = try await data("VERSION", limit: 100), sums = try await data("SHA256SUMS", limit: 100_000), signature: Data
-        do { signature = try await data("SHA256SUMS.sig", limit: 100) } catch let error as AcornError where error.status == 404 {
+    private func signed(in folder: URL) async throws -> Signed {
+        let version = try await data("VERSION", in: folder, limit: 100), sums = try await data("SHA256SUMS", in: folder, limit: 100_000), signature: Data
+        do { signature = try await data("SHA256SUMS.sig", in: folder, limit: 100) } catch let error as AcornError where error.status == 404 {
             throw AcornError(code: "unsigned_release", message: String(localized: "The new version is not signed, so Acorn does not install it."), hint: String(localized: "Try again later."))
         }
-        return (try Self.check(version: version, sums: sums, signature: signature, keys: keys), String(decoding: sums, as: UTF8.self))
+        return (try Self.check(version: version, sums: sums, signature: signature, keys: keys), String(decoding: sums, as: UTF8.self), folder)
     }
 
     /// The version, when one of the keys signed the checksums and it is the one in them.
@@ -64,14 +86,14 @@ public struct AcornRelease: Sendable {
     /// Downloads one file of the release and compares its checksum. A release
     /// older than `oldest` is refused, also when it is signed.
     public func download(_ name: String, into folder: URL, oldest: String) async throws -> URL {
-        let (version, sums) = try await signed()
+        let (version, sums, source) = try await signed()
         guard !Self.isNewer(oldest, than: version) else {
             throw AcornError(code: "old_release", message: String(localized: "The version that is offered (\(version)) is older than this one."), hint: String(localized: "Try again later."))
         }
         guard let want = Self.checksum(of: name, in: sums) else {
             throw AcornError(code: "bad_release", message: String(localized: "This release has no \(name)."))
         }
-        let (tmp, response) = try await URLSession.shared.download(for: request(name))
+        let (tmp, response) = try await URLSession.shared.download(for: request(name, in: source))
         defer { try? FileManager.default.removeItem(at: tmp) }
         try Self.check(response)
         guard try Self.sha256(of: tmp) == want else {
@@ -84,12 +106,12 @@ public struct AcornRelease: Sendable {
         return to
     }
 
-    private func request(_ name: String) -> URLRequest {
+    private func request(_ name: String, in folder: URL) -> URLRequest {
         URLRequest(url: folder.appendingPathComponent(name), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
     }
 
-    private func data(_ name: String, limit: Int) async throws -> Data {
-        let (data, response) = try await URLSession.shared.data(for: request(name))
+    private func data(_ name: String, in folder: URL, limit: Int) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request(name, in: folder))
         try Self.check(response)
         guard data.count <= limit else { throw AcornError(code: "bad_release", message: String(localized: "The answer about new versions makes no sense.")) }
         return data
@@ -116,10 +138,19 @@ public struct AcornRelease: Sendable {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// "0.3.0" is newer than "0.2.9". What is no version is never newer.
+    /// "0.3.0" is newer than "0.2.9", and than every nightly version of 0.3.0.
+    /// What is no version is never newer.
     public static func isNewer(_ a: String, than b: String) -> Bool {
-        guard let a = parts(a), let b = parts(b) else { return false }
-        return b.lexicographicallyPrecedes(a)
+        guard let x = parts(a), let y = parts(b) else { return false }
+        guard x == y, let before = night(b) else { return y.lexicographicallyPrecedes(x) }
+        return night(a).map { $0 > before } ?? !a.contains("-")
+    }
+
+    /// The number of a nightly version.
+    private static func night(_ v: String) -> Int? {
+        guard parts(v) != nil, let mark = v.range(of: "-nightly.") else { return nil }
+        let n = v[mark.upperBound...]
+        return !n.isEmpty && n.allSatisfy { $0.isASCII && $0.isNumber } ? Int(n) : nil
     }
 
     private static func parts(_ v: String) -> [Int]? {

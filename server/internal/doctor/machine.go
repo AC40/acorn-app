@@ -146,6 +146,8 @@ func Port(addr string) Probe {
 type ServerInfo struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+	// Nightlies: its user wants nightly versions, too.
+	Nightlies bool `json:"nightlies"`
 }
 
 // AskServer asks the Acorn that listens on this machine who it is.

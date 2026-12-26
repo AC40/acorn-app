@@ -57,6 +57,7 @@ func TestWhoMayReplaceItself(t *testing.T) {
 type rig struct {
 	*Service
 	latest   string
+	night    string // the newest nightly version
 	busy     []string
 	blind    error // why nobody can say what works
 	launched int
@@ -68,13 +69,20 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{latest: "0.4.0"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		latest := r.latest
+		if p, ok := strings.CutPrefix(req.URL.Path, "/nightly"); ok {
+			if req.URL.Path, latest = p, r.night; latest == "" {
+				w.WriteHeader(404)
+				return
+			}
+		}
 		switch {
-		case r.latest == "":
+		case latest == "":
 			w.WriteHeader(500)
 		case req.URL.Path == "/VERSION":
-			_, _ = w.Write([]byte(r.latest))
+			_, _ = w.Write([]byte(latest))
 		case req.URL.Path == "/SHA256SUMS":
-			_, _ = fmt.Fprintf(w, "%x  VERSION\n", sha256.Sum256([]byte(r.latest)))
+			_, _ = fmt.Fprintf(w, "%x  VERSION\n", sha256.Sum256([]byte(latest)))
 		default:
 			w.WriteHeader(404)
 		}
@@ -86,7 +94,9 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	r.Service = New(Options{Store: st, DataDir: dir, Version: "0.3.0", Source: release.From(srv.URL, release.AnyRelease),
+	source := release.From(srv.URL, release.AnyRelease)
+	source.Nightly = srv.URL + "/nightly"
+	r.Service = New(Options{Store: st, DataDir: dir, Version: "0.3.0", Source: source,
 		Way:    func() Way { return Way{Can: true, Service: "x.service", User: true, Program: "/x"} },
 		Busy:   func(context.Context) ([]string, error) { return r.busy, r.blind },
 		Tell:   func(_ context.Context, title, body string) { r.told = append(r.told, title+": "+body) },

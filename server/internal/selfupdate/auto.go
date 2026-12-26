@@ -18,6 +18,7 @@ import (
 
 // Updates without being asked, when the user wants them. The server decides
 // when: a day after it first saw a version, at night, while nothing works. A
+// nightly version does not wait a day: who wants those wants them early. A
 // server that may replace its program then does it like any other update. One
 // that was installed for the whole machine may not, so there a timer of root
 // runs "acorn update --nightly", which waits for the word of the server.
@@ -32,9 +33,11 @@ const (
 	autoTries = 2
 	// A computer that sleeps at night gets its update by day after this time
 	// more, when nothing has worked for a while.
-	autoLate  = 3 * 24 * time.Hour
-	lookEvery = 6 * time.Hour
-	lookAgain = time.Hour // after a look that failed
+	autoLate = 3 * 24 * time.Hour
+	// The same for a nightly version, before the next one comes.
+	nightlyLate = 12 * time.Hour
+	lookEvery   = 6 * time.Hour
+	lookAgain   = time.Hour // after a look that failed
 
 	quietTicks     = 2  // between two steps of a bot nothing works for a moment
 	quietTicksLate = 45 // a quarter of an hour
@@ -109,12 +112,19 @@ func (s *Service) quietFor(ctx context.Context) int {
 		}
 	}
 	v := s.seen(ctx)
-	switch due := v.Since.Add(autoWait); {
+	due, late := v.Since.Add(autoWait), autoLate
+	if release.IsNightly(v.Version) {
+		late = nightlyLate
+		if v.Tries == 0 {
+			due = v.Since
+		}
+	}
+	switch {
 	case !release.Newer(v.Version, s.Version) || v.Tries >= autoTries || now.Before(due):
 		return 0
 	case night(now):
 		return quietTicks
-	case w.Can && now.After(due.Add(autoLate)):
+	case w.Can && now.After(due.Add(late)):
 		return quietTicksLate
 	}
 	return 0

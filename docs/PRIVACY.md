@@ -125,7 +125,9 @@ The Mac app asks GitHub for the number of the newest version every hour, and the
 iPhone app when you open it, at most every 15 minutes. You can turn that off on the
 Mac in **Settings › About**. The server asks when you press
 **Look Now** or **Update** in **Settings › Server & Devices**, when you run
-`acorn update`, and every six hours while **Update automatically** is on.
+`acorn update`, and every six hours while **Update automatically** is on. With
+**Nightly versions** on, they also ask GitHub for the number of the newest nightly
+version.
 
 Once a day your server loads the public list of model prices from
 `https://models.dev/api.json`. It needs it to say what a model costs and how much

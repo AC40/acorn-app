@@ -19,11 +19,14 @@ public final class AppUpdate {
     public private(set) var isLooking = false
     public private(set) var isInstalling = false
     public var error: AcornError?
-    @ObservationIgnored private let release: AcornRelease
+    @ObservationIgnored private var release: AcornRelease
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var clock: Task<Void, Never>?
 
-    public init(release: AcornRelease = .current, latest: String? = nil) {
+    public init(release: AcornRelease = .current, latest: String? = nil, defaults: UserDefaults = .standard) {
         self.release = release
+        self.defaults = defaults
+        self.release.nightlies = defaults.bool(forKey: Self.nightliesKey)
         self.latest = latest
         remember()
     }
@@ -38,6 +41,22 @@ public final class AppUpdate {
             since = .now
             UserDefaults.standard.set("\(latest)|\(Date.now.timeIntervalSinceReferenceDate)", forKey: Self.sinceKey)
         }
+    }
+
+    static let nightliesKey = "update.nightlies"
+    /// This device takes nightly versions.
+    public var nightlies: Bool { release.nightlies }
+
+    /// The choice belongs to the server (Settings › Server & Devices), so that
+    /// no app is newer than its server. This device keeps it for the next start.
+    public func follow(nightlies: Bool) async {
+        guard nightlies != release.nightlies else { return }
+        release.nightlies = nightlies
+        defaults.set(nightlies, forKey: Self.nightliesKey)
+        // What was found with the other choice does not count any more.
+        latest = nil
+        looked = nil
+        await lookIfDue()
     }
 
     public static let settingKey = "update.look"
@@ -82,7 +101,9 @@ public final class AppUpdate {
         defer { isLooking = false }
         if !quiet { error = nil }
         do {
-            latest = try await release.latest()
+            let asked = release.nightlies, new = try await release.latest()
+            guard asked == release.nightlies else { return } // the choice changed on the way; the next look is due
+            latest = new
             looked = .now
         } catch { if !quiet { self.error = AcornError.from(error) } }
     }

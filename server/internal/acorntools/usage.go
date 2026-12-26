@@ -15,7 +15,7 @@ func (p *Provider) usageTool() tools.Tool {
 	}
 	return tools.Tool{
 		Name: "read_usage", Class: reads, Answer: tools.Clean,
-		Description: "Read how many tokens the bots used and what API keys cost, and how much of each subscription plan (Claude, Codex) is left with its reset time. Use it when the user asks about usage, cost, spend, limits or quota. Costs of API keys are estimated from list prices unless the provider reported them; agents on a subscription show tokens and plan limits, not money.",
+		Description: "Read how many tokens the bots used and what API keys cost, and how much of each subscription plan (Claude, Codex, Antigravity) is left with its reset time. Use it when the user asks about usage, cost, spend, limits or quota. Costs of API keys are estimated from list prices unless the provider reported them; agents on a subscription show tokens and plan limits, not money.",
 		InputSchema: tools.Schema(tools.Props{
 			"range":  tools.Enum("Time range in the user's time zone (default 7d).", usage.RangeToday, usage.Range7d, usage.Range30d, usage.RangeMonth),
 			"scope":  tools.Enum("all = every bot (default); me = only you.", "all", "me"),

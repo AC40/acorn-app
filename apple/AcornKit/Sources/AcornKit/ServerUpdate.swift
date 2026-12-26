@@ -24,6 +24,9 @@ public struct ServerUpdate: Codable, Hashable, Sendable {
     public var autoCommand: String?
     /// New versions are installed at night.
     @Lenient public var auto: Bool
+    /// The user may choose nightly versions, for the server and its apps.
+    @Lenient public var canNightlies: Bool
+    @Lenient public var nightlies: Bool
     /// What an update would interrupt.
     @Lenient public var busy: [String]
     public var state: State
@@ -53,6 +56,11 @@ extension APIClient {
     public func setServerAutoUpdate(_ on: Bool) async throws -> ServerUpdate {
         struct Body: Codable, Sendable { var auto: Bool }
         return try await request(.put, "/api/update", body: Body(auto: on))
+    }
+    /// Nightly versions, for this server and its apps, or only releases.
+    public func setServerNightlies(_ on: Bool) async throws -> ServerUpdate {
+        struct Body: Codable, Sendable { var nightlies: Bool }
+        return try await request(.put, "/api/update", body: Body(nightlies: on))
     }
     /// Takes back an update that waits, or forgets how the last one ended.
     public func forgetServerUpdate() async throws -> ServerUpdate { try await request(.delete, "/api/update") }

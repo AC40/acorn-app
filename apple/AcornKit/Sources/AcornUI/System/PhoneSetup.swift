@@ -94,6 +94,8 @@ public final class PhoneSetup {
     public func appFile() async throws -> URL {
         if let own = Bundle.main.url(forResource: "Acorn-iOS", withExtension: "ipa") { return own }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("acorn-iphone", isDirectory: true)
+        var release = release
+        release.nightlies = AppUpdate.shared.nightlies
         return try await release.download("Acorn-iOS.ipa", into: folder, oldest: DeviceFacts.appVersion)
     }
 

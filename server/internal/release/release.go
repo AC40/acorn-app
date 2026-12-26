@@ -7,6 +7,10 @@
 // release cannot come back under a new number. ACORN_RELEASE_URL names another
 // folder than DefaultURL, and ACORN_RELEASE_KEY the key of whoever makes the
 // releases there.
+//
+// Nightly versions ("0.4.5-nightly.1234") are for those who want new things
+// early. The folder NightlyURL has only the VERSION of the newest one and its
+// signed checksums. The files are beside it, in "v" and the version.
 package release
 
 import (
@@ -32,9 +36,16 @@ import (
 // DefaultURL is where releases are.
 const DefaultURL = "https://github.com/AC40/acorn-app/releases/latest/download"
 
+// NightlyURL is where the newest nightly version is named.
+const NightlyURL = "https://github.com/AC40/acorn-app/releases/download/nightly"
+
 // Source is a folder with releases, of which it shows the latest.
 type Source struct {
-	URL    string
+	URL string
+	// Nightly is the folder that names the newest nightly version. Empty: this
+	// source has none.
+	Nightly string
+
 	Client *http.Client
 	keys   []string
 	any    bool // takes releases without a signature
@@ -59,6 +70,9 @@ func From(url, key string) Source {
 		url = DefaultURL
 	}
 	s := Source{URL: url, Client: &http.Client{Timeout: 10 * time.Minute}, max: maxProgram}
+	if url == DefaultURL {
+		s.Nightly = NightlyURL
+	}
 	s.keys, s.any = keysFor(url, key)
 	return s
 }
@@ -100,8 +114,30 @@ func (s Source) small(ctx context.Context, name string) (string, error) {
 	return string(b), err
 }
 
-// Latest finds the latest release and checks its signature.
-func (s Source) Latest(ctx context.Context) (Release, error) {
+// Latest finds the latest release and checks its signature. With nightlies,
+// that can be a nightly version, when it comes after the last release.
+func (s Source) Latest(ctx context.Context, nightlies bool) (Release, error) {
+	r, err := s.latest(ctx)
+	if err != nil || !nightlies || s.Nightly == "" {
+		return r, err
+	}
+	at := s
+	at.URL = s.Nightly
+	n, err := at.latest(ctx)
+	if errors.Is(err, errMissing) {
+		return r, nil // there is none yet
+	}
+	if err != nil {
+		return n, err
+	}
+	if !IsNightly(n.Version) || !Newer(n.Version, r.Version) {
+		return r, nil
+	}
+	n.from.URL = s.Nightly[:strings.LastIndex(s.Nightly, "/")+1] + "v" + n.Version
+	return n, nil
+}
+
+func (s Source) latest(ctx context.Context) (Release, error) {
 	r := Release{from: s}
 	v, err := s.small(ctx, "VERSION")
 	if err != nil {
@@ -230,8 +266,27 @@ func parse(v string) (out [3]int, ok bool) {
 	return out, true
 }
 
+var nightlyForm = regexp.MustCompile(`^v?\d{1,9}\.\d{1,9}\.\d{1,9}-nightly\.(\d{1,9})$`)
+
+// nightly is the number of a nightly version.
+func nightly(v string) (n int, ok bool) {
+	m := nightlyForm.FindStringSubmatch(v)
+	if m == nil {
+		return 0, false
+	}
+	n, _ = strconv.Atoi(m[1]) // at most nine digits
+	return n, true
+}
+
+// IsNightly reports whether v is a nightly version, such as "0.4.5-nightly.1234".
+func IsNightly(v string) bool { _, ok := nightly(v); return ok }
+
+// IsDevelopment reports whether v is a build that no release has.
+func IsDevelopment(v string) bool { return strings.Contains(v, "-") && !IsNightly(v) }
+
 // Newer reports whether version a comes after b. A version with a suffix
-// ("0.1.0-dev") comes before the same one without.
+// ("0.1.0-dev") comes before the same one without, and nightly versions of the
+// same one come in the order of their numbers.
 func Newer(a, b string) bool {
 	x, ok := parse(a)
 	if !ok {
@@ -245,6 +300,10 @@ func Newer(a, b string) bool {
 		if x[i] != y[i] {
 			return x[i] > y[i]
 		}
+	}
+	if m, ok := nightly(a); ok {
+		n, ok := nightly(b)
+		return ok && m > n
 	}
 	return strings.Contains(b, "-") && !strings.Contains(a, "-")
 }

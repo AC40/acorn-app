@@ -8,6 +8,8 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     @Lenient public var os: String
     @Lenient public var arch: String
     @Lenient public var uptimeSeconds: Double
+    /// The apps of this server take nightly versions, too.
+    @Lenient public var nightlies: Bool
 }
 
 public enum DevicePlatform: String, OpenEnum {

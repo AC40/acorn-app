@@ -47,6 +47,8 @@ type Status struct {
 	Way
 	// Auto: new versions are installed at night without being asked.
 	Auto bool `json:"auto"`
+	// Nightlies: new versions include the nightly ones.
+	Nightlies bool `json:"nightlies"`
 
 	// Busy is what an update would interrupt, in words.
 	Busy []string `json:"busy"`
@@ -126,7 +128,11 @@ func (s *Service) busy(ctx context.Context) []string {
 // Status is where things stand.
 func (s *Service) Status(ctx context.Context) Status {
 	r := s.report()
-	st := Status{Version: s.Version, Way: s.Way(), Auto: s.Auto(ctx), Busy: s.busy(ctx), Progress: r.Progress}
+	st := Status{Version: s.Version, Way: s.Way(), Auto: s.Auto(ctx), Nightlies: s.Nightlies(ctx), Busy: s.busy(ctx), Progress: r.Progress}
+	st.CanNightlies = s.canNightlies()
+	if st.Nightlies && os.Getenv("ACORN_IN_IMAGE") != "" && !release.IsNightly(s.Version) {
+		st.Command = dockerNightly
+	}
 	if !r.At.IsZero() {
 		st.At = &r.At
 	}
@@ -147,7 +153,8 @@ func (s *Service) Status(ctx context.Context) Status {
 
 // Check looks for a new version.
 func (s *Service) Check(ctx context.Context) error {
-	r, err := s.Source.Latest(ctx)
+	nightlies := s.Nightlies(ctx)
+	r, err := s.Source.Latest(ctx, nightlies)
 	if errors.Is(err, release.ErrUnsigned) || errors.Is(err, release.ErrSignature) {
 		s.Log.Error("update: the release was refused", "err", err)
 		return problem("bad_release", "There is a new version of Acorn, but the server does not trust it.", "Its signature is missing or wrong, so nothing was installed. Try again later, and report it if this stays.")
@@ -155,6 +162,9 @@ func (s *Service) Check(ctx context.Context) error {
 	if err != nil {
 		s.Log.Warn("update: look for a new version", "err", err)
 		return problem(codeUnreachable, "The server cannot look for new versions right now.", "It needs the internet for that. Try again later.")
+	}
+	if nightlies != s.Nightlies(ctx) {
+		return s.Check(ctx) // the choice changed on the way
 	}
 	s.mu.Lock()
 	s.latest, s.checked = r.Version, s.now()

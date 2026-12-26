@@ -14,6 +14,17 @@ struct ReleaseTests {
         #expect(!AcornRelease.isNewer("0.3.0", than: "unknown"))
     }
 
+    @Test func nightlyVersionsComeBeforeTheirRelease() {
+        for (a, b) in [("0.4.5-nightly.10", "0.4.5-nightly.9"), ("0.4.5-nightly.9", "0.4.4"), ("0.4.5", "0.4.5-nightly.9"), ("0.5.0-nightly.1", "0.4.5-nightly.9")] {
+            #expect(AcornRelease.isNewer(a, than: b) && !AcornRelease.isNewer(b, than: a), "\(a) \(b)")
+        }
+        #expect(!AcornRelease.isNewer("0.4.5-nightly.9", than: "0.4.5-nightly.9"))
+        #expect(AcornRelease.takes("0.4.5-nightly.9", over: "0.4.4"))
+        #expect(!AcornRelease.takes("0.4.5-nightly.9", over: "0.4.5"))
+        #expect(!AcornRelease.takes("0.9.0", over: "0.4.5"), "a release in the place of the nightly versions")
+        #expect(AcornRelease.files(ofNightly: "0.4.5-nightly.9").absoluteString == "https://github.com/AC40/acorn-app/releases/download/v0.4.5-nightly.9")
+    }
+
     @Test func checksumsAreFoundByTheWholeName() {
         let a = String(repeating: "a", count: 64), b = String(repeating: "B", count: 64)
         let sums = "\(a)  Acorn-mac.zip.old\n\(b)  Acorn-mac.zip\nshort  VERSION\n"

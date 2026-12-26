@@ -278,6 +278,7 @@ public enum SettingsCatalog {
         needingEverything {
             group(.server, "Server update", "new version upgrade install newest release acorn update")
             row(.server, "Server update", "Update automatically", "auto nightly night new version upgrade server")
+            row(.server, "Server update", "Nightly versions", "beta early preview test channel nightly builds")
             group(.server, "Check Server", "doctor diagnose problem health broken test repair fix node sandbox")
             group(.server, "Diagnostics", "save log support report bug debug verbose detailed error")
             row(.server, "Diagnostics", "Save diagnostics", "log support report bug fault text file")

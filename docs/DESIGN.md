@@ -135,7 +135,8 @@ the Mac sidebar, a row above the bots on the iPhone. It covers the server, the M
 app and the iPhone app with one button, server first. It is hidden per version, and
 the iPhone speaks only when its Mac did not update it within a day. Settings ›
 Server & Devices has the switch for updates at night; it is asked once in the setup
-and never turns itself on.
+and never turns itself on. The switch for nightly versions stands beside it: one
+choice for the server and all its apps (`AppUpdate.follow`).
 
 ## Size of the apps
 

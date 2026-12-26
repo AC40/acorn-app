@@ -90,10 +90,11 @@ struct AcornAppIcon: View {
                 ZStack {
                     LinearGradient(colors: choice.tile.colors, startPoint: choice.tile.start, endPoint: choice.tile.end)
                     RadialGradient(colors: [choice.tile.shine, choice.tile.shine.opacity(0)], center: UnitPoint(x: 0.3, y: 0.18), startRadius: 0, endRadius: tile * 0.7)
-                    // The tangram draws its own shadow on the ground.
+                    // The tangram draws its own shadow on the ground and keeps room around
+                    // itself. Larger than the tile, the acorn fills 87 % of its height.
                     AcornMark(look: choice.mark)
-                        .frame(width: tile * 0.9, height: tile * 0.9)
-                        .offset(y: tile * 0.015)
+                        .frame(width: tile * 1.03, height: tile * 1.03)
+                        .offset(y: tile * 0.006)
                 }
                 .frame(width: tile, height: tile)
                 .clipShape(RoundedRectangle(cornerRadius: style == .macOS ? tile * 0.225 : 0, style: .continuous))

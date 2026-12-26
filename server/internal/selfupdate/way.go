@@ -34,8 +34,11 @@ type Way struct {
 	CanAuto     bool   `json:"canAuto"`
 	AutoHint    string `json:"autoHint,omitempty"`
 	AutoCommand string `json:"autoCommand,omitempty"`
-	// Nightly: a timer of root does it, when the server says so.
+	// Nightly: a timer of root does it, when the server says so. (Nothing to do
+	// with nightly versions.)
 	Nightly bool `json:"-"`
+	// CanNightlies: the user may choose nightly versions.
+	CanNightlies bool `json:"canNightlies"`
 	// AutoBefore: it was chosen at the installation, before the app could.
 	AutoBefore bool `json:"-"`
 
@@ -122,7 +125,7 @@ func Find(version string) Way {
 
 func (a around) way() Way {
 	w := a.byHand()
-	switch dev := strings.Contains(a.version, "-"); {
+	switch dev := release.IsDevelopment(a.version); {
 	case a.docker || dev:
 	case w.Can:
 		w.CanAuto = true
@@ -134,6 +137,8 @@ func (a around) way() Way {
 		w.AutoHint, w.AutoCommand = "Run the installer on the server once more. It adds what nightly updates need, and keeps everything else.", installerAgain
 	}
 	w.AutoBefore = a.timer.old && (w.CanAuto || w.Nightly)
+	// Also where the server is updated by hand: the apps follow the choice.
+	w.CanNightlies = !a.hosted
 	if !w.Can {
 		w.Service, w.User, w.Program = "", false, "" // nothing here is to be replaced
 	}
@@ -152,7 +157,7 @@ func (a around) byHand() Way {
 		return no("This server runs in Docker, where the image is updated.", "Run the command next to compose.yaml.", "docker compose pull && docker compose up -d")
 	case a.hosted:
 		return no("Somebody runs this server for you.", "They install new versions.", "")
-	case strings.Contains(a.version, "-"):
+	case release.IsDevelopment(a.version):
 		return no("This server is a development build.", "Build it again from its source.", "")
 	}
 	if a.goos == "darwin" {

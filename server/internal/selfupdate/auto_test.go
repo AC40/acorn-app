@@ -220,6 +220,9 @@ func TestWhoUpdatesAtNight(t *testing.T) {
 		a := base
 		c.change(&a)
 		w := a.way()
+		if w.CanNightlies == a.hosted {
+			t.Errorf("%s: nightly versions: %v", name, w.CanNightlies)
+		}
 		if w.CanAuto != c.canAuto || w.Nightly != c.nightly || w.AutoBefore != c.before || (w.AutoHint != "") != c.hint || (w.AutoCommand != "") != c.hint {
 			t.Errorf("%s: %+v", name, w)
 		}

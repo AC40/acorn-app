@@ -26,7 +26,10 @@ func TestNewer(t *testing.T) {
 		a, b string
 		want bool
 	}{{"0.2.0", "0.1.9", true}, {"0.10.0", "0.9.0", true}, {"0.1.0", "0.1.0", false}, {"0.1.0", "0.1.0-dev", true},
-		{"0.1.0-dev", "0.1.0", false}, {"0.1.0", "0.2.0", false}, {"nonsense", "0.1.0", false}, {"v1.0.0", "0.9.9", true}} {
+		{"0.1.0-dev", "0.1.0", false}, {"0.1.0", "0.2.0", false}, {"nonsense", "0.1.0", false}, {"v1.0.0", "0.9.9", true},
+		{"0.4.5-nightly.10", "0.4.5-nightly.9", true}, {"0.4.5-nightly.9", "0.4.5-nightly.10", false}, {"0.4.5-nightly.9", "0.4.5-nightly.9", false},
+		{"0.4.5-nightly.9", "0.4.4", true}, {"0.4.5", "0.4.5-nightly.9", true}, {"0.4.5-nightly.9", "0.4.5", false}, {"0.4.4", "0.4.5-nightly.9", false},
+		{"0.4.5-nightly.9", "0.4.5-dev", false}} {
 		if got := Newer(c.a, c.b); got != c.want {
 			t.Errorf("Newer(%q, %q) = %v", c.a, c.b, got)
 		}
@@ -70,7 +73,7 @@ func TestDownloadChecksTheProgram(t *testing.T) {
 	key, pub := newKey(t)
 	url, files := fakeRelease(t, key, "0.2.0")
 	ctx, exe := context.Background(), filepath.Join(t.TempDir(), "acorn")
-	r, err := From(url+"/", pub).Latest(ctx)
+	r, err := From(url+"/", pub).Latest(ctx, false)
 	if err != nil || r.Version != "0.2.0" {
 		t.Fatal(r.Version, err)
 	}
@@ -117,7 +120,7 @@ func TestDownloadPrefersTheCompressedProgram(t *testing.T) {
 	delete(files, Program()) // asking for it fails
 	exe := filepath.Join(t.TempDir(), "acorn")
 
-	r, err := From(url, pub).Latest(context.Background())
+	r, err := From(url, pub).Latest(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +150,7 @@ func TestADownloadHasAnEnd(t *testing.T) {
 	url, _ := fakeRelease(t, key, "0.2.0")
 	source := From(url, pub)
 	source.max = 1 << 20
-	r, err := source.Latest(t.Context())
+	r, err := source.Latest(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +188,7 @@ func TestOnlyASignedReleaseIsTaken(t *testing.T) {
 	key, pub := newKey(t)
 	other, otherPub := newKey(t)
 	url, files := fakeRelease(t, key, "0.2.0")
-	latest := func(own string) error { _, err := From(url, own).Latest(context.Background()); return err }
+	latest := func(own string) error { _, err := From(url, own).Latest(context.Background(), false); return err }
 
 	if err := latest(otherPub + " " + pub); err != nil {
 		t.Error("the second of two keys was refused:", err)
@@ -334,4 +337,61 @@ func TestTheInstallersCheck(t *testing.T) {
 			want("opt-out", check("none", ""), "")
 		})
 	}
+}
+
+func TestNightlyVersions(t *testing.T) {
+	key, pub := newKey(t)
+	_, stable := fakeRelease(t, key, "0.4.4")
+	const newest = "0.4.5-nightly.12"
+	_, night := fakeRelease(t, key, newest)
+	files := map[string]string{}
+	url := serve(t, files)
+	put := func(folder string, from map[string]string, names ...string) {
+		for _, n := range names {
+			files[folder+"/"+n] = from[n]
+		}
+	}
+	head := []string{"VERSION", "SHA256SUMS", "SHA256SUMS.sig"}
+	put("latest", stable, append(head, Program())...)
+	source := From(url+"/latest", pub)
+	if source.Nightly != "" || From("", "").Nightly != NightlyURL {
+		t.Fatal("only the releases of Acorn itself have nightly versions")
+	}
+	source.Nightly = url + "/nightly"
+	find := func(nightlies bool) (Release, error) { return source.Latest(t.Context(), nightlies) }
+	want := func(why, version string, nightlies bool) Release {
+		t.Helper()
+		r, err := find(nightlies)
+		if err != nil || r.Version != version {
+			t.Fatalf("%s: %q %v", why, r.Version, err)
+		}
+		return r
+	}
+	want("none yet", "0.4.4", true)
+	put("nightly", night, head...)
+	put("v0.4.5-nightly.12", night, append(head, Program())...)
+	want("nobody asked for them", "0.4.4", false)
+	r := want("the nightly one", "0.4.5-nightly.12", true)
+	p, err := r.Download(t.Context(), filepath.Join(t.TempDir(), "acorn"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(p); string(got) != night[Program()] {
+		t.Fatalf("got %q", got)
+	}
+	_, next := fakeRelease(t, key, "0.4.5")
+	put("latest", next, head...)
+	want("the release that came after it", "0.4.5", true)
+
+	put("latest", stable, head...)
+	other, _ := newKey(t)
+	const later = "0.4.5-nightly.13"
+	_, forged := fakeRelease(t, other, later)
+	put("nightly", forged, head...)
+	if _, err := find(true); !errors.Is(err, ErrSignature) {
+		t.Fatalf("somebody else signed it: %v", err)
+	}
+	_, plain := fakeRelease(t, key, "0.9.0")
+	put("nightly", plain, head...)
+	want("a release in the place of the nightly versions", "0.4.4", true)
 }

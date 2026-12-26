@@ -66,6 +66,22 @@ struct PhoneSettingsTests {
         #expect(!AppUpdate.isDue(looked: now - 60, now: now))
     }
 
+    /// The choice of the server is kept, and what was found before it does not count.
+    @Test func theAppFollowsTheChoiceOfTheServer() async throws {
+        let name = "nightlies-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        // Nothing answers there, so a look finds nothing.
+        let nowhere = AcornRelease(folder: URL(string: "http://127.0.0.1:9/")!)
+        let update = AppUpdate(release: nowhere, latest: "0.4.4", defaults: defaults)
+        await update.follow(nightlies: false)
+        #expect(!update.nightlies && update.latest == "0.4.4")
+        await update.follow(nightlies: true)
+        #expect(update.nightlies && update.latest == nil)
+        #expect(AppUpdate(release: nowhere, defaults: defaults).nightlies)
+        await update.follow(nightlies: false)
+        #expect(!AppUpdate(release: nowhere, defaults: defaults).nightlies)
+    }
+
     @Test func aPastedLinkFillsBothFields() async throws {
         let app = await Stage.app()
         app.handle(url: URL(string: "acorn://pair?url=https%3A%2F%2Fa.example&code=tj2quutiqqy7b5jezwgzg5odt3cs7gjo")!)

@@ -1,7 +1,8 @@
 # Acorn with Docker: docs/SELF-HOSTING.md, "Docker".
 services:
   acorn:
-    # The image of the newest release. ACORN_VERSION=0.4.0 stays on one version.
+    # The image of the newest release. ACORN_VERSION=0.4.0 stays on one version,
+    # ACORN_VERSION=nightly takes nightly versions, too.
     image: ghcr.io/ac40/acorn-app:${ACORN_VERSION:-latest}
     # In a checkout, "docker compose up -d --build" builds it here instead.
     build:

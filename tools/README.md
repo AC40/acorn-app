@@ -7,6 +7,7 @@ Scripts for hosting, releasing, and testing Acorn locally.
 | `hosting.sh` | Provision and manage single-tenant Acorn servers on Hetzner Cloud (`new`, `list`, `update`, `backup`, `link`, `remove`). See [`docs/HOSTING.md`](../docs/HOSTING.md). |
 | `install_test.sh` | Test `deploy/install.sh` in a home folder of its own, with stand-ins for `systemctl` and the internet (Linux, not as root). |
 | `release.sh` | Build and package server binaries (also as `.gz`, which the installer and the updater prefer), Apple apps, signed `SHA256SUMS`, and GitHub releases (`server`, `apps`, `sums`, `publish`). `key` prints the public key. |
+| `ship.sh` | Everything a new public version needs, in one command: `ship.sh nightly` or `ship.sh release`. It builds, checks and signs first, then it asks nothing and publishes. It is not in the public copy. |
 | `scripts_test.sh` | Test the limits of `hosting.sh` and `public-copy.sh`, with stand-ins for `hcloud` and `ssh`. |
 | `deploy-live_test.sh` | Test `deploy-live.sh`, the update of the server of the owner, with real servers on free ports. It is not in the public copy and not in `check.sh`: run it by hand after a change of that script. |
 | `testserver.sh` | Spin up isolated scratch Acorn servers on custom ports without touching `~/.acorn`. |

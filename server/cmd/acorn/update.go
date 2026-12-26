@@ -56,13 +56,18 @@ func cmdUpdate(args []string) (err error) {
 	if os.Getenv("ACORN_IN_IMAGE") != "" && !*checkOnly {
 		return fmt.Errorf("this Acorn runs in Docker, where the image is updated. Run this next to compose.yaml: docker compose pull && docker compose up -d")
 	}
-	found, err := release.From(os.Getenv("ACORN_RELEASE_URL"), os.Getenv("ACORN_RELEASE_KEY")).Latest(ctx)
+	if err := c.resolve(); err != nil && !*checkOnly {
+		return err
+	}
+	// The server knows whether its user wants nightly versions.
+	running, _ := doctor.AskServer(c.addr)
+	found, err := release.From(os.Getenv("ACORN_RELEASE_URL"), os.Getenv("ACORN_RELEASE_KEY")).Latest(ctx, running.Nightlies || release.IsNightly(wanted))
 	if err != nil {
 		return err
 	}
 	latest := found.Version
 	if wanted != "" && latest != wanted {
-		fmt.Printf("Acorn %s is there now. It waits a day like every version.\n", latest)
+		fmt.Printf("Acorn %s is there now. It comes another night.\n", latest)
 		return nil
 	}
 	if !release.Newer(latest, api.Version) && !*force {
@@ -83,9 +88,6 @@ func cmdUpdate(args []string) (err error) {
 		return err
 	}
 
-	if err := c.resolve(); err != nil {
-		return err
-	}
 	// A command of its own goes on as the owner of the data. This one keeps
 	// the right to change the program.
 	acorn := func(args ...string) *exec.Cmd { return exec.Command(exe, append(args, "--data", c.data)...) }

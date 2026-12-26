@@ -69,6 +69,52 @@
       "monthSpendUsd": null
     },
     {
+      "id": "antigravity-acp",
+      "name": "Antigravity",
+      "kind": "acp",
+      "status": "ok",
+      "plan": null,
+      "windows": [
+        {
+          "id": "gemini-5h",
+          "label": "Gemini session",
+          "kind": "session",
+          "usedPercent": 31.7,
+          "resetsAt": "2026-12-17T12:47:00Z",
+          "windowMinutes": 300
+        },
+        {
+          "id": "gemini-weekly",
+          "label": "Gemini week",
+          "kind": "weekly",
+          "usedPercent": 15.8,
+          "resetsAt": "2026-12-23T12:34:00Z",
+          "windowMinutes": 10080
+        },
+        {
+          "id": "3p-5h",
+          "label": "Claude and GPT session",
+          "kind": "session",
+          "usedPercent": 0,
+          "resetsAt": null,
+          "windowMinutes": 300
+        },
+        {
+          "id": "3p-weekly",
+          "label": "Claude and GPT week",
+          "kind": "weekly",
+          "usedPercent": 78.1,
+          "resetsAt": "2026-12-20T00:16:00Z",
+          "windowMinutes": 10080
+        }
+      ],
+      "balances": [],
+      "error": null,
+      "hint": null,
+      "checkedAt": "2026-12-17T09:40:00.000000Z",
+      "monthSpendUsd": null
+    },
+    {
       "id": "gemini-cli",
       "name": "Gemini CLI",
       "kind": "acp",
