@@ -207,9 +207,9 @@ enum UsageText {
         v > 0 && v < 1 ? "<1%" : "\(Int(v.rounded()))%"
     }
 
-    /// The colour of a bar that fills towards a limit.
-    static func tint(forUsed fraction: Double) -> Color {
-        fraction >= 0.9 ? AcornColor.rust : fraction >= 0.75 ? AcornColor.amber : AcornColor.accent
+    /// "58%": how much of a window is left.
+    static func left(ofUsed percent: Double) -> String {
+        self.percent(min(100, max(0, 100 - percent)))
     }
 }
 
@@ -272,7 +272,21 @@ struct UsagePlanCard: View {
     }
 }
 
-/// A bar that fills towards a limit.
+/// What is left of a limit: full at the start, empty when it is used up.
+struct LimitMeter: View {
+    /// The part that is used, 0 to 1.
+    var used: Double
+
+    var body: some View {
+        UsageMeter(fraction: max(0, 1 - used), tint: tint)
+    }
+
+    private var tint: Color {
+        used >= 0.9 ? AcornColor.rust : used >= 0.75 ? AcornColor.amber : AcornColor.accent
+    }
+}
+
+/// A bar that is filled up to a fraction.
 struct UsageMeter: View {
     var fraction: Double
     var tint: Color
@@ -298,17 +312,18 @@ struct UsageWindowRow: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(window.label).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
                 Spacer(minLength: 8)
-                Text(detail).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
+                Text(detail).font(.acornCaption.monospacedDigit())
+                    .foregroundStyle(window.usedPercent >= 100 ? AcornColor.rust : AcornColor.inkSecondary)
                     .contentTransition(.numericText())
             }
-            UsageMeter(fraction: window.usedPercent / 100, tint: UsageText.tint(forUsed: window.usedPercent / 100))
+            LimitMeter(used: window.usedPercent / 100)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(window.label): \(detail)")
     }
 
     private var detail: String {
-        var s = String(localized: "\(UsageText.percent(window.usedPercent)) used")
+        var s = String(localized: "\(UsageText.left(ofUsed: window.usedPercent)) left")
         if let r = window.resetsAt { s += " · " + UsageText.resets(r) }
         return s
     }
@@ -324,9 +339,7 @@ struct UsageBalanceRow: View {
                 Spacer(minLength: 8)
                 Text(detail).font(.acornCaption.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
             }
-            if let f = balance.usedFraction {
-                UsageMeter(fraction: f, tint: UsageText.tint(forUsed: f))
-            }
+            if let f = balance.usedFraction { LimitMeter(used: f) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(balance.label): \(detail)")
@@ -334,11 +347,12 @@ struct UsageBalanceRow: View {
 
     private var detail: String {
         let c = balance.currency
-        switch (balance.remaining, balance.limit, balance.used) {
+        // Some report only what is used of a limit.
+        let remaining = balance.remaining ?? balance.limit.flatMap { l in balance.used.map { l - $0 } }
+        switch (remaining, balance.limit, balance.used) {
         case let (r?, _, _) where r <= -0.005: return String(localized: "\(UsageText.balance(-r, currency: c)) overdrawn")
         case let (r?, l?, _): return String(localized: "\(UsageText.balance(r, currency: c)) left of \(UsageText.balance(l, currency: c))")
         case let (r?, nil, _): return String(localized: "\(UsageText.balance(r, currency: c)) left")
-        case let (nil, l?, u?): return String(localized: "\(UsageText.balance(u, currency: c)) used of \(UsageText.balance(l, currency: c))")
         case let (nil, _, u?): return String(localized: "\(UsageText.balance(u, currency: c)) used")
         default: return String(localized: "Not reported")
         }

@@ -39,7 +39,7 @@ struct BotSpendingGroup: View {
     }
 }
 
-/// A limit with a menu to change it, and how much of it is used.
+/// A limit with a menu to change it, and how much of it is left.
 private struct SpendingLimitRow: View {
     var title: String
     var bot: String?
@@ -58,13 +58,13 @@ private struct SpendingLimitRow: View {
             HStack(spacing: Space.m) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
-                    Text(SpendingText.used(spent, resetsAt: limit == nil ? nil : resetsAt)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text(SpendingText.month(spent, limit: limit, resetsAt: resetsAt)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: Space.s)
                 menu
             }
-            if let limit { UsageMeter(fraction: spent / limit, tint: UsageText.tint(forUsed: spent / limit)).accessibilityHidden(true) }
+            if let limit { LimitMeter(used: spent / limit).accessibilityHidden(true) }
             if let error { ErrorMessageView(error) }
         }
         .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
@@ -114,8 +114,11 @@ enum SpendingText {
         v == v.rounded() ? UsageText.whole(v) : UsageText.money(v)
     }
 
-    /// "$3.20 spent this month · resets Jan 1".
-    static func used(_ spent: Double, resetsAt: Date?) -> String {
-        String(localized: "\(UsageText.money(spent)) spent this month") + (resetsAt.map { " · " + UsageText.resets($0) } ?? "")
+    /// "$21.80 left of $25 · resets Jan 1"; without a limit, or above it, "$3.20 spent this month".
+    static func month(_ spent: Double, limit: Double?, resetsAt: Date?) -> String {
+        guard let limit else { return String(localized: "\(UsageText.money(spent)) spent this month") }
+        let text = spent <= limit ? String(localized: "\(UsageText.money(limit - spent)) left of \(dollars(limit))")
+            : String(localized: "\(UsageText.money(spent)) spent this month")
+        return text + (resetsAt.map { " · " + UsageText.resets($0) } ?? "")
     }
 }

@@ -15,6 +15,13 @@ struct WorstCaseWordsTests {
         #expect(UsageText.balance(1_284_000, currency: "JPY") == "1,284,000 JPY")
     }
 
+    @Test func limitsSayWhatIsLeft() {
+        #expect(UsageText.left(ofUsed: 42) == "58%" && UsageText.left(ofUsed: 0) == "100%")
+        #expect(UsageText.left(ofUsed: 99.6) == "<1%" && UsageText.left(ofUsed: 100) == "0%" && UsageText.left(ofUsed: 104) == "0%")
+        #expect(SpendingText.month(3.2, limit: 25, resetsAt: nil) == "$21.80 left of $25")
+        #expect(SpendingText.month(26, limit: 25, resetsAt: nil).contains("spent") && SpendingText.month(3.2, limit: nil, resetsAt: .now) == "$3.20 spent this month")
+    }
+
     @Test func smallShares() {
         #expect(PieChart.share(1, of: 12_000_000).hasPrefix("<"))
         #expect(!PieChart.share(0, of: 10).hasPrefix("<") && PieChart.share(1, of: 0).isEmpty)

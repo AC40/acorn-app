@@ -57,7 +57,7 @@
           "id": "secondary",
           "label": "Week",
           "kind": "weekly",
-          "usedPercent": 64,
+          "usedPercent": 100,
           "resetsAt": "2026-12-19T06:00:00Z",
           "windowMinutes": 10080
         }

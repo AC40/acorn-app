@@ -2113,17 +2113,6 @@
         }
       }
     },
-    "%@ used of %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ von %@ verbraucht"
-          }
-        }
-      }
-    },
     "%@ uses a secret by its name and never sees the value." : {
       "extractionState" : "manual",
       "localizations" : {

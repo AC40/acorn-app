@@ -993,7 +993,7 @@ Acorn records the token use of every turn (and of handoff summaries and suggeste
   - `not_reported`: the agent or provider has no such data (Gemini CLI, Copilot, OpenCode…; Anthropic, OpenAI and Google API keys show their balance only to admin keys). `hint` says so in words.
   - `error`: it could not be read now (`error` says what, `hint` what to do: sign in again, wait).
   - `monthSpendUsd` (API keys only): what Acorn recorded for this provider since the 1st of the month.
-`LimitWindow`: `{id, label, kind: "session"|"weekly"|"monthly"|"other", usedPercent: 0–100, resetsAt: time|null, windowMinutes?}`.
+`LimitWindow`: `{id, label, kind: "session"|"weekly"|"monthly"|"other", usedPercent: 0–100, resetsAt: time|null, windowMinutes?}`. The apps show what is left (100 − `usedPercent`).
   - Claude (from the sign-in the Claude CLI's `/usage` uses): `five_hour` "Session" (`usedPercent` 0 and `resetsAt` null while no session runs), `seven_day` "Week", `seven_day_opus` "Opus week", `seven_day_sonnet` "Sonnet week", `model_<name>` "<Model> week", `extra_usage` "Extra usage" (monthly, only when turned on). `plan` e.g. "Max 20×", "Pro".
   - Codex (`codex app-server` → `account/rateLimits/read`): `primary` and `secondary`, labelled by their length ("Session" up to a day, "Week"). `plan` e.g. "Plus", "Pro".
   - Antigravity (`antigravity usage --json`): one session (five hours) and one week for each group of models that shares a quota: `gemini-5h` "Gemini session", `gemini-weekly` "Gemini week", `3p-5h` "Claude and GPT session", `3p-weekly` "Claude and GPT week". `plan` is null: the program does not name it. `not_reported` with an API key and for accounts whose quota Google does not tell.
