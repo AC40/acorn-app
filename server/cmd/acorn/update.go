@@ -27,7 +27,27 @@ func cmdUpdate(args []string) (err error) {
 	force := fs.Bool("force", false, "install the release also when it is not newer")
 	name := fs.String("service", "", "the service that runs the server (default: the one of the installer)")
 	report := fs.String("report", "", "a file that says how far it is, for the app")
+	nightly := fs.Bool("nightly", false, "for the timer of the installer: install when the server says that it is wanted and nothing works")
+	auto := fs.String("auto", "", "on or off: install new versions at night without being asked, and do nothing now")
 	fs.Parse(args)
+	if *auto != "" {
+		return setAuto(&c, *auto)
+	}
+	wanted := ""
+	if *nightly || selfupdate.InTimer() {
+		if os.Geteuid() != 0 {
+			fmt.Println("The server does this by itself now. This timer is not needed any more: systemctl --user disable --now acorn-update.timer")
+			return nil
+		}
+		if err := c.resolve(); err != nil {
+			return err
+		}
+		var ok bool
+		if wanted, ok = selfupdate.AwaitWord(context.Background(), c.data); !ok {
+			fmt.Println("Nothing to install tonight.")
+			return nil
+		}
+	}
 	app := selfupdate.Reporter{Path: *report}
 	app.Begin(api.Version)
 	defer func() { app.End(err) }()
@@ -41,6 +61,10 @@ func cmdUpdate(args []string) (err error) {
 		return err
 	}
 	latest := found.Version
+	if wanted != "" && latest != wanted {
+		fmt.Printf("Acorn %s is there now. It waits a day like every version.\n", latest)
+		return nil
+	}
 	if !release.Newer(latest, api.Version) && !*force {
 		fmt.Printf("Acorn %s is the newest version.\n", api.Version)
 		return nil
@@ -106,6 +130,33 @@ func cmdUpdate(args []string) (err error) {
 		return err
 	}
 	fmt.Printf("  ✓ Acorn %s is running.\n", latest)
+	return nil
+}
+
+// setAuto keeps the choice where the server and the app read it.
+func setAuto(c *common, to string) error {
+	if to != "on" && to != "off" {
+		return errors.New("--auto must be on or off")
+	}
+	if os.Getenv("ACORN_IN_IMAGE") != "" {
+		return errors.New("this Acorn runs in Docker, where the image is updated")
+	}
+	if err := c.resolve(); err != nil {
+		return err
+	}
+	if err := becomeOwner(c.data, false); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	st, err := openStore(ctx, c.data)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := selfupdate.KeepAuto(ctx, st, to == "on"); err != nil {
+		return err
+	}
+	fmt.Println("Nightly updates are " + to + ".")
 	return nil
 }
 

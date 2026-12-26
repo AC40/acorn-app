@@ -6,13 +6,16 @@ import AppKit
 import Security
 #endif
 
-/// Looks once a day for a new version of Acorn. The Mac app installs it
-/// itself; Settings › Server & Devices offers it for the server.
+/// Looks once a day for a new version of Acorn. The Mac app installs it itself;
+/// `UpdateNotice` tells the user and updates the server first.
 @MainActor @Observable
 public final class AppUpdate {
     public static let shared = AppUpdate()
 
-    public private(set) var latest: String?
+    public private(set) var latest: String? { didSet { if latest != oldValue { remember() } } }
+    /// Since when this device knows the newest version.
+    public private(set) var since: Date?
+    @ObservationIgnored private var looked: Date?
     public private(set) var isLooking = false
     public private(set) var isInstalling = false
     public var error: AcornError?
@@ -22,6 +25,19 @@ public final class AppUpdate {
     public init(release: AcornRelease = .current, latest: String? = nil) {
         self.release = release
         self.latest = latest
+        remember()
+    }
+
+    static let sinceKey = "update.since"
+
+    /// Kept over a new start: "0.4.2|786000000".
+    private func remember() {
+        guard let latest else { return }
+        let parts = UserDefaults.standard.string(forKey: Self.sinceKey)?.split(separator: "|") ?? []
+        if parts.count == 2, parts[0] == latest, let at = Double(parts[1]) { since = Date(timeIntervalSinceReferenceDate: at) } else {
+            since = .now
+            UserDefaults.standard.set("\(latest)|\(Date.now.timeIntervalSinceReferenceDate)", forKey: Self.sinceKey)
+        }
     }
 
     public static let settingKey = "update.look"
@@ -35,10 +51,17 @@ public final class AppUpdate {
         clock = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
             while !Task.isCancelled {
-                if Self.isOn, !Demo.isOn { await self?.look(quiet: true) }
+                await self?.lookIfDue()
                 try? await Task.sleep(for: .seconds(86_400))
             }
         }
+    }
+
+    /// iOS stops the clock of an app that is not on the screen, so it also looks
+    /// when it comes back.
+    public func lookIfDue(now: Date = .now) async {
+        guard Self.isOn, !Demo.isOn, looked.map({ now.timeIntervalSince($0) > 86_000 }) ?? true else { return }
+        await look(quiet: true)
     }
 
     public func look(quiet: Bool = false) async {
@@ -46,7 +69,10 @@ public final class AppUpdate {
         isLooking = true
         defer { isLooking = false }
         if !quiet { error = nil }
-        do { latest = try await release.latest() } catch { if !quiet { self.error = AcornError.from(error) } }
+        do {
+            latest = try await release.latest()
+            looked = .now
+        } catch { if !quiet { self.error = AcornError.from(error) } }
     }
 
     #if os(macOS)

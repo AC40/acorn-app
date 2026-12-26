@@ -111,6 +111,11 @@ struct PhoneBotList: View {
         // Beside an open page the page has the banner and the errors.
         PadOptional(plain: app.isWide) {
             List {
+                if !searches, UpdateNotice.shared.stage != nil {
+                    UpdateNoticeButton()
+                        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                }
                 if app.isWide, !searches { PadInboxRow() }
                 if store.bots.isEmpty {
                     if store.hasLoaded {

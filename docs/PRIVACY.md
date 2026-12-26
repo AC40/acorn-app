@@ -122,9 +122,9 @@ be able to read them too. Secrets are never asked for or taken there.
 ## Updates
 
 Once a day the app asks GitHub for the number of the newest version. You can turn
-that off in **Settings › About**. The server asks only when you press
+that off in **Settings › About**. The server asks when you press
 **Look Now** or **Update** in **Settings › Server & Devices**, when you run
-`acorn update`, or every night if you chose that at the installation.
+`acorn update`, and every six hours while **Update automatically** is on.
 
 Once a day your server loads the public list of model prices from
 `https://models.dev/api.json`. It needs it to say what a model costs and how much

@@ -27,6 +27,7 @@ struct ServerUpdateGroup: View {
             if let s = status {
                 SettingsGroup(String(localized: "Server update"), footer: s.state == .running ? nil : String(localized: "Before an update the server makes a backup. If the new version does not start, the one from before comes back.")) {
                     content(s)
+                    auto(s)
                     if let error { RowDivider(); ErrorMessageView(error).groupRow(vertical: Space.m) }
                 }
             } else if let readError {
@@ -115,6 +116,19 @@ struct ServerUpdateGroup: View {
         }
     }
 
+    @ViewBuilder private func auto(_ s: ServerUpdate) -> some View {
+        if s.canAuto {
+            RowDivider(inset: 52)
+            SettingsRow(icon: "moon.zzz", title: String(localized: "Update automatically"), subtitle: String(localized: "At night, a day after a version comes out, when no bot works.")) {
+                Toggle("Update automatically", isOn: Binding(get: { status?.auto == true }, set: { on in run { try await store.api.setServerAutoUpdate(on) } }))
+                    .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.auto")
+            }
+        } else if let hint = s.autoHint {
+            RowDivider(inset: 52)
+            byHand(String(localized: "Update automatically"), hint, s.autoCommand)
+        }
+    }
+
     private func byHand(_ title: String, _ text: String, _ command: String?) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             SymbolTile("arrow.down.circle", tint: AcornColor.accent)
@@ -130,7 +144,7 @@ struct ServerUpdateGroup: View {
         .accessibilityElement(children: .contain)
     }
 
-    private static func list(_ names: [String]) -> String {
+    static func list(_ names: [String]) -> String {
         let shown = names.count > 4 ? Array(names.prefix(3)) + [String(localized: "\(names.count - 3) more")] : names
         return shown.formatted(.list(type: .and).locale(.app))
     }

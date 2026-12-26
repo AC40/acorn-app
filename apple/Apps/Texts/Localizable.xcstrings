@@ -6277,6 +6277,17 @@
         }
       }
     },
+    "Acorn on this Mac starts again in %lld seconds." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn startet auf diesem Mac in %lld Sekunden neu."
+          }
+        }
+      }
+    },
     "Acorn opens only for you" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6306,6 +6317,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acorn verbindet sich von selbst wieder, sobald das Netzwerk zurück ist."
+          }
+        }
+      }
+    },
+    "Acorn records right now. Update when the recording is done." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn nimmt gerade auf. Aktualisiere, wenn die Aufnahme fertig ist."
           }
         }
       }
@@ -10089,6 +10111,17 @@
         }
       }
     },
+    "At night, a day after a version comes out, when no bot works." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachts, einen Tag nach Erscheinen einer Version, wenn kein Bot arbeitet."
+          }
+        }
+      }
+    },
     "At the limit, %@ stops work on an API key until you raise it or a new month starts. Subscriptions are not counted." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10239,6 +10272,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "automatisch neue version aktualisieren acp"
+          }
+        }
+      }
+    },
+    "auto nightly night new version upgrade server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "automatisch nachts nacht neue version upgrade server"
           }
         }
       }
@@ -20238,6 +20282,17 @@
         }
       }
     },
+    "Follows by itself when it is near this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgt von selbst, wenn es in der Nähe dieses Macs ist."
+          }
+        }
+      }
+    },
     "font bigger larger smaller zoom scale readable letters accessibility" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21807,6 +21862,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nachdenken ausblenden"
+          }
+        }
+      }
+    },
+    "Hide until the next version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bis zur nächsten Version ausblenden"
           }
         }
       }
@@ -23604,6 +23670,17 @@
         }
       }
     },
+    "It is away for a minute or two and makes a backup first." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er ist ein bis zwei Minuten weg und macht vorher ein Backup."
+          }
+        }
+      }
+    },
     "It is for reading only." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -24370,6 +24447,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "iPhone-App lauffähig halten"
+          }
+        }
+      }
+    },
+    "Keep your server up to date?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deinen Server aktuell halten?"
           }
         }
       }
@@ -28957,6 +29045,17 @@
         }
       }
     },
+    "New start in %lld s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neustart in %lld s"
+          }
+        }
+      }
+    },
     "New Topic" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30620,6 +30719,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In der Sprachmemo waren keine Worte zu hören."
+          }
+        }
+      }
+    },
+    "No, I'll Do It" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nein, mache ich selbst"
           }
         }
       }
@@ -42360,6 +42470,17 @@
         }
       }
     },
+    "Shows what is updated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt, was aktualisiert wird"
+          }
+        }
+      }
+    },
     "Shows what the tool gets, as it is" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47729,6 +47850,17 @@
         }
       }
     },
+    "The server is updated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server ist aktualisiert"
+          }
+        }
+      }
+    },
     "The server isn't answering." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -47780,6 +47912,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Server startet neu. Die App verbindet sich von selbst."
+          }
+        }
+      }
+    },
+    "The server starts again…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server startet neu …"
           }
         }
       }
@@ -49419,6 +49562,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Das gilt nur für seine Webwerkzeuge. Befehle kommen noch ins Internet. %@"
+          }
+        }
+      }
+    },
+    "This iPhone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses iPhone"
           }
         }
       }
@@ -51921,6 +52075,17 @@
         }
       }
     },
+    "Update automatically" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch aktualisieren"
+          }
+        }
+      }
+    },
     "Update it first: run acorn update on the server." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51965,6 +52130,17 @@
         }
       }
     },
+    "Update the Server Automatically at Night" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Den Server nachts automatisch aktualisieren"
+          }
+        }
+      }
+    },
     "Update the server to Acorn %@?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51983,6 +52159,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Den Dienst zum Beitreten aktualisieren"
+          }
+        }
+      }
+    },
+    "Update This Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Mac aktualisieren"
+          }
+        }
+      }
+    },
+    "Update waits for the bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update wartet auf die Bots"
           }
         }
       }
@@ -52060,6 +52258,39 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Agent wird aktualisiert …"
+          }
+        }
+      }
+    },
+    "Updating the server…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server wird aktualisiert …"
+          }
+        }
+      }
+    },
+    "Updating this Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Mac wird aktualisiert"
+          }
+        }
+      }
+    },
+    "Updating this Mac…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac wird aktualisiert …"
           }
         }
       }
@@ -53408,6 +53639,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ordner beobachten"
+          }
+        }
+      }
+    },
+    "We recommend it. New versions are installed at night, a day after they come out, when no bot works. The server makes a backup first. You can change this in Settings." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir empfehlen es. Neue Versionen werden nachts installiert, einen Tag nach Erscheinen, wenn kein Bot arbeitet. Der Server macht vorher ein Backup. Du kannst das in den Einstellungen ändern."
           }
         }
       }
@@ -55750,6 +55992,17 @@
         }
       }
     },
+    "Yes, at Night" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja, nachts"
+          }
+        }
+      }
+    },
     "Yes, Count Me" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -56351,6 +56604,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine wichtigen Erinnerungen passen nicht mehr alle vor dich (%lld fehlen). Sieh bitte deine wichtigen und angehefteten Erinnerungen durch, führe zusammen, was zusammengehört, und kürze lange, ohne dass eine Tatsache verloren geht. Sag mir dann in ein paar Zeilen, was du geändert hast."
+          }
+        }
+      }
+    },
+    "Your Mac updates it. Open Acorn there while both are in the same Wi-Fi: Settings › iPhone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Mac aktualisiert es. Öffne dort Acorn, während beide im selben WLAN sind: Einstellungen › iPhone."
           }
         }
       }

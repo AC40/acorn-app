@@ -4770,10 +4770,14 @@
  },
  "GET /api/update": {
   "at": "2026-01-02T03:04:05.678Z",
+  "auto": true,
+  "autoCommand": "Some text",
+  "autoHint": "Some text",
   "busy": [
    "Some text"
   ],
   "can": true,
+  "canAuto": true,
   "checkedAt": "2026-01-02T03:04:05.678Z",
   "command": "Some text",
   "from": "Some text",

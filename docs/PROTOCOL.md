@@ -1227,12 +1227,15 @@ In the text only known keys of a line are shown, ids as their last 6 characters.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/update` | `ServerUpdate` |
-| POST | `/api/update/check` | the server asks the release folder for the newest version → `ServerUpdate`. It does so only here and when an update starts |
+| POST | `/api/update/check` | the server asks the release folder for the newest version → `ServerUpdate`. It does so only here, when an update starts, and every 6 hours while `auto` is on |
 | POST | `/api/update` | `{whenIdle?: bool}` → 202 `ServerUpdate`. 409 `not_possible` (the hint has the command), `up_to_date`, `update_running` |
+| PUT | `/api/update` | `{auto: bool}` → `ServerUpdate`: install new versions at night without being asked. 409 `not_possible` when `canAuto` is false |
 | DELETE | `/api/update` | takes back an update that waits, or forgets how the last one ended |
 
-`ServerUpdate`: `{version, latest?, newer: bool, checkedAt, can: bool, reason?, hint?, command?, busy: [string], state: "idle"|"waiting"|"running"|"done"|"failed", from?, to?, step?, message?, at}`. `can` is false in Docker, for a hosted server, for a development build, for a server that no service starts again, and for one that may not change its own program (installed as root); then `reason` and `command` say what to do. `busy` names what an update would interrupt.
+`ServerUpdate`: `{version, latest?, newer: bool, checkedAt, can: bool, reason?, hint?, command?, canAuto: bool, autoHint?, autoCommand?, auto: bool, busy: [string], state: "idle"|"waiting"|"running"|"done"|"failed", from?, to?, step?, message?, at}`. `can` is false in Docker, for a hosted server, for a development build, for a server that no service starts again, and for one that may not change its own program (installed as root); then `reason` and `command` say what to do. `busy` names what an update would interrupt.
 The update is `acorn update` in a process outside of the server's service (a systemd unit of its own, or a session of its own under launchd): backup, download with checksum, restart, and the way back when the new version does not answer. It writes how far it is into `update.json` in the data folder, so the server before the update and the one after it both answer `GET /api/update`. While the state is `running`, connections drop once; clients ask again until it is `done` or `failed`. An update that waited leaves a notification at its end.
+
+**At night** (`auto`, off until somebody turns it on): a day after the server first saw a version, between 4 and 6 o'clock of the server, when nothing works. Two tries for each version, a day apart, and a notification at the end. A server that slept through three more nights does it by day, after a quarter of an hour without work. A server for the whole machine may not replace its own program. There the server writes `update-nightly.json` (`{version, ready, at}`) into its data folder, and a nightly timer of root (`acorn update --nightly`, set up by the installer) waits for `ready` and installs the signed release of that version. Without the timer `canAuto` is false and `autoCommand` adds it. `auto` can be true while `canAuto` is false: a hosted server that its host updates.
 
 ## WebSocket `/api/ws`
 

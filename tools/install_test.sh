@@ -65,6 +65,20 @@ cmp -s "$unit" "$top/unit" || bad "the unit changed"
 grep -qx ACORN_SANDBOX=off "$env" && grep -qxF "$rel" "$env" && grep -qxF "ACORN_RELEASE_KEY=$key" "$env" || bad "the update lost settings"
 echo "✓ an update without variables keeps folder, sandbox and source"
 
+auto() { python3 -c 'import sqlite3,sys; r=sqlite3.connect(sys.argv[1]).execute("select value from settings where key=\"update:auto\"").fetchone(); print(r[0] if r else "-")' "$data/acorn.db"; }
+[ "$(auto)" = - ] || bad "nobody chose anything about updates"
+# A timer from before the app had a switch: the choice goes to the server, the timer goes.
+units="$(dirname "$unit")"; mkdir -p "$units/timers.target.wants"
+echo "ExecStart=$acorn update --data x" > "$units/acorn-update.service"; echo x > "$units/acorn-update.timer"
+ln -s "$units/acorn-update.timer" "$units/timers.target.wants/acorn-update.timer"
+install || bad "the update of a server with the old timer"
+[ "$(auto)" = 1 ] && [ ! -e "$units/acorn-update.timer" ] && [ ! -e "$units/acorn-update.service" ] || bad "the choice of nightly updates was lost: $(auto)"
+grep -q "disable -q --now acorn-update.timer" "$top/calls" || bad "the old timer still runs"
+rm -f "$units/timers.target.wants/acorn-update.timer"
+install ACORN_AUTO_UPDATE=0 && [ "$(auto)" = 0 ] || bad "ACORN_AUTO_UPDATE=0"
+install && [ "$(auto)" = 0 ] || bad "an update changed the choice"
+echo "✓ nightly updates: the old timer becomes the switch, and the choice stays"
+
 # A unit from an older installer, or changed by hand: no quotes, more options.
 mv "$data" "$top/plain"; sed -i "s|--data .*|--data $top/plain --addr :7999|" "$unit"
 install || bad "the update of an older unit"

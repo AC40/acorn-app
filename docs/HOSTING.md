@@ -28,7 +28,7 @@ tools/hosting.sh remove sam
 | Variable | Purpose |
 |---|---|
 | `ACORN_DOMAIN` | Enables HTTPS immediately |
-| `ACORN_AUTO_UPDATE=1` | Applies updates nightly with automatic backup and rollback |
+| `ACORN_AUTO_UPDATE=1` | Applies updates at night, a day after they came out and when no bot works, with automatic backup and rollback |
 | `ACORN_HOSTED=1` | Disables features restricted by provider terms (see below) |
 
 Send the generated link to the user—opening it on their Mac or iPhone pairs their device with no password setup. To generate a fresh link later (for a new or lost device), run `tools/hosting.sh link sam`.

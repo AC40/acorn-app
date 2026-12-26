@@ -18,7 +18,8 @@
 #                            itself; "off" stops it
 #   ACORN_PORT=7777          port, without a domain
 #   ACORN_PUBLIC_URL=URL     address of the server when a proxy is before it
-#   ACORN_AUTO_UPDATE=1      install new versions every night (0 turns it off)
+#   ACORN_AUTO_UPDATE=1      install new versions at night (0 turns it off; the
+#                            app has a switch for it, too)
 #   ACORN_LINK_FOR=72h       at the end, print a link that pairs one device
 #   ACORN_DATA=/path         data folder
 #   ACORN_SANDBOX=off        let bots run without the sandbox (not advised)
@@ -390,7 +391,6 @@ if [ "$OS" = darwin ]; then
   launchctl bootout "gui/$(id -u)/app.acorn.server" 2>/dev/null || true
   for _ in 1 2 3 4 5 6 7 8 9 10; do launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null && break; sleep 1; done
   LOGS="$DATA/logs/acorn.log"
-  [ "${ACORN_AUTO_UPDATE:-0}" != 1 ] || warn "Automatic updates work on Linux only. Run \"acorn update\" now and then."
 elif command -v systemctl >/dev/null && SC show-environment >/dev/null 2>&1; then
   mkdir -p "$UNITS"
   unit_data=${DATA//%/%%} # a "%" means something in a unit
@@ -409,15 +409,25 @@ elif command -v systemctl >/dev/null && SC show-environment >/dev/null 2>&1; the
     printf 'EnvironmentFile=%s\nExecStart=%s serve --data "%s"\nWorkingDirectory=%s\nRestart=always\nRestartSec=3\n# Calls stay smooth while other programs use the processor.\nCPUWeight=1000\n\n[Install]\nWantedBy=%s\n' \
       "$ENV_FILE" "$BIN" "$unit_data" "$unit_data" "$([ $SYSTEM = 1 ] && echo multi-user.target || echo default.target)"
   } > "$UNITS/acorn.service"
-  if [ "${ACORN_AUTO_UPDATE:-}" = 1 ]; then
-    printf '[Unit]\nDescription=Update Acorn\n\n[Service]\nType=oneshot\nEnvironmentFile=%s\nExecStart=%s update --data "%s"\n' "$ENV_FILE" "$BIN" "$unit_data" > "$UNITS/acorn-update.service"
-    printf '[Unit]\nDescription=Update Acorn every night\n\n[Timer]\nOnCalendar=*-*-* 04:00\nRandomizedDelaySec=1h\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' > "$UNITS/acorn-update.timer"
+  # The server decides when to update. The one of a user does it, too. The one
+  # for the whole machine may not change its program: a timer of root does that,
+  # and does nothing until the server says so.
+  timer=$UNITS/timers.target.wants/acorn-update.timer
+  if [ -e "$timer" ] || [ -L "$timer" ]; then
+    # From before the app had a switch: the timer was there for those who wanted it.
+    grep -q -e --nightly "$UNITS/acorn-update.service" 2>/dev/null || : "${ACORN_AUTO_UPDATE:=1}"
+  fi
+  if [ $SYSTEM = 1 ]; then
+    printf '[Unit]\nDescription=Update Acorn\n\n[Service]\nType=oneshot\nEnvironmentFile=%s\nExecStart=%s update --nightly --data "%s"\n' "$ENV_FILE" "$BIN" "$unit_data" > "$UNITS/acorn-update.service"
+    printf '[Unit]\nDescription=Update Acorn at night, when the server wants it\n\n[Timer]\nOnCalendar=*-*-* 04:01\nRandomizedDelaySec=45min\n\n[Install]\nWantedBy=timers.target\n' > "$UNITS/acorn-update.timer"
+  elif [ -f "$UNITS/acorn-update.timer" ]; then
+    SC disable -q --now acorn-update.timer 2>/dev/null || true
+    rm -f "$UNITS/acorn-update.service" "$UNITS/acorn-update.timer"
   fi
   SC daemon-reload
   SC enable -q acorn.service
   SC restart acorn.service
-  if [ "${ACORN_AUTO_UPDATE:-}" = 1 ]; then SC enable -q --now acorn-update.timer; ok "Updates every night"
-  elif [ "${ACORN_AUTO_UPDATE:-}" = 0 ]; then SC disable -q --now acorn-update.timer 2>/dev/null || true; fi
+  [ $SYSTEM = 0 ] || SC enable -q --now acorn-update.timer
   if [ $SYSTEM = 0 ]; then
     loginctl enable-linger "$(id -un)" 2>/dev/null || { can_sudo && sudo loginctl enable-linger "$(id -un)"; } || \
       warn "Run this once, or Acorn stops when you log out: sudo loginctl enable-linger $(id -un)"
@@ -433,6 +443,10 @@ for _ in $(seq $tries); do curl -fsS --max-time 2 "http://127.0.0.1:${port:-7777
 [ $up = 1 ] || fail "Acorn does not answer." "Look at its log: $LOGS"
 [ $STOPPED = 0 ] || "$BIN" database forget --data "$DATA" || true; STOPPED=0
 ok "Acorn runs, and starts with the machine (log: $LOGS)"
+case "${ACORN_AUTO_UPDATE:-}" in
+  1) "$BIN" update --auto on --data "$DATA" >/dev/null && ok "Updates by itself at night" ;;
+  0) "$BIN" update --auto off --data "$DATA" >/dev/null && ok "No updates by itself" ;;
+esac
 domain=$(sed -n 's/.*"domain": *"\([^"]*\)".*/\1/p' "$DATA/server.json" 2>/dev/null || true)
 if [ -n "$domain" ]; then
   info "Getting a certificate for $domain…"

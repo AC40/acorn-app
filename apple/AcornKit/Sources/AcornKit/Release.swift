@@ -25,6 +25,9 @@ public struct AcornRelease: Sendable {
 
     /// The folder of this build. `AcornReleaseURL` in the Info.plist changes it,
     /// and `AcornReleaseKey` names the key of whoever signs the releases there.
+    /// The page that says what is new in a version.
+    public static func notes(of version: String) -> URL { source.appendingPathComponent("releases/tag/v\(version)") }
+
     public static let current: AcornRelease = {
         func named(_ key: String) -> String? { (Bundle.main.object(forInfoDictionaryKey: key) as? String).flatMap { $0.isEmpty ? nil : $0 } }
         guard let folder = named("AcornReleaseURL").flatMap(URL.init(string:)) else { return AcornRelease() }

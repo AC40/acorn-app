@@ -118,7 +118,7 @@ var routeRights = map[domain.Rights][]string{
 		"PATCH /api/backups/offsite", "POST /api/backups/offsite/test", "POST /api/backups/offsite/copy",
 		"GET /api/backups/offsite/files", "POST /api/backups/offsite/files/{name}/fetch",
 		"GET /api/doctor", "POST /api/doctor/{id}/fix", "GET /api/diagnostics", "GET /api/log", "PATCH /api/log",
-		"GET /api/update", "POST /api/update", "DELETE /api/update", "POST /api/update/check",
+		"GET /api/update", "POST /api/update", "PUT /api/update", "DELETE /api/update", "POST /api/update/check",
 		// Whole parts with routes of their own.
 		"/api/channels", "/api/channels/", "/api/ntfy", "/api/ntfy/", "/api/calendars", "/api/calendars/", "/api/apple", "/api/apple/", "/api/mail", "/api/mail/", "/api/chief/", "/api/meetings", "/api/meetings/",
 	},

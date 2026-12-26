@@ -704,7 +704,8 @@ struct DoneStep: View {
                 if let rights = app.store?.deviceRights, rights != .all { LimitedLine(String(localized: "This device may: \(rights.title.afterOtherWords).")) }
             }
             Spacer()
-            NumbersQuestion()
+            // Only who sets up the server is asked about it, not each device after that.
+            if bot != nil, let store = app.store, store.maySetUp { AutoUpdateQuestion().environment(store) } else { NumbersQuestion() }
             Button {
                 if let bot { app.open(bot: bot.id) }
                 app.isOnboarding = false

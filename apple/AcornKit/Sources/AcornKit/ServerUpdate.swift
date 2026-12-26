@@ -17,6 +17,13 @@ public struct ServerUpdate: Codable, Hashable, Sendable {
     public var reason: String?
     public var hint: String?
     public var command: String?
+    /// It can also update itself at night, without being asked. When only that is
+    /// missing: how to get it.
+    @Lenient public var canAuto: Bool
+    public var autoHint: String?
+    public var autoCommand: String?
+    /// New versions are installed at night.
+    @Lenient public var auto: Bool
     /// What an update would interrupt.
     @Lenient public var busy: [String]
     public var state: State
@@ -41,6 +48,11 @@ extension APIClient {
     public func updateServer(whenIdle: Bool) async throws -> ServerUpdate {
         struct Body: Codable, Sendable { var whenIdle: Bool }
         return try await request(.post, "/api/update", body: Body(whenIdle: whenIdle))
+    }
+    /// Installs new versions at night without being asked, or no longer.
+    public func setServerAutoUpdate(_ on: Bool) async throws -> ServerUpdate {
+        struct Body: Codable, Sendable { var auto: Bool }
+        return try await request(.put, "/api/update", body: Body(auto: on))
     }
     /// Takes back an update that waits, or forgets how the last one ended.
     public func forgetServerUpdate() async throws -> ServerUpdate { try await request(.delete, "/api/update") }

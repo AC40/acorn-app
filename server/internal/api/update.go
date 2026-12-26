@@ -12,6 +12,7 @@ func (s *Server) updateRoutes() {
 	s.device("GET /api/update", s.getUpdate)
 	s.device("POST /api/update/check", s.checkUpdate)
 	s.device("POST /api/update", s.startUpdate)
+	s.device("PUT /api/update", s.putUpdate)
 	s.device("DELETE /api/update", s.cancelUpdate)
 }
 
@@ -44,6 +45,23 @@ func (s *Server) startUpdate(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Server) cancelUpdate(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Updates.Cancel(r.Context()); err != nil {
+		return err
+	}
+	return s.getUpdate(w, r)
+}
+
+// putUpdate turns nightly updates on or off.
+func (s *Server) putUpdate(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Auto *bool `json:"auto"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Auto == nil {
+		return invalidErr("auto must be true or false")
+	}
+	if err := s.Updates.SetAuto(r.Context(), *in.Auto); err != nil {
 		return err
 	}
 	return s.getUpdate(w, r)

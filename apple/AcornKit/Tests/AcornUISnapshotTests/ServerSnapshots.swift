@@ -89,6 +89,30 @@ struct ServerSnapshots {
             ("failed", try status { $0.state = .failed; $0.to = "0.4.0"; $0.message = "The new version does not start (it does not answer). 0.3.0 runs again as before" }),
         ]
         for (name, s) in states { try await record("update-\(name)", app, height: 200) { ServerUpdateGroup(status: s) } }
+        try await record("update-auto", app, height: 240) { ServerUpdateGroup(status: try! status { $0.canAuto = true; $0.auto = true }) }
+        try await record("update-auto-hint", app, height: 330) { ServerUpdateGroup(status: try! status { $0.can = false; $0.reason = "This server was installed for the whole machine, so it may not change its own program."; $0.command = "sudo acorn update"; $0.autoHint = "Run the installer on the server once more. It adds what nightly updates need, and keeps everything else."; $0.autoCommand = "curl -fsSL https://github.com/AC40/acorn-app/releases/latest/download/install.sh | sudo bash" }) }
+        try await record("update-question", app, height: 240) { AutoUpdateQuestion(status: try! status { $0.canAuto = true }) }
+        // The notice and its details.
+        func notice(_ change: (inout ServerUpdate) -> Void) throws -> UpdateNotice {
+            let defaults = try #require(UserDefaults(suiteName: "pictures-\(UUID().uuidString)"))
+            return UpdateNotice(found: AppUpdate(latest: "0.4.0"), defaults: defaults, appVersion: "0.3.0", status: try status(change)) { nil }
+        }
+        let notices: [(String, UpdateNotice)] = [
+            ("offer", try notice { $0.canAuto = true }),
+            ("busy", try notice { $0.busy = ["Pip", "2 tasks"] }),
+            ("docker", try notice { $0.can = false; $0.reason = "This server runs in Docker, where the image is updated."; $0.command = "docker compose pull && docker compose up -d" }),
+            ("waiting", try notice { $0.state = .waiting; $0.busy = ["Pip"] }),
+            ("running", try notice { $0.state = .running; $0.to = "0.4.0"; $0.step = "Making a backup" }),
+            ("failed", try notice { $0.state = .failed; $0.to = "0.4.0"; $0.message = "The new version does not start (it does not answer). 0.3.0 runs again as before" }),
+        ]
+        for (name, n) in notices {
+            try await record("notice-\(name)", app, height: 420) {
+                VStack(alignment: .leading, spacing: 20) {
+                    UpdateNoticeButton(notice: n).frame(width: 260)
+                    UpdateDetails(notice: n) {}.frame(width: 340).acornSurface()
+                }
+            }
+        }
         try await record("update-away", app, height: 200) { ServerUpdateGroup(status: states[4].1, away: true) }
     }
 }

@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"acorn/internal/release"
 )
 
 // MacService is the launchd service of the installer.
@@ -26,6 +28,16 @@ type Way struct {
 	Reason  string `json:"reason,omitempty"`
 	Hint    string `json:"hint,omitempty"`
 	Command string `json:"command,omitempty"`
+
+	// CanAuto: it can also happen at night, without being asked. When only that
+	// is missing, AutoHint and AutoCommand say how to get it.
+	CanAuto     bool   `json:"canAuto"`
+	AutoHint    string `json:"autoHint,omitempty"`
+	AutoCommand string `json:"autoCommand,omitempty"`
+	// Nightly: a timer of root does it, when the server says so.
+	Nightly bool `json:"-"`
+	// AutoBefore: it was chosen at the installation, before the app could.
+	AutoBefore bool `json:"-"`
 
 	// Service is what runs this server; User: it belongs to the user's own
 	// service manager.
@@ -44,6 +56,46 @@ type around struct {
 	mainPID                func(unit string, user bool) int
 	pid                    int
 	writable               func(dir string) bool
+	timer                  timer
+}
+
+// timer is the nightly timer of the installer (Linux).
+type timer struct {
+	on bool
+	// old: from before the app had a switch. It was only there for a user
+	// who had chosen nightly updates.
+	old bool
+}
+
+// installerAgain adds the timer to a server that has none.
+const installerAgain = "curl -fsSL " + release.DefaultURL + "/install.sh | sudo bash"
+
+// findTimer looks for the timer beside the unit of the server.
+func findTimer(user bool) (t timer) {
+	units := "/etc/systemd/system"
+	if user {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return t
+		}
+		units = filepath.Join(home, ".config/systemd/user")
+	}
+	if _, err := os.Lstat(filepath.Join(units, "timers.target.wants/acorn-update.timer")); err != nil {
+		return t
+	}
+	b, err := os.ReadFile(filepath.Join(units, "acorn-update.service"))
+	return timer{on: err == nil, old: err == nil && !strings.Contains(string(b), "--nightly")}
+}
+
+// InTimer: the installer's nightly timer started this process. Timers from
+// before the app had a switch run a plain "acorn update".
+func InTimer() bool {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return false
+	}
+	unit, _ := unitOf(string(b))
+	return unit == "acorn-update.service"
 }
 
 // Find looks at how this process runs.
@@ -59,6 +111,8 @@ func Find(version string) Way {
 	}
 	if b, err := os.ReadFile("/proc/self/cgroup"); err == nil {
 		a.cgroup = string(b)
+		_, user := unitOf(a.cgroup)
+		a.timer = findTimer(user)
 	}
 	if os.Getppid() == 1 {
 		a.launchd = os.Getenv("XPC_SERVICE_NAME")
@@ -67,7 +121,32 @@ func Find(version string) Way {
 }
 
 func (a around) way() Way {
-	no := func(reason, hint, command string) Way { return Way{Reason: reason, Hint: hint, Command: command} }
+	w := a.byHand()
+	switch dev := strings.Contains(a.version, "-"); {
+	case a.docker || dev:
+	case w.Can:
+		w.CanAuto = true
+	case a.hosted: // the choice of whoever runs it, not of the user
+		w.Nightly = a.timer.on
+	case w.Service != "" && !w.User && a.timer.on:
+		w.CanAuto, w.Nightly = true, true
+	case w.Service != "" && !w.User:
+		w.AutoHint, w.AutoCommand = "Run the installer on the server once more. It adds what nightly updates need, and keeps everything else.", installerAgain
+	}
+	w.AutoBefore = a.timer.old && (w.CanAuto || w.Nightly)
+	if !w.Can {
+		w.Service, w.User, w.Program = "", false, "" // nothing here is to be replaced
+	}
+	return w
+}
+
+// byHand says whether somebody can start an update from the app.
+func (a around) byHand() Way {
+	w := Way{Program: a.program}
+	no := func(reason, hint, command string) Way {
+		w.Reason, w.Hint, w.Command = reason, hint, command
+		return w
+	}
 	switch {
 	case a.docker:
 		return no("This server runs in Docker, where the image is updated.", "Run the command next to compose.yaml.", "docker compose pull && docker compose up -d")
@@ -76,7 +155,6 @@ func (a around) way() Way {
 	case strings.Contains(a.version, "-"):
 		return no("This server is a development build.", "Build it again from its source.", "")
 	}
-	w := Way{Program: a.program}
 	if a.goos == "darwin" {
 		if a.launchd == MacService {
 			w.Service, w.User = MacService, true

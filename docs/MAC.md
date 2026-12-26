@@ -32,7 +32,7 @@ shasum -a 256 ~/Downloads/Acorn-mac.dmg
 
 ## Updates
 
-Acorn checks GitHub Releases once a day and shows available updates in **Settings › About**. Click **Update Now**—updates are only applied if the release is signed with Acorn's key and the app by the same developer identity. You can turn off daily update checks on the same screen.
+Acorn checks GitHub Releases once a day. When there is a new version, a button at the bottom of the sidebar says so. It updates your server first, then this app; the iPhone app follows from the Mac. The × hides it until the next version. You also find the update in **Settings › About**. Updates are only applied if the release is signed with Acorn's key and the app by the same developer identity. You can turn off daily update checks on the same screen.
 
 ## Install on iPhone
 

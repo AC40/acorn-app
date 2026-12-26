@@ -277,6 +277,7 @@ public enum SettingsCatalog {
         group(.server, "Addresses", "second address home network tailscale public internet url host ip switch away")
         needingEverything {
             group(.server, "Server update", "new version upgrade install newest release acorn update")
+            row(.server, "Server update", "Update automatically", "auto nightly night new version upgrade server")
             group(.server, "Check Server", "doctor diagnose problem health broken test repair fix node sandbox")
             group(.server, "Diagnostics", "save log support report bug debug verbose detailed error")
             row(.server, "Diagnostics", "Save diagnostics", "log support report bug fault text file")

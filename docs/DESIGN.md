@@ -126,6 +126,15 @@ Rules for a new feature:
    (`accessNote`). The choice itself is on the bot's Access page. Turning the
    switch off and on again brings the part back, never more.
 
+## A new version
+
+`UpdateNotice` is the only place that says a new version is there: the footer of
+the Mac sidebar, a row above the bots on the iPhone. It covers the server, the Mac
+app and the iPhone app with one button, server first. It is hidden per version, and
+the iPhone speaks only when its Mac did not update it within a day. Settings ›
+Server & Devices has the switch for updates at night; it is asked once in the setup
+and never turns itself on.
+
 ## Size of the apps
 
 - `AcornCore` (`apple/project.yml`) holds AcornUI once, for the app, the share sheet

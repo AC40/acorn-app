@@ -45,6 +45,9 @@ public struct AcornRootView: View {
                 // Before the first unlock of an iPhone the keychain is closed.
                 if app.signInProblem != nil { app.readSignIn() }
                 app.store?.reconnectNow()
+                #if os(iOS)
+                Task { await AppUpdate.shared.lookIfDue() }
+                #endif
             case .background: app.saveCache()
             default: break
             }
@@ -73,6 +76,10 @@ public struct AcornRootView: View {
         // one server give way to those of the next.
         .onChange(of: store.bots.map(\.id)) { old, new in app.botsChanged(from: old, to: new) }
         .onChange(of: store.groups.map(\.id)) { _, new in app.groupsChanged(to: new) }
+        .task(id: ObjectIdentifier(store)) {
+            UpdateNotice.shared.isBusyHere = { [weak app] in app?.recordings.isRecording == true }
+            await UpdateNotice.shared.watch(store)
+        }
         .onChange(of: store.streamState) { old, new in ConnectionBanner.announcement(from: old, to: new).map(Speak.now) }
     }
 }
@@ -612,6 +619,7 @@ struct Sidebar: View {
 
     private var footer: some View {
             VStack(spacing: 0) {
+                UpdateNoticeButton()
                 Button { app.showsCommandPalette = true } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(AcornColor.inkTertiary)

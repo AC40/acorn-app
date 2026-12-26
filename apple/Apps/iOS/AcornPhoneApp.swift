@@ -35,6 +35,7 @@ struct AcornPhoneApp: App {
             system.start(app: app)
             app.recordings.recorder = AppRecorder()
             UsageNumbers.shared.start()
+            AppUpdate.shared.start()
         }
         IntentApp.model = app
         app.appleData = apple

@@ -81,7 +81,7 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
 
 *(Prefix with `sudo` on root-installed servers.)*
 
-- **Nightly auto-updates (Linux):** Re-run the installer with `ACORN_AUTO_UPDATE=1` before `bash`.
+- **Automatic updates:** Turn on **Settings › Server & Devices › Update automatically**. Acorn then installs a new version one day after it came out, between 4 and 6 in the morning, when no bot works. It makes a backup first and goes back if the new version does not start. It is off until you turn it on. On a root-installed server from before 0.4.2, run the installer once more to add the timer it needs. It does not work inside Docker.
 - **Automatic backups:** Enable scheduled backups in **Settings › Backup & Storage**.
 - **Copies in another place:** Set up **Copy to another place** on the same page. Each automatic backup then goes, locked with your password, over SFTP to another computer or to S3 storage (Amazon S3, Backblaze B2, Cloudflare R2, MinIO). Acorn reads each copy back to check it, so the traffic is twice the size of the backup. To move to a new server, set up the same place and password there, then choose **Show Copies…**. Keep the password outside the server: without it nobody can open the copies.
 - **Several addresses:** The server tells paired apps its address at home, on Tailscale, and the public one you have set. The app uses the one that answers, and changes when you change the network. **Settings › Server & Devices › Addresses** shows them; there you can add one, such as that of your own proxy, or remove one. The app signs in only where your server has proven who it is.
@@ -103,7 +103,7 @@ Set variables before `bash` (and after `sudo`, if used). Re-running the installe
 | `ACORN_DOMAIN=…` | Enable HTTPS for this hostname (`auto` uses `sslip.io`; `off` disables TLS) |
 | `ACORN_PORT=7777` | Listen port when running without a domain |
 | `ACORN_PUBLIC_URL=https://…` | External URL advertised to apps when sitting behind your own reverse proxy (Caddy, nginx) |
-| `ACORN_AUTO_UPDATE=1` | Enable nightly self-updates (`0` to disable) |
+| `ACORN_AUTO_UPDATE=1` | Turn on automatic updates at night (`0` turns them off). The same switch as in the app |
 | `ACORN_LINK_FOR=72h` | Print a one-time pairing link at the end instead of a 6-digit code |
 | `ACORN_DATA=/path` | Custom data directory (default `~/.acorn` or `/var/lib/acorn/data`) |
 | `ACORN_VOICE=off` | Disable voice mode and keep voice ports closed |

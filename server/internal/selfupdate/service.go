@@ -45,6 +45,8 @@ type Status struct {
 	CheckedAt *time.Time `json:"checkedAt"`
 
 	Way
+	// Auto: new versions are installed at night without being asked.
+	Auto bool `json:"auto"`
 
 	// Busy is what an update would interrupt, in words.
 	Busy []string `json:"busy"`
@@ -77,6 +79,10 @@ type Service struct {
 	latest  string
 	checked time.Time
 	quiet   int // how often in a row nothing worked
+
+	now      func() time.Time // tests have their own
+	nextLook time.Time        // for a new version, without being asked
+	nextTry  time.Time        // of an update without being asked
 }
 
 // New makes the service.
@@ -89,7 +95,7 @@ func New(o Options) *Service {
 		o.Launch = launch
 	}
 	o.Way = sync.OnceValue(o.Way)
-	return &Service{Options: o}
+	return &Service{Options: o, now: domain.Now}
 }
 
 func (s *Service) path() string { return ReportPath(s.DataDir) }
@@ -120,7 +126,7 @@ func (s *Service) busy(ctx context.Context) []string {
 // Status is where things stand.
 func (s *Service) Status(ctx context.Context) Status {
 	r := s.report()
-	st := Status{Version: s.Version, Way: s.Way(), Busy: s.busy(ctx), Progress: r.Progress}
+	st := Status{Version: s.Version, Way: s.Way(), Auto: s.Auto(ctx), Busy: s.busy(ctx), Progress: r.Progress}
 	if !r.At.IsZero() {
 		st.At = &r.At
 	}
@@ -151,8 +157,11 @@ func (s *Service) Check(ctx context.Context) error {
 		return problem(codeUnreachable, "The server cannot look for new versions right now.", "It needs the internet for that. Try again later.")
 	}
 	s.mu.Lock()
-	s.latest, s.checked = r.Version, domain.Now()
+	s.latest, s.checked = r.Version, s.now()
 	s.mu.Unlock()
+	if s.seen(ctx).Version != r.Version {
+		s.keepSeen(ctx, seen{Version: r.Version, Since: s.now()})
+	}
 	return nil
 }
 
@@ -224,9 +233,18 @@ func (s *Service) begin(ctx context.Context, to string, whenIdle bool) error {
 	return nil
 }
 
-// Run starts an update that waits, and tells the user how one ended that
+// Run starts an update that waits or that nobody has to ask for, and tells the user how one ended that
 // nobody watched.
 func (s *Service) Run(ctx context.Context) {
+	s.afterTimer(ctx)
+	if w := s.Way(); w.AutoBefore {
+		// The choice from the installation, now where the app can change it.
+		if v, err := s.Store.Setting(ctx, autoKey); err == nil && v == "" {
+			if err := KeepAuto(ctx, s.Store, true); err != nil {
+				s.Log.Error("update: keep the choice of the installation", "err", err)
+			}
+		}
+	}
 	for {
 		s.Tick(ctx)
 		select {
@@ -250,19 +268,37 @@ func (s *Service) Tick(ctx context.Context) {
 			}
 		}
 	}
-	if r.State == Running || !s.waits(ctx) {
+	if r.State == Running {
+		return
+	}
+	need, asked := quietTicks, s.waits(ctx)
+	if !asked {
+		need = s.quietFor(ctx)
+	}
+	if need == 0 || !asked && s.now().Before(s.nextTry) {
+		s.quiet = 0
+		if s.Way().Nightly {
+			s.tellTimer(false, false, "")
+		}
 		return
 	}
 	// Between two steps of a bot nothing works for a moment.
 	if len(s.busy(ctx)) > 0 {
 		s.quiet = 0
+	} else {
+		s.quiet++
+	}
+	if !asked && !s.Way().Can {
+		s.tellTimer(true, s.quiet >= need, s.seen(ctx).Version)
 		return
 	}
-	if s.quiet++; s.quiet < 2 {
+	if s.quiet < need {
 		return
 	}
 	s.quiet = 0
-	if err := s.Start(ctx, true); err != nil {
+	if !asked {
+		s.startAuto(ctx)
+	} else if err := s.Start(ctx, true); err != nil {
 		s.notStarted(ctx, err)
 	}
 }
