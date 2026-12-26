@@ -102,6 +102,7 @@ struct AcceptedPictures {
         Shot("sidebar", 260, 680, [.acorn, .quietDark, .glass]) { await page(after: { $0.open(bot: "bot_pip") }) { _ in Sidebar() } },
         Shot("details", 320, 680, [.acorn, .quietDark]) { await page { BotInspector(bot: $0.store!.bot("pip")!) } },
         Shot("inbox", 720, 680, [.quiet, .glassDark]) { await page { _ in InboxView() } },
+        Shot("events", 640, 760, [.acorn, .quietDark, .glassDark]) { await page { _ in EventsPicture() } },
         Shot("approvals", 560, 700, [.acorn, .acornDark, .glass]) {
             await page { app in
                 ScrollView { VStack(alignment: .leading, spacing: 14) { ApprovalList(approvals: app.store!.pendingApprovals, showsBot: true) }.padding(16) }
@@ -332,6 +333,51 @@ private struct PartsListPicture: View {
         }
         .padding(20)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// Events alone, in a group, and opened.
+private struct EventsPicture: View {
+    private static func event(_ id: String, _ minute: Int, _ kind: ItemKind, _ text: String, _ data: JSONValue, by author: Author = Author(type: .user)) -> ThreadEvent {
+        ThreadEvent(Item(id: id, threadId: "thr_pip", seq: minute, kind: kind, author: author,
+                         createdAt: Date(timeIntervalSince1970: 1_798_273_800 + Double(minute) * 60), status: .done, text: text, data: data))!
+    }
+    private static func mail(_ id: String, _ minute: Int, _ from: String, _ subject: String) -> ThreadEvent {
+        event(id, minute, .userMessage, "Hi,\n\nthe table is free at 19:30. Shall I keep it?\n\n\(from)",
+              .object(["source": .object(["kind": "email", "from": .string(from), "subject": .string(subject), "to": "pip@example.com"])]))
+    }
+    private static func run(_ id: String, _ minute: Int, _ name: String) -> ThreadEvent {
+        event(id, minute, .routineRun, "Check my calendar and tell me what matters today.", .object(["routineId": "r", "routineName": .string(name)]))
+    }
+    private static let note = event("b1", 9, .botMessage, "Trattoria Lume has **4.7** stars and a free table at 19:30.",
+                                    .object(["fromBotId": "bot_scout", "toBotId": "bot_pip", "direction": "in"]), by: Author(type: .bot, id: "bot_scout", name: "Scout"))
+    private static let mails = [mail("m1", 1, "Lena Hoffmann", "Dinner on Friday"), mail("m2", 2, "Trattoria Lume", "Your table"), mail("m3", 3, "Jonas", "Re: Slides")]
+
+    private func row(_ events: [ThreadEvent], open: [String] = []) -> some View {
+        let focus = ThreadFocus()
+        open.forEach(focus.unfold)
+        return Row(events: events, focus: focus)
+    }
+    private struct Row: View {
+        var events: [ThreadEvent]
+        var focus: ThreadFocus
+        @Environment(AcornStore.self) private var store
+        var body: some View { if let bot = store.bot("pip") { EventsRow(events: events, bot: bot).environment(focus) } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            row([Self.run("r0", 0, "Morning briefing")])
+            row([Self.note])
+            row(Self.mails)
+            row([Self.run("r1", 4, "Price watch"), Self.run("r2", 5, "Inbox check")])
+            row([Self.mails[0], Self.run("r3", 6, "Price watch"), Self.note])
+            row([Self.note], open: ["b1"])
+            row(Self.mails, open: [EventsRow.groupKey(Self.mails), "m2"])
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(AcornColor.canvas)
     }
 }
 #endif

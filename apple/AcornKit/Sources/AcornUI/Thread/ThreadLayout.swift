@@ -8,6 +8,8 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
     case thoughts([Item], showsAvatar: Bool)
     /// Several waiting requests of one bot, in one card.
     case approvals([Item])
+    /// Emails, routine runs and messages between bots: one, or several in a row.
+    case events([ThreadEvent])
     case day(Date)
     /// "New messages", before the first message the reader has not seen.
     case newMessages
@@ -22,6 +24,8 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         case .thoughts(let items, _): return items.first?.id ?? ""
         // One per bot, so the card stays the same while requests come and go.
         case .approvals(let items): return "approvals-" + (items.first?.pendingPermission?.botId ?? "")
+        // The first one's: more events join without a new row.
+        case .events(let events): return events.first?.id ?? ""
         case .day(let d): return "day-\(Int(d.timeIntervalSince1970))"
         case .newMessages: return Self.newMessagesId
         }
@@ -32,6 +36,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         switch self {
         case .item(let item, _): return item.id == itemId
         case .work(let items, _), .thoughts(let items, _), .approvals(let items): return items.contains { $0.id == itemId }
+        case .events(let events): return events.contains { $0.id == itemId }
         case .day, .newMessages: return false
         }
     }
@@ -52,6 +57,7 @@ nonisolated public enum ThreadRow: Identifiable, Hashable, Sendable {
         case .work(let items, _), .thoughts(let items, _): return items.last?.seq ?? 0
         // The card can stand above messages that came between its requests.
         case .approvals(let items): return items.map(\.seq).min() ?? 0
+        case .events(let events): return events.last?.item.seq ?? 0
         case .day, .newMessages: return 0
         }
     }
@@ -73,7 +79,7 @@ public enum ThreadLayout {
     }
 
     /// The turns of routine runs beside the chat. Their steps show at the
-    /// run's marker (`RoutineRunMarker`), not between the chat's messages.
+    /// run's line (`EventsRow`), not between the chat's messages.
     static func besideTurns(in items: [Item]) -> Set<String> {
         var turns: Set<String> = []
         for item in items where (item.kind == .routineRun || item.kind == .taskResults) && item.isBesideRun {
@@ -90,6 +96,19 @@ public enum ThreadLayout {
         }
     }
 
+    /// The turns of routine runs whose only answer is that there is nothing
+    /// new. The run's line says so; its steps and answer are behind it.
+    static func emptyRuns(in items: [Item]) -> Set<String> {
+        var runs: Set<String> = [], nothing: Set<String> = [], said: Set<String> = []
+        for item in items {
+            guard let turn = item.turnId else { continue }
+            if item.kind == .routineRun { runs.insert(turn) }
+            guard item.kind == .assistantMessage, item.status != .streaming else { continue }
+            if item.saysNothingNew { nothing.insert(turn) } else { said.insert(turn) }
+        }
+        return runs.intersection(nothing).subtracting(said)
+    }
+
     /// Requests that a restart of the server ended and that were asked again
     /// right after: only the last one says something.
     static func askedAgain(_ items: [Item]) -> Set<String> {
@@ -104,8 +123,12 @@ public enum ThreadLayout {
 
     public static func rows(for items: [Item], display: ThreadDisplay = ThreadDisplay(), newAfter: Int? = nil, calendar: Calendar = .current) -> [ThreadRow] {
         let beside = besideTurns(in: items)
+        let empty = emptyRuns(in: items)
+        let hidden = beside.union(empty)
         let asked = askedAgain(items)
-        let items = items.filter { shows($0, display) && !isBesideStep($0, beside) && !asked.contains($0.id) }
+        let items = items.filter {
+            shows($0, display) && !isBesideStep($0, hidden) && !asked.contains($0.id) && !($0.saysNothingNew && $0.turnId.map(empty.contains) == true)
+        }
         let stacks = ApprovalStacks(items)
         var rows: [ThreadRow] = []
         var work: [Item] = []
@@ -189,6 +212,15 @@ public enum ThreadLayout {
                 continue
             default:
                 flushWork()
+                if let event = ThreadEvent(item, foundNothing: item.turnId.map(empty.contains) == true) {
+                    if case .events(let before) = rows.last, !event.standsAlone, before.allSatisfy({ !$0.standsAlone }) {
+                        rows[rows.count - 1] = .events(before + [event])
+                    } else {
+                        rows.append(.events([event]))
+                    }
+                    lastBot = nil
+                    continue
+                }
                 let isAssistant = item.kind == .assistantMessage
                 let key = authorKey(item)
                 if let stack = stacks.stack(at: item) {
@@ -210,6 +242,12 @@ public enum ThreadLayout {
 }
 
 extension Item {
+    /// The answer of a routine run that found nothing. It is a marker for the
+    /// server, not a sentence for people.
+    nonisolated var saysNothingNew: Bool {
+        kind == .assistantMessage && text?.trimmingCharacters(in: .whitespacesAndNewlines) == "NOTHING_TO_REPORT"
+    }
+
     /// The tool call that started background tasks, once it went well.
     var startedTasks: Bool {
         guard kind == .toolCall, status == .done, case .toolCall(let call) = payload else { return false }

@@ -38,7 +38,7 @@ struct ApprovalChangesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
+        .acornWell()
     }
 
     private func short(_ c: ApprovalChange) -> some View {

@@ -16,6 +16,8 @@ source and fail with the name of the part to use. All paths are in
 | "Add …" at the end of a group | `AddRow` |
 | Copy a text | `CopyButton`; one that has to ask the server first: `CopyButton { await … }` |
 | Open a part of a form by its whole row | `togglesDisclosure` (`Design/Disclosure.swift`) |
+| Something that happened in a chat (an email, a routine run, a message between bots) | `EventsRow` (`Thread/EventsRow.swift`): one line, several in a row are one line with their number. No pill, no rule |
+| A card that asks the user for something | `acornRequest()`; a box in it: `acornWell()`. Solid in Glass, too |
 | A mark between two parts of a thread (a day, "New messages") | `LabeledRule` |
 | Arrows | `RowChevron`, `PopUpChevron` |
 | A text that is no SwiftUI literal | `String(localized: "…")` ([Languages](TRANSLATING.md)) |

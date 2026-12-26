@@ -69,7 +69,7 @@ struct RulePreviewLine: View {
                 note(String(localized: "Only the newest \(p.requests.count) are shown.")).padding(10)
             }
         }
-        .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
+        .acornWell()
     }
 
     private func row(_ r: PastRequest) -> some View {

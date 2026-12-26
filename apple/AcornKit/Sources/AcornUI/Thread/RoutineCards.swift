@@ -35,8 +35,7 @@ private struct RoutineCardFrame<Content: View, Actions: View>: View {
                 VStack(alignment: .leading, spacing: 8) { actions }
             }
         }
-        .padding(12)
-        .acornSurface(stroke: tint.opacity(0.45), lineWidth: 1.2)
+        .acornRequest()
         .padding(.leading, ThreadMetrics.contentInset)
         .accessibilityElement(children: .contain)
     }
@@ -184,7 +183,7 @@ struct RoutineSuggestionCard: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
+                .acornWell()
                 // Adding the routine allows its command: it shows in full.
                 ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
                     CodeBlockView(code: command, language: "sh", label: String(localized: "Command it watches"), maxHeight: 220, wraps: true)

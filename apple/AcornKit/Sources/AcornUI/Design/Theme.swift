@@ -180,6 +180,8 @@ nonisolated public enum AcornColor {
     /// Cards on the canvas.
     static let surface = Color(acorn: Tone(0xFFFFFF, 0x221F1B), quiet: Tone(0xFFFFFF, 0x212121), glass: glassSurface,
         glassContrast: Tone(0xFFFFFF, 0x24272C))
+    /// Cards that ask for something: `surface`, but solid in Glass, too.
+    static let request = Color(acorn: Tone(0xFFFFFF, 0x221F1B), quiet: Tone(0xFFFFFF, 0x212121), glass: Tone(0xFFFFFF, 0x24272C))
     /// Raised: popovers, composer, chips. Opaque enough in every theme to
     /// cover text that scrolls under it.
     static let raised = Color(acorn: Tone(0xFFFDFA, 0x2A2622), quiet: Tone(0xFFFFFF, 0x282828),

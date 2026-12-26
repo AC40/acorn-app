@@ -177,6 +177,24 @@ struct NotificationAnswerTests {
         #expect(app.store?.account == two && app.selection == .library(.meetings))
     }
 
+    /// UIKit stops the app when the system's handler is called on another
+    /// thread: a tap on a notification opened Acorn and it closed at once.
+    @Test func theSystemHearsOnTheMainThreadThatAClickIsDone() async {
+        for action in [UNNotificationDefaultActionIdentifier, LocalNotifier.denyAction, UNNotificationDismissActionIdentifier] {
+            let server = Box(), (app, notifier, _, two) = start(server)
+            defer { finish(app) }
+            let note = NotificationNote(link: DeepLink.meetings.url, approvalId: "a1", account: two.id)
+            let onMain = await withCheckedContinuation { heard in
+                // The system promises no thread for its call.
+                DispatchQueue.global().async { notifier.take(note, action: action) { heard.resume(returning: Thread.isMainThread) } }
+            }
+            #expect(onMain, "\(action)")
+            // The work was done before the system was told.
+            #expect((app.selection == .library(.meetings)) == (action == UNNotificationDefaultActionIdentifier), "\(action)")
+            #expect(server.decided.count == (action == LocalNotifier.denyAction ? 1 : 0), "\(action)")
+        }
+    }
+
     @Test func aServerThatWasForgottenIsNamedAsTheReason() async {
         let server = Box(), (app, notifier, one, _) = start(server)
         defer { finish(app) }

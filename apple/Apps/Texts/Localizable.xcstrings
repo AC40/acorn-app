@@ -2190,6 +2190,17 @@
         }
       }
     },
+    "%@ wrote to %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat %@ geschrieben"
+          }
+        }
+      }
+    },
     "%@ · %@ → %@ tokens" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2740,6 +2751,17 @@
         }
       }
     },
+    "%lld emails" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld E-Mails"
+          }
+        }
+      }
+    },
     "%lld events wait for one run" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3000,6 +3022,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Nachrichten"
+          }
+        }
+      }
+    },
+    "%lld messages between bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Nachrichten zwischen Bots"
           }
         }
       }
@@ -3477,6 +3510,17 @@
         }
       }
     },
+    "%lld routines ran" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Routinen gelaufen"
+          }
+        }
+      }
+    },
     "%lld routines will stop starting from it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3605,6 +3649,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld gestoppt"
+          }
+        }
+      }
+    },
+    "%lld task reports" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Aufgabenberichte"
           }
         }
       }
@@ -4060,6 +4115,17 @@
         }
       }
     },
+    "1 email" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 E-Mail"
+          }
+        }
+      }
+    },
     "1 event waits for its run" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4247,6 +4313,17 @@
         }
       }
     },
+    "1 message between bots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Nachricht zwischen Bots"
+          }
+        }
+      }
+    },
     "1 message in your chat has it. Only you still see it there." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4412,6 +4489,17 @@
         }
       }
     },
+    "1 routine ran" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Routine gelaufen"
+          }
+        }
+      }
+    },
     "1 row" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4474,6 +4562,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Schritt"
+          }
+        }
+      }
+    },
+    "1 task report" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Aufgabenbericht"
           }
         }
       }
@@ -21888,6 +21987,17 @@
         }
       }
     },
+    "Hides the details" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blendet die Details aus"
+          }
+        }
+      }
+    },
     "Hides the summary" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21895,28 +22005,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blendet die Zusammenfassung aus"
-          }
-        }
-      }
-    },
-    "Hides the task" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blendet die Aufgabe aus"
-          }
-        }
-      }
-    },
-    "Hides the tasks" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Blendet die Aufgaben aus"
           }
         }
       }
@@ -31777,6 +31865,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nichts Neues"
+          }
+        }
+      }
+    },
+    "nothing new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nichts Neues"
           }
         }
       }
@@ -42444,17 +42543,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zeigt die Zusammenfassung"
-          }
-        }
-      }
-    },
-    "Shows the task" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zeigt die Aufgabe"
           }
         }
       }
@@ -53346,6 +53434,17 @@
         }
       }
     },
+    "waiting for reply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wartet auf Antwort"
+          }
+        }
+      }
+    },
     "Waiting for the server" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -57121,17 +57220,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "· geändert %@"
-          }
-        }
-      }
-    },
-    "· waiting for reply" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "· wartet auf Antwort"
           }
         }
       }

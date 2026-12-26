@@ -292,7 +292,7 @@ struct ApprovalField: View {
             .font(.acornCallout)
             .focused($types)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .acornSurface(AcornColor.sunken, radius: Radius.s)
+            .acornWell(radius: Radius.s, stroke: AcornColor.hairline)
             .typesWhenTapped($types)
             .accessibilityLabel(prompt)
     }
@@ -350,7 +350,7 @@ struct RuleChoiceList: View {
                     row(c)
                 }
             }
-            .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
+            .acornWell()
             if choices.first(where: { $0.id == scope?.choice })?.allBots == true, scope?.end != RuleEndChoice.task {
                 SegmentedChoice(String(localized: "For"), selection: Binding(get: { scope?.allBots == true }, set: { scope?.allBots = $0 }), options: [false, true]) { $0 ? String(localized: "All bots") : String(localized: "Only \(bot)") }
                 .fixedSize()

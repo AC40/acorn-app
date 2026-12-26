@@ -24,7 +24,7 @@ final class ThreadFocus {
 
     // MARK: Folded messages
 
-    /// Long messages the reader opened. Kept here: rows come and go.
+    /// Long messages and events (`EventsRow`) the reader opened. Kept here: rows come and go.
     private(set) var unfolded: Set<String> = []
     /// The message "Show Less" was used on last.
     private(set) var refolded: Jump?
@@ -34,6 +34,9 @@ final class ThreadFocus {
     func unfold(_ itemId: String) {
         if !unfolded.contains(itemId) { unfolded.insert(itemId) }
     }
+
+    /// Closes an event or a group of them: its line stays where it is.
+    func close(_ id: String) { unfolded.remove(id) }
 
     func fold(_ item: Item) {
         unfolded.remove(item.id)

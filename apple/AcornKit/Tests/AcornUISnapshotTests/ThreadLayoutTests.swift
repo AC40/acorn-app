@@ -99,6 +99,58 @@ struct ThreadLayoutTests {
         #expect(ThreadLayout.rows(for: results(false)).count == 2)
     }
 
+    // MARK: Events
+
+    private func event(_ id: String, _ seq: Int, _ kind: ItemKind, turn: String? = nil, status: ItemStatus = .done) -> Item {
+        var i = item(id, seq, kind)
+        i.turnId = turn
+        i.status = status
+        i.data = switch kind {
+        case .userMessage: .object(["source": .object(["kind": .string("email"), "from": .string("Lena")])])
+        case .routineRun: .object(["routineId": .string("r"), "routineName": .string("N")])
+        case .botMessage: .object(["fromBotId": .string("a"), "toBotId": .string("b"), "direction": .string("in")])
+        default: i.data
+        }
+        return i
+    }
+
+    /// Several events in a row are one row; a message between them parts them.
+    @Test func eventsInARowAreOneRow() {
+        let rows = ThreadLayout.rows(for: [
+            event("e1", 1, .userMessage), event("e2", 2, .userMessage), event("r", 3, .routineRun),
+            item("a", 4, .assistantMessage), event("b", 5, .botMessage), item("u", 6, .userMessage),
+        ])
+        #expect(rows.map(\.id) == ["e1", "a", "b", "u"])
+        guard case .events(let group) = rows[0], case .events(let one) = rows[2] else { Issue.record("no events"); return }
+        #expect(group.map(\.id) == ["e1", "e2", "r"] && one.count == 1)
+        #expect(rows[0].contains(itemId: "e2") && rows[0].lastSeq == 3 && !rows[0].isQuestion && rows[3].isQuestion)
+        #expect(ThreadEvent.summary(group) == "2 emails · 1 routine ran")
+        #expect(ThreadEvent.summary(group + one) == "4 events")
+    }
+
+    /// What failed or still runs is not hidden behind a number.
+    @Test func whatNeedsAnEyeStandsAlone() {
+        let rows = ThreadLayout.rows(for: [
+            event("r1", 1, .routineRun), event("r2", 2, .routineRun, status: .error), event("r3", 3, .routineRun), event("r4", 4, .routineRun, status: .queued),
+        ])
+        #expect(rows.map(\.id) == ["r1", "r2", "r3", "r4"])
+    }
+
+    /// Runs that found nothing are their lines only, so a quiet night is one row.
+    @Test func runsThatFoundNothingFoldTheirSteps() {
+        func run(_ n: Int, _ answer: String) -> [Item] {
+            var call = item("c\(n)", n * 10 + 1, .toolCall), said = item("a\(n)", n * 10 + 2, .assistantMessage), end = item("s\(n)", n * 10 + 3, .turnSummary)
+            (call.turnId, said.turnId, end.turnId, said.text) = ("t\(n)", "t\(n)", "t\(n)", answer)
+            return [event("r\(n)", n * 10, .routineRun, turn: "t\(n)"), call, said, end]
+        }
+        let quiet = ThreadLayout.rows(for: run(1, "NOTHING_TO_REPORT") + run(2, "NOTHING_TO_REPORT\n"))
+        #expect(quiet.map(\.id) == ["r1"])
+        guard case .events(let events) = quiet.first else { Issue.record("no events"); return }
+        #expect(events.map(\.foundNothing) == [true, true])
+        // A run with news keeps its steps and its answer in the thread.
+        #expect(ThreadLayout.rows(for: run(1, "Two flights got cheaper.")).map(\.id) == ["r1", "work-c1", "a1", "s1"])
+    }
+
     /// The chat's answer right after one from beside the chat has its own
     /// avatar, so it is not read as part of the routine's answer.
     @Test func theChatStartsAnewAfterAnAnswerFromBeside() {

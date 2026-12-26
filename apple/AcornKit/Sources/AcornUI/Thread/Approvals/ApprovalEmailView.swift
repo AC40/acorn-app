@@ -40,7 +40,7 @@ struct ApprovalEmailView: View {
             if editing { fields } else { reading(mail) }
             if !files.isEmpty { fileList(mail) }
         }
-        .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m, stroke: edited == nil ? AcornColor.hairline : AcornColor.accent.opacity(0.4))
+        .acornWell(stroke: edited == nil ? .clear : AcornColor.accent.opacity(0.4))
         .onChange(of: canEdit) { if !canEdit { editing = false } }
     }
 
@@ -101,7 +101,7 @@ struct ApprovalEmailView: View {
                 .frame(minHeight: 110, maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 5).padding(.vertical, 6)
-                .acornSurface(AcornColor.surface, radius: Radius.s)
+                .acornSurface(AcornColor.request, radius: Radius.s)
                 .focused($focused)
                 .accessibilityLabel("Text of the email")
         }
@@ -115,7 +115,7 @@ struct ApprovalEmailView: View {
             TextField(label, text: value).textFieldStyle(.plain).font(.acornCallout)
                 .labelsHidden()
                 .padding(.horizontal, 8).padding(.vertical, 5)
-                .acornSurface(AcornColor.surface, radius: Radius.s)
+                .acornSurface(AcornColor.request, radius: Radius.s)
                 #if os(iOS)
                 .keyboardType(isAddress ? .emailAddress : .default)
                 .textInputAutocapitalization(isAddress ? .never : .sentences)

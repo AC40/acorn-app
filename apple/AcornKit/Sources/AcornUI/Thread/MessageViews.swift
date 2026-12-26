@@ -33,6 +33,8 @@ struct ThreadRowView: View, Equatable {
             ApprovalStackCard(requests: items.compactMap(\.pendingPermission))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, ThreadMetrics.contentInset)
+        case .events(let events):
+            ThreadEventsView(events: events, bot: bot)
         case .item(let item, let showsAvatar):
             ItemView(item: item, bot: author(of: item), showsAvatar: showsAvatar)
         }
@@ -86,11 +88,29 @@ enum ThreadMetrics {
     #endif
 }
 
+/// Events, or in the thread of a background task the orders it got.
+private struct ThreadEventsView: View {
+    var events: [ThreadEvent]
+    var bot: Bot
+    @Environment(\.threadKind) private var kind
+
+    var body: some View {
+        if let task = kind.task {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(events) { e in
+                    if e.kind == .botMessage { TaskOrderView(item: e.item, isFirst: e.item.text == task.prompt) } else { EventsRow(events: [e], bot: bot) }
+                }
+            }
+        } else {
+            EventsRow(events: events, bot: bot)
+        }
+    }
+}
+
 struct ItemView: View {
     var item: Item
     var bot: Bot
     var showsAvatar: Bool
-    @Environment(\.threadKind) private var kind
 
     var body: some View {
         switch item.payload {
@@ -114,15 +134,9 @@ struct ItemView: View {
                 .padding(.leading, ThreadMetrics.contentInset)
         case .plan(let plan):
             PlanCard(plan: plan).padding(.leading, ThreadMetrics.contentInset)
-        case .botMessage where kind.task != nil:
-            TaskOrderView(item: item, isFirst: item.text == kind.task?.prompt)
-        case .botMessage(let data):
-            BotMessageView(item: item, data: data, bot: bot)
-                .modifier(MessageLinks(item: item, bot: bot))
-                .messageChrome(item, bot: bot, inset: data.direction == .in ? ThreadMetrics.avatar + 10 : ThreadMetrics.contentInset + 24)
-        case .routineRun(let data):
-            RoutineRunMarker(item: item, data: data, bot: bot)
-                .messageChrome(item, bot: bot)
+        case .botMessage, .routineRun, .taskResults:
+            // Rows of their own (`ThreadRow.events`).
+            EmptyView()
         case .handoff(let data):
             HandoffDivider(item: item, data: data)
         case .compaction(let data):
@@ -153,8 +167,6 @@ struct ItemView: View {
             RoutineNoticeCard(item: item, data: data)
         case .tasks(let data):
             TaskCardView(item: item, data: data, bot: bot)
-        case .taskResults(let data):
-            TaskResultsMarker(data: data)
         case .unknown:
             if let text = item.text, !text.isEmpty {
                 Text(text).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).padding(.leading, ThreadMetrics.contentInset)
@@ -355,14 +367,6 @@ struct UserMessageView: View {
     @Environment(ThreadFocus.self) private var focus: ThreadFocus?
 
     var body: some View {
-        if let src = data.source, src.kind == .email {
-            EmailMessageView(item: item, data: data, source: src)
-        } else {
-            bubble
-        }
-    }
-
-    var bubble: some View {
         VStack(alignment: .trailing, spacing: 6) {
             if let reply = data.replyTo {
                 QuotedReply(reply: reply, bot: bot) { focus?.go(to: reply.itemId, seq: reply.seq) }
@@ -417,8 +421,7 @@ struct UserMessageView: View {
     }
 }
 
-/// A mail that came in through an email channel: sender and subject on
-/// top, so that it never reads as something the user typed.
+/// All of a mail that came in through an email channel, under its line.
 struct EmailMessageView: View {
     var item: Item
     var data: UserMessageData
@@ -428,14 +431,14 @@ struct EmailMessageView: View {
     static let foldLines = 14
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 10) {
                     SymbolTile("envelope.fill", tint: AcornColor.amber)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(subject).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
+                        Text(EmailWords.subject(source)).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(String(localized: "From \(sender)")).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
+                        Text(String(localized: "From \(EmailWords.sender(source))")).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle)
                         if let to = recipients {
                             Text(to).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1).truncationMode(.middle)
                         }
@@ -472,18 +475,15 @@ struct EmailMessageView: View {
             .font(.acornMicro)
             .foregroundStyle(AcornColor.inkTertiary)
         }
-        .frame(maxWidth: 560, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 48)
+        .frame(maxWidth: 560, alignment: .leading)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
         .contextMenu {
             if let text = item.text { Button("Copy", systemImage: "doc.on.doc") { Clipboard.copy(text) } }
             if let from = source.fromAddress { Button("Copy Sender", systemImage: "at") { Clipboard.copy(from) } }
         }
     }
 
-    var subject: String { source.subject.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "(no subject)") }
-    var sender: String { source.from.flatMap { $0.isEmpty ? nil : $0 } ?? source.fromAddress ?? String(localized: "unknown sender") }
     var recipients: String? {
         var parts: [String] = []
         if let to = source.to, !to.isEmpty { parts.append(String(localized: "To \(to)")) }
@@ -512,9 +512,7 @@ struct AssistantMessageView: View {
         BotRowFrame(bot: bot, showsAvatar: showsAvatar, turn: item.turnId, namesSpeaker: namesSpeaker) {
             VStack(alignment: .leading, spacing: 6) {
                 if let routine = item.besideRoutineName { BesideAnswerLabel(name: routine) }
-                if let text = item.text, text.trimmingCharacters(in: .whitespacesAndNewlines) == "NOTHING_TO_REPORT" {
-                    // The answer of a routine run that found nothing. It is a
-                    // marker for the server, not a sentence for people.
+                if item.saysNothingNew {
                     Label("Nothing new", systemImage: "checkmark").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
                 } else if let text = item.text, !text.isEmpty {
                     FoldableMarkdown(text: text, item: item, limit: .answer)
@@ -668,44 +666,17 @@ struct AttachmentChip: View {
 
 // MARK: - Bot to bot
 
+/// What a bot wrote to another one, under its line in the thread.
 struct BotMessageView: View {
     var item: Item
     var data: BotMessageData
     var bot: Bot
     @Environment(AcornStore.self) private var store
 
-    var otherId: String { data.direction == .in ? data.fromBotId : data.toBotId }
-
     var body: some View {
-        let other = store.bot(otherId)
-        let tint = Color(hex: other?.avatar.colors.first ?? "#999999")
-        let outgoing = data.direction == .out
-        HStack(alignment: .top, spacing: 10) {
-            if !outgoing, let other {
-                BlobView(avatar: other.avatar, animated: false).frame(width: ThreadMetrics.avatar, height: ThreadMetrics.avatar)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 5) {
-                    Image(systemName: outgoing ? "arrow.up.right" : "arrow.down.left").font(.system(size: 9, weight: .bold)).accessibilityHidden(true)
-                    Text(verbatim: outgoing ? "\(bot.name) → \(other?.name ?? String(localized: "another bot"))" : "\(other?.name ?? item.author.name ?? String(localized: "A bot")) → \(bot.name)")
-                        .font(.acornCaption.weight(.semibold))
-                    if data.expectsReply {
-                        Text("· waiting for reply").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-                    }
-                    Spacer(minLength: 0)
-                    Text(item.createdAt, format: .dateTime.hour().minute()).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
-                }
-                .foregroundStyle(AcornColor.inkSecondary)
-                if let text = item.text { FoldableMarkdown(text: text, item: item, limit: .message, size: .body) }
-            }
-            .padding(12)
-            .acornSurface(tint.opacity(0.09), stroke: tint.opacity(0.28))
-            if outgoing, let other {
-                BlobView(avatar: other.avatar, animated: false).frame(width: ThreadMetrics.avatar, height: ThreadMetrics.avatar)
-            }
-        }
-        .padding(.leading, outgoing ? ThreadMetrics.contentInset + 24 : 0)
-        .readsAsMessage(from: outgoing ? String(localized: "\(bot.name) to \(other?.name ?? String(localized: "another bot"))") : String(localized: "\(other?.name ?? item.author.name ?? String(localized: "A bot")) to \(bot.name)"), at: item.createdAt)
+        MarkdownView(item.text ?? "", size: .callout, color: AcornColor.inkSecondary)
+            .frame(maxWidth: 640, alignment: .leading)
+            .readsAsMessage(from: BotMessageWords.title(item, data, bot: bot, store: store), at: item.createdAt)
     }
 }
 
@@ -762,9 +733,9 @@ struct SystemNote: View {
             Text(item.text ?? "").foregroundStyle(AcornColor.inkSecondary)
         }
         .font(.acornCaption)
-        .frame(maxWidth: .infinity)
-        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 2)
+        .padding(.leading, ThreadMetrics.contentInset)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel((data.level == .error ? String(localized: "Error:") + " " : data.level == .warning ? String(localized: "Warning:") + " " : "") + (item.text ?? ""))
         .accessibilityAddTraits(.isStaticText)

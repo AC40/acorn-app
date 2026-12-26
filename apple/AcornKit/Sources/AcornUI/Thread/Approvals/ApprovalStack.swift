@@ -56,12 +56,11 @@ struct ApprovalStackCard: View {
                     .transition(.reveal)
                 }
             }
-            .acornSurface(AcornColor.sunken.opacity(0.5), radius: Radius.m)
+            .acornWell()
             if let error = model.error { ErrorMessageView(error) }
             foot(left)
         }
-        .padding(12)
-        .acornSurface(stroke: AcornColor.amber.opacity(0.45), lineWidth: 1.2)
+        .acornRequest()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(left.count) requests from \(name)")
         .onChange(of: model.open) { was, now in

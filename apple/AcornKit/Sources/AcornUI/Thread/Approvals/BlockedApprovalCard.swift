@@ -39,8 +39,7 @@ struct BlockedApprovalCard: View {
                 if store.mayApprove { OverruleButton(requestId: request.id, bot: bot) }
             }
         }
-        .padding(12)
-        .acornSurface(stroke: AcornColor.rust.opacity(0.35), lineWidth: 1.2)
+        .acornRequest()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Stopped by the safety check")
     }

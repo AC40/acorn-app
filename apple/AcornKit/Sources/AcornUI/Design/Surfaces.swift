@@ -44,6 +44,20 @@ extension View {
             .acornOutline(radius: radius, stroke: stroke, lineWidth: lineWidth, dash: dash)
     }
 
+    /// A card that asks the user for something: an approval, a sign-in, a
+    /// suggested routine. One solid ground in every theme, also in Glass, where
+    /// `surface` lets the window through. Its symbol says what it is about, not
+    /// its border. A box in it is `acornWell`.
+    func acornRequest() -> some View {
+        padding(12).acornSurface(AcornColor.request, stroke: AcornColor.hairlineStrong)
+    }
+
+    /// A box in a card, with what a request is about: the same step darker (or
+    /// lighter) than its card in every theme.
+    func acornWell(radius: CGFloat = Radius.m, stroke: Color = .clear) -> some View {
+        acornSurface(AcornColor.control, radius: radius, stroke: stroke)
+    }
+
     /// Content with its own background (a picture, a table) cut to the box's shape, with its border.
     func acornClipped(radius: CGFloat = Radius.card, stroke: Color = AcornColor.hairline) -> some View {
         clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)).acornOutline(radius: radius, stroke: stroke)

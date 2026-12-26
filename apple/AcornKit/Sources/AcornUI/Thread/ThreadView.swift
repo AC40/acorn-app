@@ -349,7 +349,9 @@ public struct ThreadView: View {
             // A folded message is opened: the words looked for may be in its hidden part.
             focus.unfold(found)
             let all = scroller.rows
-            return all.firstIndex { $0.contains(itemId: found) }.map { .row($0, in: all, .middle(under: under, point: { focus.find.hitPlace.y })) }
+            let row = all.firstIndex { $0.contains(itemId: found) }
+            if let row, case .events(let events) = all[row], events.count > 1 { focus.unfold(EventsRow.groupKey(events)) }
+            return row.map { .row($0, in: all, .middle(under: under, point: { focus.find.hitPlace.y })) }
         }
         if let shown {
             await focus.flash(shown)

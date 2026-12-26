@@ -302,14 +302,31 @@ public final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: UNUserNotificationCenterDelegate
 
+    // These two take the system's completion handler and are not `async`: Swift
+    // calls the handler of a `nonisolated async` method on a background thread.
+    // UIKit then takes its picture of the app there, which must happen on the
+    // main thread, and stops the app: a tap opened Acorn and it closed at once.
+
     /// Also while the app is in front: the policy already left out the thread the user is reading.
-    nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                                   withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
     }
 
-    nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let note = NotificationNote(response.notification.request.content.userInfo)
-        await respond(to: note, action: response.actionIdentifier)
+    nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                                   withCompletionHandler completionHandler: @escaping () -> Void) {
+        take(NotificationNote(response.notification.request.content.userInfo), action: response.actionIdentifier, done: completionHandler)
+    }
+
+    /// Does what the user chose, then calls `done` once, on the main thread.
+    /// Not before: with no window open, the system may stop the app after it.
+    nonisolated func take(_ note: NotificationNote, action: String, done: @escaping () -> Void) {
+        // The system's handler is not marked Sendable. It is only called, once, on the main actor.
+        nonisolated(unsafe) let done = done
+        Task { @MainActor in
+            await respond(to: note, action: action)
+            done()
+        }
     }
 
     func respond(to note: NotificationNote, action: String) async {

@@ -83,15 +83,14 @@ enum MissingTasks: Equatable {
 
 /// The line in the chat where the bot reads results: it says why the bot
 /// speaks now. Opens to the list of the tasks.
-struct TaskResultsMarker: View {
+struct TaskResultsList: View {
     var data: TaskResultsData
     @Environment(AcornStore.self) private var store
-    @State private var expanded = false
     @State private var missing = MissingTasks.loading
 
-    private var count: Int { data.done + data.failed + data.stopped }
-
-    private var title: String {
+    /// The line above the list.
+    static func title(_ data: TaskResultsData) -> String {
+        let count = data.done + data.failed + data.stopped
         if count == 1 { return data.failed == 1 ? String(localized: "A background task failed") : data.stopped == 1 ? String(localized: "A background task was stopped") : String(localized: "A background task is done") }
         if data.failed + data.stopped == 0 { return String(localized: "\(count) background tasks are done") }
         var parts = [String(localized: "\(data.done) of \(count) background tasks done")]
@@ -101,38 +100,18 @@ struct TaskResultsMarker: View {
     }
 
     var body: some View {
-        let tint = data.failed > 0 ? AcornColor.rust : AcornColor.moss
-        VStack(spacing: 8) {
-            Button { Motion.toggle(opening: !expanded) { expanded.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "square.stack.3d.up.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(tint).accessibilityHidden(true)
-                    Text(title).font(.acornCaption.weight(.medium)).foregroundStyle(AcornColor.inkSecondary)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                }
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .acornPill(tint.opacity(0.08), stroke: tint.opacity(0.2))
+        let tasks = store.tasks(ids: data.taskIds)
+        VStack(spacing: 0) {
+            ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
+                if i > 0 { RowDivider(inset: 44) }
+                TaskRow(task: task, lines: 2)
             }
-            .buttonStyle(.plain)
-            .accessibilityHint(expanded ? "Hides the tasks" : "Shows the tasks")
-            if expanded {
-                let tasks = store.tasks(ids: data.taskIds)
-                VStack(spacing: 0) {
-                    ForEach(Array(tasks.enumerated()), id: \.element.id) { i, task in
-                        if i > 0 { RowDivider(inset: 44) }
-                        TaskRow(task: task, lines: 2)
-                    }
-                    if tasks.isEmpty { placeholder.padding(12) }
-                }
-                .frame(maxWidth: 520)
-                .acornSurface(radius: Radius.l)
-                .transition(.reveal)
-            }
+            if tasks.isEmpty { placeholder.padding(12) }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
+        .frame(maxWidth: 520)
+        .acornSurface(radius: Radius.l)
         // Again when the last of them goes: the open list then says why it is empty.
-        .task(id: store.tasks(ids: data.taskIds).isEmpty) { if store.tasks(ids: data.taskIds).isEmpty { await load() } }
+        .task(id: tasks.isEmpty) { if tasks.isEmpty { await load() } }
     }
 
     @ViewBuilder private var placeholder: some View {

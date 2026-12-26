@@ -77,8 +77,7 @@ public struct ApprovalCard: View {
                 headline(req)
                 content(req)
             }
-            .padding(12)
-            .acornSurface(stroke: tint(req).opacity(0.45), lineWidth: 1.2)
+            .acornRequest()
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Request from \(botName(req))")
         }

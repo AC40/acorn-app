@@ -90,6 +90,8 @@ final class Drawings {
     private var loaded: Set<String> = []
     private var release: Task<Void, Never>?
     private let mostBytes = 96 << 20
+    /// How long one drawing may take. Tests wait longer: a busy computer is slow, not wrong.
+    var patience: Duration = .seconds(15)
 
     func cached(_ job: Job, _ look: Look) -> Result<Drawing, DrawingError>? { kept[Key(job: job, look: look)]?.result }
 
@@ -138,7 +140,7 @@ final class Drawings {
                 do { finish(.success(try await self.make(job, look))) } catch { finish(.failure(DrawingError(error))) }
             }
             Task {
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: patience)
                 guard open else { return }
                 work.cancel()
                 self.drop()

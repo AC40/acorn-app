@@ -70,6 +70,6 @@ struct AppleRequestPreview: View {
                     .padding(10)
             }
         }
-        .acornSurface(AcornColor.sunken.opacity(0.6), radius: Radius.m)
+        .acornWell()
     }
 }

@@ -29,7 +29,7 @@ struct SecretRequestForm: View {
                 .textFieldStyle(.plain)
                 .font(.acornCallout)
                 .padding(.horizontal, 10).padding(.vertical, 7)
-                .acornSurface(AcornColor.sunken, radius: Radius.s)
+                .acornWell(radius: Radius.s, stroke: AcornColor.hairline)
                 .focused($focused)
                 .onSubmit(submit)
                 .accessibilityLabel("Value of \(ask?.name ?? String(localized: "the secret"))")

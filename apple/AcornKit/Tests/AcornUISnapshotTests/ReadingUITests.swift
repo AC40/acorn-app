@@ -75,16 +75,17 @@ struct ReadingUITests {
     }
 
     @Test func aDrawingIsMade() async throws {
-        let look = Drawings.Look(.light)
-        let math = try await Drawings.shared.draw(.math(#"\frac{1}{2}"#, block: true, size: 14, color: "#000000"), look).get()
+        let drawings = Drawings(), look = Drawings.Look(.light)
+        drawings.patience = .seconds(120)
+        let math = try await drawings.draw(.math(#"\frac{1}{2}"#, block: true, size: 14, color: "#000000"), look).get()
         #expect(math.size.width > 4 && math.size.height > 10)
         for (name, text) in ["flow": "flowchart LR\n A-->B", "state": "stateDiagram-v2\n [*] --> On\n On --> [*]", "class": "classDiagram\n A <|-- B", "er": "erDiagram\n A ||--o{ B : has",
                              "gantt": "gantt\n dateFormat YYYY-MM-DD\n section S\n A :a1, 2026-01-01, 3d", "git": "gitGraph\n commit\n branch x\n commit", "time": "timeline\n 2026 : one : two",
                              "pie": "pie\n \"a\" : 1\n \"b\" : 2"] {
-            let d = try? await Drawings.shared.draw(.mermaid(text), look).get()
+            let d = try? await drawings.draw(.mermaid(text), look).get()
             #expect((d?.size.width ?? 0) > 20, "\(name)")
         }
-        await #expect(throws: (any Error).self) { try await Drawings.shared.draw(.mermaid("flowchart LR\n A[["), look).get() }
+        await #expect(throws: (any Error).self) { try await drawings.draw(.mermaid("flowchart LR\n A[["), look).get() }
     }
 
     /// A page that never ends is given up; the next drawing works.
@@ -99,6 +100,7 @@ struct ReadingUITests {
     /// A web view that went away says nothing about the text: the next look draws it again.
     @Test func anInterruptedDrawingIsNotKept() async {
         let drawings = Drawings(), look = Drawings.Look(.light)
+        drawings.patience = .seconds(120)
         let job = Drawings.Job.html("<p>Hello</p>", width: 300)
         var result: Result<Drawing, DrawingError>?
         let work = Task { result = await drawings.draw(job, look) }
