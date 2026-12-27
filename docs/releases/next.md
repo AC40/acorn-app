@@ -19,3 +19,4 @@
 - A click on "Waiting for your approval" beside the name of a bot goes to the approval. It opened the details of the bot before.
 - On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.
 - The Mac app no longer hangs. In nightly 1871 it stopped answering soon after the start.
+- The Settings window on the Mac has no gray band at the top any more. The page fades out below the title when you scroll.

@@ -291,6 +291,7 @@ private struct SettingsWindowContent: View {
         }
         // Each page starts at its top.
         .id(section)
+        .modifier(FadesUnderToolbar())
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // By itself the column has the color of the system's windows.
         .background { if !AcornTheme.current.isTranslucent { AcornColor.canvas.ignoresSafeArea() } }
@@ -306,6 +307,29 @@ private struct SettingsWindowContent: View {
                     .accessibilityIdentifier("settings.forward")
             }
         }
+    }
+}
+
+/// No band and no line under the toolbar: the page itself fades out before it
+/// reaches the arrows and the title. A mask, not a layer of the window's color
+/// over the page: that one is seen as a rectangle in a see-through theme.
+private struct FadesUnderToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollEdgeEffectHidden(true, for: .top)
+            .mask {
+                GeometryReader { g in
+                    let bar = g.safeAreaInsets.top
+                    VStack(spacing: 0) {
+                        // Nothing shows behind the title; the fade ends where a page starts.
+                        Color.clear.frame(height: bar * 0.7)
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: bar * 0.3 + 8)
+                        Color.black
+                    }
+                    .ignoresSafeArea()
+                }
+            }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
 

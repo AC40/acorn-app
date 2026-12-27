@@ -135,6 +135,8 @@ How a page of Settings looks:
   explanation has a `purpose`: then the icon, the name and that one sentence
   stand in the middle at the top and scroll away with the page (`SettingsHero`).
   No other icons beside titles, no subtitle in the toolbar.
+- The Settings window on the Mac has no band under its toolbar: the page fades out
+  below the title (`FadesUnderToolbar`). Never give it a background or a line again.
 - The toolbar has back, forward and the name of the page. A page below another
   page is a row with an arrow on it (`SettingsPageLink`), not a path of names.
 - What people change often stands first; what they need once a year stands on a
