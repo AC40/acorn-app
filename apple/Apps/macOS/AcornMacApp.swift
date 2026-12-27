@@ -85,7 +85,7 @@ struct AcornMacApp: App {
         }
         .windowResizability(.contentMinSize)
 
-        MenuBarExtra(isInserted: $showsMenuBar) {
+        MenuBarExtra(isInserted: MenuBarItem.inserted($showsMenuBar)) {
             MenuBarContent().environment(app)
                 .acornVoiceMode()
         } label: {

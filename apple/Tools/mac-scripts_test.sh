@@ -20,6 +20,11 @@ stub scp <<'S'
 args=(); for a in "$@"; do [[ "$a" != *:* ]] || a="$mac/${a#*:}"; args+=($a); done
 exec cp "${args[@]}"
 S
+# -c (clone) is there only on a Mac.
+stub cp <<'S'
+[ "$1" != -cRp ] || { shift; set -- -Rp "$@"; }
+exec /bin/cp "$@"
+S
 stub launchctl <<'S'
 case "$1" in
   bootstrap)
@@ -133,6 +138,34 @@ echo "✓ gui-run ends with its job, and the job with gui-run"
 ! ACORN_TEST_FREE=1 run remote.sh "touch built" || bad "it builds on a full disk"
 grep -q "only 1 GB free" "$top/log" || bad "it does not say how much is free"
 echo "✓ no build on a full disk"
+
+# "swift" for this test: it unpacks a library into the folder it builds in, if there is none.
+stub swift <<'S'
+library="$PWD/.build/artifacts/webrtc/WebRTC/WebRTC.xcframework"
+[ ! -e "$library" ] || { echo "library is there"; exit 0; }
+mkdir -p "$library"; echo "${1:-1}" > "$library/Info.plist"; echo "library unpacked"
+printf '{"version": 7, "object": {"artifacts": [{"targetName": "WebRTC", "path": "%s", "source": {"checksum": "%s"}}], "dependencies": [{"path": "%s"}]}}' \
+  "$library" "${1:-1}" "$PWD" > .build/workspace-state.json
+S
+shared="$mac/acorn-build/packages"
+library=artifacts/webrtc/WebRTC/WebRTC.xcframework/Info.plist
+in_folder() { local dir="$1"; shift; ACORN_REMOTE_DIR="acorn-build/$dir" run remote.sh "$@"; }
+in_folder one "cd AcornKit && swift" || bad "the first build"
+grep -qx "library unpacked" "$top/log" && [ -f "$shared/$library" ] || bad "its library is not shared"
+rm -r "$mac/acorn-build/one"
+in_folder two "cd AcornKit && swift; : -derivedDataPath build/dd-sim" || bad "the second build"
+grep -qx "library is there" "$top/log" || bad "it unpacks the library again"
+[ -f "$mac/acorn-build/two/build/dd-sim/SourcePackages/$library" ] || bad "Xcode's folder has no library"
+! grep -rq "acorn-build/one\|acorn-build/packages\|\.new-" "$mac/acorn-build/two" --include=workspace-state.json || bad "it names a folder that can go away"
+code=0; in_folder two "exit 7" || code=$?
+[ $code = 7 ] || bad "the exit code of the command is lost"
+in_folder two "cd AcornKit && rm -r .build && swift 2" || bad "a build with a newer library"
+[ "$(cat "$shared/$library")" = 2 ] || bad "the newer library is not shared"
+rm "$shared/$library"
+in_folder three "cd AcornKit && swift 2" || bad "a build when the shared library is broken"
+grep -qx "library unpacked" "$top/log" && [ "$(cat "$shared/$library")" = 2 ] || bad "a broken shared library is not replaced"
+[ -z "$(find "$mac/acorn-build" -name '.packages-*' -o -name '.new-*')" ] || bad "files are left behind"
+echo "✓ build folders share their libraries, and each stays whole when another goes"
 
 # "swift" builds a tool that writes down what it was started with.
 stub swift <<'S'

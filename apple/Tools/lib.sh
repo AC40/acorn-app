@@ -40,6 +40,14 @@ send_head() {
   ssh "$mac" "cd ~/$to.src && mv docs/releases apple/Apps/Shared/ReleaseNotes && rmdir docs && rsync -a --delete --exclude build/ apple/ ~/$to/ && rm -rf apple && rsync -a ./ ~/$to/ && rm -rf ~/$to.src"
 }
 
+# share_packages take|give <folder on the Mac> <package folder in it>…: the
+# unpacked libraries (LiveKit, 2.4 GB) take their space once, not once in each
+# build folder. See share-packages.py. A build goes on without it.
+share_packages() {
+  local what="$1" dir="$2"; shift 2
+  ssh "$mac" "cd ~/$dir && Tools/share-packages.py $what $*" || true
+}
+
 # drop_old_modules <products folder on the Mac>: a module that is a framework now
 # may still lie there as it was built before. The compiler finds that one
 # first, and then new code in it "has no member".

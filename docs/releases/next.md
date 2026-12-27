@@ -18,3 +18,4 @@
 - Acorn on the Mac no longer gets slow after a bot used your Mac. The glow around the screen kept running unseen until you restarted the app.
 - A click on "Waiting for your approval" beside the name of a bot goes to the approval. It opened the details of the bot before.
 - On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.
+- The Mac app no longer hangs. In nightly 1871 it stopped answering soon after the start.

@@ -57,6 +57,16 @@ struct MessageFieldSettings: View {
 /// The item in the menu bar.
 public enum MenuBarItem {
     public static let key = "menuBar.shown"
+
+    /// For `MenuBarExtra(isInserted:)`, which never gets `$showsMenuBar` itself.
+    ///
+    /// SwiftUI writes the value back each time it updates the item, also when it
+    /// is the same. SwiftUI cannot observe a key with a dot on its own, so every
+    /// write to the settings counts as a change of it: the write updated the
+    /// item, which wrote again, and the app hung for ever.
+    public static func inserted(_ stored: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { stored.wrappedValue }, set: { if $0 != stored.wrappedValue { stored.wrappedValue = $0 } })
+    }
 }
 
 private struct StartSettings: View {

@@ -30,6 +30,7 @@ sign="${ACORN_SIGN_IDENTITY:-Apple Development}"; notary="${ACORN_NOTARY_PROFILE
 echo "Building the apps of Acorn $version ($number) from $(git -C "$repo" rev-parse --short HEAD)"
 send_head "$dir" LICENSE THIRD-PARTY.txt
 ssh "$mac" "rm -rf ~/$dir/out && mkdir -p ~/$dir/out ~/$dir/build"
+share_packages take "$dir" build/dd/SourcePackages
 # shellcheck disable=SC2087 # filled in here, on purpose
 ssh "$mac" "cat > ~/$dir/release.sh" <<EOF
 #!/bin/zsh
@@ -83,4 +84,5 @@ ls -la out
 echo RELEASE-OK
 EOF
 ssh "$mac" "cd ~/$dir && Tools/gui-run.sh 'zsh ~/$dir/release.sh'" | tee /dev/stderr | grep RELEASE-OK >/dev/null
+share_packages give "$dir" build/dd/SourcePackages
 scp -q "$mac:$dir/out/*" "$out/"

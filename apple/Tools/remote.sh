@@ -16,5 +16,13 @@ send_tree "$remote"
 # The sync deletes files XcodeGen generates (Info.plist, entitlements), so regenerate.
 ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH; export ACORN_IOS_EXTENSIONS=${ACORN_IOS_EXTENSIONS:-YES}; cd ~/$remote && xcodegen generate --quiet"
 if [ $# -gt 0 ]; then
-  ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH; cd ~/$remote && $*"
+  # Where this command builds: Swift's folders, and those that it names for Xcode.
+  packages=(AcornKit/.build AcornModules/.build)
+  while read -r _ dir; do packages+=("$dir/SourcePackages"); done \
+    < <(grep -oE -e '-derivedDataPath +[A-Za-z0-9_./-]+' <<<"$*" | sort -u)
+  share_packages take "$remote" "${packages[@]}"
+  code=0
+  ssh "$mac" "export PATH=/opt/homebrew/bin:\$PATH; cd ~/$remote && $*" || code=$?
+  share_packages give "$remote" "${packages[@]}"
+  exit "$code"
 fi
