@@ -11,9 +11,9 @@ struct PriceRefreshGroup: View {
         VStack(alignment: .leading, spacing: Space.m) {
             if let settings {
                 SettingsGroup(String(localized: "Model prices")) {
-                    SettingsRow(icon: "dollarsign.circle", title: String(localized: "New prices every day"),
-                                subtitle: String(localized: "Your server loads the public list of models.dev, and sends nothing about you.") + (settings.asOf.map { " " + String(localized: "The prices are from \($0).") } ?? "")) {
-                        Toggle("New prices every day", isOn: Binding(get: { settings.refresh }, set: { save($0) }))
+                    SettingsRow(title: String(localized: "Update daily"),
+                                subtitle: String(localized: "From the public list at models.dev.") + (settings.asOf.map { " " + String(localized: "Last updated \($0).") } ?? "")) {
+                        Toggle("Update daily", isOn: Binding(get: { settings.refresh }, set: { save($0) }))
                             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).accessibilityIdentifier("about.prices")
                     }
                 }
@@ -21,7 +21,10 @@ struct PriceRefreshGroup: View {
             if let error { ErrorMessageView(error) }
         }
         .multilineTextAlignment(.leading)
-        .task { do { settings = try await store.priceSettings() } catch { if !Task.isCancelled { self.error = AcornError.from(error) } } }
+        .task { do { settings = try await store.priceSettings() } catch {
+            // An older server has no such setting: the group is not there then.
+            if !Task.isCancelled, error as? AcornError != .olderServer { self.error = AcornError.from(error) }
+        } }
     }
 
     private func save(_ on: Bool) {

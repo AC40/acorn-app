@@ -191,7 +191,7 @@ enum Phase: String, CaseIterable {
         if ProcessInfo.processInfo.environment["BENCH_DETAILS"] == "0" { app.showsInspector = false }
         app.selection = .bot(short.id)
         let size = CGSize(width: 1240, height: 820)
-        Bench.host = NSHostingController(rootView: AnyView(AcornRootView().environment(app).frame(minWidth: 640, minHeight: 480)))
+        Bench.host = NSHostingController(rootView: AnyView(AcornRootView().environment(app).mainWindowMinimum()))
         Bench.host.sceneBridgingOptions = .all
         Bench.window = NSWindow(contentRect: NSRect(origin: OffscreenWindow.origin, size: size), styleMask: OffscreenWindow.style, backing: .buffered, defer: false)
         OffscreenWindow.place(Bench.window, content: Bench.host, size: size, toolbar: true)

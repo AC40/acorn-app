@@ -1,5 +1,6 @@
 import AcornKit
 import AcornTangram
+import CoreGraphics
 import Foundation
 import SwiftUI
 import Testing
@@ -26,6 +27,43 @@ struct AvatarTests {
         #expect(Avatar(colors: [], seed: 0, shape: "dragon").figure == .fox)
         #expect(String(data: try JSONEncoder().encode(new), encoding: .utf8)!.contains("whale"))
     }
+
+    static let crab = #"{"name":"crab","tiles":[{"x":0,"y":0.95,"angle":180},{"x":0,"y":0.95,"angle":270},{"x":0,"y":-1.12,"angle":45},{"x":-2,"y":1.4,"angle":0},{"x":2,"y":1.4,"angle":90},{"x":0,"y":0.25,"angle":45},{"x":0.55,"y":-1.05,"angle":20,"flip":true}],"order":["slant","square","d","e","a","b","c"],"eyes":[{"tile":"a","x":-0.72,"y":0.38},{"tile":"b","x":0.72,"y":0.38}],"eyeSize":1,"life":[{"tile":"d","x":0,"y":0,"turn":6,"speed":2}]}"#
+
+    static func figure() throws -> AvatarFigure { try JSONDecoder().decode(AvatarFigure.self, from: Data(crab.utf8)) }
+
+    @Test func ownShapesAndPictures() throws {
+        let shape = try Self.figure()
+        let avatar = Avatar(colors: [], seed: 1, shape: "cat", ownShape: shape, picture: Data([1, 2, 3]))
+        #expect(try JSONDecoder().decode(Avatar.self, from: JSONEncoder().encode(avatar)) == avatar)
+        #expect(avatar.isOwn && avatar.look.own?.shape != nil && avatar.look.own?.picture?.count == 3)
+        // A shape that cannot be drawn or read does not cost the bot.
+        var broken = shape
+        broken.order = ["a"]
+        #expect(broken.drawn == nil && shape.drawn == shape.drawn)
+        let odd = try JSONDecoder().decode(Avatar.self, from: Data(##"{"colors":[],"seed":0,"shape":"owl","figure":{"tiles":5},"picture":7}"##.utf8))
+        #expect(odd.figure == .owl && !odd.isOwn)
+    }
+
+    @Test func aPhotoBecomesSmallAndSquare() throws {
+        let photo = try #require(Self.photo(width: 900, height: 500))
+        let made = try #require(AvatarPicture(photo))
+        let image = try #require(ImageMarkup.decode(made.jpeg, maxSide: 2000))
+        #expect(image.width == AvatarPicture.side && image.height == AvatarPicture.side && made.jpeg.count <= AvatarPicture.maxBytes)
+        // Mostly gray with some blue: the theme is blue.
+        let middle = try #require(TangramColor(hex: made.colors[0]))
+        #expect(made.colors.count == 3 && middle.b > middle.r + 0.1)
+        #expect(AvatarPicture(Data("no picture".utf8)) == nil)
+    }
+
+    static func photo(width: Int, height: Int) -> Data? {
+        guard let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        c.setFillColor(CGColor(srgbRed: 0.8, green: 0.8, blue: 0.78, alpha: 1))
+        c.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        c.setFillColor(CGColor(srgbRed: 0.15, green: 0.4, blue: 0.8, alpha: 1))
+        c.fillEllipse(in: CGRect(x: width / 2 - 130, y: height / 2 - 60, width: 260, height: 260))
+        return c.makeImage().flatMap { ImageMarkup.encode($0, jpeg: false) }
+    }
 }
 
 @Suite("Avatar pictures", .pictures)
@@ -50,11 +88,32 @@ struct AvatarPictures {
                 }
             }.padding()
         }
+        guard let shape = try? AvatarTests.figure(), let picture = AvatarTests.photo(width: 900, height: 500).flatMap(AvatarPicture.init) else {
+            Issue.record("No avatar")
+            return
+        }
+        let own = [Avatar(colors: AcornColor.blobPalettes[1], seed: 3, ownShape: shape), Avatar(colors: picture.colors, seed: 3, picture: picture.jpeg)]
+        await Snapshot.record("avatar-own-moods", size: CGSize(width: 640, height: 300)) {
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                ForEach([24, 54, 72], id: \.self) { side in
+                    ForEach(own, id: \.self) { avatar in
+                        GridRow { ForEach(moods, id: \.self) { BlobView(avatar: avatar, mood: $0, animated: false).frame(width: CGFloat(side) * 0.8, height: CGFloat(side) * 0.8) } }
+                    }
+                }
+            }.padding()
+        }
+        for (name, avatar) in zip(["avatar-editor-shape", "avatar-editor-picture"], own) {
+            await Snapshot.record(name, size: CGSize(width: 330, height: 480)) { EditorHost(size: 110, avatar: avatar).frame(width: 290).padding(20) }
+        }
+        let app = await Stage.app()
+        await Snapshot.record("avatar-create", size: CGSize(width: 520, height: 540)) {
+            ShapeSheet(avatar: own[0], maker: .bot("x"), shapes: [shape]) { _ in }.environment(app).environment(app.store!)
+        }
     }
 
     private struct EditorHost: View {
         var size: CGFloat
-        @State private var avatar = Avatar(colors: AcornColor.blobPalettes[2], seed: 4, shape: "owl")
-        var body: some View { BlobEditor(avatar: $avatar, size: size) }
+        @State var avatar = Avatar(colors: AcornColor.blobPalettes[2], seed: 4, shape: "owl")
+        var body: some View { BlobEditor(avatar: $avatar, size: size, maker: .bot("x")) }
     }
 }

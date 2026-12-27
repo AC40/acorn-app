@@ -64,7 +64,7 @@ public struct ChannelsView: View {
         VStack(alignment: .leading, spacing: 22) {
             if store.channels.isEmpty {
                 EmptyStateView(symbol: "bubble.left.and.bubble.right", title: String(localized: "No channels yet"),
-                               message: String(localized: "Add a Telegram bot to chat from your phone, or a mailbox for mail to your bots.")) {
+                               message: String(localized: "Connect Telegram, Slack, or email to chat with bots outside Acorn.")) {
                     FlowLayout(spacing: 8) { addButtons }
                 }
                 .frame(minHeight: 260)
@@ -135,7 +135,7 @@ struct ChannelCard: View {
                     RowDivider()
                     botRow(c)
                     RowDivider()
-                    SettingsRow(title: String(localized: "On"), subtitle: String(localized: "Turn it off to pause without losing the setup.")) {
+                    SettingsRow(title: String(localized: "On"), subtitle: String(localized: "Pause without removing configuration.")) {
                         Toggle("On", isOn: Binding(get: { c.enabled }, set: { save(c, ChannelInput(enabled: $0)) }))
                             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                             .accessibilityIdentifier("channels.enabled")
@@ -165,9 +165,9 @@ struct ChannelCard: View {
                 Button("Remove", role: .destructive) { remove(c) }
             } message: {
                 Text(c.kind == .telegram
-                     ? "Acorn stops reading this Telegram bot. The bot's thread stays."
-                     : c.kind == .slack ? "Acorn forgets both tokens. The app stays in Slack until you delete it there, and the bot's thread stays."
-                     : "Acorn stops reading this mailbox. Mail that was moved stays in its folder.")
+                     ? "Stops reading from this Telegram bot. Chat history is kept."
+                     : c.kind == .slack ? "Deletes both tokens from Acorn. The Slack app and chat history remain."
+                     : "Stops watching this mailbox. Moved emails stay in their folder.")
             }
             .sheet(isPresented: $signingIn) { ZohoSignInSheet(channel: c) }
         }
@@ -197,7 +197,7 @@ struct ChannelCard: View {
     }
 
     func botRow(_ c: Channel) -> some View {
-        SettingsRow(title: String(localized: "Bot"), subtitle: c.isChat ? String(localized: "Messages go to this bot's thread.") : String(localized: "Mail goes to this bot's thread.")) {
+        SettingsRow(title: String(localized: "Bot")) {
             PopUpPicker(String(localized: "Bot"), selection: Binding(get: { c.botId }, set: { id in save(c, ChannelInput(botId: id)) })) {
                 ForEach(store.bots) { b in Text(b.name).tag(b.id) }
                 if store.bot(c.botId) == nil { Text("Deleted bot").tag(c.botId) }
@@ -277,10 +277,10 @@ struct EmailCardRows: View {
                 Text(PollChoice.label(info.pollSeconds)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
             RowDivider()
-            SettingsRow(title: info.matchAll ? String(localized: "Every mail in \(info.watchFolder)") : String(localized: "Mail to the bot in \(info.watchFolder)"),
-                        subtitle: info.matchAll ? String(localized: "For a mailbox that belongs to the bot alone.") : info.botAddresses.joined(separator: ", "))
+            SettingsRow(title: info.matchAll ? String(localized: "All email in \(info.watchFolder)") : String(localized: "Bot email in \(info.watchFolder)"),
+                        subtitle: info.matchAll ? String(localized: "Use only for a dedicated bot mailbox.") : info.botAddresses.joined(separator: ", "))
             RowDivider()
-            SettingsRow(title: String(localized: "Move bot mail to \(info.folder)"), subtitle: info.move ? String(localized: "Mail for the bot leaves \(info.watchFolder) at once. Other mail is never touched.") : String(localized: "Mail stays where it is.")) {
+            SettingsRow(title: String(localized: "Move bot mail to \(info.folder)"), subtitle: info.move ? String(localized: "Moves bot email out of \(info.watchFolder) immediately. Other mail is untouched.") : String(localized: "Leaves messages in place.")) {
                 Toggle("Move bot mail", isOn: Binding(get: { info.move }, set: { v in
                     error = nil
                     Task {
@@ -291,7 +291,7 @@ struct EmailCardRows: View {
             }
             if info.onAccount, info.allowedSenders.isEmpty {
                 RowDivider()
-                SettingsRow(title: String(localized: "Only from you"), subtitle: String(localized: "From the addresses in Connections. Edit the channel to let others write to the bot."))
+                SettingsRow(title: String(localized: "Only from you"), subtitle: String(localized: "Matches your addresses in Connections. Edit to allow other senders."))
             } else if !info.allowedSenders.isEmpty {
                 RowDivider()
                 SettingsRow(title: String(localized: "Only from"), subtitle: info.allowedSenders.joined(separator: ", "))
@@ -312,7 +312,7 @@ struct EmailCardRows: View {
                 .groupRow(vertical: Space.s + 2)
             } else if let from = info.fromAddress {
                 RowDivider()
-                SettingsRow(title: String(localized: "Replies from"), subtitle: from + " · " + String(localized: "each mail asks for your approval"))
+                SettingsRow(title: String(localized: "Replies from"), subtitle: from + " · " + String(localized: "requires approval to send"))
             }
             if let error { ErrorMessageView(error).padding(Space.m) }
         }
@@ -321,15 +321,15 @@ struct EmailCardRows: View {
     var stats: String? {
         var parts: [String] = []
         if let n = info.movedAtStart, n > 0 {
-            parts.append(n == 1 ? String(localized: "1 mail that was already there was moved to \(info.folder) without delivery.")
-                                : String(localized: "\(n) mails that were already there were moved to \(info.folder) without delivery."))
+            parts.append(n == 1 ? String(localized: "Moved 1 existing email to \(info.folder) without delivering.")
+                                : String(localized: "Moved \(n) existing emails to \(info.folder) without delivering."))
         }
         if info.delivered > 0 { parts.append(String(localized: "\(info.delivered) delivered.")) }
         if info.skipped > 0 {
             if let who = info.lastSkippedFrom {
-                parts.append(info.onAccount ? String(localized: "\(info.skipped) not delivered, last from \(who).") : String(localized: "\(info.skipped) skipped because the sender is not allowed, last from \(who)."))
+                parts.append(info.onAccount ? String(localized: "\(info.skipped) not delivered, last from \(who).") : String(localized: "\(info.skipped) blocked from unapproved senders (last: \(who))."))
             } else {
-                parts.append(info.onAccount ? String(localized: "\(info.skipped) not delivered.") : String(localized: "\(info.skipped) skipped because the sender is not allowed."))
+                parts.append(info.onAccount ? String(localized: "\(info.skipped) not delivered.") : String(localized: "\(info.skipped) blocked from unapproved senders."))
             }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
@@ -410,11 +410,11 @@ struct EmailSetupSheet: View {
                         ForEach(ZohoDataCenter.allCases) { Text($0.title).tag(Optional($0)) }
                     }
                 } footer: {
-                    Text("Pick where your Zoho account lives. Accounts made in Germany are usually in Europe.")
+                    Text("Select your Zoho account region.")
                 }
                 Section {
                     TextField("Client ID", text: $clientId, prompt: Text("1000.ABC…")).autocorrectionDisabled()
-                    SegmentedChoice(String(localized: "Client secret"), selection: $secretFromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "From the vault") : String(localized: "Paste") }
+                    SegmentedChoice(String(localized: "Client secret"), selection: $secretFromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "Vault secret") : String(localized: "Paste") }
                     if secretFromVault {
                         PopUpPicker(String(localized: "Secret"), selection: $clientSecretName) {
                             Text("Choose…").tag("")
@@ -425,10 +425,10 @@ struct EmailSetupSheet: View {
                     }
                     SecureField(isNew ? "Code" : "New code", text: $grantCode, prompt: Text(isNew ? "1000.…" : "Only to sign in again"))
                 } header: {
-                    Text("Sign in")
+                    Text("Sign In")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("In the Zoho API Console, add a Self Client and copy its client ID and secret. Under Generate Code, enter the scopes below, choose 10 minutes, and paste the code here within those 10 minutes.")
+                        Text("Create a Self Client in the Zoho API Console and copy its ID and secret. Under Generate Code, enter the scopes below with a 10-minute duration and paste the code here.")
                         HStack(spacing: 6) {
                             Text(ZohoDataCenter.scopes).font(.acornMono).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                             CopyButton(text: ZohoDataCenter.scopes, title: String(localized: "Copy"))
@@ -440,7 +440,7 @@ struct EmailSetupSheet: View {
                 Section {
                     TextField("Account", text: $accountAddress, prompt: Text("Main address of the Zoho login"))
                         .autocorrectionDisabled()
-                    Toggle("Every mail in this mailbox", isOn: $matchAll).tint(AcornColor.moss)
+                    Toggle("All email in this mailbox", isOn: $matchAll).tint(AcornColor.moss)
                     if !matchAll {
                         FormTextArea(String(localized: "Bot addresses"), text: $botAddresses, prompt: "bot@example.com", lines: 1...3)
                     }
@@ -458,13 +458,13 @@ struct EmailSetupSheet: View {
                     Text("Mail")
                 } footer: {
                     Text(matchAll
-                         ? "Only for a mailbox that belongs to the bot alone: every new mail goes to the bot."
-                         : "New mail to these addresses goes to the bot, also plus-addresses like bot+news@…. Use * for many, like *@bots.example.com. Other mail is never touched. At the first check, mail that is already there is moved but not delivered.")
+                         ? "Use only for a dedicated bot mailbox. Every new message goes to the bot."
+                         : "Delivers new mail sent to these addresses (supports +tags and wildcards like *@bots.example.com). Existing mail is skipped on first check.")
                 }
                 Section {
                     FormTextArea(String(localized: "Only from"), text: $allowedSenders, prompt: String(localized: "Leave empty to accept mail from anyone"), lines: 1...3)
                 } footer: {
-                    Text("Senders whose mail is delivered, like you@example.com or *@example.com. Other mail for the bot is moved but not delivered. Answers always ask for your approval.")
+                    Text("Allowed senders (e.g., you@example.com or *@example.com). Replies always require your approval.")
                 }
                 if let error { Section { ErrorMessageView(error) } }
             }
@@ -534,13 +534,13 @@ struct ZohoSignInSheet: View {
 
     var body: some View {
         SheetScaffold(String(localized: "Sign In Again"), size: CGSize(width: 500, height: 380),
-                      confirm: SheetConfirm(String(localized: "Sign in"), disabled: saving || grantCode.trimmed.isEmpty, action: signIn)) {
+                      confirm: SheetConfirm(String(localized: "Sign In"), disabled: saving || grantCode.trimmed.isEmpty, action: signIn)) {
             Form {
                 Section {
                     SecureField("Code", text: $grantCode, prompt: Text("1000.…"))
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Zoho no longer accepts Acorn's sign-in for \(channel.email?.accountAddress ?? String(localized: "this mailbox")). In the Zoho API Console, open your Self Client, generate a new code with the same scopes, and paste it here.")
+                        Text("Zoho credentials expired for \(channel.email?.accountAddress ?? String(localized: "this mailbox")). Generate a new code in your Self Client with these scopes and paste it here.")
                         Text(ZohoDataCenter.scopes).font(.acornMono).textSelection(.enabled)
                         if let dataCenter { Link("Open the Zoho API Console", destination: dataCenter.consoleURL) }
                     }

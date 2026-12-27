@@ -134,7 +134,7 @@ func (a around) way() Way {
 	case w.Service != "" && !w.User && a.timer.on:
 		w.CanAuto, w.Nightly = true, true
 	case w.Service != "" && !w.User:
-		w.AutoHint, w.AutoCommand = "Run the installer on the server once more. It adds what nightly updates need, and keeps everything else.", installerAgain
+		w.AutoHint, w.AutoCommand = "Re-run the installer on the server to enable automatic updates without changing your data.", installerAgain
 	}
 	w.AutoBefore = a.timer.old && (w.CanAuto || w.Nightly)
 	// Also where the server is updated by hand: the apps follow the choice.
@@ -154,11 +154,11 @@ func (a around) byHand() Way {
 	}
 	switch {
 	case a.docker:
-		return no("This server runs in Docker, where the image is updated.", "Run the command next to compose.yaml.", "docker compose pull && docker compose up -d")
+		return no("Running in Docker. Update via container image.", "Run this in your compose.yaml directory.", "docker compose pull && docker compose up -d")
 	case a.hosted:
-		return no("Somebody runs this server for you.", "They install new versions.", "")
+		return no("Managed server.", "Updates are handled by your host.", "")
 	case release.IsDevelopment(a.version):
-		return no("This server is a development build.", "Build it again from its source.", "")
+		return no("Development build.", "Rebuild from source to update.", "")
 	}
 	if a.goos == "darwin" {
 		if a.launchd == MacService {
@@ -169,11 +169,11 @@ func (a around) byHand() Way {
 	}
 	switch {
 	case w.Service == "":
-		return no("This server was started by hand, so nothing would start it again.", "Run the command, then start Acorn again.", "acorn update")
+		return no("Started manually. No service manager to restart it.", "Run this command, then restart Acorn.", "acorn update")
 	case !w.User && !a.root:
-		return no("This server was installed for the whole machine, so it may not change its own program.", "Run the command on the server. The app comes back by itself.", "sudo acorn update")
+		return no("System-wide install. Can’t update itself.", "Run this on the server. Acorn reconnects automatically.", "sudo acorn update")
 	case a.program == "" || !a.writable(filepath.Dir(a.program)):
-		return no("This server may not change its own program.", "Run the command on the server, as the user who owns the program.", "acorn update")
+		return no("Server binary isn’t writable by this user.", "Run this on the server as the user who owns the binary.", "acorn update")
 	}
 	w.Can = true
 	return w

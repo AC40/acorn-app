@@ -41,7 +41,7 @@ type OffError struct{ Feature string }
 func (e *OffError) Error() string { return names[e.Feature] + " turned off." }
 
 // Hint says where to turn it on.
-func (e *OffError) Hint() string { return "Turn it on in Settings › Overview." }
+func (e *OffError) Hint() string { return "Turn it on in Settings › Features." }
 
 // ErrUnknown: there is no switch for this.
 var ErrUnknown = errors.New("there is no such feature")

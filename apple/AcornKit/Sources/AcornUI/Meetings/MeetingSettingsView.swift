@@ -29,7 +29,7 @@ struct MeetingSettingsView: View {
                 #endif
                 storage(setup)
             } else if tried {
-                EmptyStateView(symbol: "person.wave.2", title: String(localized: "The settings could not be read"),
+                EmptyStateView(symbol: "person.wave.2", title: String(localized: "Couldn’t load settings"),
                                message: store.meetings.setupError.map { [$0.message, $0.hint ?? ""].filter { !$0.isEmpty }.joined(separator: " ") } ?? "") {
                     Button("Try Again") { Task { await load() } }.buttonStyle(.acornSecondary(small: true))
                 }
@@ -78,7 +78,7 @@ struct MeetingSettingsView: View {
 
     @ViewBuilder private func joining(_ setup: MeetingSetup) -> some View {
         let j = setup.joiner
-        SettingsGroup(String(localized: "Joining calls"), footer: j.state == .ready ? nil : String(localized: "A bot joins with Attendee, a free program that runs on your own server. You can record on your own device without it.")) {
+        SettingsGroup(String(localized: "Joining calls"), footer: j.state == .ready ? nil : String(localized: "Uses Attendee (self-hosted, free) to join calls. Local device recording works without it.")) {
             joinerState(j)
             if let error {
                 RowDivider()
@@ -86,7 +86,7 @@ struct MeetingSettingsView: View {
             }
             if j.state == .ready {
                 RowDivider()
-                SettingsRow(title: "Zoom", subtitle: j.platforms.zoom ? String(localized: "Keys are saved") : String(localized: "Zoom wants an app of your own. It takes about five minutes")) {
+                SettingsRow(title: "Zoom", subtitle: j.platforms.zoom ? String(localized: "Keys are saved") : String(localized: "Requires your own Zoom app (~5 min setup)")) {
                     Button(j.platforms.zoom ? "Change…" : "Add Keys…") { sheet = .zoom }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Zoom keys")
                 }
             }
@@ -98,8 +98,8 @@ struct MeetingSettingsView: View {
         switch j.state {
         case .notSetUp:
             VStack(alignment: .leading, spacing: 12) {
-                stateHead("person.wave.2", AcornColor.inkSecondary, j.message.isEmpty ? String(localized: "Bots cannot join calls yet.") : j.message,
-                          j.hint.isEmpty ? String(localized: "Set up the service once. Then a bot can join Google Meet, Teams, Zoom and Webex and take notes.") : j.hint)
+                stateHead("person.wave.2", AcornColor.inkSecondary, j.message.isEmpty ? String(localized: "Not set up") : j.message,
+                          j.hint.isEmpty ? String(localized: "Set up Attendee to join Google Meet, Teams, Zoom, and Webex calls.") : j.hint)
                 if !j.canInstall, !j.command.isEmpty {
                     CommandLineBox(command: j.command)
                 }
@@ -107,13 +107,13 @@ struct MeetingSettingsView: View {
                     if j.canInstall {
                         Button("Set Up") { run { try await store.meetings.installJoiner() } }.buttonStyle(.acornPrimary(small: true)).disabled(working).accessibilityIdentifier("meetings.setup")
                     }
-                    Button("Use an Attendee I Have…") { sheet = .attendee }.buttonStyle(.acornSecondary(small: true))
+                    Button("Use Existing Attendee…") { sheet = .attendee }.buttonStyle(.acornSecondary(small: true))
                 }
             }
             .padding(Space.m)
         case .installing:
             VStack(alignment: .leading, spacing: 12) {
-                stateHead("arrow.down", AcornColor.accent, String(localized: "Setting up"), (j.step?.isEmpty == false ? j.step : nil) ?? String(localized: "This takes a few minutes. You can close Settings."))
+                stateHead("arrow.down", AcornColor.accent, String(localized: "Setting up"), (j.step?.isEmpty == false ? j.step : nil) ?? String(localized: "Takes a few minutes. Safe to close Settings."))
                 ProgressLine(value: j.progress ?? 0)
                     .accessibilityElement().accessibilityLabel("Progress").accessibilityValue("\(Int((j.progress ?? 0) * 100)) percent")
             }
@@ -128,23 +128,23 @@ struct MeetingSettingsView: View {
                         .accessibilityLabel("Update the service for joining calls")
                 }
                 Menu {
-                    Button("Use Another Attendee…") { sheet = .attendee }
+                    Button("Change Attendee Server…") { sheet = .attendee }
                     if j.own { Button("Set Up Again") { run { try await store.meetings.installJoiner() } } }
                     Divider()
                     Button("Remove…", role: .destructive) { removesJoiner = true }
                 } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden).menuStyle(.button).buttonStyle(.acornIcon(size: 26)).fixedSize().fingerMenu()
                 .accessibilityLabel("More for joining calls")
-                .confirmationDialog("Remove the service for joining calls?", isPresented: $removesJoiner, titleVisibility: .visible) {
+                .confirmationDialog("Remove Attendee?", isPresented: $removesJoiner, titleVisibility: .visible) {
                     Button("Remove", role: .destructive) { run { try await store.meetings.removeJoiner() } }
                 } message: {
-                    Text("Bots can no longer join calls. Your meetings and their sound stay.")
+                    Text("Bots won’t be able to join calls. Existing meetings and audio stay.")
                 }
             }
             .padding(Space.m)
         case .unreachable, .error:
             VStack(alignment: .leading, spacing: 12) {
-                stateHead("exclamationmark", AcornColor.rust, j.message.isEmpty ? (j.state == .unreachable ? String(localized: "The service does not answer.") : String(localized: "The setup did not work.")) : j.message, j.hint)
+                stateHead("exclamationmark", AcornColor.rust, j.message.isEmpty ? (j.state == .unreachable ? String(localized: "Service unreachable.") : String(localized: "Setup failed.")) : j.message, j.hint)
                 if !j.canInstall, !j.command.isEmpty { CommandLineBox(command: j.command) }
                 HStack(spacing: 8) {
                     Button("Check Again") { run { await store.meetings.loadSetup() } }.buttonStyle(.acornSecondary(small: true)).disabled(working)
@@ -190,18 +190,18 @@ struct MeetingSettingsView: View {
         let botId = store.bot(s.botId)?.id ?? store.notesBotId
         let name = store.bot(botId)?.name ?? String(localized: "The bot")
         return SettingsGroup(String(localized: "In the call")) {
-            SettingsRow(title: String(localized: "Bot for meetings"), subtitle: String(localized: "It joins, writes the notes and tells you when they are ready")) {
+            SettingsRow(title: String(localized: "Bot for meetings"), subtitle: String(localized: "Joins calls and writes meeting notes")) {
                 PopUpPicker(String(localized: "Bot for meetings"), selection: Binding(get: { botId }, set: { set(.init(botId: $0)) })) {
                     ForEach(store.bots) { Text($0.name).tag($0.id) }
                 }
             }
             RowDivider()
-            SavedTextRow(title: String(localized: "Name in the call"), subtitle: String(localized: "What the others see"), prompt: String(localized: "\(name) · notetaker"), value: s.joinName) { set(.init(joinName: $0)) }
+            SavedTextRow(title: String(localized: "Name in the call"), subtitle: String(localized: "Name shown to others"), prompt: String(localized: "\(name) · notetaker"), value: s.joinName) { set(.init(joinName: $0)) }
             RowDivider()
-            SavedTextRow(title: String(localized: "Message when joining"), subtitle: String(localized: "The bot writes it in the chat of the call"), prompt: String(localized: "None"), value: s.announce) { set(.init(announce: $0)) }
+            SavedTextRow(title: String(localized: "Message when joining"), subtitle: String(localized: "Posted in call chat on join"), prompt: String(localized: "None"), value: s.announce) { set(.init(announce: $0)) }
             RowDivider()
-            SettingsRow(title: String(localized: "Wait to be let in"), subtitle: String(localized: "Then the bot gives up")) {
-                PopUpPicker(String(localized: "Wait to be let in"), selection: Binding(get: { s.waitMinutes }, set: { set(.init(waitMinutes: $0)) })) {
+            SettingsRow(title: String(localized: "Waiting room timeout"), subtitle: String(localized: "Leaves if not admitted")) {
+                PopUpPicker(String(localized: "Waiting room timeout"), selection: Binding(get: { s.waitMinutes }, set: { set(.init(waitMinutes: $0)) })) {
                     ForEach(Set([5, 10, 15, 30, 60, s.waitMinutes]).sorted(), id: \.self) { Text("\($0) minutes").tag($0) }
                 }
             }
@@ -212,15 +212,15 @@ struct MeetingSettingsView: View {
 
     private func calendars(_ setup: MeetingSetup) -> some View {
         let s = setup.settings
-        return SettingsGroup(String(localized: "Calendars"), footer: String(localized: "Calls with a link in these calendars show up in Meetings. Calendars of a Mac or iPhone come in when it shares its calendar with your bots.")) {
-            SettingsRow(title: String(localized: "Join calendar meetings"), subtitle: s.autoJoin ? String(localized: "A bot goes to each call. You can skip one in Meetings") : String(localized: "Off: you send the bot yourself")) {
+        return SettingsGroup(String(localized: "Calendars"), footer: String(localized: "Calendar events with meeting links appear in Meetings. Shared Mac and iPhone calendars are included automatically.")) {
+            SettingsRow(title: String(localized: "Join calendar meetings"), subtitle: s.autoJoin ? String(localized: "Joins automatically. Skip individual calls in Meetings.") : String(localized: "Manual join only")) {
                 toggle(String(localized: "Join calendar meetings"), s.autoJoin) { .init(autoJoin: $0) }
             }
             if s.autoJoin {
                 RowDivider()
                 SettingsRow(title: String(localized: "Which calls")) {
                     PopUpPicker(String(localized: "Which calls"), selection: Binding(get: { s.autoJoinOnly }, set: { set(.init(autoJoinOnly: $0)) })) {
-                        Text("Only with other people").tag(MeetingSettings.JoinOnly.withOthers)
+                        Text("With other participants").tag(MeetingSettings.JoinOnly.withOthers)
                         Text("All with a link").tag(MeetingSettings.JoinOnly.all)
                     }
                 }
@@ -235,17 +235,17 @@ struct MeetingSettingsView: View {
                 CalendarRow(source: feed) { store.attempt { try await $0.meetings.removeFeed(feed.id) } }
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Calendar address"), subtitle: String(localized: "Google, Outlook and others give each calendar an address")) {
+            SettingsRow(title: String(localized: "Calendar address"), subtitle: String(localized: "Add an ICS calendar feed URL")) {
                 Button("Add…") { sheet = .calendar }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Add a calendar address").accessibilityIdentifier("meetings.addCalendar")
             }
             RowDivider()
-            SettingsRow(title: "Cal.com", subtitle: setup.cal.problem?.words ?? (setup.cal.connected ? String(localized: "Connected. Recordings of Cal.com calls come in by themselves") : String(localized: "Brings in your bookings and the recordings of Cal.com calls"))) {
+            SettingsRow(title: "Cal.com", subtitle: setup.cal.problem?.words ?? (setup.cal.connected ? String(localized: "Connected · imports recordings automatically") : String(localized: "Import Cal.com bookings and call recordings"))) {
                 if setup.cal.connected {
                     Button("Disconnect…") { disconnectsCal = true }.buttonStyle(.acornSecondary(small: true))
                         .confirmationDialog("Disconnect Cal.com?", isPresented: $disconnectsCal, titleVisibility: .visible) {
                             Button("Disconnect", role: .destructive) { store.attempt { try await $0.meetings.disconnectCal() } }
                         } message: {
-                            Text("New Cal.com calls no longer come in by themselves. Meetings you have stay.")
+                            Text("Stops importing new Cal.com calls. Existing meetings stay.")
                         }
                 } else {
                     Button("Connect…") { sheet = .cal }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Connect Cal.com")
@@ -268,23 +268,23 @@ struct MeetingSettingsView: View {
                 }
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Spoken language"), subtitle: String(localized: "“Detect” also handles calls in two languages")) {
+            SettingsRow(title: String(localized: "Spoken language"), subtitle: String(localized: "“Detect” supports bilingual calls")) {
                 PopUpPicker(String(localized: "Spoken language"), selection: Binding(get: { s.language }, set: { set(.init(language: $0)) })) {
                     ForEach(languages, id: \.code) { Text($0.name).tag($0.code) }
                     if !languages.contains(where: { $0.code == s.language }) { Text(s.language.uppercased()).tag(s.language) }
                 }
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Write notes after a meeting"), subtitle: String(localized: "A summary, notes and the actions")) {
+            SettingsRow(title: String(localized: "Write notes after a meeting"), subtitle: String(localized: "Summary, notes, and action items")) {
                 toggle(String(localized: "Write notes after a meeting"), s.writeNotes) { .init(writeNotes: $0) }
             }
             RowDivider()
-            SettingsRow(title: String(localized: "All bots can read all calls"), subtitle: s.allBotsRead ? String(localized: "Every bot can look things up in every call") : String(localized: "Off: a bot reads only the calls it took notes of")) {
-                toggle(String(localized: "All bots can read all calls"), s.allBotsRead) { .init(allBotsRead: $0) }
+            SettingsRow(title: String(localized: "Share transcripts with all bots"), subtitle: s.allBotsRead ? String(localized: "Any bot can search all meeting transcripts") : String(localized: "Bots only see meetings they joined")) {
+                toggle(String(localized: "Share transcripts with all bots"), s.allBotsRead) { .init(allBotsRead: $0) }
             }
             if s.writeNotes {
                 RowDivider()
-                SettingsRow(title: String(localized: "Your wishes for the notes"), subtitle: s.notesStyle.isEmpty ? String(localized: "For example: short, in German, decisions first") : s.notesStyle) {
+                SettingsRow(title: String(localized: "Note instructions"), subtitle: s.notesStyle.isEmpty ? String(localized: "e.g., concise, in German, decisions first") : s.notesStyle) {
                     Button(s.notesStyle.isEmpty ? "Add…" : "Edit…") { sheet = .notesStyle }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Edit your wishes for the notes")
                 }
                 .transition(.reveal)
@@ -296,8 +296,8 @@ struct MeetingSettingsView: View {
     private func transcriberWords(_ t: MeetingSetup.Transcriber) -> String {
         if !t.message.isEmpty { return t.message }
         return switch t.state {
-        case .ready: String(localized: "ElevenLabs writes down who said what")
-        case .needsKey: String(localized: "ElevenLabs writes down who said what. It needs your key")
+        case .ready: String(localized: "Transcribed with ElevenLabs")
+        case .needsKey: String(localized: "Requires an ElevenLabs API key")
         case .off: String(localized: "Off")
         }
     }
@@ -305,7 +305,7 @@ struct MeetingSettingsView: View {
     #if os(macOS)
     private func thisMac(_ s: MeetingSettings) -> some View {
         SettingsGroup(String(localized: "On the Mac")) {
-            SettingsRow(title: String(localized: "Offer to take notes"), subtitle: String(localized: "Acorn asks when a call starts on this Mac. It never records by itself")) {
+            SettingsRow(title: String(localized: "Offer to take notes"), subtitle: String(localized: "Prompts when a call starts on this Mac. Never records automatically.")) {
                 toggle(String(localized: "Offer to take notes"), s.offerOnMac) { .init(offerOnMac: $0) }
             }
         }
@@ -313,13 +313,13 @@ struct MeetingSettingsView: View {
     #endif
 
     private func storage(_ setup: MeetingSetup) -> some View {
-        SettingsGroup(String(localized: "Sound files")) {
+        SettingsGroup(String(localized: "Audio recordings")) {
             SettingsRow(title: String(localized: "Used on the server"), subtitle: setup.storage.meetings == 1 ? String(localized: "1 meeting") : String(localized: "\(setup.storage.meetings) meetings")) {
                 Text(ByteCountFormatter.string(fromByteCount: Int64(setup.storage.bytes), countStyle: .file)).font(.acornCallout.monospacedDigit()).foregroundStyle(AcornColor.inkSecondary)
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Put sound into backups"), subtitle: String(localized: "Notes and transcripts are always in. Sound makes a backup much larger")) {
-                toggle(String(localized: "Put sound into backups"), setup.settings.backUpAudio) { .init(backUpAudio: $0) }
+            SettingsRow(title: String(localized: "Include audio in backups"), subtitle: String(localized: "Notes and transcripts are always backed up. Audio significantly increases backup size.")) {
+                toggle(String(localized: "Include audio in backups"), setup.settings.backUpAudio) { .init(backUpAudio: $0) }
             }
         }
     }
@@ -444,14 +444,14 @@ private struct AttendeeSheet: View {
     @State private var url = ""
     @State private var key = ""
     var body: some View {
-        KeySheet(title: String(localized: "Use an Attendee You Have"), height: 360, confirm: String(localized: "Connect"), ready: !url.isEmpty && !key.isEmpty) {
+        KeySheet(title: String(localized: "Connect Existing Attendee"), height: 360, confirm: String(localized: "Connect"), ready: !url.isEmpty && !key.isEmpty) {
             try await store.meetings.connectJoiner(url: url.trimmingCharacters(in: .whitespaces), apiKey: key.trimmingCharacters(in: .whitespaces))
         } fields: {
             Section {
                 TextField("Address", text: $url, prompt: Text("https://attendee.example.com")).addressField()
                 SecureField("API key", text: $key, prompt: Text("Paste")).font(.acornMono)
             } footer: {
-                Text("Create the key in Attendee under API Keys. Your Acorn server must be able to reach the address.")
+                Text("Create an API key in Attendee under API Keys. Must be reachable from your Acorn server.")
             }
         }
     }
@@ -477,7 +477,7 @@ private struct ZoomKeysSheet: View {
                 TextField("Client ID", text: $id, prompt: Text(has ? "Saved. Paste to replace" : "Paste")).font(.acornMono).addressField()
                 SecureField("Client Secret", text: $secret, prompt: Text(has ? "Saved. Paste to replace" : "Paste")).font(.acornMono)
             } footer: {
-                Text("This works for calls that your own Zoom account hosts. For calls of others, Zoom must approve your app first.")
+                Text("Works for meetings you host. Joining others’ meetings requires Zoom app review.")
             }
         }
     }
@@ -514,7 +514,7 @@ private struct CalendarFeedSheet: View {
                 TextField("Address", text: $url, prompt: Text("https://…/basic.ics")).addressField()
                 TextField("Name", text: $name, prompt: Text("Work"))
             } footer: {
-                Text("Who has this address can read the calendar. It stays on your server.")
+                Text("Anyone with this URL can read the calendar. Stored only on your server.")
             }
         }
     }
@@ -531,7 +531,7 @@ private struct CalKeySheet: View {
         } fields: {
             Section {
                 SecureField("API key", text: $key, prompt: Text("cal_…")).font(.acornMono)
-                TextField("Address", text: $url, prompt: Text("Only for a Cal.com of your own")).addressField()
+                TextField("Address", text: $url, prompt: Text("Self-hosted Cal.com only (optional)")).addressField()
             } footer: {
                 Text("Create the key in Cal.com under Settings › Developer › API keys.")
             }
@@ -543,13 +543,13 @@ private struct NotesStyleSheet: View {
     @State var text: String
     @Environment(AcornStore.self) private var store
     var body: some View {
-        KeySheet(title: String(localized: "Your Wishes for the Notes"), height: 380, confirm: String(localized: "Save"), ready: true) {
+        KeySheet(title: String(localized: "Note Instructions"), height: 380, confirm: String(localized: "Save"), ready: true) {
             try await store.meetings.update(.init(notesStyle: text.trimmingCharacters(in: .whitespacesAndNewlines)))
         } fields: {
             Section {
-                TextField("Your wishes", text: $text, prompt: Text("Short, in German, decisions first"), axis: .vertical).lineLimit(5...12).labelsHidden()
+                TextField("Instructions", text: $text, prompt: Text("Short, in German, decisions first"), axis: .vertical).lineLimit(5...12).labelsHidden()
             } footer: {
-                Text("Say it in your own words. It counts for every new meeting.")
+                Text("Applies to all future meetings.")
             }
         }
     }

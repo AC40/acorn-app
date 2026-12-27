@@ -50,8 +50,8 @@ struct BotChiefSection: View {
 
     private func switchGroup(_ s: ChiefOfStaff) -> some View {
         let footer = s.hasWorkList
-            ? String(localized: "\(bot.name) reads your new mail and your calendar, keeps the list of your open work, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes.")
-            : String(localized: "\(bot.name) reads your new mail and your calendar, writes one brief each morning, and interrupts only for what cannot wait. It never sends, deletes or pays without your yes.")
+            ? String(localized: "Monitors mail and calendar, tracks open work, sends a morning brief, and only interrupts when urgent. Never sends, deletes, or pays without approval.")
+            : String(localized: "Monitors mail and calendar, sends a morning brief, and only interrupts when urgent. Never sends, deletes, or pays without approval.")
         return SettingsGroup(footer: footer) {
             SettingsRow(icon: "briefcase", iconTint: AcornColor.moss, title: String(localized: "Chief of Staff"), subtitle: s.on ? String(localized: "On") : String(localized: "Off")) {
                 Toggle("Chief of Staff", isOn: Binding(get: { s.on }, set: { set(ChiefPatch(on: $0)) }))
@@ -66,11 +66,11 @@ struct BotChiefSection: View {
             }
             if s.on, s.mail == 0 {
                 RowDivider(inset: 52)
-                missing("envelope", String(localized: "No mail account"), String(localized: "Without mail it sees only what you tell it.")) { app.botSettings = .init(botId: bot.id, section: .access) }
+                missing("envelope", String(localized: "No mail account"), String(localized: "Grant mail access so \(bot.name) can monitor incoming messages.")) { app.botSettings = .init(botId: bot.id, section: .access) }
             }
             if s.on, !s.calendar {
                 RowDivider(inset: 52)
-                missing("calendar", String(localized: "No calendar"), String(localized: "It does not know your dates.")) { app.botSettings = .init(botId: bot.id, section: .access) }
+                missing("calendar", String(localized: "No calendar"), String(localized: "Grant calendar access so \(bot.name) sees your schedule.")) { app.botSettings = .init(botId: bot.id, section: .access) }
             }
         }
     }
@@ -85,15 +85,15 @@ struct BotChiefSection: View {
 
     private func workGroup(_ page: ChiefPage) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup(String(localized: "Open work"), footer: page.work.open.isEmpty ? nil : String(localized: "It fills by itself from your mail and your chat. Tick off what is done.")) {
+            SettingsGroup(String(localized: "Open work"), footer: page.work.open.isEmpty ? nil : String(localized: "Populated automatically from mail and chat.")) {
                 if page.work.open.isEmpty {
-                    Text("Nothing is open.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12)
+                    Text("No open items.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12)
                 }
                 ForEach(page.work.open) { w in
                     WorkRow(work: w, onDone: { change(w, .done) }, onEdit: { editing = WorkDraft(w) }, onDrop: { change(w, .dropped) }, onDelete: { delete(w) })
                     RowDivider(inset: 44)
                 }
-                AddRow(String(localized: "Add Open Work")) { editing = WorkDraft() }
+                AddRow(String(localized: "Add Item")) { editing = WorkDraft() }
             }
             if !page.work.closed.isEmpty {
                 fold(String(localized: "\(page.work.closed.count) closed in the last 30 days"), open: $showsClosed)
@@ -132,11 +132,11 @@ struct BotChiefSection: View {
     // MARK: Times
 
     private func timesGroup(_ s: ChiefOfStaff) -> some View {
-        SettingsGroup(String(localized: "When it speaks"), footer: String(localized: "Everything else waits for the brief. Two exceptions: something due within 3 hours comes through even when the day\u{2019}s number is used up, and at night only what cannot wait until morning.")) {
+        SettingsGroup(String(localized: "Schedule & alerts"), footer: String(localized: "Everything else waits for the brief. Items due within 3 hours bypass the daily limit; during quiet hours, only urgent items come through.")) {
             SettingsRow(title: String(localized: "Morning brief")) { ClockPicker(String(localized: "Morning brief"), time: s.briefAt) { await save(ChiefPatch(briefAt: $0)) } }
             RowDivider(inset: 12)
-            SettingsRow(title: String(localized: "Interruptions a day"), subtitle: s.budget == 0 ? String(localized: "Only what is lost within 3 hours") : String(localized: "At most")) {
-                PopUpPicker(String(localized: "Interruptions a day"), selection: Binding(get: { s.budget }, set: { set(ChiefPatch(budget: $0)) })) {
+            SettingsRow(title: String(localized: "Daily interruptions"), subtitle: s.budget == 0 ? String(localized: "Urgent only (due within 3 hours)") : String(localized: "Maximum per day")) {
+                PopUpPicker(String(localized: "Daily interruptions"), selection: Binding(get: { s.budget }, set: { set(ChiefPatch(budget: $0)) })) {
                     ForEach(0...10, id: \.self) { Text("\($0)").tag($0) }
                 }
                 .labelsHidden().fixedSize()
@@ -157,7 +157,7 @@ struct BotChiefSection: View {
     private func toldGroup(_ told: [Told]) -> some View {
         let shown = showsTold ? told : Array(told.prefix(3))
         return VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup(String(localized: "What it told you"), footer: String(localized: "Your answer teaches it what deserves an interruption.")) {
+            SettingsGroup(String(localized: "Recent alerts"), footer: String(localized: "Your feedback trains what warrants an interruption.")) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
                     if i > 0 { RowDivider(inset: 12) }
                     VStack(alignment: .leading, spacing: 4) {
@@ -178,16 +178,16 @@ struct BotChiefSection: View {
 
     private func line(_ t: Told) -> String {
         switch t.state {
-        case .sent: t.whyNow.isEmpty ? String(localized: "Told at once") : String(localized: "Told at once: \(t.whyNow)")
-        case .held: String(localized: "Waits for the brief: \(t.reason ?? String(localized: "it is not urgent."))")
-        case .brief: String(localized: "In the brief: \(t.reason ?? String(localized: "it was not urgent."))")
+        case .sent: t.whyNow.isEmpty ? String(localized: "Sent immediately") : String(localized: "Sent immediately: \(t.whyNow)")
+        case .held: String(localized: "Held for brief: \(t.reason ?? String(localized: "not urgent"))")
+        case .brief: String(localized: "In brief: \(t.reason ?? String(localized: "not urgent"))")
         }
     }
 
     // MARK: Lessons
 
     private func lessonsGroup(_ lessons: [ChiefLesson]) -> some View {
-        SettingsGroup(String(localized: "What it learned from you"), footer: String(localized: "Only you teach it: with the buttons under a message, or in the chat (\u{201C}always tell me at once when the school writes\u{201D}).")) {
+        SettingsGroup(String(localized: "Learned preferences"), footer: String(localized: "Learned from your feedback buttons or chat instructions.")) {
             if lessons.isEmpty {
                 Text("Nothing yet.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12)
             }
@@ -322,12 +322,12 @@ struct WorkSheet: View {
     @State private var saving = false
 
     var body: some View {
-        SheetScaffold(draft.id == nil ? String(localized: "Add Open Work") : String(localized: "Open Work"), size: CGSize(width: 520, height: 520),
+        SheetScaffold(draft.id == nil ? String(localized: "Add Item") : String(localized: "Open Work"), size: CGSize(width: 520, height: 520),
                       confirm: SheetConfirm(String(localized: "Save"), disabled: saving || draft.input.what?.isEmpty != false, action: save)) {
             Form {
-                FormTextArea(String(localized: "What has to be done"), text: $draft.what, lines: 1...4)
-                TextField("With whom", text: $draft.who, prompt: Text("Anna Berg"))
-                PopUpPicker(String(localized: "Who has to do it"), selection: $draft.owner) {
+                FormTextArea(String(localized: "Task"), text: $draft.what, lines: 1...4)
+                TextField("Person", text: $draft.who, prompt: Text("Anna Berg"))
+                PopUpPicker(String(localized: "Owner"), selection: $draft.owner) {
                     Text("Me").tag(OpenWorkOwner.user)
                     Text("The other person").tag(OpenWorkOwner.other)
                     Text("The bot").tag(OpenWorkOwner.bot)
@@ -335,7 +335,7 @@ struct WorkSheet: View {
                 Section {
                     Toggle("Due", isOn: $draft.hasDue.animation(Motion.quick))
                     if draft.hasDue {
-                        Toggle("At a time", isOn: $draft.hasTime.animation(Motion.quick))
+                        Toggle("Include time", isOn: $draft.hasTime.animation(Motion.quick))
                         DatePicker("When", selection: $draft.due, displayedComponents: draft.hasTime ? [.date, .hourAndMinute] : [.date])
                     }
                 }
@@ -413,7 +413,7 @@ struct InspectorWork: View {
     var body: some View {
         let open = store.chiefs[bot.id]?.work.open ?? []
         VStack(alignment: .leading, spacing: 8) {
-            if open.isEmpty { Text("Nothing is open.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary) }
+            if open.isEmpty { Text("No open items.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary) }
             ForEach(open.prefix(5)) { w in
                 WorkRow(work: w, onDone: { done(w) }).padding(.horizontal, -12).padding(.vertical, -5)
             }

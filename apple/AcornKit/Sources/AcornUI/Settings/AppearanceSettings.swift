@@ -11,11 +11,8 @@ struct AppearanceSettings: View {
     @AppStorage("appearance") private var appearance: AppearanceMode = .system
     @AppStorage(AcornTheme.key) private var theme: AcornTheme = .acorn
     @AppStorage(ThreadDisplay.key) private var display = ThreadDisplay()
-    @AppStorage(BusyDelivery.storageKey) private var busyEnter: BusyDelivery = .queue
-    @AppStorage(SuggestedMessage.key) private var suggests = true
     #if os(macOS)
     @AppStorage(ThreadWidth.key) private var threadWidth: ThreadWidth = .normal
-    @AppStorage(SendKey.storageKey) private var sendKey: SendKey = .return
     #else
     @Environment(\.colorScheme) private var scheme
     #endif
@@ -25,7 +22,7 @@ struct AppearanceSettings: View {
             SettingsGroup(String(localized: "Theme")) {
                 themes
                 RowDivider()
-                ChoiceRow(String(localized: "Light or dark"), subtitle: String(localized: "System follows your device."), selection: $appearance, options: AppearanceMode.allCases, id: "settings.appearance") { $0.title }
+                ChoiceRow(String(localized: "Appearance"), selection: $appearance, options: AppearanceMode.allCases, id: "settings.appearance") { $0.title }
             }
             SettingsGroup(String(localized: "App icon"), footer: AppIconPicker.note) { AppIconPicker().padding(14) }
             #if os(macOS)
@@ -33,30 +30,18 @@ struct AppearanceSettings: View {
             #endif
             SettingsGroup(String(localized: "Thread")) {
                 #if os(macOS)
-                ChoiceRow(String(localized: "Width"), subtitle: String(localized: "How wide the text of a chat may become in a large window."), selection: $threadWidth, options: ThreadWidth.allCases, id: "settings.thread.width") { $0.title }
+                ChoiceRow(String(localized: "Width"), subtitle: String(localized: "Maximum chat column width in wide windows."), selection: $threadWidth, options: ThreadWidth.allCases, id: "settings.thread.width") { $0.title }
                 RowDivider()
                 #endif
                 SettingsRow(title: String(localized: "Link previews"), subtitle: LinkPreviewSwitch.note) { LinkPreviewSwitch() }
                 RowDivider()
                 ChoiceRow(String(localized: "Tool calls"), subtitle: toolCallsNote, selection: $display.toolCalls, options: ThreadDisplay.ToolCalls.allCases, id: "settings.thread.toolCalls") { $0.title }
                 RowDivider()
-                SettingsRow(title: String(localized: "Thinking"), subtitle: String(localized: "The bot's reasoning before it answers, folded to one line.")) {
+                SettingsRow(title: String(localized: "Thinking"), subtitle: String(localized: "Show collapsed reasoning before answers.")) {
                     Toggle("Thinking", isOn: $display.showsThinking).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 }
                 RowDivider()
                 summary
-            }
-            SettingsGroup(String(localized: "Message field")) {
-                #if os(macOS)
-                ChoiceRow(String(localized: "Send with"), subtitle: sendKey.note, selection: $sendKey, options: SendKey.allCases, id: "settings.sendKey") { $0.title }
-                RowDivider()
-                #endif
-                ChoiceRow(String(localized: "While a bot works, Send…"), subtitle: busyEnterNote, selection: $busyEnter, options: BusyDelivery.allCases, id: "settings.busyEnter") { $0.title }
-                RowDivider()
-                SettingsRow(title: String(localized: "Suggest the next message"), subtitle: suggestNote) {
-                    Toggle("Suggest the next message", isOn: $suggests).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
-                        .accessibilityIdentifier("settings.suggest")
-                }
             }
         }
     }
@@ -125,7 +110,7 @@ struct AppearanceSettings: View {
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Line after each answer").font(.acornBody).foregroundStyle(AcornColor.ink)
+            Text("Answer footer").font(.acornBody).foregroundStyle(AcornColor.ink)
             FlowLayout(spacing: 6) {
                 summaryChip(String(localized: "Time"), $display.summaryTime)
                 summaryChip(String(localized: "Tool count"), $display.summaryTools)
@@ -135,7 +120,7 @@ struct AppearanceSettings: View {
             let sample = TurnSummaryView.parts(Self.sampleTurn, display: display) { _ in "Sonnet 5.5" }
             HStack(spacing: 6) {
                 if sample.isEmpty {
-                    Text("No line is shown.")
+                    Text("Footer hidden.")
                 } else {
                     Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy))
                     Text(sample.joined(separator: " · "))
@@ -146,7 +131,7 @@ struct AppearanceSettings: View {
         }
         .groupRow(vertical: 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsMark(String(localized: "Line after each answer"))
+        .settingsMark(String(localized: "Answer footer"))
     }
 
     private func summaryChip(_ title: String, _ isOn: Binding<Bool>) -> some View {
@@ -159,22 +144,6 @@ struct AppearanceSettings: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
-    }
-
-    // MARK: Message field
-
-    private var busyEnterNote: String {
-        #if os(macOS)
-        let others = String(localized: "\(sendKey.alternateKeys) does the other. Only on this Mac.")
-        #else
-        let others = String(localized: "Hold the send button for the others. Only on this \(AuthKind.device).")
-        #endif
-        return "\(BusyDelivery.note(busyEnter)) \(others)"
-    }
-
-    private var suggestNote: String {
-        PlatformTouch.isTouch ? String(localized: "After an answer, in gray in the empty message field. “Use” takes it. It comes from a small, cheap model.")
-            : String(localized: "After an answer, in gray in the empty field. ⇥ takes it. Uses a small, cheap model.")
     }
 }
 

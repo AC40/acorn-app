@@ -262,7 +262,7 @@ func (o Offsite) check(sec offsiteSecrets) error {
 // complete says what is missing to reach the place.
 func (o Offsite) complete(sec offsiteSecrets) error {
 	missing := func(what string) error {
-		return &Problem{"invalid_input", "Enter " + what + ".", "Without it Acorn cannot reach the other place."}
+		return &Problem{"invalid_input", "Enter " + what + ".", "Without it Acorn cannot reach the offsite storage."}
 	}
 	if o.Kind == PlaceSFTP {
 		switch {

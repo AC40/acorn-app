@@ -211,10 +211,10 @@ func (s *Service) watchDisk(ctx context.Context, was string) string {
 	switch {
 	case d.Level == DiskCritical && told != DiskCritical:
 		_ = s.Store.SetSetting(ctx, diskKey, DiskCritical)
-		s.note(ctx, "The server's disk is almost full", fmt.Sprintf("Only %s are free. When it is full, bots cannot save anything and Acorn may stop. Settings › Backup & Storage shows what takes the room.", size(d.Free)))
+		s.note(ctx, "The server's disk is almost full", fmt.Sprintf("Only %s are free. When it is full, bots cannot save anything and Acorn may stop. Settings › Storage shows what takes the room.", size(d.Free)))
 	case d.Level == DiskLow && told == "":
 		_ = s.Store.SetSetting(ctx, diskKey, DiskLow)
-		s.note(ctx, "The server's disk is getting full", fmt.Sprintf("%s of %s are free. Settings › Backup & Storage shows what takes the room.", size(d.Free), size(d.Total)))
+		s.note(ctx, "The server's disk is getting full", fmt.Sprintf("%s of %s are free. Settings › Storage shows what takes the room.", size(d.Free), size(d.Total)))
 	case d.Free > d.WarnBelow+d.WarnBelow/4 && told != "":
 		_ = s.Store.DeleteSetting(ctx, diskKey)
 	}

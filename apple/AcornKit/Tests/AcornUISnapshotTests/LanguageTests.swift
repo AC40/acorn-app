@@ -86,7 +86,7 @@ struct LanguageTests {
                 app.phoneTab = tab
                 await root(name)
             }
-            for section in [SettingsSection.overview, .rules, .voice, .backup] {
+            for section in [SettingsSection.general, .features, .server, .devices, .storage, .rules, .voice, .backup] {
                 await page("settings-\(section.rawValue)") { NavigationStack { SettingsSectionView(section) } }
             }
             await page("bot") { BotSettingsView(botId: "bot_pip", section: .profile) }

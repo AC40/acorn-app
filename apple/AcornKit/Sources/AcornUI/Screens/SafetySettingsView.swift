@@ -8,9 +8,9 @@ struct SafetySettingsGroup: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SettingsGroup(String(localized: "Safety check"), footer: String(localized: "The check never sees the text a bot has read from others, only where it came from, and it never sees secret values. Your rules always come first. Sending mail and messages, and deleting a bot, always wait for you.")) {
+        SettingsGroup(String(localized: "Safety check"), footer: String(localized: "The review never sees untrusted content or secret values. Your rules take precedence. Sending email or messages and deleting bots always require your approval.")) {
             if let settings {
-                SettingsRow(icon: "checkmark.shield", iconTint: AcornColor.moss, title: String(localized: "A second model looks at risky actions"), subtitle: Self.detail(settings.review)) {
+                SettingsRow(icon: "checkmark.shield", iconTint: AcornColor.moss, title: String(localized: "Review risky actions"), subtitle: Self.detail(settings.review)) {
                     PopUpPicker(String(localized: "Safety check"), selection: Binding(get: { settings.review }, set: { v in change { $0.review = v } })) {
                         Text("Decides").tag(ReviewMode.decide)
                         Text("Only advises").tag(ReviewMode.suggest)
@@ -21,19 +21,19 @@ struct SafetySettingsGroup: View {
                     .accessibilityIdentifier("safety.review")
                 }
                 RowDivider(inset: 52)
-                SettingsRow(icon: "person.2", iconTint: AcornColor.amber, title: String(localized: "Be strict after text from others"),
-                            subtitle: settings.review == .off ? String(localized: "After a page, a mail or a ticket, risky actions ask you.") : String(localized: "After a page, a mail or a ticket, risky actions are always checked.")) {
-                    Toggle("Be strict after text from others", isOn: Binding(get: { settings.strict }, set: { v in change { $0.strict = v } }))
+                SettingsRow(icon: "person.2", iconTint: AcornColor.amber, title: String(localized: "Strict after untrusted content"),
+                            subtitle: settings.review == .off ? String(localized: "Ask before risky actions after reading web pages, email, or tickets.") : String(localized: "Always review risky actions after reading web pages, email, or tickets.")) {
+                    Toggle("Strict after untrusted content", isOn: Binding(get: { settings.strict }, set: { v in change { $0.strict = v } }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                         .accessibilityIdentifier("safety.strict")
                 }
                 if settings.review != .off {
                     RowDivider(inset: 52)
-                    SettingsRow(icon: "cpu", iconTint: AcornColor.plum, title: String(localized: "Model of the check"),
-                                subtitle: settings.brain == nil ? String(localized: "A small, fast one from the bot's own provider.") : String(localized: "The same one for all bots.")) {
+                    SettingsRow(icon: "cpu", iconTint: AcornColor.plum, title: String(localized: "Review model"),
+                                subtitle: settings.brain == nil ? String(localized: "Small, fast model from the bot’s provider.") : String(localized: "Same model for all bots.")) {
                         OptionalBrainPicker(brain: Binding(get: { settings.brain }, set: { b in change { $0.brain = b } }), start: store.bots.first?.brain,
-                                            automatic: String(localized: "Automatic"), reset: String(localized: "Use a small model of the bot's own provider"),
-                                            switchNote: String(localized: "A small, fast model is best: a bot waits for each check."))
+                                            automatic: String(localized: "Automatic"), reset: String(localized: "Use a small model from the bot’s provider"),
+                                            switchNote: String(localized: "Use a fast model. Bots wait for each check."))
                     }
                 }
             } else if error == nil {
@@ -47,9 +47,9 @@ struct SafetySettingsGroup: View {
 
     private static func detail(_ mode: ReviewMode) -> String {
         switch mode {
-        case .decide: return String(localized: "It allows, stops, or asks you when it is not sure.")
-        case .suggest: return String(localized: "You decide. Its opinion stands on the card.")
-        case .off: return String(localized: "Only your rules and each bot's setting count.")
+        case .decide: return String(localized: "Allows, blocks, or asks you when unsure.")
+        case .suggest: return String(localized: "Shows a recommendation on each approval card.")
+        case .off: return String(localized: "Uses only your rules and per-bot approval levels.")
         }
     }
 
@@ -85,8 +85,8 @@ struct DecisionsRow: View {
     var body: some View {
         SettingsGroup {
             Button { shows = true } label: {
-                SettingsRow(icon: "list.bullet.clipboard", iconTint: AcornColor.sky, title: String(localized: "Decided without you"),
-                            subtitle: String(localized: "What \(store.bot(botId)?.name ?? String(localized: "your bots")) did or could not do, and why. Make a rule from any line.")) {
+                SettingsRow(icon: "list.bullet.clipboard", iconTint: AcornColor.sky, title: String(localized: "Automatic decisions"),
+                            subtitle: String(localized: "Actions allowed or blocked automatically, and why.")) {
                     RowChevron()
                 }
             }

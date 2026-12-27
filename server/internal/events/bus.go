@@ -56,7 +56,7 @@ const (
 	TypeMeetingsUpcoming = "meetings.upcoming"
 	TypeTaskDeleted      = "task.deleted"
 
-	// The arrangement of the bot list, changed notes, and Settings › Deleted.
+	// The arrangement of the bot list, changed notes, and Settings › Storage › Recently Deleted.
 	TypeChatList            = "chat_list.updated"
 	TypeNotificationUpdated = "notification.updated"
 	TypeNotificationDeleted = "notification.deleted"

@@ -103,6 +103,7 @@ struct PhoneBotList: View {
     @State private var search = AppSearch()
     /// Drag handles on the pins. A long press on a row opens its menu.
     @State private var ordering = EditMode.inactive
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         // The keyboard adds a space after a word it completed: that alone is no search.
@@ -222,7 +223,12 @@ struct PhoneBotList: View {
     }
 
     @ViewBuilder private func rows(_ part: ChatLayout.Part) -> some View {
-        if part.kind == .pinned {
+        if part.kind == .pinned, ordering != .active, !textSize.isAccessibilitySize {
+            PinGrid(entries: part.visible)
+                .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 8, trailing: 12))
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else if part.kind == .pinned {
+            // Rows have handles to drag, and room for very large text.
             ForEach(part.visible) { row($0) }
                 .onMove { app.movePins(shown: part.entries.map(\.id), from: $0, to: $1) }
         } else {
@@ -342,10 +348,7 @@ struct PhoneChat: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Button { app.performFromMenu(.details) } label: { PhoneChatTitle(chat: chat) }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Shows the details")
-                        .accessibilityIdentifier("thread.title")
+                    PhoneChatTitle(chat: chat)
                 }
                 // The system draws the button: its glass then turns into the
                 // buttons of the next page, and answers a touch like the back button.
@@ -368,13 +371,16 @@ struct PhoneChat: View {
 /// The capsule in the middle of the thread header: the picture, the name, and
 /// under it what goes on ("Idle", "Thinking…", "Working · 2 queued") or, in a
 /// quiet group, its members. One element, not a capsule and a separate button
-/// for the picture.
+/// for the picture. A tap opens the details; while the chat waits for you, a tap
+/// on the words goes to what it waits for.
 private struct PhoneChatTitle: View {
     var chat: ChatEntry
     @Environment(AcornStore.self) private var store
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        ThreadTitle(name: chat.name) {
+        let waiting = store.waitingApproval(in: chat)
+        ThreadTitle(name: chat.name, onPicture: { app.performFromMenu(.details) }, onWords: waiting.map { a in { app.open(approval: a) } }) {
             switch chat {
             case .bot(let bot): BlobView(avatar: bot.avatar, mood: BlobMood(bot.status))
             case .group(let group): GroupAvatar(group: group, size: 32)

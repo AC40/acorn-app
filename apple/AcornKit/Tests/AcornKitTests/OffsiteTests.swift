@@ -3,7 +3,7 @@ import Testing
 @testable import AcornKit
 import AcornFixtures
 
-@Suite("Copies in another place")
+@Suite("Offsite backups")
 @MainActor
 struct OffsiteTests {
     static func overview(_ offsite: String) -> String {

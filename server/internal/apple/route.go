@@ -113,13 +113,9 @@ func (s *Service) ready(d Device, kind string) error {
 }
 
 func turnedOff(d Device, kind string) Error {
-	place := "Settings › Computer Use › Apple data"
-	if isPhone(d) {
-		place = "Settings › Connections"
-	}
 	name := info(kind).name
 	return Error{What: fmt.Sprintf("%s is turned off in Acorn on %s.", name, d.Name),
-		Todo: fmt.Sprintf("open Acorn on %s, go to %s and turn on %s.", d.Name, place, name)}
+		Todo: fmt.Sprintf("open Acorn on %s, go to Settings › Connections and turn on %s.", d.Name, name)}
 }
 
 func notPermitted(d Device, kind string) Error {
@@ -197,7 +193,7 @@ func (s *Service) unavailable(devs []Device, kind string) error {
 // howToOffer says where a kind is turned on when no device offers it yet.
 func howToOffer(kind string) Error {
 	k := info(kind)
-	mac := "in Acorn on the Mac, Settings › Computer Use › Apple data"
+	mac := "in Acorn on the Mac, Settings › Connections"
 	ios := "in Acorn on the iPhone, Settings › Connections"
 	e := Error{What: fmt.Sprintf("No device offers %s yet.", k.name)}
 	switch {

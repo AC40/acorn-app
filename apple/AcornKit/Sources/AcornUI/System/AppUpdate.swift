@@ -47,7 +47,7 @@ public final class AppUpdate {
     /// This device takes nightly versions.
     public var nightlies: Bool { release.nightlies }
 
-    /// The choice belongs to the server (Settings › Server & Devices), so that
+    /// The choice belongs to the server (Settings › Server), so that
     /// no app is newer than its server. This device keeps it for the next start.
     public func follow(nightlies: Bool) async {
         guard nightlies != release.nightlies else { return }

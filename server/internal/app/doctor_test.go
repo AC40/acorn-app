@@ -37,7 +37,7 @@ func TestBrainCheck(t *testing.T) {
 	}{
 		{nil, []domain.ProviderInfo{voice}, doctor.Fail, "No agent"},
 		{[]domain.AgentInfo{ready, known}, nil, doctor.OK, "Claude Code"},
-		{[]domain.AgentInfo{ready, out}, nil, doctor.Warn, "needs a sign-in: Codex"},
+		{[]domain.AgentInfo{ready, out}, nil, doctor.Warn, "sign-in required: Codex"},
 		{[]domain.AgentInfo{out}, nil, doctor.Fail, "Codex"},
 		{nil, []domain.ProviderInfo{{Name: "OpenRouter", Kind: "openrouter", Configured: true}}, doctor.OK, "OpenRouter"},
 	} {

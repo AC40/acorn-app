@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The key that sends a message on the Mac (Settings › Appearance).
+/// The key that sends a message on the Mac (Settings › General).
 enum SendKey: String, CaseIterable, Identifiable {
     case `return`, commandReturn
     static let storageKey = "composer.sendKey"
@@ -13,6 +13,6 @@ enum SendKey: String, CaseIterable, Identifiable {
     var alternateKeys: String { self == .return ? "⌥↩" : "⌥⌘↩" }
     var newLineKeys: String { self == .return ? "⇧↩" : "↩" }
     var note: String {
-        self == .return ? String(localized: "⇧↩ makes a new line. Only on this Mac.") : String(localized: "↩ makes a new line, for longer messages. Only on this Mac.")
+        self == .return ? String(localized: "⇧↩ starts a new line.") : String(localized: "↩ starts a new line.")
     }
 }

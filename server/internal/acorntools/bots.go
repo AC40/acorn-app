@@ -119,7 +119,7 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 				Description: "Create a new bot with its own thread, computer and memory.",
 				InputSchema: tools.Schema(tools.Props{"name": tools.Str("Display name."), "role": tools.Str("Short role, e.g. \"Researcher\"."),
 					"instructions": tools.Str("Standing instructions for the bot."), "brain": brainSchema,
-					"avatar": map[string]any{"type": "object", "description": "Optional {shape, colors: [3 hex: middle, dark, light of one color], seed}. Shapes: " + strings.Join(domain.AvatarShapes, ", ") + "."},
+					"avatar": map[string]any{"type": "object", "description": "Optional {shape, colors: [3 hex: middle, dark, light of one color], seed}. Shapes: " + strings.Join(domain.AvatarChoices, ", ") + "."},
 					"permissions": map[string]any{"type": "object", "description": "Optional {manageBots, useComputer, shell, network, internet, sites, messageBots}. internet: \"sites\" lets the bot open only the websites in sites (domains; subdomains count), \"off\" none. The new bot never gets a right you do not have.",
 						"properties": map[string]any{"internet": tools.Enum("", domain.InternetAll, domain.InternetSites, domain.InternetOff), "sites": map[string]any{"type": "array", "items": tools.Str("Domain")},
 							"manageBots": tools.Flag(""), "useComputer": tools.Flag(""), "shell": tools.Flag(""), "network": tools.Flag(""), "messageBots": tools.Flag("")}},
@@ -162,7 +162,7 @@ func (p *Provider) botTools(self domain.Bot) []tools.Tool {
 			}, argString("bot"), p.botChanges),
 			p.gated(tools.Tool{
 				Name: "bot_delete", Class: domain.ToolClass{Effect: domain.Deletes, Asks: domain.Always}, Answer: tools.Clean,
-				Description: "Delete a bot. The user can bring it back for 30 days (Settings › Backup & Storage › Deleted). The user is always asked first.",
+				Description: "Delete a bot. The user can bring it back for 30 days (Settings › Storage › Recently Deleted). The user is always asked first.",
 				InputSchema: tools.Schema(tools.Props{"bot": tools.Str("@handle or id.")}, "bot"),
 				Handler: handler(func(ctx context.Context, call tools.Call, a botArgs) (tools.Result, error) {
 					b, err := p.Bots.Get(ctx, a.Bot)

@@ -3,6 +3,26 @@ import SwiftUI
 // What a device may do: chosen when it is paired, changed in the list of
 // devices, and said where a limited device leaves something out.
 
+/// Settings › Devices.
+struct DeviceSettingsView: View {
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ThisDeviceRightsGroup()
+            DevicesGroup()
+            if store.maySetUp {
+                PairDeviceGroup()
+                #if os(macOS)
+                SettingsGroup { SettingsPageLink(section: .phone) }
+                #endif
+                IdleDevicesGroup()
+            }
+        }
+        .task { await store.refreshDevices() }
+    }
+}
+
 // MARK: - Pairing
 
 /// A code for another device, and what that device may do. A code works once
@@ -15,13 +35,13 @@ struct PairDeviceGroup: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SettingsGroup(String(localized: "Pair another device"), footer: String(localized: "Enter the code in Acorn on the other device, or scan the QR code with your iPhone.")) {
-            SettingsRow(title: String(localized: "It may"), subtitle: rights.summary) {
-                PopUpPicker(String(localized: "It may"), selection: Binding(get: { rights }, set: { rights = $0; code = nil })) {
+        SettingsGroup(String(localized: "Add a device"), footer: code == nil ? nil : String(localized: "Scan the QR code with your iPhone, or enter the code in Acorn on the other device.")) {
+            SettingsRow(title: String(localized: "Access"), subtitle: rights.summary) {
+                PopUpPicker(String(localized: "Access"), selection: Binding(get: { rights }, set: { rights = $0; code = nil })) {
                     ForEach(DeviceRights.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize()
-                .accessibilityLabel("What the new device may do")
+                .accessibilityLabel("New device access")
                 .accessibilityIdentifier("settings.pair.rights")
             }
             RowDivider(inset: 12)
@@ -34,7 +54,7 @@ struct PairDeviceGroup: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(code.code.prefix(3) + " " + code.code.suffix(3))
                             .font(.system(size: 34, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                        Text("It works until \(code.expiresAt.formatted(date: .omitted, time: .shortened)), and only once.")
+                        Text("Single-use. Expires at \(code.expiresAt.formatted(date: .omitted, time: .shortened)).")
                             .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("New Code") { show() }.buttonStyle(.acornSecondary(small: true)).disabled(busy)
@@ -71,6 +91,22 @@ struct PairDeviceGroup: View {
 
 // MARK: - The devices
 
+/// This device, then the ones in use. Old ones do not fill the page.
+struct DeviceOrder {
+    var recent: [Device], older: [Device]
+    static let days = 7, most = 5
+
+    init(_ devices: [Device], own: String?, now: Date = .now) {
+        func rank(_ d: Device) -> Int { d.id == own ? 0 : d.online ? 1 : 2 }
+        let sorted = devices.sorted { (rank($0), $1.lastSeenAt ?? .distantPast) < (rank($1), $0.lastSeenAt ?? .distantPast) }
+        let end = now.addingTimeInterval(-Double(Self.days) * 86_400)
+        recent = Array(sorted.prefix { rank($0) < 2 || ($0.lastSeenAt ?? .distantPast) > end }.prefix(Self.most))
+        older = Array(sorted.dropFirst(recent.count))
+        // A row that says "1 more" takes the place of the one.
+        if older.count == 1 { recent += older; older = [] }
+    }
+}
+
 struct DevicesGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var removing: Device?
@@ -78,20 +114,27 @@ struct DevicesGroup: View {
     @State private var lowering: Lowering?
     @State private var error: AcornError?
 
+    @State private var showsAll = false
+
     private struct Lowering { var device: Device; var rights: DeviceRights }
 
     var body: some View {
-        SettingsGroup(String(localized: "Devices"), footer: store.maySetUp ? nil : String(localized: "This device sees only itself.")) {
-            ForEach(Array(store.devices.enumerated()), id: \.element.id) { idx, d in
+        let list = DeviceOrder(store.devices, own: store.deviceId)
+        SettingsGroup {
+            ForEach(Array((showsAll ? list.recent + list.older : list.recent).enumerated()), id: \.element.id) { idx, d in
                 if idx > 0 { RowDivider(inset: 52) }
                 SettingsRow(icon: d.platform == .ios ? "iphone" : d.platform == .macos ? "laptopcomputer" : "terminal",
                             iconTint: d.online ? AcornColor.moss : AcornColor.inkTertiary,
-                            title: isThis(d) ? String(localized: "\(name(d)) (this device)") : name(d), subtitle: facts(d)) {
+                            title: name(d), subtitle: facts(d)) {
                     if store.maySetUp {
                         menu(d)
                             .modifier(AsksToRemove(device: d, removing: $removing, name: name(d)) { run { try await store.revokeDevice(d.id) } })
                     }
                 }
+            }
+            if !list.older.isEmpty {
+                RowDivider(inset: 52)
+                FoldRow(title: showsAll ? String(localized: "Show Fewer") : String(localized: "Show \(list.older.count) More"), inset: 52) { Motion.toggle(opening: !showsAll) { showsAll.toggle() } }
             }
             if let error { ErrorMessageView(error).groupRow(vertical: 12) }
         }
@@ -99,7 +142,7 @@ struct DevicesGroup: View {
             Button("Limit to “\(l.rights.title)”", role: .destructive) { run { try await store.setRights(l.rights, of: l.device) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("You can’t undo this here. Only another device that may do everything can.")
+            Text("You can’t undo this here. Only another device with full access can.")
         }
     }
 
@@ -114,14 +157,14 @@ struct DevicesGroup: View {
             content.confirmationDialog("Remove \(name)?", isPresented: $removing.holds(device), titleVisibility: .visible) {
                 Button("Remove", role: .destructive, action: remove)
             } message: {
-                Text("It is signed out of this server at once and needs a new pairing code to come back.")
+                Text("Signs out immediately. Reconnecting requires a new pairing code.")
             }
         }
     }
 
     private func menu(_ d: Device) -> some View {
         Menu {
-            Picker("It may", selection: Binding(get: { d.rights ?? .all }, set: { set($0, d) })) {
+            Picker("Access", selection: Binding(get: { d.rights ?? .all }, set: { set($0, d) })) {
                 ForEach(DeviceRights.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
@@ -131,7 +174,7 @@ struct DevicesGroup: View {
             }
         } label: { Image(systemName: "ellipsis") }
             .menuIndicator(.hidden).menuStyle(.button).buttonStyle(.acornIcon(size: 26)).fixedSize().fingerMenu()
-            .accessibilityLabel("Rights of \(name(d))")
+            .accessibilityLabel("Access for \(name(d))")
             .accessibilityIdentifier("settings.device.\(d.id)")
     }
 
@@ -139,7 +182,7 @@ struct DevicesGroup: View {
     private func name(_ d: Device) -> String { d.name.isEmpty ? String(localized: "Unnamed device") : d.name }
 
     private func facts(_ d: Device) -> String {
-        let seen = d.online ? String(localized: "Online") : d.lastSeenAt.map { String(localized: "Last seen \($0.formatted(.relative(presentation: .named)))") } ?? String(localized: "Last seen never")
+        let seen = isThis(d) ? String(localized: "This device") : d.online ? String(localized: "Online") : d.lastSeenAt.map { String(localized: "Last seen \($0.formatted(.relative(presentation: .named)))") } ?? String(localized: "Never seen")
         return [d.rights?.title, seen].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -165,19 +208,19 @@ struct IdleDevicesGroup: View {
 
     var body: some View {
         if store.maySetUp {
-            SettingsGroup(String(localized: "Devices you don’t use"), footer: String(localized: "They need a new pairing code to come back. The last device that may do everything always stays.")) {
-                SettingsRow(icon: "clock.badge.xmark", iconTint: AcornColor.amber, title: String(localized: "Sign out devices not used for"), subtitle: nil) {
+            SettingsGroup {
+                SettingsRow(title: String(localized: "Sign out unused devices")) {
                     if let days {
-                        PopUpPicker(String(localized: "Sign out devices not used for"), selection: Binding(get: { days }, set: { choose($0) })) {
+                        PopUpPicker(String(localized: "Sign out unused devices"), selection: Binding(get: { days }, set: { choose($0) })) {
                             ForEach(DeviceSettings.choices, id: \.self) { Text(Self.title($0)).tag($0) }
                         }
                         .labelsHidden().fixedSize()
-                        .accessibilityLabel("Sign out devices not used for")
+                        .accessibilityLabel("Sign out unused devices")
                         .accessibilityIdentifier("settings.devices.idle")
                         .confirmationDialog("Sign out devices now?", isPresented: $asks, titleVisibility: .visible) {
                             Button("Sign Out", role: .destructive) { save(asked) }
                         } message: {
-                            Text("Not used for \(asked) days: \(idle(asked).map { $0.name.isEmpty ? String(localized: "Unnamed device") : $0.name }.formatted()).")
+                            Text("Inactive for \(asked) days: \(idle(asked).map { $0.name.isEmpty ? String(localized: "Unnamed device") : $0.name }.formatted()).")
                         }
                     } else if error == nil {
                         ProgressView().controlSize(.small)
@@ -189,7 +232,7 @@ struct IdleDevicesGroup: View {
         }
     }
 
-    static func title(_ days: Int) -> String { days == 0 ? String(localized: "Never") : String(localized: "\(days) days") }
+    static func title(_ days: Int) -> String { days == 0 ? String(localized: "Never") : String(localized: "After \(days) days") }
 
     private func idle(_ days: Int) -> [Device] { store.devices.filter { $0.id != store.deviceId && $0.isIdle(days: days) } }
 
@@ -221,14 +264,14 @@ struct IdleDevicesGroup: View {
 
 // MARK: - On a limited device
 
-/// Settings › Server & Devices on a limited device: what it may do, and where
+/// Settings › Devices on a limited device: what it may do, and where
 /// that is changed.
 struct ThisDeviceRightsGroup: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
         if let rights = store.deviceRights, rights != .all {
-            SettingsGroup(String(localized: "This device may"), footer: LimitedDevice.remedy) {
+            SettingsGroup(footer: LimitedDevice.remedy) {
                 SettingsRow(icon: "lock.shield.fill", iconTint: AcornColor.sky, title: rights.title, subtitle: rights.summary)
             }
         }
@@ -236,13 +279,13 @@ struct ThisDeviceRightsGroup: View {
 }
 
 enum LimitedDevice {
-    static let remedy = String(localized: "Change this in Settings › Server & Devices on a device that may do everything.")
+    static let remedy = String(localized: "Change this in Settings › Devices on a device with full access.")
 
     /// Why a card has no buttons here.
     static func why(_ request: ApprovalRequest) -> String {
-        request.isSecretRequest ? String(localized: "This device may not enter secrets. Answer on one that may do everything.")
-            : request.lasts ? String(localized: "A yes to this lasts. Answer on a device that may do everything.")
-            : String(localized: "This device may only chat. Answer on another one.")
+        request.isSecretRequest ? String(localized: "This device can’t enter secrets. Respond on a full-access device.")
+            : request.lasts ? String(localized: "Permanent approvals require a full-access device.")
+            : String(localized: "This device is chat-only. Respond on another device.")
     }
 }
 
@@ -269,7 +312,7 @@ private struct NeedsEverything: ViewModifier {
     func body(content: Content) -> some View {
         if store.maySetUp { content } else {
             SheetScaffold(title, size: CGSize(width: 460, height: 320), cancelTitle: nil, confirm: SheetConfirm(String(localized: "Done")) { dismiss() }) {
-                EmptyStateView(symbol: "lock.shield", title: String(localized: "Not on this device"), message: String(localized: "It may chat, but not change bots or settings.") + " " + LimitedDevice.remedy)
+                EmptyStateView(symbol: "lock.shield", title: String(localized: "Not on this device"), message: String(localized: "Chat-only device. Can’t change bots or settings.") + " " + LimitedDevice.remedy)
             }
         }
     }
@@ -290,7 +333,7 @@ extension AcornStore {
         if maySetUp { return true }
         switch page {
         // Of this device, and where its rights stand.
-        case .appearance, .notifications, .shortcuts, .appLock, .server, .about: return true
+        case .general, .appearance, .notifications, .shortcuts, .appLock, .server, .addresses, .devices, .about: return true
         // Only what this device asks its owner.
         case .rules: return mayApprove
         default: return false
@@ -302,7 +345,7 @@ extension AppModel {
     func pages(_ category: SettingsCategory) -> [SettingsSection] { category.sections.filter { store?.shows($0) ?? true } }
 
     func searchSettings(_ query: String, limit: Int = 30) -> [SettingsEntry] {
-        guard let store, !store.maySetUp else { return SettingsCatalog.search(query, limit: limit) }
+        guard let store, !store.maySetUp else { return SettingsCatalog.search(query, in: SettingsCatalog.all + (store?.ownSettings ?? []), limit: limit) }
         let own = SettingsCatalog.all.filter { e in
             switch e.place {
             case .settings(let t): store.shows(t.section) && !e.needsEverything

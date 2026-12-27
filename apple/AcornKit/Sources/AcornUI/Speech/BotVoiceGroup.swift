@@ -23,7 +23,7 @@ struct BotVoiceGroup: View {
     private var voices: [VoiceOption] { offered?.list ?? [] }
 
     var body: some View {
-        SettingsGroup(String(localized: "Voice"), footer: String(localized: "How \(bot.name) sounds in calls and when you read an answer aloud. Without \(maker), the voice of the device reads.")) {
+        SettingsGroup(String(localized: "Voice"), footer: String(localized: "Voice for calls and Read Aloud. Falls back to system voice without \(maker).")) {
             SettingsRow(title: maker.capitalizedFirst, subtitle: subtitle) {
                 if hasKey, offered?.needsName == true {
                     VoiceNameField(title: String(localized: "Voice in calls and for reading aloud"), none: same, value: voiceId) { pick($0) }
@@ -44,7 +44,7 @@ struct BotVoiceGroup: View {
             SettingsRow(title: String(localized: "This device"), subtitle: systemSubtitle) {
                 HStack(spacing: Space.s) {
                     if let v = SystemVoice.find(voice.system) { SampleButton(id: "system." + v.id, name: v.name) { center.sample(v, says: bot.name) } }
-                    SystemVoicePicker(title: String(localized: "Voice of this device"), none: String(localized: "Same as Settings"), selection: voice.system ?? "", missingName: voice.systemName) { pick($0) }
+                    SystemVoicePicker(title: String(localized: "System voice"), none: String(localized: "Same as Settings"), selection: voice.system ?? "", missingName: voice.systemName) { pick($0) }
                 }
                 .accessibilityIdentifier("bot.voice.system")
                 .holdsChoice()
@@ -65,15 +65,15 @@ struct BotVoiceGroup: View {
     private let same = String(localized: "Same as Settings")
 
     private var subtitle: String? {
-        if loaded, center.info == nil { return String(localized: "Not available on this server right now, so this device reads") }
-        if center.info?.canSpeak == false { return String(localized: "Set up \(maker) in Settings › Voice to choose one of its voices") }
+        if loaded, center.info == nil { return String(localized: "Unavailable on server. Using system voice") }
+        if center.info?.canSpeak == false { return String(localized: "Set up \(maker) in Settings › Voice to choose a voice") }
         if voiceId.isEmpty { return center.info?.settings.voiceNameNow }
         return voices.first { $0.id == voiceId }.flatMap(\.words)
     }
 
     private var systemSubtitle: String? {
         guard let id = voice.system, !id.isEmpty, SystemVoice.find(id) == nil else { return nil }
-        return voice.systemName.map { String(localized: "\($0) is not on this device, so another one reads") } ?? String(localized: "This voice is not on this device, so another one reads")
+        return voice.systemName.map { String(localized: "\($0) isn’t installed on this device") } ?? String(localized: "Voice isn’t installed on this device")
     }
 
     private func loadInfo() async {

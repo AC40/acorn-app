@@ -49,34 +49,34 @@ struct SlackSetupSheet: View {
         Form {
             Section {
                 if store.bots.isEmpty {
-                    Text("Make a bot in Acorn first, then come back.")
+                    Text("Create a bot in Acorn first.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
                     PopUpPicker(String(localized: "Bot"), selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
                 }
-            } header: { Text("1. Choose who answers") } footer: {
-                Text("What you write to the app in Slack goes to this bot's thread. The app gets its name.")
+            } header: { Text("1. Choose bot") } footer: {
+                Text("Slack messages go to this bot’s thread, and the Slack app uses its name.")
             }
             Section {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    step("Acorn has filled in the whole app. Slack asks for your workspace and shows what the app may do: read and answer its own direct messages, nothing else. Press Create, then Install to Workspace.")
+                    step("Pre-configured for direct messages only. Select your workspace, click Create, then Install to Workspace.")
                     if let manifestError {
                         ErrorMessageView(manifestError, retry: { Task { await loadManifest() } })
                     }
                     FlowLayout(spacing: Space.s) {
-                        Button("Create the App in Slack") { if let url = manifest.flatMap({ URL(string: $0.createUrl) }) { openURL(url) } }
+                        Button("Create Slack App") { if let url = manifest.flatMap({ URL(string: $0.createUrl) }) { openURL(url) } }
                             .buttonStyle(.acornPrimary(small: true))
                             .accessibilityIdentifier("slack.create")
                         CopyButton(text: manifest?.manifest ?? "", title: String(localized: "Copy Manifest")).buttonStyle(.acornSecondary(small: true))
                     }
                     .disabled(manifest == nil)
                 }
-            } header: { Text("2. Make an app in Slack") } footer: {
-                Text("Is the page empty? Choose “From a manifest” there and paste the copied manifest as JSON.")
+            } header: { Text("2. Create Slack app") } footer: {
+                Text("Blank page? Choose “From a manifest” and paste the JSON manifest.")
             }
             Section {
                 if !store.secrets.isEmpty {
-                    SegmentedChoice(String(localized: "Where they are"), selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "In the vault") : String(localized: "I paste them") }
+                    SegmentedChoice(String(localized: "Token source"), selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "Vault secret") : String(localized: "Paste") }
                 }
                 if usesVault {
                     vaultPicker(String(localized: "Bot token"), $botSecret)
@@ -84,11 +84,11 @@ struct SlackSetupSheet: View {
                 } else {
                     step("In Slack, open OAuth & Permissions and copy the Bot User OAuth Token.")
                     tokenField(String(localized: "Bot token"), $botToken, "xoxb-")
-                    step("Open Basic Information, go to App-Level Tokens and press Generate Token and Scopes. Add the scope connections:write, press Generate and copy the token.")
+                    step("In Basic Information › App-Level Tokens, click Generate Token and Scopes, add connections:write, and copy the token.")
                     tokenField(String(localized: "App-level token"), $appToken, "xapp-")
                 }
-            } header: { Text("3. Give Acorn its two tokens") } footer: {
-                Text("Acorn keeps them in the vault and never shows them again. Give them to nobody else: they control the app.")
+            } header: { Text("3. Enter tokens") } footer: {
+                Text("Stored encrypted in the vault and never shown again. Keep them private.")
             }
             if let error { Section { ErrorMessageView(error) } }
         }
@@ -112,7 +112,7 @@ struct SlackSetupSheet: View {
             .autocorrectionDisabled()
             .accessibilityIdentifier("slack." + start)
         if !token.wrappedValue.trimmed.isEmpty, !Self.fits(token.wrappedValue, start) {
-            Label("That is not this token. It starts with \(start)", systemImage: "exclamationmark.triangle")
+            Label("Wrong token. Must start with \(start)", systemImage: "exclamationmark.triangle")
                 .font(.acornCaption).foregroundStyle(AcornColor.rust)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -128,14 +128,14 @@ struct SlackSetupSheet: View {
                     Text("Write to the app in Slack. \(store.bot(c.botId)?.name ?? String(localized: "The bot")) answers there.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
-                    step("The app is connected to \(s.team). One step is left: link your own Slack account. The bot answers only you, so nobody else in the workspace can use it.")
+                    step("Connected to \(s.team). Link your Slack account so nobody else in the workspace can message this bot.")
                     ChatLinkArea(channel: c, info: s).acornGroup()
                     if let message = c.status.message, c.status.state == .error {
                         Label(message, systemImage: "exclamationmark.triangle")
                             .font(.acornCaption).foregroundStyle(AcornColor.rust)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("You can close this window. The code stays in Settings › Channels.")
+                    Text("You can finish this later in Settings › Channels.")
                         .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                 }
             }
@@ -209,7 +209,7 @@ struct SlackLinkView: View {
 
     private var hint: String {
         var s = String(localized: "The app is in Slack under Apps.")
-        if let expiresAt { s += " " + String(localized: "The code works until \(expiresAt.formatted(date: .omitted, time: .shortened)), and only once.") }
+        if let expiresAt { s += " " + String(localized: "Single-use. Expires at \(expiresAt.formatted(date: .omitted, time: .shortened)).") }
         return s
     }
 }

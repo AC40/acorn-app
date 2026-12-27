@@ -8,12 +8,77 @@ public struct Avatar: Codable, Hashable, Sendable {
     @Lenient public var seed: Int
     /// Which figure the tiles form. Nil for bots from before there were shapes: `seed` picks one.
     public var shape: String?
+    /// A shape of the user's own. It goes before `shape`.
+    @Lenient public var ownShape: AvatarFigure?
+    /// A small square JPEG. It goes before both while the bot rests.
+    @Lenient public var picture: Data?
 
-    public init(emoji: String? = nil, colors: [String], seed: Int, shape: String? = nil) {
+    private enum CodingKeys: String, CodingKey {
+        case emoji, colors, seed, shape, picture
+        case ownShape = "figure"
+    }
+
+    public init(emoji: String? = nil, colors: [String], seed: Int, shape: String? = nil, ownShape: AvatarFigure? = nil, picture: Data? = nil) {
         self.emoji = emoji
         self.colors = colors
         self.seed = seed
         self.shape = shape
+        self.ownShape = ownShape
+        self.picture = picture
+    }
+
+    /// The user made it: no shape from the list.
+    public var isOwn: Bool { ownShape != nil || picture != nil }
+}
+
+/// A shape made of the seven tiles, drawn by a brain.
+public struct AvatarFigure: Codable, Hashable, Sendable {
+    public struct Tile: Codable, Hashable, Sendable {
+        public var x, y, angle: Double
+        public var flip: Bool?
+    }
+
+    public struct Eye: Codable, Hashable, Sendable {
+        public var tile: String
+        public var x, y: Double
+    }
+
+    public struct Move: Codable, Hashable, Sendable {
+        public var tile: String
+        public var x, y, turn: Double
+        public var speed: Double?
+    }
+
+    @Lenient public var name: String
+    /// a, b, c, d, e, square, slant.
+    public var tiles: [Tile]
+    /// Back to front.
+    public var order: [String]
+    public var eyes: [Eye]
+    public var eyeSize: Double
+    /// What moves while the bot speaks, and at rest.
+    public var talk, life: [Move]?
+}
+
+extension APIClient {
+    /// Who draws a shape: the brain of a bot, or one for a bot that is not made yet.
+    public enum ShapeMaker: Hashable, Sendable {
+        case bot(String)
+        case brain(Brain)
+    }
+
+    /// One to three shapes for an idea; with `from`, that shape with a change.
+    /// Saves nothing.
+    public func drawShapes(_ idea: String, by maker: ShapeMaker, from: AvatarFigure? = nil, change: String? = nil) async throws -> [AvatarFigure] {
+        struct Body: Encodable { var idea: String; var botId: String?; var brain: Brain?; var from: AvatarFigure?; var change: String? }
+        struct Answer: Decodable { @Lenient var shapes: [AvatarFigure] }
+        var body = Body(idea: idea, from: from, change: change)
+        switch maker {
+        case .bot(let id): body.botId = id
+        case .brain(let brain): body.brain = brain
+        }
+        let answer: Answer = try await request(.post, "/api/avatar-shapes", body: body, timeout: 270)
+        return answer.shapes
     }
 }
 

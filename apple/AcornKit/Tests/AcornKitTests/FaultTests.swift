@@ -329,10 +329,10 @@ struct FaultTests {
         await store.stopComputerUse(by: ["pip"])
         let cancelled = Set(server.calls.filter { $0.hasSuffix("/cancel") }.map { $0.split(separator: "/").dropLast().last.map(String.init) ?? "" })
         #expect(cancelled == ["thr_group", "thr_task"])
-        try await until("nothing runs") { store.activeComputerRequests.isEmpty }
+        try await until("idle") { store.activeComputerRequests.isEmpty }
         // An hour later a second Stop leaves the old threads alone.
         ask("4", bot: "pip", "click", thread: "thr_old")
-        try await until("nothing runs") { store.activeComputerRequests.isEmpty }
+        try await until("idle") { store.activeComputerRequests.isEmpty }
         await store.stopComputerUse(by: ["pip"], now: Date().addingTimeInterval(3600))
         #expect(!server.calls.contains { $0.contains("thr_old") })
     }

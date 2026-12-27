@@ -122,7 +122,7 @@ struct OffsiteChangeTests {
         let (server, store) = Self.start(old)
         #expect(old.losesLogin(with: new))
         let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: new, password: nil) }
-        #expect(error?.message == "No answer." && error?.hint?.contains("The copies to backup@nas.local are off") == true)
+        #expect(error?.message == "No answer." && error?.hint?.contains("Offsite backups to backup@nas.local are paused") == true)
         // Never on with a place that nobody has tried.
         #expect(server.now.placePatch == old.placePatch && !server.now.on)
     }
@@ -135,7 +135,7 @@ struct OffsiteChangeTests {
         let left = try #require(store.backups?.offsite)
         #expect(!left.losesLogin(with: new))
         let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: left, to: new, password: nil) }
-        #expect(error?.hint?.contains("The copies to backup@nas.local are off") == true)
+        #expect(error?.hint?.contains("Offsite backups to backup@nas.local are paused") == true)
         #expect(server.now.placePatch == old.placePatch && !server.now.on && !server.now.hasLogin)
     }
 
@@ -144,7 +144,7 @@ struct OffsiteChangeTests {
         let old = try Self.nas()
         let (server, store) = Self.start(old)
         let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: Self.patch { $0.login = "x" }, password: nil) }
-        #expect(error?.hint?.contains("only the new sign-in for backup@nas.local") == true && server.now.on)
+        #expect(error?.hint?.contains("Only the new credentials for backup@nas.local") == true && server.now.on)
     }
 
     @Test func aServerThatGoesAwayIsSaid() async throws {
@@ -152,7 +152,7 @@ struct OffsiteChangeTests {
         let (server, store) = Self.start(old)
         server.goesAwayAtTest = true
         let error = await #expect(throws: AcornError.self) { try await store.moveOffsite(from: old, to: Self.patch { $0.folder = "other" }, password: nil) }
-        #expect(error?.hint?.contains("Acorn could not go back to backup@nas.local") == true)
+        #expect(error?.hint?.contains("Couldn’t revert to backup@nas.local") == true)
     }
 
     /// What the server refuses changes nothing, so nothing has to go back.
@@ -224,7 +224,7 @@ struct SettingsSetupTests {
         let store = Fixtures.store()
         await Fixtures.load(store, threadsFor: [])
         let app = AppModel(store: store)
-        let everything: Set<String> = ["Server update", "Check Server", "Diagnostics", "Pair another device", "Devices you don’t use", "Model prices"]
+        let everything: Set<String> = ["Software update", "Checks", "Diagnostics", "Add a device", "Model prices"]
         func groups() -> Set<String> {
             Set((app.searchSettings("server", limit: .max) + app.searchSettings("device", limit: .max) + app.searchSettings("prices", limit: .max) + app.searchSettings("log", limit: .max)).compactMap {
                 if case .settings(let t) = $0.place { t.group } else { nil }
@@ -232,7 +232,7 @@ struct SettingsSetupTests {
         }
         #expect(groups().isSuperset(of: everything))
         store.deviceRights = .chat
-        #expect(groups().isDisjoint(with: everything) && groups().contains("Addresses"))
+        #expect(groups().isDisjoint(with: everything) && app.searchSettings("address", limit: .max).contains { $0.title == "Addresses" })
         // The page of the rules is there for one thing only.
         store.deviceRights = .approve
         #expect(app.searchSettings("approval", limit: .max).filter { if case .settings(let t) = $0.place { t.section == .rules } else { false } }.map(\.title) == ["Face ID for high-risk requests"])

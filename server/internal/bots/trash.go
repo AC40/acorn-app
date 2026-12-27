@@ -160,7 +160,7 @@ func (s *Service) Duplicate(ctx context.Context, id string, in DuplicateInput) (
 	for other.Shape == avatar.Shape {
 		other = RandomAvatar()
 	}
-	avatar.Seed, avatar.Shape = other.Seed, other.Shape
+	avatar.Seed, avatar.Shape, avatar.Figure, avatar.Picture = other.Seed, other.Shape, nil, ""
 	secrets := domain.Optional[[]string]{Set: true, Null: src.SecretIDs == nil, Value: src.SecretIDs}
 	voice := domain.Optional[domain.BotVoice]{Set: src.Voice != nil}
 	if src.Voice != nil {

@@ -52,7 +52,7 @@ struct MailChannelSheet: View {
                 .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if accounts.isEmpty {
                 EmptyStateView(symbol: "envelope", title: String(localized: "No mail account yet"),
-                               message: String(localized: "First add your mailbox in Connections. Then a bot can get mail through it.")) {
+                               message: String(localized: "Add a mail account in Connections first.")) {
                     VStack(spacing: Space.s) {
                         Button("Add Mail Account…") { dismiss(); app.addMailAccount() }.buttonStyle(.acornPrimary(small: true))
                         zohoButton
@@ -84,25 +84,25 @@ struct MailChannelSheet: View {
                 }
                 .accessibilityIdentifier("mailChannel.account")
             } footer: {
-                Text("The bot sees only the mail that this channel brings. To let it search the whole mailbox, choose it in Connections.")
+                Text("Only delivers mail matching this channel. For full mailbox access, enable it in Connections.")
             }
             Section {
-                SegmentedChoice(String(localized: "What goes to the bot"), selection: $wholeFolder, options: [false, true]) { $0 ? String(localized: "A whole folder") : String(localized: "Mail to an address") }
+                SegmentedChoice(String(localized: "Delivery filter"), selection: $wholeFolder, options: [false, true]) { $0 ? String(localized: "Entire folder") : String(localized: "Specific addresses") }
                 if !wholeFolder {
                     FormTextArea(String(localized: "Bot addresses"), text: $botAddresses, prompt: Self.suggestion(for: account?.address ?? ""), lines: 1...3)
                 }
-                TextField(wholeFolder ? "Folder" : "In the folder", text: $watchFolder, prompt: Text("Inbox")).autocorrectionDisabled()
+                TextField(wholeFolder ? "Folder" : "Watch folder", text: $watchFolder, prompt: Text("Inbox")).autocorrectionDisabled()
             } header: {
-                Text("What goes to the bot")
+                Text("Delivery filter")
             } footer: {
                 Text(wholeFolder
-                     ? "Every new mail in this folder goes to the bot. A rule at your mail service can sort mail into it."
-                     : "An alias of this mailbox, or your address with +bot in it. Most mail services deliver both to you. Other mail is never touched, and mail that is already there stays where it is.")
+                     ? "Every new email in this folder is delivered to the bot."
+                     : "Use an alias or +tag (like +bot). Other mail and existing messages aren’t touched.")
             }
             Section {
                 FormTextArea(String(localized: "Only from"), text: $allowedSenders, prompt: String(localized: "Empty: only you"), lines: 1...3)
             } footer: {
-                Text("Empty means only your own addresses in Connections. Add others like anna@example.com or *@example.com. A single * lets everybody write to the bot. Mail with a forged sender is never delivered. Answers always ask for your approval.")
+                Text("Leave empty to allow only your own addresses. Add addresses, *@domain.com, or * for anyone. Spoofed senders are rejected, and replies always require approval.")
             }
             Section {
                 Toggle("Move bot mail to a folder", isOn: $move).tint(AcornColor.moss)

@@ -69,9 +69,9 @@ func TestErrorsForTheUserHoldNoWordsForTheBot(t *testing.T) {
 		want       string
 	}{
 		{"switched off", off, `{"kinds":{}}`, true, nil,
-			"Calendar is turned off in Acorn on MacBook. Open Acorn on MacBook, go to Settings › Computer Use › Apple data and turn on Calendar."},
+			"Calendar is turned off in Acorn on MacBook. Open Acorn on MacBook, go to Settings › Connections and turn on Calendar."},
 		{"no device offers it", `{"kinds":{}}`, `{"kinds":{}}`, true, nil,
-			"No device offers Calendar yet. Turn it on in Acorn on the Mac, Settings › Computer Use › Apple data, or in Acorn on the iPhone, Settings › Connections."},
+			"No device offers Calendar yet. Turn it on in Acorn on the Mac, Settings › Connections, or in Acorn on the iPhone, Settings › Connections."},
 		{"asleep", calendarOn, `{"kinds":{}}`, false, nil,
 			"MacBook cannot be reached: it is asleep, offline, or Acorn is not running there. Wake MacBook and open Acorn."},
 		{"asleep, and the phone has it off", calendarOn, off, false, nil,

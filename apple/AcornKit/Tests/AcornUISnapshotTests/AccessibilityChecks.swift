@@ -32,7 +32,6 @@ struct AccessibilityChecks {
     /// nothing needs any more fails, too.
     static let known: [Known] = [
         Known(screen: "routine-editor", rule: .splitSwitch, label: nil, why: "The grouped form of the system keeps title and switch apart; VoiceOver knows the title of the switch"),
-        Known(screen: "large settings-about", rule: .noSize, label: "Licenses", why: "At this width SwiftUI reports no place for the second link of this text"),
     ]
 
     /// The screens of the accepted pictures, and pages that have no picture.

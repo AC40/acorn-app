@@ -6,9 +6,9 @@ public enum BotSettingsSection: String, CaseIterable, Identifiable, Hashable, Se
 
     /// The groups of the list: who it is, what it may do, what it does by itself.
     static let groups: [(title: String, sections: [BotSettingsSection])] = [
-        (String(localized: "Who it is"), [.profile, .brain, .instructions, .memory]),
-        (String(localized: "What it may do"), [.access, .permissions]),
-        (String(localized: "What it does by itself"), [.routines, .chief]),
+        (String(localized: "Identity"), [.profile, .brain, .instructions, .memory]),
+        (String(localized: "Permissions"), [.access, .permissions]),
+        (String(localized: "Automation"), [.routines, .chief]),
     ]
 
     var title: String {
@@ -276,8 +276,8 @@ struct BotProfileSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            BlobEditor(avatar: $draft.avatar).frame(maxWidth: .infinity)
-            SettingsGroup(String(localized: "Name and role"), footer: String(localized: "Other bots reach this bot by its handle.")) {
+            BlobEditor(avatar: $draft.avatar, maker: .bot(bot.id)).frame(maxWidth: .infinity)
+            SettingsGroup(String(localized: "Name and role"), footer: String(localized: "Used by other bots to mention this bot.")) {
                 LabeledField(String(localized: "Name")) { TextField("Name", text: $draft.name, prompt: Text(base.name)).textFieldStyle(.plain).font(.acornBody) }
                 RowDivider()
                 LabeledField(String(localized: "Role")) {
@@ -338,7 +338,7 @@ struct BotBrainSection: View {
                     Text(store.modelName(for: bot.brain) ?? String(localized: "Default model")).font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
-            Text("Change the brain any time, even mid-conversation. A different agent picks up from a summary of the thread, and you see first what it loses. Another model of the same agent just continues.")
+            Text("Switch anytime, even mid-thread. Changing agents summarizes the thread first; switching models within the same agent continues seamlessly.")
                 .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             StandInNote(bot: bot)
             BrainPicker(current: bot.brain, botId: bot.id, embedded: true) { brain in
@@ -360,7 +360,7 @@ struct BotPermissionsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("How often should \(bot.name) ask?").acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
+                Text("Approval level").acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
                 HStack(spacing: 10) {
                     ForEach(ApprovalPreset.allCases, id: \.self) { preset in
                         PresetCard(preset: preset, selected: bot.approvalPreset == preset) {
@@ -410,8 +410,8 @@ struct PresetCard: View {
     }
     var detail: String {
         switch preset {
-        case .autonomous: return String(localized: "Asks only for risky things like deleting or spending.")
-        case .balanced: return String(localized: "Asks before changing things outside its computer.")
+        case .autonomous: return String(localized: "Asks only for risky actions like deleting or spending.")
+        case .balanced: return String(localized: "Asks before modifying external accounts or services.")
         case .careful: return String(localized: "Asks before every action with side effects.")
         }
     }

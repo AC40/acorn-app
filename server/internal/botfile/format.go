@@ -78,6 +78,9 @@ type avatar struct {
 	Colors []string `json:"colors,omitempty"`
 	Seed   int64    `json:"seed,omitempty"`
 	Shape  string   `json:"shape,omitempty"`
+	// The user's own shape, and a picture.
+	Figure  *domain.AvatarFigure `json:"figure,omitempty"`
+	Picture string               `json:"picture,omitempty"`
 }
 
 type permissions struct {

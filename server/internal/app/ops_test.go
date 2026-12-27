@@ -78,7 +78,7 @@ func TestBackupCheck(t *testing.T) {
 			t.Fatalf("%+v, want %s: %s", c, want, says)
 		}
 	}
-	look(doctor.Warn, "off")
+	look(doctor.OK, "off")
 	c, err := a.Backups.Settings(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -87,37 +87,37 @@ func TestBackupCheck(t *testing.T) {
 	if err := a.Backups.SetSettings(ctx, c); err != nil {
 		t.Fatal(err)
 	}
-	look(doctor.OK, "still to come")
+	look(doctor.OK, "pending")
 	room := a.Backups.Disk
 	a.Backups.Disk = func(dir string) (backup.Disk, error) { a.Backups.Cancel(); return room(dir) } // while the backup is made
 	if _, err := a.Backups.Make(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled backup: %v", err)
 	}
 	a.Backups.Disk = room
-	look(doctor.OK, "still to come")
+	look(doctor.OK, "pending")
 	a.Backups.DataDir += "/gone"
 	if _, err := a.Backups.Make(ctx); err == nil {
 		t.Fatal("a backup of nothing was made")
 	}
 	a.Backups.DataDir = a.Opts.DataDir
-	look(doctor.Fail, "did not work")
+	look(doctor.Fail, "failed")
 	if _, err := a.Backups.Make(ctx); err != nil {
 		t.Fatal(err)
 	}
-	look(doctor.OK, "the newest is of")
+	look(doctor.OK, "latest")
 }
 
 func TestCopyCheck(t *testing.T) {
 	t.Parallel()
 	a := opsApp(t)
-	if c := a.copyCheck(t.Context()); c.State != doctor.Warn || c.Page != doctor.PageCopies {
+	if c := a.copyCheck(t.Context()); c.State != doctor.OK || !strings.Contains(c.Message, "not set up") {
 		t.Fatalf("off: %+v", c)
 	}
 	if err := a.Backups.SetOffsite(t.Context(), backup.OffsitePatch{On: domain.Ptr(true), Host: domain.Ptr("127.0.0.1"), Port: domain.Ptr(1), User: domain.Ptr("me"),
 		Login: domain.Ptr("x"), Password: domain.Ptr("a long password")}); err != nil {
 		t.Fatal(err)
 	}
-	if c := a.copyCheck(t.Context()); c.State != doctor.OK || !strings.Contains(c.Message, "still to come") {
+	if c := a.copyCheck(t.Context()); c.State != doctor.OK || !strings.Contains(c.Message, "pending") {
 		t.Fatalf("on: %+v", c)
 	}
 	a.exec(t, `UPDATE settings SET value = '{' WHERE key = 'backup:offsite_state'`)

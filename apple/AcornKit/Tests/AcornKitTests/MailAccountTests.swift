@@ -27,9 +27,9 @@ import AcornFixtures
         a.status = MailStatus(state: .ok)
         #expect(a.statusLine == "Connected")
         a.sending = .off
-        #expect(a.statusLine == "Connected, for reading only")
+        #expect(a.statusLine == "Connected · read-only")
         a.sending = .blocked
-        #expect(a.statusLine == "Connected, but it cannot send" && !a.readsOnly && !a.needsAdmin)
+        #expect(a.statusLine == "Connected · can’t send" && !a.readsOnly && !a.needsAdmin)
         a.status = MailStatus(state: .signIn, message: "Ask.", code: "admin_approval")
         #expect(a.needsAdmin)
         a.status = MailStatus(state: .signIn, message: "Gmail does not accept the password any more.")

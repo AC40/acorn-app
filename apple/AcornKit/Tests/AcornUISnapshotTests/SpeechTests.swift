@@ -185,8 +185,8 @@ struct SpeechPictures {
             await Snapshot.record("\(p)-voice-providers-\(name)", size: CGSize(width: Stage.sheet.width, height: 480), schemes: .both, settle: 0.8) {
                 SettingsGroup("Calls") {
                     VoiceProviderRows(info: i) { _ in }
-                    VoiceNameRow(title: "Hearing model", choices: ["Systran/faster-whisper-small"], value: "Systran/faster-whisper-small") { _ in }
-                    VoiceNameRow(title: "Speaking model", choices: [], value: "kokoro") { _ in }
+                    VoiceNameRow(title: "Transcription model", choices: ["Systran/faster-whisper-small"], value: "Systran/faster-whisper-small") { _ in }
+                    VoiceNameRow(title: "Speech model", choices: [], value: "kokoro") { _ in }
                     VoiceTestRow(settings: i.settings)
                 }
                 .padding(16).environment(app).environment(store)

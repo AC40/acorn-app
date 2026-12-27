@@ -17,7 +17,7 @@ enum OverlayWindows {
 final class ComputerIndicator {
     private weak var safety: ComputerSafety?
     private var panel: NSPanel?
-    private var glowWindows: [NSWindow] = []
+    private(set) var glowWindows: [NSWindow] = []
     private var screenObserver: NSObjectProtocol?
 
     init(safety: ComputerSafety) {
@@ -41,7 +41,17 @@ final class ComputerIndicator {
 
     func hide() {
         panel?.orderOut(nil)
-        for w in glowWindows { w.orderOut(nil) }
+        removeGlow()
+    }
+
+    /// The glow goes and is not only hidden: SwiftUI plays on in a window that nobody sees.
+    private func removeGlow() {
+        for w in glowWindows {
+            OverlayWindows.ids.remove(CGWindowID(w.windowNumber))
+            w.orderOut(nil)
+            w.contentView = nil
+        }
+        glowWindows = []
     }
 
     /// Follows the size of the card. The panel stays where it is: the user may have moved it.
@@ -82,7 +92,7 @@ final class ComputerIndicator {
         OverlayWindows.ids.insert(CGWindowID(panel.windowNumber))
     }
 
-    private func makeGlowWindows(_ safety: ComputerSafety) {
+    func makeGlowWindows(_ safety: ComputerSafety) {
         for screen in NSScreen.screens {
             let w = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             w.setFrame(screen.frame, display: false)
@@ -101,12 +111,8 @@ final class ComputerIndicator {
 
     private func rebuildGlow() {
         guard let safety else { return }
-        let visible = glowWindows.first?.isVisible ?? false
-        for w in glowWindows {
-            OverlayWindows.ids.remove(CGWindowID(w.windowNumber))
-            w.orderOut(nil)
-        }
-        glowWindows = []
+        let visible = !glowWindows.isEmpty
+        removeGlow()
         if visible {
             makeGlowWindows(safety)
             for w in glowWindows { w.orderFrontRegardless() }
@@ -138,7 +144,7 @@ struct ComputerOverlayView: View {
     var body: some View {
         let stopped = safety.isStopped
         HStack(spacing: 14) {
-            TangramView(look: TangramLook(shape: bot.shape, colors: colors, seed: bot.seed),
+            TangramView(look: TangramLook(shape: bot.shape, colors: colors, seed: bot.seed, own: bot.own),
                         state: stopped ? .asleep : (safety.runningCount > 0 ? .computer : .idle),
                         motion: isStill ? .still : .calm)
                 .frame(width: 50, height: 50)
@@ -250,17 +256,16 @@ struct ScreenGlowView: View {
     let safety: ComputerSafety
     /// One moment of the animation: for pictures.
     var frozenTime: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let colors = OverlayPalette.colors(safety.activeBot?.colors ?? [])
         let stopped = safety.isStopped
         Group {
-            if let frozenTime {
-                GlowBorder(colors: colors, time: frozenTime, stopped: stopped)
+            if let time = frozenTime ?? (reduceMotion ? 0 : nil) {
+                GlowBorder(colors: colors, time: time, stopped: stopped)
             } else {
-                TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
-                    GlowBorder(colors: colors, time: ctx.date.timeIntervalSinceReferenceDate, stopped: stopped)
-                }
+                MovingGlow(colors: colors, stopped: stopped)
             }
         }
         .ignoresSafeArea()
@@ -268,20 +273,33 @@ struct ScreenGlowView: View {
     }
 }
 
-private struct GlowBorder: View {
+/// One moment of the glow. `MovingGlow` plays the same with layers.
+struct GlowBorder: View {
+    static let cornerRadius: CGFloat = 12
+    static let degreesPerSecond = 24.0
+    static let breath = 0.44...1.0
+    static let breathSpeed = 1.6
+
     let colors: [Color]
     let time: Double
     let stopped: Bool
 
-    var body: some View {
-        let angle = Angle.degrees((time * 24).truncatingRemainder(dividingBy: 360))
-        let breathe = 0.72 + 0.28 * sin(time * 1.6)
-        let gradient = AngularGradient(colors: colors + [colors[0]], center: .center, angle: angle)
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    private static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+
+    static func soft(_ style: some ShapeStyle) -> some View {
         ZStack {
-            shape.strokeBorder(gradient, lineWidth: 14).blur(radius: 18).opacity(0.75 * breathe)
-            shape.strokeBorder(gradient, lineWidth: 5).blur(radius: 5).opacity(0.85 * breathe)
-            shape.strokeBorder(gradient, lineWidth: 1.5).opacity(0.9)
+            shape.strokeBorder(style, lineWidth: 14).blur(radius: 18).opacity(0.75)
+            shape.strokeBorder(style, lineWidth: 5).blur(radius: 5).opacity(0.85)
+        }
+    }
+
+    var body: some View {
+        let angle = Angle.degrees((time * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360))
+        let breathe = 0.72 + 0.28 * sin(time * Self.breathSpeed)
+        let gradient = AngularGradient(colors: colors + [colors[0]], center: .center, angle: angle)
+        ZStack {
+            Self.soft(gradient).opacity(breathe)
+            Self.shape.strokeBorder(gradient, lineWidth: 1.5).opacity(0.9)
         }
         .saturation(stopped ? 0 : 1)
         .opacity(stopped ? 0.5 : 1)

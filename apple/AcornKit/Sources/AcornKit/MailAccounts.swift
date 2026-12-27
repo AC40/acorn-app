@@ -90,9 +90,9 @@ public struct MailAccount: Codable, Hashable, Identifiable, Sendable {
         case .syncing:
             guard let total = status.total, total > 0 else { return String(localized: "Loading mail…") }
             return String(localized: "Loading mail… \(min(status.done ?? 0, total).formatted()) of \(total.formatted())")
-        case .ok: return readsOnly ? String(localized: "Connected, for reading only") : sending == .blocked ? String(localized: "Connected, but it cannot send") : String(localized: "Connected")
+        case .ok: return readsOnly ? String(localized: "Connected · read-only") : sending == .blocked ? String(localized: "Connected · can’t send") : String(localized: "Connected")
         case .signIn: return status.message ?? String(localized: "Sign in again")
-        case .offline: return status.message ?? String(localized: "The mail server cannot be reached. Acorn tries again.")
+        case .offline: return status.message ?? String(localized: "Mail server unreachable. Retrying automatically.")
         }
     }
 }

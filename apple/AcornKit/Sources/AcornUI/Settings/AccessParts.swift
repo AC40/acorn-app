@@ -37,7 +37,7 @@ struct AccessStateLine: View {
     }
 }
 
-/// The bots that may use something, as faces. "All bots" and "No bot" in words.
+/// The bots that may use something, as faces. "All bots" and "No bots" in words.
 struct BotFaces: View {
     var bots: [Bot]
     var isAll = false
@@ -53,7 +53,7 @@ struct BotFaces: View {
             if isAll {
                 Text("All bots").foregroundStyle(AcornColor.inkSecondary)
             } else if bots.isEmpty {
-                Text("No bot").foregroundStyle(AcornColor.inkTertiary)
+                Text("No bots").foregroundStyle(AcornColor.inkTertiary)
             } else {
                 HStack(spacing: 4) {
                     ForEach(bots.prefix(most)) { BlobView(avatar: $0.avatar, animated: false).frame(width: size, height: size) }
@@ -66,7 +66,7 @@ struct BotFaces: View {
     }
 
     static func words(_ bots: [Bot], isAll: Bool) -> String {
-        isAll ? String(localized: "All bots may use it") : bots.isEmpty ? String(localized: "No bot may use it") : String(localized: "For \(bots.map(\.name).allOf)")
+        isAll ? String(localized: "All bots have access") : bots.isEmpty ? String(localized: "No bots have access") : String(localized: "For \(bots.map(\.name).allOf)")
     }
 }
 
@@ -84,7 +84,7 @@ struct AccessRow: View {
         HStack(spacing: Space.m) {
             AccessIcon(item: item, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(store.title(of: item)).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2)
+                Text(ServerAddressSettings.breaksAtDots(store.title(of: item))).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2)
                 if let d = store.distinction(of: item) { Text(d).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1).truncationMode(.middle) }
                 AccessStateLine(state: note.map { .init(level: state.level, text: $0) } ?? state, showsDot: state.level != .off && (!item.isAbility || item == .ability(.computer)))
                 // Large text needs the whole width.
@@ -96,6 +96,7 @@ struct AccessRow: View {
         }
         .groupRow(vertical: Space.s + 2)
         .contentShape(Rectangle())
+        .settingsMark(store.title(of: item))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([store.title(of: item), note ?? state.text, BotFaces.words(bots, isAll: all)].joined(separator: ". "))
         .accessibilityAddTraits(.isButton)
@@ -137,7 +138,7 @@ struct AccessSwitch: View {
 /// All bots with a switch each, for one thing. Saved with each click.
 struct AccessPicker: View {
     var item: AccessItem
-    var title = String(localized: "Bots that may use it")
+    var title = String(localized: "Allowed bots")
     @Environment(AcornStore.self) private var store
 
     var body: some View {
@@ -206,8 +207,10 @@ struct FoldRow: View {
     var note: String?
     /// For a row that stays and closes again: an arrow shows which it is.
     var isOpen: Bool?
+    /// Counts as in `RowDivider`: from a row with 12 points of room.
     var inset: CGFloat
     var action: () -> Void
+    @Environment(\.groupInset) private var groupInset
 
     var body: some View {
         Button(action: action) {
@@ -220,7 +223,7 @@ struct FoldRow: View {
                 Spacer(minLength: Space.s)
                 if let note { Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
             }
-            .padding(.leading, inset).padding(.trailing, Space.m).padding(.vertical, 12)
+            .padding(.leading, inset < Space.m ? inset : inset + groupInset - Space.m).padding(.trailing, max(groupInset, Space.m)).padding(.vertical, 12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)

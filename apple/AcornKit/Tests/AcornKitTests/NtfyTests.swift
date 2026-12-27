@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import AcornKit
 
-@Suite("Notifications through ntfy")
+@Suite("Enable ntfy")
 struct NtfyTests {
     @Test func readsTheSettingsOfAnyServer() throws {
         let s = try AcornJSON.decoder.decode(NtfySettings.self, from: Data(#"{"enabled":true,"server":"https://ntfy.example.com:8443","topic":"t1"}"#.utf8))

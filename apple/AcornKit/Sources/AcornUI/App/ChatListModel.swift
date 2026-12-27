@@ -218,7 +218,7 @@ extension AppModel {
         store?.attempt { try await $0.updateChat(id, ChatPlacePatch(pinned: pinned)) }
     }
 
-    /// Moves a pinned chat up or down by one.
+    /// Moves a pinned chat by one place.
     public func movePin(_ id: String, by delta: Int) {
         guard let store, let i = store.chatList.pins.firstIndex(of: id) else { return }
         var pins = store.chatList.pins
@@ -229,7 +229,7 @@ extension AppModel {
         store.attempt { try await $0.setPins(pins) }
     }
 
-    /// The new order after a drag among the pinned rows on screen.
+    /// The new order after a drag among the pins on screen.
     func movePins(shown: [String], from source: IndexSet, to target: Int) {
         guard let store else { return }
         var ids = shown

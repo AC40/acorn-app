@@ -18,7 +18,7 @@ func TestDoctorOverHTTP(t *testing.T) {
 		}
 		return got.Checks[i].State
 	}
-	if state("data") != "ok" || state("database") != "ok" || state("brains") != "fail" || state("backups") != "warn" {
+	if state("data") != "ok" || state("database") != "ok" || state("brains") != "fail" || state("backups") != "ok" {
 		t.Fatalf("%+v", got.Checks)
 	}
 	h.do("PATCH", "/api/backups/settings", map[string]any{"every": "daily"}, 200, nil)

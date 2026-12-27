@@ -12,7 +12,7 @@ public struct AgentsAndKeysView: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup(String(localized: "Agents"), footer: String(localized: "Agents run on the server. Sign in once with your subscription and every bot can use it.")) {
+            SettingsGroup(String(localized: "Agents"), footer: String(localized: "Run on the server using your subscriptions. Sign in once for all bots.")) {
                 let list = visibleAgents
                 if list.isEmpty {
                     if store.agents.isEmpty { SkeletonRows(count: 3, avatar: true) }
@@ -36,7 +36,7 @@ public struct AgentsAndKeysView: View {
                 SearchField(String(localized: "Search agents"), text: $query)
                     .transition(.reveal)
             }
-            SettingsGroup(String(localized: "API keys"), footer: String(localized: "Or pay per use with a key. Keys stay on the server.")) {
+            SettingsGroup(String(localized: "API keys"), footer: String(localized: "Pay-per-use providers. Keys stay on the server.")) {
                 ForEach(Array(providers.enumerated()), id: \.element.id) { idx, slot in
                     if idx > 0 { RowDivider(inset: 52) }
                     ProviderRow(name: slot.name, kind: slot.kind, provider: slot.provider) { editingProvider = slot }
@@ -48,6 +48,7 @@ public struct AgentsAndKeysView: View {
             }
             TurnSettingsGroup()
             BotsWithOwn(what: .fallback)
+            if store.maySetUp { PriceRefreshGroup() }
         }
         .task {
             await store.refreshAgents()
@@ -102,7 +103,7 @@ struct AgentUpdatesGroup: View {
         if let settings = store.agentSettings, store.agents.contains(where: \.installed) {
             let updates = store.agentUpdates, waiting = updates.filter { !$0.updating }
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup(String(localized: "Updates"), footer: String(localized: "A new version is tried before bots get it. A bot that is working finishes on the old one.")) {
+                SettingsGroup(String(localized: "Updates"), footer: String(localized: "New versions are verified before switching. Active bots finish on the previous version.")) {
                     SettingsRow(title: Self.title(updates), subtitle: updates.isEmpty ? nil : updates.map(\.name).joined(separator: ", ")) {
                         if checking || (waiting.isEmpty && !updates.isEmpty) {
                             ProgressView().controlSize(.small)
@@ -118,7 +119,7 @@ struct AgentUpdatesGroup: View {
                     Toggle(isOn: Binding(get: { settings.autoUpdate }, set: { on in run { try await store.saveAgentSettings(.init(autoUpdate: on)) } })) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text("Update agents automatically").font(.acornBody).foregroundStyle(AcornColor.ink)
-                            Text("One day after a new version comes out").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                            Text("One day after release").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -178,7 +179,7 @@ struct AgentRow: View {
             }
             if let error { ErrorMessageView(error) }
             else if let e = agent.updateError, !agent.updating {
-                Text("Still on \(agent.installedVersion ?? String(localized: "the old version")). \(e)").font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(3)
+                Text("Kept \(agent.installedVersion ?? String(localized: "previous version")). \(e)").font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(3)
             } else if let e = agent.lastError { Text(e).font(.acornCaption).foregroundStyle(AcornColor.rust).lineLimit(2) }
         }
         .groupRow(vertical: 10)
@@ -250,7 +251,7 @@ struct AgentRow: View {
                     Task { do { try await store.uninstallAgent(agent.id) } catch { self.error = AcornError.from(error) } }
                 }
             } message: {
-                Text("Its files are deleted from the server. You can install it again later.")
+                Text("Removes its files from the server. You can reinstall anytime.")
             }
         }
     }
@@ -425,9 +426,9 @@ struct ProviderKeySheet: View {
         case .openai: return String(localized: "Create a key at platform.openai.com.")
         case .openrouter: return String(localized: "Create a key at openrouter.ai/keys.")
         case .google: return String(localized: "Create a key at aistudio.google.com.")
-        case .openaiCompatible: return String(localized: "Any server that speaks the OpenAI chat API.")
-        case .voiceServer: return String(localized: "Any server with OpenAI's audio API, for example Speaches. The address is the one your Acorn server uses, so “localhost” is the machine Acorn runs on. What you say in calls goes there.")
-        case .elevenlabs: return String(localized: "Create a key at elevenlabs.io › Developers › API keys. It writes down your meetings, and in voice mode it hears you and speaks.")
+        case .openaiCompatible: return String(localized: "Any server compatible with the OpenAI chat API.")
+        case .voiceServer: return String(localized: "Any OpenAI-compatible audio server (e.g., Speaches). Resolved from your Acorn server, so localhost refers to the server machine.")
+        case .elevenlabs: return String(localized: "Create a key at elevenlabs.io › Developers › API keys. Used for meeting transcription and voice calls.")
         }
     }
 
@@ -511,12 +512,12 @@ public struct AgentSignInSheet: View {
     private var stateText: String {
         switch flow?.state {
         case nil where hasChoice && !signIn.isStarting: return String(localized: "Choose how to sign in.")
-        case nil: return String(localized: "Starting the sign-in on your server…")
+        case nil: return String(localized: "Starting sign-in…")
         case .starting: return String(localized: "Starting…")
-        case .waitingUser: return String(localized: "Finish the sign-in in your browser.")
+        case .waitingUser: return String(localized: "Complete sign-in in your browser.")
         case .verifying: return String(localized: "Checking…")
         case .succeeded: return String(localized: "You're signed in.")
-        case .failed: return flow?.message ?? String(localized: "The sign-in didn't work.")
+        case .failed: return flow?.message ?? String(localized: "Sign-in failed.")
         case .cancelled: return String(localized: "Canceled.")
         }
     }
@@ -533,7 +534,7 @@ public struct AgentSignInSheet: View {
         }
         if let urlString = flow.url, let url = URL(string: urlString), !flow.state.isFinished {
             VStack(alignment: .leading, spacing: 8) {
-                Text("1  Open the sign-in page").acornSectionLabel()
+                Text("1. Open sign-in page").acornSectionLabel()
                 Button { openURL(url) } label: { Label("Open \(url.host() ?? "")", systemImage: "safari") }
                     .buttonStyle(.acornPrimary)
                 Text(urlString).font(.acornMono).foregroundStyle(AcornColor.inkTertiary).lineLimit(2).textSelection(.enabled)
@@ -541,7 +542,7 @@ public struct AgentSignInSheet: View {
         }
         if let code = flow.userCode, !flow.state.isFinished {
             VStack(alignment: .leading, spacing: 8) {
-                Text("2  Enter this code").acornSectionLabel()
+                Text("2. Enter this code").acornSectionLabel()
                 HStack {
                     Text(code)
                         .font(.system(size: 34, weight: .semibold, design: .monospaced))
@@ -576,7 +577,7 @@ public struct AgentSignInSheet: View {
         if flow.state == .waitingUser || flow.state == .verifying || flow.state == .starting {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(flow.state == .verifying ? "Checking with \(agent.name)…" : "Waiting for you to finish…").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Text(flow.state == .verifying ? "Checking with \(agent.name)…" : "Waiting for sign-in…").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
         }
         if flow.state == .failed {

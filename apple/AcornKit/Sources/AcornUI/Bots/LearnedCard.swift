@@ -20,7 +20,7 @@ struct LearnedCard: View {
             }
             if learned.count > Self.first {
                 RowDivider(inset: 12)
-                FoldRow(title: showsAll ? String(localized: "Show Less") : String(localized: "Show All \(learned.count)"), inset: PageMetrics.rowInset) {
+                FoldRow(title: showsAll ? String(localized: "Show Less") : String(localized: "Show All \(learned.count)"), inset: Space.m) {
                     Motion.toggle(opening: !showsAll) { showsAll.toggle() }
                 }
             }

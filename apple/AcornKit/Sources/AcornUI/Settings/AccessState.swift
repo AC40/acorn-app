@@ -15,11 +15,11 @@ extension BotAbility {
 
     var detail: String {
         switch self {
-        case .shell: String(localized: "In its own folder on the server.")
-        case .network: String(localized: "Read web pages. With “Run commands” on, commands can reach the internet too.")
-        case .messageBots: String(localized: "Send and answer messages between bots.")
-        case .manageBots: String(localized: "Create, change and delete other bots.")
-        case .computer: String(localized: "See the screen, click and type. It always asks first.")
+        case .shell: String(localized: "Runs inside the bot’s server folder.")
+        case .network: String(localized: "Read web pages. With “Run commands” on, commands can use the internet too.")
+        case .messageBots: String(localized: "Send and receive messages from other bots.")
+        case .manageBots: String(localized: "Create, edit, and delete other bots.")
+        case .computer: String(localized: "View the screen, click, and type. Always asks first.")
         }
     }
 
@@ -114,9 +114,9 @@ extension AcornStore {
         switch item {
         case .ability(.computer):
             let macs = devices.filter { $0.computer?.enabled == true }
-            guard !macs.isEmpty else { return .init(level: .off, text: String(localized: "No Mac allows it yet")) }
+            guard !macs.isEmpty else { return .init(level: .off, text: String(localized: "Not enabled on any Mac")) }
             let ready = macs.filter(\.online)
-            return ready.isEmpty ? .init(level: .waits, text: String(localized: "\(macs.map(\.name).allOf) not reachable now")) : .init(level: .works, text: String(localized: "On \(ready.map(\.name).allOf)"))
+            return ready.isEmpty ? .init(level: .waits, text: String(localized: "\(macs.map(\.name).allOf) offline")) : .init(level: .works, text: String(localized: "On \(ready.map(\.name).allOf)"))
         case .ability(let a): return .init(level: .works, text: a.detail)
         case .mail(let id):
             guard let a = mail?.account(id) else { return .init(level: .off, text: "") }
@@ -134,10 +134,10 @@ extension AcornStore {
             }
         case .apple(let k):
             let sharing = (apple?.devices ?? []).filter { $0[k].on }, works = sharing.filter { $0[k].works }
-            if sharing.isEmpty { return .init(level: .off, text: String(localized: "No device shares it")) }
-            if works.isEmpty { return .init(level: .broken, text: String(localized: "\(sharing.map(\.name).allOf) must allow it first")) }
+            if sharing.isEmpty { return .init(level: .off, text: String(localized: "Not shared by any device")) }
+            if works.isEmpty { return .init(level: .broken, text: String(localized: "Permission required on \(sharing.map(\.name).allOf)")) }
             let ready = works.filter { $0.online && $0.awake }
-            return ready.isEmpty ? .init(level: .waits, text: String(localized: "From \(works.map(\.name).allOf), not reachable now")) : .init(level: .works, text: String(localized: "From \(ready.map(\.name).allOf)"))
+            return ready.isEmpty ? .init(level: .waits, text: String(localized: "\(works.map(\.name).allOf) offline")) : .init(level: .works, text: String(localized: "From \(ready.map(\.name).allOf)"))
         case .connection(let id):
             guard let c = connections.first(where: { $0.id == id }) else { return .init(level: .off, text: "") }
             let tools = c.tools.isEmpty ? "" : c.tools.count == 1 ? " · " + String(localized: "1 tool") : " · " + String(localized: "\(c.tools.count) tools")

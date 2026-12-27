@@ -62,12 +62,12 @@ struct MailApproval: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             if asks {
-                Text("Did Microsoft ask for an administrator?").font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
-                Text("Most organizations let only an administrator approve a program that reads mail. Send them this link. When they have approved Acorn, sign in again.")
+                Text("Admin approval required?").font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink)
+                Text("Most organizations require an admin to approve mail apps. Send them this link, then sign in again once approved.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             }
             CopyButton(text: link, title: String(localized: "Copy Approval Link")).buttonStyle(.acornSecondary(small: true))
-            Text("It opens a page at Microsoft that approves Acorn for your organization. After that, their browser shows a page that does not load. That is fine.")
+            Text("Opens Microsoft’s consent page for your organization. A blank or failed redirect page afterward is normal.")
                 .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -81,9 +81,9 @@ struct MailBots<Switches: View>: View {
     @ViewBuilder var switches: Switches
 
     var body: some View {
-        Section { switches } header: { Text("Bots that may use it") } footer: {
-            Text(isEmpty ? "No bot reads this account until you choose one. New mail can still start a routine."
-                 : "They can search, read and sort its mail. Before a mail goes out, you see it and decide.")
+        Section { switches } header: { Text("Allowed bots") } footer: {
+            Text(isEmpty ? "No bots have access yet. New emails can still trigger routines."
+                 : "Selected bots can search, read, and organize mail. Outgoing emails always require your approval.")
         }
     }
 }
@@ -98,22 +98,22 @@ struct MailServers: View {
 
     var body: some View {
         if isOpen {
-            Section { fields($form.imap, "imap.example.com", imap) } header: { Text("Server for reading (IMAP)") }
+            Section { fields($form.imap, "imap.example.com", imap) } header: { Text("Incoming mail (IMAP)") }
             Section {
                 Toggle("Send from this account", isOn: $form.sends).tint(AcornColor.moss)
                 if form.sends { fields($form.smtp, "smtp.example.com", smtp) }
-            } header: { Text("Server for sending (SMTP)") }
+            } header: { Text("Outgoing mail (SMTP)") }
             Section {
-                TextField("User name", text: $form.user, prompt: Text(user))
+                TextField("Username", text: $form.user, prompt: Text(user))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                    .phoneLabel(String(localized: "User name"))
-            } footer: { Text("Only if your provider gave you another name for the sign-in.") }
+                    .phoneLabel(String(localized: "Username"))
+            } footer: { Text("Only needed if different from your email address.") }
         } else {
             Section {
-                Button { Motion.toggle(opening: true) { isOpen = true } } label: { RowLabel(String(localized: "Servers and Sending…")) }.buttonStyle(.borderless)
+                Button { Motion.toggle(opening: true) { isOpen = true } } label: { RowLabel(String(localized: "Server Settings…")) }.buttonStyle(.borderless)
             }
         }
     }
@@ -172,9 +172,9 @@ struct MailAddedPage: View {
 
     private func line(_ a: MailAccount) -> String {
         let names = store.bots.filter { a.botIds.contains($0.id) }.map(\.name)
-        let who = names.isEmpty ? String(localized: "No bot may use it yet.") : String(localized: "\(names.allOf) can use it now.")
-        let sending = a.readsOnly ? String(localized: "It is for reading only.") : a.sending != .on ? String(localized: "It cannot send yet.") : nil
-        return [who, sending, String(localized: "Acorn loads the mail of the last \(store.mail?.keepDays ?? 90) days in the background.")].compactMap(\.self).joined(separator: " ")
+        let who = names.isEmpty ? String(localized: "No bots have access yet.") : String(localized: "\(names.allOf) can use it now.")
+        let sending = a.readsOnly ? String(localized: "Read-only.") : a.sending != .on ? String(localized: "Sending unavailable.") : nil
+        return [who, sending, String(localized: "Syncing the last \(store.mail?.keepDays ?? 90) days in the background.")].compactMap(\.self).joined(separator: " ")
     }
 }
 
@@ -220,7 +220,7 @@ enum MailSignIn {
         let start = try await api.startMicrosoftMail(input)
         guard let url = URL(string: start.url) else { throw AcornError(code: "bad_url", message: String(localized: "The server sent an invalid sign-in link.")) }
         _ = try await webAuth.authenticate(using: url, callbackURLScheme: "acorn", preferredBrowserSession: .shared)
-        guard let result = outcome.value else { throw AcornError(code: "microsoft", message: String(localized: "The sign-in did not finish."), hint: String(localized: "Start again.")) }
+        guard let result = outcome.value else { throw AcornError(code: "microsoft", message: String(localized: "Sign-in didn’t complete."), hint: String(localized: "Try again.")) }
         let added = try result.get()
         // The account is there. A list that cannot be read now comes with the next event.
         try? await store.refreshMail()

@@ -18,6 +18,7 @@ func (s *Server) botRoutes() {
 	s.device("POST /api/bots/{id}/brain", s.switchBrain)
 	s.device("GET /api/bots/{id}/internet", s.botInternet)
 	s.device("GET /api/bot-templates", s.templates)
+	s.device("POST /api/avatar-shapes", s.drawShapes)
 	s.device("POST /api/bots/{id}/duplicate", s.duplicateBot)
 	s.device("GET /api/bots/{id}/instructions/history", s.instructionHistory)
 	s.device("POST /api/bots/{id}/instructions/restore", s.restoreInstructions)

@@ -72,10 +72,10 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
 
 | Command | What it does |
 |---|---|
-| `acorn update` | Downloads and installs the latest release after creating a backup. Automatically rolls back if the new binary fails to start. In the app: **Settings › Server & Devices › Server update**; servers installed as root, Docker and hand-started servers show the command instead. |
+| `acorn update` | Downloads and installs the latest release after creating a backup. Automatically rolls back if the new binary fails to start. In the app: **Settings › Server › Software update**; servers installed as root, Docker and hand-started servers show the command instead. |
 | `acorn backup` | Exports an archive containing chats, files, settings, and your secrets master key. Store it securely. |
 | `acorn restore <file>` | Restores a backup—including migrating to a brand-new server. |
-| `acorn doctor` | Checks the data folder, the vault key, the database, the sandbox, the limits of the bots, Node.js, the port and the disk. In the app: **Settings › Server & Devices › Check Server**, which also checks agents and backups. |
+| `acorn doctor` | Checks the data folder, the vault key, the database, the sandbox, the limits of the bots, Node.js, the port and the disk. In the app: **Settings › Server › Troubleshooting**, which also checks agents and backups. |
 | `acorn where` | Prints the active server address and data directory. |
 | `acorn meetings setup` | Sets up the self-hosted call-joining bot (Docker, x86-64, 5 GB disk, 2–4 GB RAM per call). See [Calls & Meetings](CALLS.md). |
 
@@ -85,7 +85,7 @@ Install the [Mac app](MAC.md) and [iPhone app](IPHONE.md), then pair using eithe
 - **Nightly versions:** Turn on **Settings › Server & Devices › Nightly versions** to get new things before the next release. They are less tested, so expect faults. ("Nightly" is only the name; they do not come every night.) The server, the Mac app and the iPhone app all follow this switch, and **Update automatically** then installs them the next night. There is no way back to an older version: when you turn the switch off, yours stays until the next release. In Docker, also put `ACORN_VERSION=nightly` into `.env`, and take it out again after you turn the switch off.
 - **Automatic backups:** Enable scheduled backups in **Settings › Backup & Storage**.
 - **Copies in another place:** Set up **Copy to another place** on the same page. Each automatic backup then goes, locked with your password, over SFTP to another computer or to S3 storage (Amazon S3, Backblaze B2, Cloudflare R2, MinIO). Acorn reads each copy back to check it, so the traffic is twice the size of the backup. To move to a new server, set up the same place and password there, then choose **Show Copies…**. Keep the password outside the server: without it nobody can open the copies.
-- **Several addresses:** The server tells paired apps its address at home, on Tailscale, and the public one you have set. The app uses the one that answers, and changes when you change the network. **Settings › Server & Devices › Addresses** shows them; there you can add one, such as that of your own proxy, or remove one. The app signs in only where your server has proven who it is.
+- **Several addresses:** The server tells paired apps its address at home, on Tailscale, and the public one you have set. The app uses the one that answers, and changes when you change the network. **Settings › Server › Addresses** shows them; there you can add one, such as that of your own proxy, or remove one. The app signs in only where your server has proven who it is.
 - **Logs:**
   - Linux (user install): `journalctl --user -u acorn -f`
   - Linux (root install): `journalctl -u acorn -f`

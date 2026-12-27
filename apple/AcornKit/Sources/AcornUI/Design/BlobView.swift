@@ -90,8 +90,20 @@ extension Avatar {
     var figure: TangramShape { TangramShape(named: shape) ?? TangramShape(seed: seed) }
 
     var look: TangramLook {
-        TangramLook(shape: figure, colors: hexColors.map { TangramColor(hex: $0) ?? TangramColor(0.6, 0.6, 0.6) }, seed: seed)
+        TangramLook(shape: figure, colors: hexColors.map { TangramColor(hex: $0) ?? TangramColor(0.6, 0.6, 0.6) }, seed: seed, own: own)
     }
+
+    /// The user's own shape or picture, for drawing.
+    public var own: TangramOwn? { TangramOwn(shape: ownShape?.drawn, picture: picture) }
+}
+
+extension AvatarFigure {
+    var drawn: TangramOwnShape? {
+        TangramOwnShape(tiles: tiles.map { [$0.x, $0.y, $0.angle, $0.flip == true ? 1 : 0] }, order: order, eyes: eyes.map { ($0.tile, [$0.x, $0.y]) }, eyeSize: eyeSize,
+                        talk: Self.moves(talk), life: Self.moves(life))
+    }
+
+    private static func moves(_ list: [Move]?) -> [(String, [Double])] { (list ?? []).map { ($0.tile, [$0.x, $0.y, $0.turn, $0.speed ?? 0]) } }
 }
 
 /// A bot's avatar with its status, sized for lists.

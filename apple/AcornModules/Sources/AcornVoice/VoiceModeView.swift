@@ -14,6 +14,7 @@ public struct VoiceModeView: View {
     let colors: [Color]
     let seed: Int
     let shape: String?
+    let own: TangramOwn?
     let autoStart: Bool
     let onEnd: () -> Void
     /// Freezes all animation at this time (snapshots).
@@ -26,19 +27,20 @@ public struct VoiceModeView: View {
     /// inside it sees zero insets and the header would sit under the Dynamic Island.
     @State private var safeArea = EdgeInsets()
 
-    public init(session: VoiceSession, botName: String, colors: [Color], seed: Int, shape: String? = nil,
+    public init(session: VoiceSession, botName: String, colors: [Color], seed: Int, shape: String? = nil, own: TangramOwn? = nil,
                 autoStart: Bool = true, onEnd: @escaping () -> Void) {
-        self.init(session: session, botName: botName, colors: colors, seed: seed, shape: shape,
+        self.init(session: session, botName: botName, colors: colors, seed: seed, shape: shape, own: own,
                   autoStart: autoStart, frozenTime: nil, onEnd: onEnd)
     }
 
-    init(session: VoiceSession, botName: String, colors: [Color], seed: Int, shape: String?,
+    init(session: VoiceSession, botName: String, colors: [Color], seed: Int, shape: String?, own: TangramOwn? = nil,
          autoStart: Bool, frozenTime: Double?, onEnd: @escaping () -> Void) {
         self.session = session
         self.botName = botName
         self.colors = colors.isEmpty ? TangramColor.standard.map(\.color) : colors
         self.seed = seed
         self.shape = shape
+        self.own = own
         self.autoStart = autoStart
         self.frozenTime = frozenTime
         self.onEnd = onEnd
@@ -164,7 +166,7 @@ public struct VoiceModeView: View {
 
     private func avatar(maxSize: CGFloat) -> some View {
         let level = session.state == .speaking ? session.outputLevel : (session.isMuted ? 0 : session.inputLevel)
-        return TangramView(look: TangramLook(shape: shape, colors: colors, seed: seed), state: figure, level: level,
+        return TangramView(look: TangramLook(shape: shape, colors: colors, seed: seed, own: own), state: figure, level: level,
                            motion: frozenTime == nil ? .lively : .still)
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: maxSize, maxHeight: maxSize)

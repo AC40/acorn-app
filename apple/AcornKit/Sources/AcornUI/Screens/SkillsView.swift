@@ -202,8 +202,8 @@ struct SkillEditor: View {
     private var confirmTitle: String {
         switch mode {
         case .paste: working ? String(localized: "Adding…") : String(localized: "Add")
-        case .url: working ? String(localized: "Looking…") : String(localized: "Continue")
-        case .file: working ? String(localized: "Looking…") : String(localized: "Choose…")
+        case .url: working ? String(localized: "Checking…") : String(localized: "Continue")
+        case .file: working ? String(localized: "Checking…") : String(localized: "Choose…")
         }
     }
 

@@ -19,7 +19,7 @@ struct DeviceRightsUITests {
         for rights in [nil, DeviceRights.all] {
             let (app, _) = await Self.app(rights)
             #expect(SettingsCategory.allCases.allSatisfy { app.pages($0) == $0.sections })
-            #expect(app.searchSettings("secrets") == SettingsCatalog.search("secrets"))
+            #expect(app.searchSettings("app lock") == SettingsCatalog.search("app lock") && !app.searchSettings("secrets").isEmpty)
             #expect(app.canPerform(.newBot) && app.canPerform(.files) && app.canPerform(.secrets))
         }
     }
@@ -34,7 +34,7 @@ struct DeviceRightsUITests {
         #expect(app.library.shown.allSatisfy { [.tasks, .pages].contains($0) })
         let pages = Set(SettingsCategory.allCases.flatMap(app.pages))
         #expect(pages.contains(.server) && pages.contains(.appearance))
-        #expect(pages.isDisjoint(with: [.overview, .access, .secrets, .connections, .agents, .rules, .backup, .thisMac]))
+        #expect(pages.isDisjoint(with: [.features, .access, .secrets, .connections, .agents, .rules, .backup, .thisMac]))
         store.deviceRights = .approve
         #expect(app.pages(.bots) == [.rules])
     }
@@ -48,7 +48,7 @@ struct DeviceRightsUITests {
             #expect(app.searchSettings(q).allSatisfy { if case .settings(let t) = $0.place { app.store!.shows(t.section) } else { false } }, "\(q)")
         }
         app.openSettings(.init(.secrets))
-        #expect(app.settingsTarget?.section == .server)
+        #expect(app.settingsTarget?.section == .devices)
     }
 }
 

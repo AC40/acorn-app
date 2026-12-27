@@ -10,9 +10,9 @@ struct MailOptionsGroup: View {
     var body: some View {
         if let mail = store.mail {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup(String(localized: "Mail options"), footer: String(localized: "A search in the kept mail is fast. Older mail is still found, but slower.")) {
-                    SettingsRow(icon: "tray.full", iconTint: AcornColor.sky, title: String(localized: "Mail kept on the server"), subtitle: String(localized: "Not in backups: Acorn loads it again.")) {
-                        PopUpPicker(String(localized: "Mail kept on the server"), selection: Binding(get: { mail.keepDays }, set: { days in
+                SettingsGroup(String(localized: "Mail options"), footer: String(localized: "Cached mail searches instantly. Older messages are still searchable on your mail server.")) {
+                    SettingsRow(icon: "tray.full", iconTint: AcornColor.sky, title: String(localized: "Cached mail history"), subtitle: String(localized: "Excluded from backups (re-synced automatically).")) {
+                        PopUpPicker(String(localized: "Cached mail history"), selection: Binding(get: { mail.keepDays }, set: { days in
                             save { try await store.setMailSettings(keepDays: days) }
                         })) {
                             ForEach(choices(mail), id: \.self) { Text($0 == 365 ? "1 year" : "\($0) days").tag($0) }
@@ -21,9 +21,9 @@ struct MailOptionsGroup: View {
                     }
                     if let m = mail.microsoft {
                         RowDivider(inset: 52)
-                        SettingsRow(icon: "building.2", iconTint: m.ready ? AcornColor.moss : AcornColor.inkSecondary, title: String(localized: "Sign-in at Microsoft"),
+                        SettingsRow(icon: "building.2", iconTint: m.ready ? AcornColor.moss : AcornColor.inkSecondary, title: String(localized: "Microsoft sign-in"),
                                     subtitle: m.ready ? String(localized: "Ready for Outlook and Microsoft 365 addresses.")
-                                        : String(localized: "Only for Outlook and Microsoft 365: they need an app ID that you make once.")) {
+                                        : String(localized: "Required for Outlook and Microsoft 365 accounts.")) {
                             if !m.fixed {
                                 Button(m.ready ? "Change…" : "Set Up…", action: setUp).buttonStyle(.acornSecondary(small: true)).keepsOneLine()
                                     .accessibilityLabel(m.ready ? "Change the app ID for Microsoft" : "Set up the sign-in at Microsoft")
@@ -88,18 +88,18 @@ struct MailMicrosoftSheet: View {
     private var changed: Bool { clientId.trimmed != (store.mail?.microsoft?.clientId ?? "") || tenant.trimmed != (store.mail?.microsoft?.tenant ?? "") }
 
     var body: some View {
-        SheetScaffold(String(localized: "Sign-in at Microsoft"), size: CGSize(width: 520, height: 560),
+        SheetScaffold(String(localized: "Microsoft sign-in"), size: CGSize(width: 520, height: 560),
                       confirm: SheetConfirm(saving ? String(localized: "Saving…") : String(localized: "Save"), disabled: saving || !changed, action: save)) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Microsoft wants to know which program reads the mail. So Acorn needs an app ID of your own. It is free, and one ID is enough for all your addresses.")
+                    Text("Outlook and Microsoft 365 require a free Azure app registration. One app ID works for all your addresses.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     if let error { ErrorMessageView(error) }
                     NumberedSteps([
-                        String(localized: "Open the app registrations at Microsoft and choose **New registration**."),
-                        String(localized: "Name it **Acorn**. For the account types, choose **this organizational directory only** when you need it only at work. Choose **any organizational directory and personal Microsoft accounts** for Outlook.com too."),
-                        String(localized: "Under **Redirect URI** choose **Public client (mobile & desktop)** and enter the address below. Then choose **Register**."),
-                        String(localized: "Copy the **Application (client) ID** and paste it here. For one organization, copy the **Directory (tenant) ID** too."),
+                        String(localized: "Open Microsoft Entra app registrations and click **New registration**."),
+                        String(localized: "Name it **Acorn**. Select **this organizational directory only** for work only, or **any organizational directory and personal Microsoft accounts** to include Outlook.com."),
+                        String(localized: "Under **Redirect URI**, select **Public client (mobile & desktop)**, enter the URI below, and click **Register**."),
+                        String(localized: "Paste the **Application (client) ID** below (and **Directory (tenant) ID** if single-tenant)."),
                     ])
                     SettingsGroup {
                         HStack(spacing: Space.m) {
@@ -114,10 +114,10 @@ struct MailMicrosoftSheet: View {
                         RowDivider()
                         idField(String(localized: "App ID"), $clientId, prompt: "1a2b3c4d-1111-2222-3333-444455556666")
                         RowDivider()
-                        idField(String(localized: "Tenant ID"), $tenant, prompt: String(localized: "Empty for every account"))
+                        idField(String(localized: "Tenant ID"), $tenant, prompt: String(localized: "Leave empty for all accounts"))
                     }
-                    Link("Open the app registrations", destination: Self.page).font(.acornCallout).foregroundStyle(AcornColor.accent)
-                    Text("At work, an administrator usually has to approve Acorn once. You get a link for them when you add the address. The two IDs are not secret.")
+                    Link("Open App Registrations", destination: Self.page).font(.acornCallout).foregroundStyle(AcornColor.accent)
+                    Text("Work accounts usually need one-time admin consent (you’ll get a link when adding your address). These IDs aren’t secret.")
                         .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(20)

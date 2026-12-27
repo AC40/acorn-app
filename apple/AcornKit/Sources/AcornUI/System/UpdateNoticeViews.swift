@@ -30,7 +30,7 @@ struct UpdateNoticeButton: View {
         case .server(_, _, let away): ("", away ? String(localized: "The server starts again…") : String(localized: "Updating the server…"), AcornColor.accent)
         case .restarting(let count): ("arrow.clockwise.circle.fill", String(localized: "New start in \(count) s"), AcornColor.accent)
         case .mac: ("", String(localized: "Updating this Mac…"), AcornColor.accent)
-        case .failed: ("exclamationmark.triangle.fill", String(localized: "The update did not work"), AcornColor.rust)
+        case .failed: ("exclamationmark.triangle.fill", String(localized: "Update failed"), AcornColor.rust)
         }
     }
 
@@ -99,12 +99,12 @@ struct UpdateDetails: View {
             switch notice.stage {
             case .offer(let offer): self.offer(offer)
             case .waiting(let busy):
-                title(String(localized: "The update waits until the bots are done"))
-                note(busy.isEmpty ? String(localized: "It starts in a moment.") : String(localized: "Working now: \(ServerUpdateGroup.list(busy))"))
+                title(String(localized: "Waiting for bots to finish"))
+                note(busy.isEmpty ? String(localized: "Starting shortly.") : String(localized: "Working now: \(ServerUpdateGroup.list(busy))"))
                 Button("Cancel") { Task { await notice.cancel() } }.buttonStyle(.acornSecondary(small: true))
             case .server(let to, let step, let away):
                 title(String(localized: "Installing Acorn \(to)"))
-                note(away ? String(localized: "The server starts again. The app connects by itself.") : step.map { "\($0)…" } ?? String(localized: "Starting…"))
+                note(away ? String(localized: "Restarting server. Acorn will reconnect automatically.") : step.map { "\($0)…" } ?? String(localized: "Starting…"))
             case .restarting(let count):
                 title(String(localized: "The server is updated"))
                 note(String(localized: "Acorn on this Mac starts again in \(count) seconds.")).monospacedDigit()
@@ -113,7 +113,7 @@ struct UpdateDetails: View {
                 title(String(localized: "Updating this Mac"))
                 note(String(localized: "Acorn starts again by itself."))
             case .failed(let why):
-                title(String(localized: "The update did not work"))
+                title(String(localized: "Update failed"))
                 note(why)
                 HStack(spacing: Space.s) {
                     if notice.offer?.canStart == true {
@@ -166,12 +166,12 @@ struct UpdateDetails: View {
             }
             if let phone = offer.phone {
                 part("iphone", String(localized: "This iPhone"), change(phone, offer.version)) {
-                    note(String(localized: "Your Mac updates it. Open Acorn there while both are in the same Wi-Fi: Settings › iPhone."))
+                    note(String(localized: "Update from your Mac. Open Acorn there while both devices are on the same Wi-Fi: Settings › Devices › Acorn for iPhone."))
                 }
             }
         }
         if !busy.isEmpty {
-            note(String(localized: "Working now: \(ServerUpdateGroup.list(busy)). An update interrupts it. Bots go on with their work afterwards, but a call ends."))
+            note(String(localized: "Active now: \(ServerUpdateGroup.list(busy)). Updating interrupts running work and ends active calls; bots resume afterward."))
         }
         if offer.canStart {
             HStack(spacing: Space.s) {

@@ -14,13 +14,13 @@ struct VoiceProviderRows: View {
     var body: some View {
         VStack(spacing: 0) {
             RowDivider()
-            SettingsRow(title: String(localized: "Hears with"), subtitle: String(localized: "Writes down what you say.")) {
-                choice(String(localized: "Hears with"), info.settings.hears) { save(VoiceSettingsPatch(listenWith: $0)) }
+            SettingsRow(title: String(localized: "Speech-to-text")) {
+                choice(String(localized: "Speech-to-text"), info.settings.hears) { save(VoiceSettingsPatch(listenWith: $0)) }
                     .accessibilityIdentifier("settings.voice.hears")
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Speaks with"), subtitle: speaksNote) {
-                choice(String(localized: "Speaks with"), info.settings.speaks) { save(VoiceSettingsPatch(speakWith: $0)) }
+            SettingsRow(title: String(localized: "Text-to-speech"), subtitle: speaksNote) {
+                choice(String(localized: "Text-to-speech"), info.settings.speaks) { save(VoiceSettingsPatch(speakWith: $0)) }
                     .accessibilityIdentifier("settings.voice.speaks")
             }
             if used.contains(VoiceProvider.openAI) {
@@ -44,10 +44,10 @@ struct VoiceProviderRows: View {
         }
     }
 
-    private var speaksNote: String {
+    private var speaksNote: String? {
         info.providers.first { $0.id == info.settings.speaks }?.exact == false
-            ? String(localized: "It may change a few words. So you answer requests of a bot on the screen, not by voice.")
-            : String(localized: "Says what your bot answers.")
+            ? String(localized: "May paraphrase slightly. Approvals must be answered on screen.")
+            : nil
     }
 
     private static func id(_ kind: ProviderKind) -> String { kind == .voiceServer ? VoiceProvider.ownServer : kind.rawValue }
@@ -67,10 +67,10 @@ struct VoiceServerModelRows: View {
     var body: some View {
         VStack(spacing: 0) {
             if settings.hears == VoiceProvider.ownServer {
-                VoiceNameRow(title: String(localized: "Hearing model"), choices: models.listening, value: settings.serverListenModel ?? "") { save(VoiceSettingsPatch(serverListenModel: $0)) }
+                VoiceNameRow(title: String(localized: "Transcription model"), choices: models.listening, value: settings.serverListenModel ?? "") { save(VoiceSettingsPatch(serverListenModel: $0)) }
             }
             if settings.speaks == VoiceProvider.ownServer {
-                VoiceNameRow(title: String(localized: "Speaking model"), choices: models.speaking, value: settings.serverSpeakModel ?? "") { save(VoiceSettingsPatch(serverSpeakModel: $0)) }
+                VoiceNameRow(title: String(localized: "Speech model"), choices: models.speaking, value: settings.serverSpeakModel ?? "") { save(VoiceSettingsPatch(serverSpeakModel: $0)) }
             }
             if let error {
                 RowDivider()
@@ -165,7 +165,7 @@ struct VoiceTestRow: View {
                     .buttonStyle(.acornSecondary(small: true))
                     .disabled(isRunning)
                     .overlay { if isRunning { ProgressView().controlSize(.small) } }
-                    .accessibilityLabel(isRunning ? "Testing" : "Test hearing and speaking")
+                    .accessibilityLabel(isRunning ? "Testing" : "Test voice")
                     .accessibilityIdentifier("settings.voice.test")
             }
             if let problem {
@@ -177,7 +177,7 @@ struct VoiceTestRow: View {
     }
 
     private var result: String {
-        guard case .done(let t) = trial, t.speaking.ok else { return String(localized: "Speaks a sentence and writes it down again.") }
+        guard case .done(let t) = trial, t.speaking.ok else { return String(localized: "Tests speech output and transcription.") }
         let spoke = String(localized: "Spoke in \(DurationWords.short(t.speaking.seconds)).")
         guard t.listening.ok else { return spoke }
         return spoke + " " + String(localized: "Heard “\(t.heard ?? "")” in \(DurationWords.short(t.listening.seconds)).")
@@ -190,7 +190,7 @@ struct VoiceTestRow: View {
         case .done(let t):
             // Without a sentence there was nothing to hear: one problem, not two.
             let half = t.speaking.ok ? t.listening : t.speaking
-            return half.ok ? nil : AcornError(code: "voice_test", message: half.message ?? String(localized: "The test did not work."), hint: half.hint)
+            return half.ok ? nil : AcornError(code: "voice_test", message: half.message ?? String(localized: "Voice test failed."), hint: half.hint)
         }
     }
 

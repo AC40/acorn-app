@@ -34,7 +34,7 @@ struct VoiceModeHost: View {
 
     var body: some View {
         VoiceModeView(session: session, botName: context.bot.name,
-                      colors: context.bot.avatar.paletteColors, seed: context.bot.avatar.seed, shape: context.bot.avatar.shape) {
+                      colors: context.bot.avatar.paletteColors, seed: context.bot.avatar.seed, shape: context.bot.avatar.shape, own: context.bot.avatar.own) {
             context.dismiss()
         }
         // Between the name and the controls: what waits for a decision.

@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The pages of Settings.
+/// The pages of Settings, in the order of the list.
 public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case overview, access, connections, secrets, agents, rules
-    case meetings, voice, channels, thisMac
-    case appearance, notifications, ntfy, shortcuts, appLock
-    case server, phone, limits, backup, deleted, about
+    case general, appearance, notifications, ntfy, shortcuts, appLock
+    case agents, access, connections, secrets, rules
+    case features, meetings, voice, channels, thisMac
+    case server, addresses, limits, troubleshooting, devices, phone, backup, storage, deleted
+    case about
     public var id: String { rawValue }
 
     public static var visible: [SettingsSection] {
@@ -19,8 +20,9 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
     /// The page this one is a part of. It has a row there, not in the list.
     public var parent: SettingsSection? {
         switch self {
-        case .phone, .limits: .server
-        case .deleted: .backup
+        case .addresses, .limits, .troubleshooting: .server
+        case .phone: .devices
+        case .deleted: .storage
         case .ntfy: .notifications
         default: nil
         }
@@ -31,83 +33,79 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
     /// The title before it is translated. Its key is English in every language.
     public var name: LocalizedStringResource {
         switch self {
-        case .overview: "Overview"
-        case .access: "Access"
-        case .connections: "Connections"
-        case .secrets: "Secrets"
-        case .agents: "Brains"
-        case .rules: "Approvals"
-        case .meetings: "Meetings"
-        case .voice: "Voice"
-        case .channels: "Channels"
-        case .thisMac: "Computer Use"
+        case .general: "General"
         case .appearance: "Appearance"
         case .notifications: "Notifications"
         case .ntfy: "ntfy"
         case .shortcuts: "Shortcuts"
         case .appLock: "App Lock"
-        case .server: "Server & Devices"
-        case .phone: "iPhone"
-        case .limits: "Limits"
-        case .backup: "Backup & Storage"
-        case .deleted: "Deleted"
+        case .agents: "Brains"
+        case .access: "Access"
+        case .connections: "Connections"
+        case .secrets: "Secrets"
+        case .rules: "Approvals"
+        case .features: "Features"
+        case .meetings: "Meetings"
+        case .voice: "Voice"
+        case .channels: "Channels"
+        case .thisMac: "Computer Use"
+        case .server: "Server"
+        case .addresses: "Addresses"
+        case .limits: "Bot Limits"
+        case .troubleshooting: "Troubleshooting"
+        case .devices: "Devices"
+        case .phone: "Acorn for iPhone"
+        case .backup: "Backups"
+        case .storage: "Storage"
+        case .deleted: "Recently Deleted"
         case .about: "About"
         }
     }
 
-    /// One sentence under the title: what this page is for.
-    public var purpose: String {
+    /// What the page is for. Only where its name does not say it: the page then
+    /// begins with its picture, its name and this line.
+    public var purpose: String? {
         switch self {
-        case .overview: String(localized: "What is on, for whom, and what needs you.")
-        case .access: String(localized: "What each bot may use.")
-        case .connections: String(localized: "Everything outside Acorn that your bots can work with.")
-        case .secrets: String(localized: "Keys and passwords that bots use by name. No model ever sees the value.")
-        case .agents: String(localized: "The models your bots think with, and how you pay for them.")
-        case .rules: String(localized: "When a bot asks you first. Each bot also has its own level.")
-        case .meetings: String(localized: "A bot joins your calls, writes them down, and makes the notes.")
-        case .voice: String(localized: "Talk to your bots, dictate, and let them read to you.")
-        case .channels: String(localized: "Talk to a bot from Telegram or Slack, or let it answer the mail sent to it.")
-        case .thisMac: String(localized: "Let bots see this screen, click and type. You can stop them at any time.")
-        case .appearance: String(localized: "How Acorn looks, and how much a chat shows.")
-        case .notifications: String(localized: "What Acorn tells you, and how.")
-        case .ntfy: String(localized: "Your server tells you the news through the free ntfy app.")
-        case .shortcuts: String(localized: "Every key, and the one that works in all apps.")
-        case .appLock: String(localized: "Acorn asks who you are before it shows your chats.")
-        case .server: String(localized: "Where your bots live, and the devices that can reach them.")
-        case .phone: String(localized: "Put Acorn on your iPhone. It is not in the App Store; a free Apple account is enough.")
-        case .limits: String(localized: "How much of the server one bot can take, so that it never stops the others.")
-        case .backup: String(localized: "Copies of everything, and the room on the server.")
-        case .deleted: String(localized: "Deleted things stay here for 30 days. A bot comes back with its chat, routines, memory and files.")
-        case .about: ""
+        case .meetings: String(localized: "Bots join your calls and take notes.")
+        case .voice: String(localized: "Call your bots, dictate, and have answers read aloud.")
+        case .channels: String(localized: "Message your bots on Telegram, Slack, and email.")
+        case .thisMac: String(localized: "Let bots see the screen, click and type on this Mac.")
+        case .ntfy: String(localized: "Get notifications via the free ntfy app when Acorn is closed.")
+        case .phone: String(localized: "Install Acorn on your iPhone with a free Apple account.")
+        default: nil
         }
     }
 
-    /// The settings of the page count for this device only.
-    public var isLocal: Bool {
-        switch self {
-        case .appearance, .notifications, .shortcuts, .appLock, .thisMac: true
-        default: false
-        }
+    /// The page that a text of the server names ("Settings › Connections"). The server
+    /// writes English, and an older one uses names from before.
+    static func named(in text: String) -> SettingsSection? {
+        let before: [(String, SettingsSection)] = [("Backup & Storage › Deleted", .deleted), ("Backup & Storage", .backup), ("Server & Devices", .server), ("Overview", .features)]
+        if let old = before.first(where: { text.contains("Settings › " + $0.0) }) { return old.1 }
+        return allCases.first { text.contains("Settings › \($0.name.key)") }
     }
 
     /// The colour of the section's icon tile.
     var tint: Color {
         switch self {
-        case .overview, .about: AcornColor.accent
+        case .about, .features: AcornColor.accent
         case .agents, .connections, .meetings: AcornColor.plum
         case .voice, .notifications, .ntfy: AcornColor.rust
-        case .channels, .appearance, .limits: AcornColor.sky
+        case .channels, .appearance, .limits, .addresses: AcornColor.sky
         case .secrets: AcornColor.amber
         case .access, .rules, .appLock, .phone, .backup: AcornColor.moss
-        case .server, .thisMac, .shortcuts, .deleted: AcornColor.inkSecondary
+        case .general, .server, .devices, .thisMac, .shortcuts, .storage, .deleted, .troubleshooting: AcornColor.inkSecondary
         }
     }
 
     public var symbol: String {
         switch self {
-        case .overview: "square.grid.2x2"
+        case .general: "gearshape"
+        case .features: "square.grid.2x2"
         case .access: "person.badge.key"
         case .server: "server.rack"
+        case .addresses: "network"
+        case .troubleshooting: "stethoscope"
+        case .devices: "laptopcomputer.and.iphone"
         case .agents: "brain"
         case .voice: "waveform"
         case .connections: "puzzlepiece.extension"
@@ -123,7 +121,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Hashable, Senda
         case .appearance: "paintpalette"
         case .shortcuts: "keyboard"
         case .limits: "gauge.with.needle"
-        case .backup: "externaldrive.badge.timemachine"
+        case .backup: "clock.arrow.circlepath"
+        case .storage: "internaldrive"
         case .deleted: "trash"
         case .about: "info.circle"
         }

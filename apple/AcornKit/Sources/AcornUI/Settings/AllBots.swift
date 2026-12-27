@@ -14,15 +14,15 @@ extension AcornStore {
 
     /// "2 of 5 chosen", under "All bots".
     func chosenNote(_ ids: some Collection<String>) -> String? {
-        share(of: ids) == .some ? String(localized: "\(bots.count { ids.contains($0.id) }) of \(bots.count) chosen") : nil
+        share(of: ids) == .some ? String(localized: "\(bots.count { ids.contains($0.id) }) of \(bots.count) selected") : nil
     }
 
     /// The line under "All bots".
     func allBotsNote(_ item: AccessItem) -> String? {
         switch share(of: item) {
-        case .some: String(localized: "\(bots(with: item).count) of \(bots.count) have it")
-        case .all where isForAll(item): String(localized: "Also the bots you make later")
-        case .all where item.canBeForAll: String(localized: "New bots start without it")
+        case .some: String(localized: "\(bots(with: item).count) of \(bots.count) enabled")
+        case .all where isForAll(item): String(localized: "Includes future bots")
+        case .all where item.canBeForAll: String(localized: "New bots won’t get access automatically")
         case .all, .none: nil
         }
     }
@@ -91,7 +91,7 @@ struct BotSwitches<Control: View>: View {
                     }
                 }
             }
-            if store.bots.isEmpty, store.hasLoaded { Text("You have no bots yet.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12) }
+            if store.bots.isEmpty, store.hasLoaded { Text("No bots yet.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(12) }
         }
     }
 

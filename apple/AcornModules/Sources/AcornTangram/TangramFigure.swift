@@ -46,12 +46,21 @@ public struct TangramLook: Hashable, Sendable {
     public var colors: [TangramColor]
     /// Shifts blinks and small motions, so two bots do not move in step.
     public var seed: Int
+    /// The user's own shape or picture. It goes before `shape`.
+    public var own: TangramOwn?
 
-    public init(shape: TangramShape, colors: [TangramColor], seed: Int) {
+    public init(shape: TangramShape, colors: [TangramColor], seed: Int, own: TangramOwn? = nil) {
         self.shape = shape
         self.colors = colors
         self.seed = seed
+        self.own = own
     }
+
+    /// The figure at rest.
+    var rest: Figure { own?.shape?.figure ?? shape.figure }
+
+    /// Without the picture: what the tiles need to know.
+    var tiles: TangramLook { TangramLook(shape: shape, colors: colors, seed: seed, own: TangramOwn(shape: own?.shape, picture: nil)) }
 
     /// One shade for each tile.
     public var shades: [TangramColor] {
@@ -166,7 +175,7 @@ public struct TangramFigure: Sendable {
         self.state = state
         since = 10
         restless = liveliness
-        let f = state.pose ?? look.shape.figure
+        let f = state.pose ?? look.rest
         for (i, p) in target(state, f, time).enumerated() { pieces[i] = Piece(at: p) }
         order = f.order
         center = f.center
@@ -186,7 +195,7 @@ public struct TangramFigure: Sendable {
     /// Where the tiles want to be.
     private func target(_ state: TangramState, _ f: Figure, _ t: Double) -> [P] {
         var p = f.pieces
-        let base = look.shape.figure, w = Self.beat
+        let base = look.rest, w = Self.beat
         func move(_ tile: Tile, _ x: Double, _ y: Double, _ turn: Double = 0) {
             p[tile.rawValue].x += x
             p[tile.rawValue].y += y
@@ -262,7 +271,7 @@ public struct TangramFigure: Sendable {
         since += dt
         restless += (liveliness - restless) * ease(3, dt)
         if abs(liveliness - restless) < 0.002 { restless = liveliness }
-        let f = state.pose ?? look.shape.figure, goal = target(state, f, t)
+        let f = state.pose ?? look.rest, goal = target(state, f, t)
         // The tiles change places while they fly, not before.
         if since > 0.13 { order = f.order }
         easeFrame(to: f, dt)

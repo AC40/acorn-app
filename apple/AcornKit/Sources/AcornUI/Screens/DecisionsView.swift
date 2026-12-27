@@ -27,7 +27,7 @@ struct DecisionsSheet: View {
             case .stopped: return String(localized: "Stopped")
             case .check: return String(localized: "Safety check")
             case .rules: return String(localized: "Rules")
-            case .preset: return String(localized: "Bot's setting")
+            case .preset: return String(localized: "Bot level")
             }
         }
     }
@@ -43,7 +43,7 @@ struct DecisionsSheet: View {
     }
 
     var body: some View {
-        SheetScaffold(String(localized: "Decided Without You"), size: CGSize(width: 640, height: 640), cancelTitle: String(localized: "Done")) {
+        SheetScaffold(String(localized: "Automatic Decisions"), size: CGSize(width: 640, height: 640), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     filters
@@ -71,7 +71,7 @@ struct DecisionsSheet: View {
     private var filters: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                SearchField(String(localized: "Find a command, an address, a reason"), text: $typed)
+                SearchField(String(localized: "Filter by command, URL, or reason"), text: $typed)
                     .accessibilityIdentifier("decisions.search")
                 if botId == nil && store.bots.count > 1 {
                     Menu {
@@ -105,7 +105,7 @@ struct DecisionsSheet: View {
     @ViewBuilder private var empty: some View {
         if filter.isOpen {
             EmptyStateView(symbol: "checkmark.shield", title: String(localized: "Nothing yet"),
-                           message: String(localized: "When a bot acts without asking you, the action and the reason show here for 60 days. Reading and searching are left out."))
+                           message: String(localized: "Automatic approvals and blocks are logged here for 60 days. Read-only actions are excluded."))
                 .frame(maxWidth: .infinity).padding(.vertical, 30)
         } else {
             Text("Nothing matches.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).padding(.vertical, 20)
@@ -131,7 +131,7 @@ struct DecisionsSheet: View {
             Button { Task { await more() } } label: {
                 HStack(spacing: 6) {
                     if loadingMore { ProgressView().controlSize(.mini) }
-                    Text("Show older")
+                    Text("Show Older")
                 }
             }
             .buttonStyle(.acornSecondary(small: true)).disabled(loadingMore)
@@ -249,9 +249,9 @@ struct DecisionRow: View {
     private var meta: String {
         let verb = decision.isBlocked ? String(localized: "Stopped") : String(localized: "Allowed")
         let who: String = switch decision.by {
-        case .review: String(localized: "by the safety check")
-        case .rule: String(localized: "by a rule")
-        case .preset: String(localized: "by the bot's setting")
+        case .review: String(localized: "by safety check")
+        case .rule: String(localized: "by rule")
+        case .preset: String(localized: "by bot level")
         }
         var parts = ["\(verb) \(who)"]
         if showsBot { parts.insert(bot, at: 0) }
@@ -283,7 +283,7 @@ private struct DecisionDetail: View {
                 Text(why).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             if !decision.outside.isEmpty {
-                Text("\(bot) had read text from others: \(OutsideText.list(decision.outside, max: 6)).")
+                Text("\(bot) had read untrusted content from: \(OutsideText.list(decision.outside, max: 6)).")
                     .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
             }
             if let p = decision.extraPreview {
@@ -323,7 +323,7 @@ private struct DecisionDetail: View {
                 }
             }
             if let full, !full.ruleChoices.isEmpty, made == nil {
-                Button("Make a Rule…") {
+                Button("Create Rule…") {
                     // What the user most likely wants to change about it.
                     action = decision.isBlocked ? .allow : decision.by == .review ? .allow : .ask
                     Motion.toggle(opening: true) { making = true }
@@ -348,7 +348,7 @@ private struct DecisionDetail: View {
                     Button { make() } label: {
                         HStack(spacing: 5) {
                             if busy { ProgressView().controlSize(.mini) }
-                            Text("Make rule")
+                            Text("Create Rule")
                         }
                     }
                     .buttonStyle(.acornPrimary(small: true)).disabled(busy)

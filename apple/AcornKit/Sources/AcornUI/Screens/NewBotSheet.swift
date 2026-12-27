@@ -87,8 +87,8 @@ public struct NewBotSheet: View {
                         .accessibilityIdentifier("newBot.import")
                         .sheet(isPresented: $importing) { ImportBotSheet(pick: BotFilePick(), done: { dismiss() }) }
                     ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 24) { BlobEditor(avatar: $draft.avatar, size: 110).frame(width: 300); fields.frame(minWidth: 300) }
-                        VStack(spacing: 20) { BlobEditor(avatar: $draft.avatar, size: 110); fields }
+                        HStack(alignment: .top, spacing: 24) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }).frame(width: 300); fields.frame(minWidth: 300) }
+                        VStack(spacing: 20) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }); fields }
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Instructions").acornSectionLabel()

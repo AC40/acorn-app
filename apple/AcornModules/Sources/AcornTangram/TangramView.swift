@@ -50,19 +50,38 @@ public struct TangramView: View {
     }
 
     public var body: some View {
+        ZStack {
+            if state.showsPicture, let image = look.own?.picture.flatMap(TangramPicture.image) {
+                TangramPicture(image: image, state: state, level: level).transition(change)
+            } else {
+                tiles.transition(change)
+            }
+        }
+        .animation(motion == .still ? nil : .easeOut(duration: 0.22), value: state.showsPicture)
+        .aspectRatio(1, contentMode: .fit)
+        .onAppear { if first == nil { first = state } }
+        .onChange(of: state) { moved = true }
+        .accessibilityHidden(true)
+    }
+
+    /// Between the picture and the tiles.
+    private var change: AnyTransition {
+        look.own?.picture == nil ? .identity : reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8))
+    }
+
+    /// Behind a picture is no figure to fly from: there the solved puzzle falls apart.
+    private var start: TangramState { look.own?.picture != nil && moved ? .done : first ?? state }
+
+    private var tiles: some View {
         Group {
             if motion == .still || reduceMotion {
                 still
             } else if motion == .calm, !touch, !moved, state.isCalm, first == nil || first == state {
                 still
             } else {
-                TangramLayer(look: look, state: state, level: level, lively: motion == .lively, touch: touch, first: first ?? state)
+                TangramLayer(look: look.tiles, state: state, level: level, lively: motion == .lively, touch: touch, first: start)
             }
         }
-        .aspectRatio(1, contentMode: .fit)
-        .onAppear { if first == nil { first = state } }
-        .onChange(of: state) { moved = true }
-        .accessibilityHidden(true)
     }
 
     private var still: some View {
@@ -107,11 +126,11 @@ public struct TangramSwatch: View {
 extension TangramLook {
     /// For views that know the bot's colors as SwiftUI colors. A shape that
     /// is missing or unknown comes from the seed.
-    public init(shape: String?, colors: [Color], seed: Int) {
+    public init(shape: String?, colors: [Color], seed: Int, own: TangramOwn? = nil) {
         self.init(shape: TangramShape(named: shape) ?? TangramShape(seed: seed), colors: colors.map {
             let c = $0.resolve(in: EnvironmentValues())
             return TangramColor(Double(c.red), Double(c.green), Double(c.blue))
-        }, seed: seed)
+        }, seed: seed, own: own)
     }
 }
 
@@ -192,7 +211,7 @@ public final class TangramHost: TangramPlatformView {
 
     func show(look: TangramLook, state new: TangramState, level: Double, lively: Bool, touch: Bool) {
         if figure.look != look {
-            let sameShape = figure.look.shape == look.shape
+            let sameShape = figure.look.shape == look.shape && figure.look.own == look.own
             figure.look = look
             stopFilm()
             if sameShape { draw() }

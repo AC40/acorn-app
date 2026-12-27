@@ -30,6 +30,8 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
     var page: LibraryPage? { LibraryPage(rawValue: rawValue) }
 
     public var title: String { name.text }
+    /// As a name in a list, not as a button: without the dots.
+    var plainTitle: String { title.replacingOccurrences(of: "…", with: "") }
 
     /// The title before it is translated. Its key is English in every language.
     var name: LocalizedStringResource {

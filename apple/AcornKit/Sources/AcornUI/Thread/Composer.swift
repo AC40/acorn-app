@@ -472,9 +472,9 @@ extension BusyDelivery {
     /// What the choice does, for Settings.
     static func note(_ how: BusyDelivery) -> String {
         switch how {
-        case .queue: String(localized: "The bot answers you and goes on with its work.")
-        case .steer: String(localized: "The bot reads the message at its next step, without stopping. Bots that cannot do this answer you beside it.")
-        case .now: String(localized: "The bot stops and answers the message at once.")
+        case .queue: String(localized: "The bot answers you and keeps working.")
+        case .steer: String(localized: "The bot reads your message at its next step, if supported.")
+        case .now: String(localized: "The bot stops and answers immediately.")
         }
     }
 }

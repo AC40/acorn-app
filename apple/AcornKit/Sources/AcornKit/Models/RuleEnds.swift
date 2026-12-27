@@ -37,12 +37,12 @@ extension ApprovalRule {
     /// The time of an open list may pass, so the clock counts, too.
     public func hasEnded(now: Date = .now) -> Bool { endedAt != nil || (ends?.at).map { $0 <= now } == true }
 
-    /// "Ends at 14:05", "Until its task ends", "Ended"; nil for a rule without an end.
+    /// "Ends at 14:05", "Until task finishes", "Expired"; nil for a rule without an end.
     public func endText(now: Date = .now, locale: Locale = .current, timeZone: TimeZone = .current) -> String? {
-        if hasEnded(now: now) { return String(localized: "Ended") }
+        if hasEnded(now: now) { return String(localized: "Expired") }
         guard let ends else { return nil }
-        if ends.taskId != nil { return String(localized: "Until its task ends") }
-        guard let at = ends.at else { return String(localized: "Until its answer is done") }
+        if ends.taskId != nil { return String(localized: "Until task finishes") }
+        guard let at = ends.at else { return String(localized: "Until reply finishes") }
         var calendar = Calendar.current
         calendar.timeZone = timeZone
         var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)

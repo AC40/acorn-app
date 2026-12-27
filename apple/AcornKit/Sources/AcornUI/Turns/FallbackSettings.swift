@@ -11,7 +11,7 @@ struct BotFallbackGroup: View {
     var body: some View {
         if let settings = store.turnSettings {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup(String(localized: "When this brain can’t work"), footer: String(localized: "Out of quota, signed out or down: \(bot.name) goes on with the fallback, says so in the chat, and goes back later. \(FallbackWords.cost)")) {
+                SettingsGroup(String(localized: "Fallback"), footer: String(localized: "Used automatically if the primary brain hits a limit, signs out, or goes down. \(FallbackWords.cost)")) {
                     FallbackRow(brain: store.fallbackBrain(for: bot), word: word(settings), picks: bot.fallback?.brain ?? settings.fallback) { choose in
                         Button { save(.init(mode: .default)) } label: { CheckedLabel(settings.fallback.map { String(localized: "Default (\(store.brainName($0)))") } ?? String(localized: "Default (none)"), isOn: mode == .default) }
                         Button { save(.init(mode: .off)) } label: { CheckedLabel(String(localized: "None (brain)", defaultValue: "None"), isOn: mode == .off) }
@@ -47,7 +47,7 @@ struct TurnSettingsGroup: View {
     var body: some View {
         if let settings = store.turnSettings {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup(String(localized: "When a brain can’t work"), footer: String(localized: "A bot whose brain is out of quota, signed out or down goes on with the fallback and says so in its chat. Each bot can have its own in its Brain settings. \(FallbackWords.cost)")) {
+                SettingsGroup(String(localized: "Fallback"), footer: String(localized: "Used when a bot’s primary brain hits a limit, signs out, or goes down. Override per bot in Bot Settings › Brain. \(FallbackWords.cost)")) {
                     FallbackRow(brain: settings.fallback, word: settings.fallback == nil ? String(localized: "None (brain)", defaultValue: "None") : "", picks: settings.fallback) { choose in
                         Button { save { $0.fallback = nil } } label: { CheckedLabel(String(localized: "None (brain)", defaultValue: "None"), isOn: settings.fallback == nil) }
                         Divider()
@@ -56,8 +56,8 @@ struct TurnSettingsGroup: View {
                     RowDivider(inset: 12)
                     Toggle(isOn: Binding(get: { settings.autoResume }, set: { on in save { $0.autoResume = on } })) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text("Go on when a limit resets").font(.acornBody).foregroundStyle(AcornColor.ink)
-                            Text("Work a limit stopped continues by itself").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                            Text("Resume when a limit resets").font(.acornBody).foregroundStyle(AcornColor.ink)
+                            Text("Work that a limit stopped continues automatically").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -80,7 +80,7 @@ struct TurnSettingsGroup: View {
 }
 
 enum FallbackWords {
-    static let cost = String(localized: "A brain with an API key is paid per use.")
+    static let cost = String(localized: "API key brains are billed per use.")
 }
 
 /// A row with the chosen fallback and a menu to change it.
@@ -100,7 +100,7 @@ private struct FallbackRow<Items: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Fallback brain").font(.acornBody).foregroundStyle(AcornColor.ink)
                 if let brain, !store.isReady(brain) {
-                    Text("Not set up any more. Choose another one.").font(.acornCaption).foregroundStyle(AcornColor.amber)
+                    Text("No longer configured. Choose another.").font(.acornCaption).foregroundStyle(AcornColor.amber)
                 } else if brain?.kind == .api {
                     Text("Paid per use").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
@@ -122,7 +122,7 @@ private struct FallbackRow<Items: View>: View {
             .accessibilityLabel("\(String(localized: "Fallback brain")): \([word, brain.map(store.brainName) ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))")
             .accessibilityIdentifier("fallback.menu")
             .popover(isPresented: $picking) {
-                BrainPicker(current: picks ?? Brain(kind: .unknown), switchNote: String(localized: "Used only while the bot’s own brain can’t work.")) { onPick($0) }
+                BrainPicker(current: picks ?? Brain(kind: .unknown), switchNote: String(localized: "Used only while the primary brain is unavailable.")) { onPick($0) }
                     .presentationCompactAdaptation(.sheet)
                     .acornPartSheet()
             }
@@ -155,7 +155,7 @@ struct StandInNote: View {
     }
 
     static func words(_ now: FallbackNow, bot: Bot, store: AcornStore) -> String {
-        if now.cause == .spending { return String(localized: "\(store.brainName(now.brain)) stands in: the spending limit is reached.") }
+        if now.cause == .spending { return String(localized: "Using \(store.brainName(now.brain)) temporarily: spending limit reached.") }
         let source = store.sourceName(for: bot.brain), brain = store.brainName(now.brain)
         let why = switch now.cause {
         case .limit: String(localized: "\(source) has reached its limit.")
@@ -164,7 +164,7 @@ struct StandInNote: View {
         case .notInstalled: String(localized: "\(source) is not installed.")
         default: String(localized: "\(source) is not answering.")
         }
-        if let until = now.until, until > Date() { return String(localized: "\(brain) stands in \(LimitTime.until(until)): \(why)") }
-        return String(localized: "\(brain) stands in: \(why)")
+        if let until = now.until, until > Date() { return String(localized: "Using \(brain) \(LimitTime.until(until)): \(why)") }
+        return String(localized: "Using \(brain) temporarily: \(why)")
     }
 }

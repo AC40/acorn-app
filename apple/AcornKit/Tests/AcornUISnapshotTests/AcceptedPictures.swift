@@ -21,7 +21,7 @@ import Testing
 struct AcceptedPictures {
     static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Accepted")
     /// All pictures together, so that the repository stays small.
-    static let mostBytes = 3_000_000
+    static let mostBytes = 3_300_000
 
     struct Look: Hashable {
         var theme: AcornTheme
@@ -121,7 +121,9 @@ struct AcceptedPictures {
     ]
 
     private static let settings: [Shot] = [
-        section("overview", .overview, [.acorn, .glassDark]),
+        section("general", .general, [.acornDark]),
+        section("server", .server, [.acorn]),
+        section("features", .features, [.acorn, .glassDark]),
         section("access", .access, [.quiet]),
         section("connections", .connections, [.glass]),
         section("rules", .rules, [.acornDark]),

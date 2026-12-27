@@ -12,7 +12,7 @@ struct SettingsCatalogTests {
     func first(_ q: String, mac: Bool = true) -> String? { SettingsCatalog.search(q, in: SettingsCatalog.entries(mac: mac)).first?.title }
 
     @Test func otherWordsFindTheSetting() {
-        #expect(first("dark mode") == "Light or dark")
+        #expect(first("dark mode") == "Appearance")
         #expect(first("font bigger") == "Text size")
         // The size of the text, and the calls.
         let zoom = SettingsCatalog.search("zoom", in: SettingsCatalog.entries(mac: true)).map(\.title)
@@ -25,7 +25,7 @@ struct SettingsCatalogTests {
         #expect(SettingsCatalog.search("apple data", in: SettingsCatalog.entries(mac: true)).prefix(3).map(\.title).contains("Apple apps"))
         #expect(first("restore") != nil)
         #expect(first("ntfy") == "ntfy")
-        #expect(first("global hotkey") == "Quick message from any app")
+        #expect(first("global hotkey") == "Global shortcut")
         #expect(first("mcp") != nil)
         #expect(first("silence", mac: false) != nil)
     }
@@ -50,6 +50,46 @@ struct SettingsCatalogTests {
         #expect(Set(BotSettingsSection.groups.flatMap(\.sections)) == Set(BotSettingsSection.allCases))
     }
 
+    @Test func aHitStandsBelowItsPage() throws {
+        let all = SettingsCatalog.entries(mac: true)
+        let groups = SettingsHits.groups(SettingsCatalog.search("backup", in: all))
+        #expect(groups.first?.page.title == "Backups")
+        #expect(groups.first?.hits.contains { $0.title == "Automatic backups" } == true)
+        #expect(Set(groups.map(\.id)).count == groups.count)
+        #expect(groups.allSatisfy { g in !g.hits.contains { $0.id == g.page.id } })
+        let shortcut = try #require(SettingsHits.groups(SettingsCatalog.search("new group", in: all)).first)
+        #expect(shortcut.page.title == "Shortcuts" && shortcut.hits.first?.title == "New Group")
+        let marked = SettingsCatalog.marked("Automatic backups", "back")
+        #expect(marked.runs.filter { $0.backgroundColor != nil }.map { String(marked[$0.range].characters) } == ["back"])
+    }
+
+    /// Servers from before use the old names.
+    @Test func aPageIsFoundByItsNameInAText() {
+        #expect(SettingsSection.named(in: "See Settings › Connections.") == .connections)
+        #expect(SettingsSection.named(in: "Settings › Backup & Storage › Deleted") == .deleted)
+        #expect(SettingsSection.named(in: "Settings › Backup & Storage shows why.") == .backup)
+        #expect(SettingsSection.named(in: "Settings › Storage shows it.") == .storage)
+        #expect(SettingsSection.named(in: "Nothing") == nil)
+    }
+
+    @Test func theArrowsGoThroughThePages() {
+        var h = SettingsHistory()
+        h.leave(.general)
+        #expect(h.goBack(from: .server) == .general && h.goBack(from: .general) == nil)
+        #expect(h.goForward(from: .general) == .server && h.back == [.general])
+    }
+
+    @Test func oldDevicesAreFolded() throws {
+        let now = Date.now
+        func device(_ id: String, days: Double) throws -> Device {
+            let json = ["id": id, "name": id, "platform": "macos", "createdAt": RFC3339.format(now), "lastSeenAt": RFC3339.format(now.addingTimeInterval(-days * 86_400))]
+            return try AcornJSON.decoder.decode(Device.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        let list = try [device("old", days: 40), device("own", days: 0), device("new", days: 1), device("older", days: 90)]
+        let order = DeviceOrder(list, own: "own", now: now)
+        #expect(order.recent.map(\.id) == ["own", "new"] && order.older.map(\.id) == ["old", "older"])
+    }
+
     /// A renamed row would leave a hit that glows nowhere.
     @Test(.readsTheSource) func everyEntryPointsAtARowThatExists() throws {
         // The Mac app itself brings the page of this Mac, the voice package the names of the devices.
@@ -61,7 +101,8 @@ struct SettingsCatalogTests {
             case .bot(let s, let row): (s.rawValue, [row])
             }
             for title in titles.compactMap({ $0 }) {
-                let exists = text.contains("\"\(title)\"")
+                // The name of an action ends in dots where it opens something.
+                let exists = text.contains("\"\(title)\"") || page == "shortcuts" && text.contains("\"\(title)…\"")
                 #expect(exists, "\(page): “\(title)” is not in the app")
             }
         }
@@ -69,24 +110,24 @@ struct SettingsCatalogTests {
 
     /// Rows that say something or belong to a list, not settings of their own.
     static let notSettings: Set<String> = [
-        "Version", "Host", "Up for", "Disk", "Use a downloaded backup", "Try it", "The server is setting up voice mode",
+        "Requires approval in macOS", "Restore from a file", "Setting up voice mode…",
         // Shown while something is so, in place of a setting or above it.
-        "The update waits until the bots are done", "The update did not work", "No other place yet", "The other server shows a new key", "Automatic backups are off",
+        "Waiting for bots to finish", "Update failed", "Copy backups offsite", "Remote host key changed", "Automatic backups are off",
         // What to know about your voice, on the sheet that teaches it.
-        "Who said what", "Your yes", "It can be wrong",
+        "Who said what", "Voice approvals", "Limitations",
         // Your account in the sheet that sets up Slack.
         "Your Slack account",
         // A build without computer control says so here.
         "Computer control",
         // Their entries are there in a build that can send the numbers and has release notes, which this one cannot and has not.
-        "Share anonymous numbers", "What's New",
+        "Share anonymous usage data", "What's New",
         // Only the iPhone has it, and there it has an entry.
         "Show as phone calls",
         // The two rows that every channel begins with.
         "On", "Bot",
         // Says who may write by mail when nobody else was let in: the row "Only from" has an entry.
         "Only from you",
-        // What the iPhone app needs, one by one: the group "What it needs" has an entry.
+        // What the iPhone app needs, one by one: the group "Requirements" has an entry.
         "Xcode", "Developer Mode", "Apple account", "iPhone", "Trust your account on the iPhone",
     ]
 
@@ -349,7 +390,7 @@ struct QuickMessageTests {
         keys.taken = [40]
         q.start(system: keys) {}
         let new = KeyCombo("k", [.control, .option])
-        #expect(q.set(new, keyCode: 40)?.contains("Another app") == true)
+        #expect(q.set(new, keyCode: 40)?.contains("another app") == true)
         #expect(q.setting == .standard && q.isActive && keys.registered?.0 == 49)
         #expect(QuickKey(defaults: d).setting == .standard)
         // While keys are recorded the old one rests, also after a refusal.

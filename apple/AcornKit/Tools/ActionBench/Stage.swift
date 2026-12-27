@@ -26,7 +26,7 @@ enum Stage {
 
     static func show(_ app: AppModel) {
         let old = window
-        window = make(AcornRootView().environment(app).frame(minWidth: 640, minHeight: 480), CGSize(width: 1240, height: 820), toolbar: true)
+        window = make(AcornRootView().environment(app).mainWindowMinimum(), CGSize(width: 1240, height: 820), toolbar: true)
         app.openSettingsWindow = { settings = make(MacSettingsView().environment(app), CGSize(width: 940, height: 600), toolbar: false) }
         old?.close()
     }

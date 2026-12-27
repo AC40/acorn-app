@@ -5,6 +5,9 @@ public struct RulesEditor: View {
     var botId: String?
     @Environment(AcornStore.self) private var store
     @State private var editing: RuleEditRequest?
+    /// The groups that show all their rules.
+    @State private var unfolded: Set<String> = []
+    private static let first = 5
 
     public init(botId: String?) { self.botId = botId }
 
@@ -17,10 +20,10 @@ public struct RulesEditor: View {
         let shared = store.rules.filter { $0.botId == nil }
         VStack(alignment: .leading, spacing: 22) {
             if let botId {
-                group(String(localized: "Rules only for \(store.bot(botId)?.name ?? String(localized: "this bot"))"), store.rules.filter { $0.botId == botId }.endedLast(), footer: String(localized: "Rules come before the setting above. “Always allow” on an approval adds one here."), adds: true)
-                if !shared.isEmpty { group(String(localized: "Rules for all bots"), shared.endedLast(), footer: String(localized: "They count here too. A change here changes them for every bot."), adds: false) }
+                group(String(localized: "Rules for \(store.bot(botId)?.name ?? String(localized: "this bot"))"), store.rules.filter { $0.botId == botId }.endedLast(), footer: String(localized: "Overrides the approval level above. “Always Allow” adds rules here."), adds: true)
+                if !shared.isEmpty { group(String(localized: "Global rules"), shared.endedLast(), footer: String(localized: "Also apply here. Edits affect all bots."), adds: false) }
             } else {
-                group(String(localized: "Rules"), store.rules.endedLast(), footer: String(localized: "Rules come before the level of a bot. “Always allow” on an approval adds one here."), adds: true)
+                group(String(localized: "Rules"), store.rules.endedLast(), footer: String(localized: "Overrides per-bot approval levels. “Always Allow” adds rules here."), adds: true)
             }
         }
         .task { await store.loadRules() }
@@ -28,14 +31,23 @@ public struct RulesEditor: View {
     }
 
     private func group(_ title: String, _ rules: [ApprovalRule], footer: String, adds: Bool) -> some View {
-        SettingsGroup(title, footer: footer) {
+        let isLong = rules.count > Self.first + 1
+        let shown = isLong && !unfolded.contains(title) ? Array(rules.prefix(Self.first)) : rules
+        return SettingsGroup(title, footer: footer) {
             if rules.isEmpty {
                 Text("No rules yet.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12)
             }
-            ForEach(Array(rules.enumerated()), id: \.element.id) { idx, rule in
-                if idx > 0 { RowDivider(inset: 48) }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { idx, rule in
+                if idx > 0 { RowDivider() }
                 Button { editing = RuleEditRequest(rule: rule) } label: { RuleRow(rule: rule, showsScope: botId == nil) }
                     .buttonStyle(.acornRow)
+            }
+            if isLong {
+                RowDivider()
+                FoldRow(title: shown.count == rules.count ? String(localized: "Show Fewer") : String(localized: "Show \(rules.count - shown.count) More"), inset: Space.m) {
+                    let opening = !unfolded.contains(title)
+                    Motion.toggle(opening: opening) { if opening { unfolded.insert(title) } else { unfolded.remove(title) } }
+                }
             }
             if adds {
                 RowDivider(inset: 0)
@@ -65,7 +77,7 @@ struct RuleRow: View {
             .padding(.vertical, 3)
             .background(color.opacity(0.12), in: Capsule())
             VStack(alignment: .leading, spacing: 2) {
-                Text(rule.description.isEmpty ? humanMatch : rule.description).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
+                Text(name).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2)
                 if !details.isEmpty {
                     Text(details.joined(separator: " · "))
                         .font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
@@ -79,6 +91,14 @@ struct RuleRow: View {
     }
 
     var color: Color { rule.action == .allow ? AcornColor.moss : rule.action == .deny ? AcornColor.rust : AcornColor.amber }
+
+    /// The server names a rule "Always allow: git status". The colored word
+    /// before it says the first half already.
+    var name: String {
+        if rule.description.isEmpty { return humanMatch }
+        for start in ["Always allow: ", "Always deny: ", "Always ask: ", "Allow: ", "Deny: ", "Ask: "] where rule.description.hasPrefix(start) { return String(rule.description.dropFirst(start.count)) }
+        return rule.description
+    }
 
     var details: [String] {
         var d: [String] = []
@@ -152,7 +172,7 @@ struct RuleSheet: View {
                     TextField("Tool", text: $tool, prompt: Text("create_* (glob, optional)")).font(.acornMono)
                     TextField("Pattern", text: $pattern, prompt: Text("git status* (glob over command, title or URL)")).font(.acornMono)
                 } header: { Text("Match") } footer: {
-                    if isExact { Text("This rule is for exactly this text: * and ? are ordinary characters. When you change the text, they stand for any text again.") }
+                    if isExact { Text("Matches literally (* and ? aren’t wildcards). Editing the text re-enables wildcards.") }
                 }
                 RuleEndField(rule: rule, choices: endChoices, end: $end)
                 Section { RulePreviewLine(input: ready ? ApprovalRuleInput(botId: scope, match: input.match, action: action, description: "") : nil) }

@@ -7,7 +7,7 @@ extension FeedbackReport.About {
     }
 }
 
-/// Settings › Server & Devices › Diagnostics.
+/// Settings › Server › Troubleshooting › Diagnostics.
 struct DiagnosticsGroup: View {
     @Environment(AcornStore.self) private var store
     @State private var detailed: Bool?
@@ -17,14 +17,14 @@ struct DiagnosticsGroup: View {
     init(detailed: Bool? = nil) { _detailed = State(initialValue: detailed) }
 
     var body: some View {
-        SettingsGroup(String(localized: "Diagnostics"), footer: String(localized: "A text that helps to find a fault. You see all of it before you save it. It has no chats, names, addresses or secrets.")) {
-            SettingsRow(icon: "doc.text.magnifyingglass", title: String(localized: "Save diagnostics"), subtitle: String(localized: "Versions, checks and the last lines of the log")) {
+        SettingsGroup(String(localized: "Diagnostics")) {
+            SettingsRow(title: String(localized: "Save diagnostics"), subtitle: String(localized: "Support report without chats, names, or secrets. Review before saving.")) {
                 Button("Save…") { saves = true }.buttonStyle(.acornSecondary(small: true))
                     .accessibilityLabel("Save diagnostics").accessibilityIdentifier("diagnostics.save")
             }
             if let detailed {
-                RowDivider(inset: 52)
-                SettingsRow(icon: "list.bullet.rectangle", title: String(localized: "Detailed log"), subtitle: String(localized: "Also writes down every request, until the server starts again")) {
+                RowDivider()
+                SettingsRow(title: String(localized: "Detailed log"), subtitle: String(localized: "Records every request until the server restarts.")) {
                     Toggle("Detailed log", isOn: Binding(get: { detailed }, set: { set($0) })).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                         .disabled(store.streamState != .connected)
                 }
@@ -73,7 +73,7 @@ struct DiagnosticsSheet: View {
             if let text { page(text) } else {
                 VStack(spacing: Space.m) {
                     ProgressView()
-                    Text("Asking the server…").font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
+                    Text("Collecting diagnostics…").font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityElement(children: .combine)
@@ -99,7 +99,7 @@ struct DiagnosticsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.m) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-                    Text("This is all of it. Read it first: an error of another program can hold a word that Acorn does not know.")
+                    Text("Review before sharing. Third-party error messages may contain unexpected details.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     CopyButton(text: text, title: String(localized: "Copy")).buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Copy the diagnostics")

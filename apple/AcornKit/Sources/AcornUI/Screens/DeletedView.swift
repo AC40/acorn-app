@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Deleted: what can still come back, newest first.
+/// Settings › Storage › Recently Deleted: what can still come back, newest first.
 struct DeletedView: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -22,7 +22,7 @@ struct DeletedView: View {
             }
             if let things = store.deletedThings {
                 if things.isEmpty {
-                    EmptyStateView(symbol: "trash", title: String(localized: "Nothing deleted"), message: String(localized: "Bots, groups, routines, meetings, memories, rules and notes you delete show here."))
+                    EmptyStateView(symbol: "trash", title: String(localized: "Nothing deleted"), message: String(localized: "Deleted bots, groups, routines, meetings, memories, rules, and notes appear here."))
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                 } else {
                     VStack(spacing: 0) {
@@ -61,12 +61,12 @@ struct DeletedView: View {
                     .accessibilityLabel("Restore \(t.title)")
                     .accessibilityIdentifier("deleted.restore.\(t.name)")
                 Button { removing = t } label: { Image(systemName: "trash") }
-                    .buttonStyle(.acornIcon()).help("Delete for good").accessibilityLabel("Delete \(t.title) for good")
-                    .confirmationDialog("Delete \(removing?.title ?? "it") for good?", isPresented: $removing.holds(t),
+                    .buttonStyle(.acornIcon()).help("Delete permanently").accessibilityLabel("Delete \(t.title) permanently")
+                    .confirmationDialog("Delete \(removing?.title ?? String(localized: "this item")) permanently?", isPresented: $removing.holds(t),
                                         titleVisibility: .visible, presenting: removing) { thing in
-                        Button("Delete for Good", role: .destructive) { purge(thing) }
+                        Button("Delete Permanently", role: .destructive) { purge(thing) }
                     } message: { thing in
-                        Text(thing.kind == .bot ? "Its chat, memory, routines and files are removed from the server. This cannot be undone." : "This cannot be undone.")
+                        Text(thing.kind == .bot ? "Permanently removes its chats, memory, routines, and files from the server. This cannot be undone." : "This cannot be undone.")
                     }
             }
         }
@@ -105,7 +105,7 @@ struct DeletedView: View {
             do {
                 let r = try await store.restore(t.kind, id: t.id)
                 Haptics.success()
-                note = [String(localized: "\(t.title) is back."), r.note].filter { !$0.isEmpty }.joined(separator: " ")
+                note = [String(localized: "Restored \(t.title)."), r.note].filter { !$0.isEmpty }.joined(separator: " ")
             } catch { self.error = AcornError.from(error) }
             working.remove(t.rowId)
         }

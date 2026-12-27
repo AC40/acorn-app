@@ -101,7 +101,7 @@ var palettes = [][]string{
 func RandomAvatar() domain.Avatar {
 	p := palettes[rand.IntN(len(palettes))]
 	return domain.Avatar{Colors: append([]string(nil), p...), Seed: rand.Int64N(1 << 31),
-		Shape: domain.AvatarShapes[rand.IntN(len(domain.AvatarShapes))]}
+		Shape: domain.AvatarChoices[rand.IntN(len(domain.AvatarChoices))]}
 }
 
 var notHandle = regexp.MustCompile(`[^a-z0-9_-]+`)
@@ -280,6 +280,9 @@ func (s *Service) apply(b *domain.Bot, in domain.BotInput) error {
 		b.Role = role
 	}
 	if in.Avatar != nil {
+		if err := in.Avatar.Check(); err != nil {
+			return invalid("%v", err)
+		}
 		b.Avatar = *in.Avatar
 		b.Avatar.Colors = domain.NonNil(b.Avatar.Colors)
 	}

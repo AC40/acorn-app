@@ -7,7 +7,7 @@ import Testing
 @testable import AcornUI
 import AcornFixtures
 
-/// Settings › iPhone, About and the way in with a link, with made-up states.
+/// Settings › Devices › Acorn for iPhone, About and the way in with a link, with made-up states.
 @MainActor
 private enum Made {
     static let team = AppleTeam(id: "ABCDE12345", name: "Sam Miller (Personal Team)", isFree: true)

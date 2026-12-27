@@ -212,7 +212,7 @@ func checkTest(ctx context.Context, p offsitePlace, name, text string) error {
 		return err
 	}
 	if string(b) != text {
-		return &Problem{"damaged", "The test file came back different.", "Try another place for the copies."}
+		return &Problem{"damaged", "The test file came back different.", "Try another destination."}
 	}
 	_, err = p.List(ctx)
 	return err
@@ -246,7 +246,7 @@ func problemOf(err error) *Problem {
 	case errors.As(err, &dns):
 		return &Problem{"unreachable", "There is no server named " + dns.Name + ".", "Check the address."}
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ne) && ne.Timeout():
-		return &Problem{"unreachable", "The other place does not answer.", "Check that it is on, and that this server can reach it."}
+		return &Problem{"unreachable", "The offsite storage does not answer.", "Check that it is on, and that this server can reach it."}
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return &Problem{"unreachable", "Nothing answers at this address and port.", "Check the address and the port."}
 	case errors.Is(err, os.ErrPermission):
@@ -254,5 +254,5 @@ func problemOf(err error) *Problem {
 	case errors.Is(err, os.ErrNotExist):
 		return &Problem{"not_found", "The folder or the file is not there.", "Check the name of the folder."}
 	}
-	return &Problem{"offsite_failed", sentence(err), "Try again. When it goes on, check the other place."}
+	return &Problem{"offsite_failed", sentence(err), "Try again. When it goes on, check the offsite storage."}
 }

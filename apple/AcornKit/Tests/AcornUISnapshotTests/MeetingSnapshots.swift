@@ -140,8 +140,8 @@ struct MeetingSnapshots {
         let size = CGSize(width: p == "macos" ? 640 : 375, height: 1750)
         await looks("settings", size) { ScrollView { MeetingSettingsView().padding(16) }.environment(app).environment(store) }
         let setup = MeetingFixtures.setup
-        for (name, j) in [("none", MeetingJoiner(state: .notSetUp, message: "Bots cannot join calls yet.", hint: "Acorn sets up a program on your server that joins calls. It needs about 5 GB of space and 10 to 20 minutes, once.", canInstall: true)),
-                          ("command", MeetingJoiner(state: .notSetUp, message: "Bots cannot join calls yet.", hint: "Acorn may not use Docker on the server. Run this command there.", command: "acorn meetings setup")),
+        for (name, j) in [("none", MeetingJoiner(state: .notSetUp, message: "Not set up", hint: "Acorn sets up a program on your server that joins calls. It needs about 5 GB of space and 10 to 20 minutes, once.", canInstall: true)),
+                          ("command", MeetingJoiner(state: .notSetUp, message: "Not set up", hint: "Acorn may not use Docker on the server. Run this command there.", command: "acorn meetings setup")),
                           ("installing", MeetingJoiner(state: .installing, step: "Downloading Attendee", progress: 0.35)),
                           ("unreachable", MeetingJoiner(state: .unreachable, own: true, message: "Attendee does not answer.", hint: "Is Docker running?", canInstall: true)),
                           ("update", MeetingJoiner(state: .ready, own: true, message: "Ready", hint: "This Acorn is made for version 1.4. Set it up again to update.", canInstall: true, seats: .init(total: 3, busy: 1), platforms: .init(meet: true, teams: true, webex: true))),

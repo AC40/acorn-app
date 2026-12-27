@@ -22,7 +22,7 @@ func (s *Service) CopyNow(ctx context.Context) error {
 		return err
 	}
 	if !o.On {
-		return &Problem{"invalid_input", "Copies to another place are off.", "Turn them on first."}
+		return &Problem{"invalid_input", "Offsite backups are off.", "Turn them on first."}
 	}
 	bs, err := s.List()
 	if err != nil {
@@ -46,7 +46,7 @@ func (s *Service) CopyNow(ctx context.Context) error {
 }
 
 func (s *Service) beginCopy(parent context.Context) (context.Context, error) {
-	ctx, err := s.begin(parent, JobCopy, "Reaching the other place")
+	ctx, err := s.begin(parent, JobCopy, "Connecting to the offsite storage")
 	if err == nil {
 		s.changed()
 	}
@@ -107,7 +107,7 @@ func (s *Service) dueCopy(ctx context.Context) (string, error) {
 		if err := s.setOffsiteState(ctx, o, func(st *offsiteState) { st.ToldLate = true }); err != nil {
 			return "", err
 		}
-		s.note(ctx, "No backup was copied to the other place for days", "Your backups are only on the server now. Settings › Backup & Storage shows why.")
+		s.note(ctx, "No offsite backup for days", "Your backups are only on the server now. Settings › Backups shows why.")
 		s.changed()
 	}
 	if st.Pending == "" || s.Now().Sub(st.LastTry) < offsiteRetry {
@@ -259,7 +259,7 @@ func (s *Service) copyTo(ctx context.Context, to offsiteTarget, id string) (warn
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return "", err
 		}
-		if err := send(ctx, place, name, to.secrets.Password, w.reader(f, func(n int64) { s.step("Copying to the other place", 0.5*float64(n)/total) })); err != nil {
+		if err := send(ctx, place, name, to.secrets.Password, w.reader(f, func(n int64) { s.step("Uploading the offsite backup", 0.5*float64(n)/total) })); err != nil {
 			return "", err
 		}
 		if good, err = same(0.5, 0.5); err != nil {
@@ -340,7 +340,7 @@ func (s *Service) Fetch(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	jctx, err := s.begin(s.life, JobFetch, "Getting the backup from the other place")
+	jctx, err := s.begin(s.life, JobFetch, "Downloading the offsite backup")
 	if err != nil {
 		return err
 	}
@@ -395,7 +395,7 @@ func (s *Service) fetch(ctx context.Context, c Settings, name string) (_ Backup,
 			return Backup{}, err
 		}
 		defer r.Close()
-		in := w.reader(r, func(n int64) { s.step("Getting the backup from the other place", float64(n)/size) })
+		in := w.reader(r, func(n int64) { s.step("Downloading the offsite backup", float64(n)/size) })
 		if open {
 			if in, err = Decrypt(in, from.secrets.Password); err != nil {
 				return Backup{}, err

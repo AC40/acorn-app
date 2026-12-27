@@ -30,7 +30,7 @@ extension AppModel {
             uncover()
             // A second press must not end the recording.
             if recordings.isRecording { return }
-            guard store.has(.meetings) else { return say(String(localized: "Meetings are turned off in Settings › Overview"), "waveform.slash") }
+            guard store.has(.meetings) else { return say(String(localized: "Meetings are turned off in Settings › Features"), "waveform.slash") }
             guard perform(.recordCall) else { return say(String(localized: "Acorn can't record on this device"), "mic.slash") }
         }
     }
@@ -43,7 +43,7 @@ extension AppModel {
             // Without any bot the app only opens.
             return id.isEmpty ? () : say(String(localized: "This bot is gone. Choose another one in the control."), "questionmark.circle")
         }
-        guard kind == .write || store.has(.voice) else { return say(String(localized: "Voice is turned off in Settings › Overview"), "waveform.slash") }
+        guard kind == .write || store.has(.voice) else { return say(String(localized: "Voice is turned off in Settings › Features"), "waveform.slash") }
         botSettings = nil // saves by itself
         open(bot: bot.id)
         composerStart = ComposerStart(chat: bot.id, kind: kind)

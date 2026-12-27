@@ -13,7 +13,7 @@ struct NewPassword {
     /// What is wrong with it so far; nil while nothing is.
     var problem: String? {
         if !text.isEmpty, text.count < Self.shortest { return String(localized: "Use at least 8 characters.") }
-        if !again.isEmpty, again != text { return String(localized: "The two passwords are not the same.") }
+        if !again.isEmpty, again != text { return String(localized: "Passwords don’t match.") }
         return nil
     }
 }
@@ -26,6 +26,6 @@ struct NewPasswordFields: View {
 
     var body: some View {
         SecureField("Password", text: $password.text).textContentType(.newPassword).accessibilityIdentifier(identifier)
-        SecureField("Again", text: $password.again).textContentType(.newPassword).accessibilityIdentifier(identifier + ".again")
+        SecureField("Confirm password", text: $password.again).textContentType(.newPassword).accessibilityIdentifier(identifier + ".again")
     }
 }

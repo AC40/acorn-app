@@ -484,6 +484,7 @@ struct Sidebar: View {
     /// height follow it at once, the rows stay until the space has closed
     /// (else they vanish and an empty gap shrinks).
     @State private var closing: LibraryPrefs?
+    @State private var pinColumns = 3
 
     /// The bots fill the top and scroll on their own; the library sits at
     /// the bottom, above the search button and the server line. Two lists
@@ -510,17 +511,36 @@ struct Sidebar: View {
             Section {
                 sidebarRow(.inbox, String(localized: "Inbox"), "tray.fill", badge: store.inboxCount, waiting: !store.pendingApprovals.isEmpty, tint: store.pendingApprovals.isEmpty ? AcornColor.accent : AcornColor.amber)
             }
-            SidebarChats()
+            SidebarChats(pinColumns: $pinColumns)
         }
         .modifier(BotFileDrop())
         .listStyle(.sidebar)
         .focused($focus, equals: .top)
+        .onKeyPress(.upArrow) { stepPins(.up) }
+        .onKeyPress(.leftArrow) { stepPins(.left) }
+        .onKeyPress(.rightArrow) { stepPins(.right) }
         .onKeyPress(.downArrow) {
-            guard app.selection == topItems.last, let first = app.library.visible.first else { return .ignored }
+            if stepPins(.down) == .handled { return .handled }
+            // From any tile of the last row, when only pins are there.
+            let onPin = pinSteps.below == nil && app.selection.map(pinSteps.pins.contains) == true
+            guard onPin || app.selection == topItems.last, let first = app.library.visible.first else { return .ignored }
             app.selection = .library(first)
             focus = .library
             return .handled
         }
+    }
+
+    private var pinSteps: PinSteps {
+        let layout = app.chatLayout
+        let pins = layout.parts.first { $0.kind == .pinned }?.visible ?? []
+        return PinSteps(above: .inbox, pins: pins.map(\.sidebarItem), below: layout.visible.dropFirst(pins.count).first?.sidebarItem, columns: pinColumns)
+    }
+
+    private func stepPins(_ key: PinSteps.Key) -> KeyPress.Result {
+        // While a name is typed the arrows belong to the field.
+        guard app.renamingChat == nil, let next = pinSteps.step(key, from: app.selection) else { return .ignored }
+        app.selection = next
+        return .handled
     }
 
     /// Pinned pages under "Library", the others under "More" at the end.

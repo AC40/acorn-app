@@ -1,9 +1,10 @@
 #if os(macOS)
 import SwiftUI
 
-/// The bots and groups in the Mac sidebar: pins, sections, the rest, and
+/// The bots and groups in the Mac sidebar: pins as tiles, sections, the rest, and
 /// the fold for hidden ones.
 struct SidebarChats: View {
+    @Binding var pinColumns: Int
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
@@ -18,8 +19,8 @@ struct SidebarChats: View {
                     SkeletonRows(count: 3).listRowInsets(EdgeInsets())
                 }
                 if part.kind == .pinned {
-                    ForEach(part.visible) { row($0, numbers) }
-                        .onMove { app.movePins(shown: part.entries.map(\.id), from: $0, to: $1) }
+                    PinGrid(entries: part.visible, numbers: numbers, columns: $pinColumns)
+                        .selectionDisabled()
                 } else {
                     ForEach(part.visible) { row($0, numbers) }
                 }
@@ -41,7 +42,7 @@ struct SidebarChats: View {
         if app.renamingChat == entry.id {
             ChatRenameRow(entry: entry).tag(item)
         } else {
-            ChatRow(entry: entry, compact: true, showsUnread: !selected || store.keepsUnread(thread: entry.threadId), isSelected: selected, number: numbers[entry.id])
+            ChatRow(entry: entry, layout: .sidebar, showsUnread: !selected || store.keepsUnread(thread: entry.threadId), isSelected: selected, number: numbers[entry.id])
                 .tag(item)
                 .contextMenu { ChatMenuItems(chat: entry) }
         }
@@ -87,10 +88,6 @@ struct SidebarChats: View {
 /// The row while its name is typed: ↩ saves, esc leaves it as it was.
 private struct ChatRenameRow: View {
     var entry: ChatEntry
-    @Environment(AppModel.self) private var app
-    @State private var name = ""
-    @State private var done = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 9) {
@@ -98,24 +95,53 @@ private struct ChatRenameRow: View {
             case .bot(let bot): BotAvatar(bot: bot, size: 30, showsStatus: false)
             case .group(let group): GroupAvatar(group: group, size: 30, showsStatus: false)
             }
-            TextField("Name", text: $name)
-                .textFieldStyle(.plain).font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .acornSurface(radius: Radius.s, stroke: AcornColor.accent)
-                .focused($focused)
-                .onSubmit { finish(save: true) }
-                .onExitCommand { finish(save: false) }
-                .accessibilityIdentifier("sidebar.rename")
+            ChatRenameField(entry: entry, font: .acornBody.weight(.semibold))
         }
         // As high as the row it stands for, so the others stay where they are.
         .frame(minHeight: textScaled(34.5))
         .padding(.vertical, 3)
-        .onAppear {
-            name = entry.name
-            // The list gives the keyboard away a moment after the menu closes.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true }
+    }
+}
+
+/// The tile of a pin while its name is typed.
+struct ChatRenameTile: View {
+    var entry: ChatEntry
+
+    var body: some View {
+        VStack(spacing: 2) {
+            switch entry {
+            case .bot(let bot): BotAvatar(bot: bot, size: textScaled(40))
+            case .group(let group): GroupAvatar(group: group, size: textScaled(40))
+            }
+            ChatRenameField(entry: entry, font: .acornCaption.weight(.medium)).multilineTextAlignment(.center)
         }
-        .onChange(of: focused) { was, now in if was, !now { finish(save: true) } }
+        .padding(.top, 8)
+    }
+}
+
+private struct ChatRenameField: View {
+    var entry: ChatEntry
+    var font: Font
+    @Environment(AppModel.self) private var app
+    @State private var name = ""
+    @State private var done = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Name", text: $name)
+            .textFieldStyle(.plain).font(font).foregroundStyle(AcornColor.ink)
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .acornSurface(radius: Radius.s, stroke: AcornColor.accent)
+            .focused($focused)
+            .onSubmit { finish(save: true) }
+            .onExitCommand { finish(save: false) }
+            .accessibilityIdentifier("sidebar.rename")
+            .onAppear {
+                name = entry.name
+                // The list gives the keyboard away a moment after the menu closes.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true }
+            }
+            .onChange(of: focused) { was, now in if was, !now { finish(save: true) } }
     }
 
     private func finish(save: Bool) {

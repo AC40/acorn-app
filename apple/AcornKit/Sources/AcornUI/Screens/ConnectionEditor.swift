@@ -39,7 +39,7 @@ private struct ConnectionSetupSheet: View {
         switch setup.source {
         case .edit(let c): String(localized: "Edit \(c.name)")
         case .template(let t): String(localized: "Add \(t.name)")
-        case .own: String(localized: "Add a Server")
+        case .own: String(localized: "Add MCP Server")
         }
     }
 
@@ -73,7 +73,7 @@ private struct ConnectionForm: View {
     var body: some View {
         Form {
             if case .template(let t) = setup.source { templateFields(t) } else { ownFields }
-            Section("Bots") { BotAccessPicker(botIds: $setup.botIds) }
+            Section("Allowed bots") { BotAccessPicker(botIds: $setup.botIds) }
             if let error { Section { ErrorMessageView(error) } }
         }
         .formStyle(.grouped)
@@ -121,7 +121,7 @@ private struct ConnectionForm: View {
             }
         }
         if template.auth == .oauth {
-            Section { Label("After you press Add, a browser window opens for you to sign in to \(template.name).", systemImage: "person.badge.key").foregroundStyle(AcornColor.inkSecondary) }
+            Section { Label("A browser window opens to sign in to \(template.name) after clicking Add.", systemImage: "person.badge.key").foregroundStyle(AcornColor.inkSecondary) }
         }
     }
 
@@ -141,14 +141,14 @@ private struct ConnectionForm: View {
                     .accessibilityIdentifier("connection.paste")
                     .onChange(of: setup.pasted) { setup.readPasted() }
             } header: {
-                Text("Paste what the server's instructions give you")
+                Text("Quick paste")
             } footer: {
                 pasteNote
             }
         }
         Section {
             TextField("Name", text: $setup.name, prompt: Text(setup.derivedName ?? String(localized: "My server")))
-            SegmentedChoice(String(localized: "Type"), selection: $setup.transport, options: [ConnectionTransport.http, .stdio], showsTitle: true) { $0 == .stdio ? String(localized: "Command on the server") : String(localized: "Web address") }
+            SegmentedChoice(String(localized: "Type"), selection: $setup.transport, options: [ConnectionTransport.http, .stdio], showsTitle: true) { $0 == .stdio ? String(localized: "Server command") : String(localized: "HTTP URL") }
             if setup.transport == .http {
                 TextField("URL", text: $setup.url, prompt: Text("https://example.com/mcp"))
                     .autocorrectionDisabled()
@@ -165,26 +165,26 @@ private struct ConnectionForm: View {
             }
         } footer: {
             Text(setup.transport == .http
-                 ? "If the server asks for a sign-in, a browser window opens after you press \(setup.isNew ? String(localized: "Add") : String(localized: "Save"))."
-                 : "The command runs on your Acorn server, not on this device.")
+                 ? "If authentication is required, a browser window opens after saving."
+                 : "Runs on your Acorn server, not this device.")
         }
         Section {
             ConnectionEntries(entries: setup.transport == .http ? $setup.headers : $setup.env, namePrompt: setup.transport == .http ? String(localized: "Header") : "VARIABLE")
         } header: {
             Text(setup.transport == .http ? "Headers (for an API key)" : "Environment")
         } footer: {
-            Text("Pick a secret instead of typing a value to keep it out of sight.")
+            Text("Use a vault secret to keep values hidden.")
         }
     }
 
     @ViewBuilder private var pasteNote: some View {
         if setup.pasted.trimmed.isEmpty {
-            Text("A web address, a command, or the JSON block for Claude, Cursor or VS Code. Acorn fills in the fields below.")
+            Text("Paste a URL, command, or MCP JSON config to autofill the fields below.")
         } else if let found = ConnectionPaste.parse(setup.pasted) {
-            Label(found.transport == .http ? "Read as a web address: \(found.name)" : "Read as a command: \(found.name)", systemImage: "checkmark.circle.fill")
+            Label(found.transport == .http ? "Detected URL: \(found.name)" : "Detected command: \(found.name)", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(AcornColor.moss)
         } else {
-            Label("Acorn could not read this. Fill in the fields below.", systemImage: "questionmark.circle")
+            Label("Couldn’t parse input. Fill in the fields below.", systemImage: "questionmark.circle")
                 .foregroundStyle(AcornColor.amber)
         }
     }
@@ -267,7 +267,7 @@ private struct ConnectionResult: View {
                 switch setup.phase {
                 case .form, .checking: EmptyView()
                 case .signingIn:
-                    Text("A browser window is open. Sign in there, then come back.")
+                    Text("Finish signing in in your browser.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).multilineTextAlignment(.center)
                 case .connected: tools
                 case .failed(let error): repair(error)
@@ -286,8 +286,8 @@ private struct ConnectionResult: View {
 
     private var statusLine: String {
         switch setup.phase {
-        case .form, .checking: return String(localized: "Checking the connection…")
-        case .signingIn: return String(localized: "Waiting for you to sign in…")
+        case .form, .checking: return String(localized: "Connecting…")
+        case .signingIn: return String(localized: "Waiting for sign-in…")
         case .connected:
             let n = setup.saved?.tools.count ?? 0
             return n == 0 ? String(localized: "Connected") : n == 1 ? String(localized: "Connected · 1 tool") : String(localized: "Connected · \(n) tools")
@@ -308,14 +308,14 @@ private struct ConnectionResult: View {
                 Button("Remove", role: .destructive) { Task { if await setup.remove() { dismiss() } } }.buttonStyle(.acornSecondary(small: true))
             }
         }
-        Text("The connection is saved. You can also fix it later from the list.")
+        Text("Saved. You can edit or retry it later from Connections.")
             .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
     }
 
     @ViewBuilder private var tools: some View {
         if let tools = setup.saved?.tools, !tools.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Your bots can now use").acornSectionLabel()
+                Text("Available tools").acornSectionLabel()
                 FlowLayout(spacing: 6) {
                     ForEach(tools.prefix(14), id: \.name) { Chip($0.name) }
                     if tools.count > 14 { Chip(String(localized: "+ \(tools.count - 14) more")) }

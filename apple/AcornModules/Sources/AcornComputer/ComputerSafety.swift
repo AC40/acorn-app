@@ -1,4 +1,5 @@
 #if os(macOS)
+import AcornTangram
 import AppKit
 import CoreGraphics
 import Foundation
@@ -36,12 +37,15 @@ public struct ComputerBotAppearance: Sendable, Equatable {
     public var seed: Int
     /// The figure of its avatar; nil: from the seed.
     public var shape: String?
+    /// The user's own shape or picture for it.
+    public var own: TangramOwn?
 
-    public init(name: String, colors: [Color], seed: Int, shape: String? = nil) {
+    public init(name: String, colors: [Color], seed: Int, shape: String? = nil, own: TangramOwn? = nil) {
         self.name = name
         self.colors = colors
         self.seed = seed
         self.shape = shape
+        self.own = own
     }
 }
 

@@ -364,7 +364,7 @@ func (s *Service) Export(ctx context.Context, botID string, ch Choice) ([]byte, 
 	b := g.bot
 	c := contents{texts: map[string]string{}}
 	c.Bot = botPart{Name: cmp.Or(clean(b.Name), "Bot"), Role: clean(b.Role), Instructions: clean(b.Instructions), Approvals: b.ApprovalPreset,
-		Avatar:      avatar{Emoji: domain.Deref(b.Avatar.Emoji), Colors: b.Avatar.Colors, Seed: b.Avatar.Seed, Shape: b.Avatar.Shape},
+		Avatar:      avatar{Emoji: domain.Deref(b.Avatar.Emoji), Colors: b.Avatar.Colors, Seed: b.Avatar.Seed, Shape: b.Avatar.Shape, Figure: b.Avatar.Figure, Picture: b.Avatar.Picture},
 		Brain:       &b.Brain,
 		Permissions: exportPermissions(b.Permissions, ch.KeepPrivate)}
 	for _, name := range g.connections {

@@ -238,28 +238,55 @@ extension ListPageRow where Detail == EmptyView {
 // MARK: - The bar
 
 /// The middle of the bar over a thread: a picture, a name, and what goes on.
+/// A button when it has something to open; the words can open something else.
 struct ThreadTitle<Picture: View, Status: View>: View {
     var name: String
+    var onPicture: (() -> Void)?
+    var onWords: (() -> Void)?
     @ViewBuilder var picture: Picture
     @ViewBuilder var status: Status
 
     var body: some View {
-        HStack(spacing: 8) {
-            // 32 pt in the 44 pt capsule: 6 pt all round, so the picture sits
-            // in the capsule's round end.
-            picture.frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name).font(.system(.subheadline, weight: .semibold)).foregroundStyle(AcornColor.ink)
-                HStack(spacing: 4) { status }.font(.caption2).foregroundStyle(AcornColor.inkSecondary)
+        if let onPicture, let onWords {
+            HStack(spacing: 0) {
+                Button(action: onPicture) { face.padding(.trailing, 8).frame(minHeight: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel(name)
+                    .accessibilityHint("Shows the details")
+                    .accessibilityIdentifier("thread.title")
+                Button(action: onWords) { words.frame(minHeight: 44).contentShape(Rectangle()) }
+                    .accessibilityHint("Goes to what waits for you")
+                    .accessibilityIdentifier("thread.waiting")
             }
-            .lineLimit(1)
+            .buttonStyle(.plain)
+            .frame(maxWidth: 250)
+            .acornFloating(in: Capsule(), interactive: true)
+        } else if let onPicture {
+            Button(action: onPicture) { whole }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows the details")
+                .accessibilityIdentifier("thread.title")
+        } else { whole }
+    }
+
+    private var whole: some View {
+        HStack(spacing: 8) { face; words }
+            .frame(maxWidth: 250, minHeight: 44)
+            .contentShape(Capsule())
+            .acornFloating(in: Capsule(), interactive: true)
+            .accessibilityElement(children: .combine)
+    }
+
+    // 32 pt in the 44 pt capsule: 6 pt all round, so the picture sits
+    // in the capsule's round end.
+    private var face: some View { picture.frame(width: 32, height: 32).padding(.leading, 6) }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).font(.system(.subheadline, weight: .semibold)).foregroundStyle(AcornColor.ink)
+            HStack(spacing: 4) { status }.font(.caption2).foregroundStyle(AcornColor.inkSecondary)
         }
-        .padding(.leading, 6)
+        .lineLimit(1)
         .padding(.trailing, 16)
-        .frame(maxWidth: 250, minHeight: 44)
-        .contentShape(Capsule())
-        .acornFloating(in: Capsule(), interactive: true)
-        .accessibilityElement(children: .combine)
     }
 }
 

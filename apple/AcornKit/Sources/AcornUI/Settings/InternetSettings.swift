@@ -8,7 +8,7 @@ enum InternetWords {
     static func title(_ p: BotPermissions) -> String {
         switch p.internet ?? .before {
         case .all: String(localized: "All websites")
-        case .sites: String(localized: "Only these sites")
+        case .sites: String(localized: "Allowed sites only")
         case .off: String(localized: "Off")
         case .before: p.network ? String(localized: "All websites") : String(localized: "Web tools off")
         }
@@ -17,11 +17,11 @@ enum InternetWords {
     /// The line under the name of the ability.
     static func detail(_ p: BotPermissions, _ state: BotInternetState?) -> String {
         switch p.internet ?? .before {
-        case .before where !p.network && p.shell: return String(localized: "Its web tools are off, but its commands still reach the internet. Choose “Off” to close that too.")
+        case .before where !p.network && p.shell: return String(localized: "Web tools are off, but shell commands still have internet access. Choose “Off” to block both.")
         case .all, .before: return BotAbility.network.detail
         case .sites, .off:
-            if state?.commands == false { return String(localized: "This holds for its web tools only. Commands still reach the internet. \(state?.why ?? "")").trimmed }
-            return p.internet == .off ? String(localized: "No website, also not with commands. Only what its brain needs stays open.") : String(localized: "The websites below, also with commands. It asks you for more.")
+            if state?.commands == false { return String(localized: "Applies to web tools only; shell commands still have internet access. \(state?.why ?? "")").trimmed }
+            return p.internet == .off ? String(localized: "Blocked for web tools and commands. Only what its brain needs stays open.") : String(localized: "Restricted to the sites below, including commands. Asks before accessing others.")
         }
     }
 
@@ -29,17 +29,17 @@ enum InternetWords {
     static func note(_ p: BotPermissions) -> String? {
         guard p.internet == .sites else { return nil }
         switch p.sites?.count ?? 0 {
-        case 0: return String(localized: "Only websites you allow")
+        case 0: return String(localized: "Allowed sites only")
         case 1: return String(localized: "Only 1 website")
         case let n: return String(localized: "Only \(n) websites")
         }
     }
 
     static func footer(_ bot: Bot, _ state: BotInternetState?) -> String {
-        var parts = [String(localized: "A website counts with all its subdomains.")]
+        var parts = [String(localized: "Subdomains are included automatically.")]
         if let state {
-            if !state.brain.isEmpty { parts.append(String(localized: "Always open, because the brain of \(bot.name) needs them: \(state.brain.joined(separator: ", ")).")) }
-            if !state.brainKnown { parts.append(String(localized: "Acorn does not know which websites the brain of \(bot.name) needs. Add them here, or \(bot.name) cannot answer.")) }
+            if !state.brain.isEmpty { parts.append(String(localized: "Always allowed for \(bot.name)’s brain: \(state.brain.joined(separator: ", ")).")) }
+            if !state.brainKnown { parts.append(String(localized: "Acorn doesn’t know which domains \(bot.name)’s brain requires. Add them here so \(bot.name) can reply.")) }
         }
         return parts.joined(separator: " ")
     }
@@ -66,7 +66,7 @@ struct InternetPicker: View {
         let chosen = access == .before && p.network ? InternetAccess.all : access
         PopUpPicker(String(localized: "Use the internet"), selection: Binding(get: { chosen }, set: { if $0 != chosen { set($0) } })) {
             Text("All websites").tag(InternetAccess.all)
-            Text("Only these sites").tag(InternetAccess.sites)
+            Text("Allowed sites only").tag(InternetAccess.sites)
             Text("Off").tag(InternetAccess.off)
             // Not chosen yet, and commands are off: nothing in the list fits.
             if chosen == .before { Text(InternetWords.title(p)).tag(InternetAccess.before) }
@@ -99,7 +99,7 @@ struct BotSitesGroup: View {
         let shown = folds && !unfolded ? Array(sites.prefix(Self.first)) : sites
         SettingsGroup(String(localized: "Websites"), footer: InternetWords.footer(bot, state)) {
             if sites.isEmpty {
-                Text("No website yet. Add one, or say yes when \(bot.name) asks for one.")
+                Text("No sites yet. Add one or approve when \(bot.name) asks.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                     .groupRow(vertical: Space.s + 4)
             }
@@ -152,7 +152,7 @@ struct AddSitesSheet: View {
                     TextField("Websites", text: $text, prompt: Text("example.com, docs.python.org"), axis: .vertical)
                         .lineLimit(2...6)
                         .accessibilityIdentifier("access.sites.text")
-                } footer: { Text("Several at once with commas or spaces between. \(bot.name) can open these and all their subdomains.") }
+                } footer: { Text("Separate multiple domains with commas or spaces. Includes subdomains.") }
                 if let error { Section { ErrorMessageView(error) } }
             }
             .formStyle(.grouped)

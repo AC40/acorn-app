@@ -26,6 +26,29 @@ import SwiftUI
         Shots.settings = Shots.makeWindow(MacSettingsView().environment(Shots.app).environment(notificationAccess), size: CGSize(width: 940, height: height))
     }
 
+    private enum SlideHow: String, CaseIterable { case button, key }
+
+    /// The split view must stay as wide as the window while the sidebar moves.
+    private static func slide(_ how: SlideHow) async throws {
+        guard let split = Shots.views(NSSplitView.self, in: Shots.main).first(where: { $0.arrangedSubviews.count > 1 }),
+              let owner = split.delegate as? NSSplitViewController else { throw Problem("no split view") }
+        let start = Date(), window = Shots.main.frame.width
+        var last = "", worst: CGFloat = 0
+        switch how {
+        case .key: Shots.app.perform(.sidebar)
+        case .button: owner.toggleSidebar(nil)
+        }
+        while Date().timeIntervalSince(start) < 0.7 {
+            let columns = split.arrangedSubviews.map { $0.convert($0.bounds, to: nil) }
+            worst = max(worst, columns.map { max(-$0.minX, $0.maxX - window) }.max() ?? 0, Shots.main.frame.width - window)
+            let line = columns.map { "\(Int($0.minX))+\(Int($0.width))" }.joined(separator: " | ")
+            if line != last { print("slide", Int(Date().timeIntervalSince(start) * 1000), "ms", line) }
+            last = line
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        if worst > 1 { throw Problem("the split view was \(Int(worst)) points out of the window") }
+    }
+
     static var windows: [Command] {
         [
             Command("size", "size of the main window in points: [1000,700]") { f in
@@ -84,6 +107,10 @@ import SwiftUI
                 UserDefaults.standard.set(theme == "quiet" ? "acorn" : "quiet", forKey: AcornTheme.key)
                 try await Task.sleep(for: .milliseconds(200))
                 UserDefaults.standard.set(theme, forKey: AcornTheme.key)
+            },
+            Command("slide", "switch the sidebar (\"button\": as the title bar's button, \"key\": as the shortcut)\nand print where the columns are; fails when they leave the window") { f in
+                let how: SlideHow = try f.one()
+                return { try await slide(how) }
             },
             plain("looks", "print the appearance of the app, the window and its popover") {
                 let w = Shots.main!

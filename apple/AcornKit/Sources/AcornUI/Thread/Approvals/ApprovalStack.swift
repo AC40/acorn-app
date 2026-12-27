@@ -166,7 +166,7 @@ struct ApprovalStackCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !store.mayApprove {
-                LimitedLine(String(localized: "This device may only chat. Answer on another one."))
+                LimitedLine(String(localized: "This device is chat-only. Respond on another device."))
             } else if left.count > 1 {
                 FlowLayout(spacing: 8) {
                     if model.confirming && warning != nil {

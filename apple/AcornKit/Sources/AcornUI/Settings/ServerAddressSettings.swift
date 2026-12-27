@@ -1,19 +1,18 @@
 import SwiftUI
 
-/// Settings › Server & Devices › Addresses: the ways to the same server, from
+/// Settings › Server › Addresses: the ways to the same server, from
 /// home and from elsewhere.
-struct ServerAddressGroup: View {
+struct ServerAddressSettings: View {
     @Environment(AcornStore.self) private var store
     @State private var adds = false
 
     var body: some View {
-        SettingsGroup(String(localized: "Addresses"), footer: String(localized: "Acorn uses the one that answered last and looks for another one when the network changes. It signs in only where your server has proven who it is.")) {
+        SettingsGroup(footer: String(localized: "Automatically switches to a working address when your network changes.")) {
             ForEach(store.allAddresses, id: \.self) { url in
                 AddressRow(url: url, isOnly: store.allAddresses.count == 1)
                 RowDivider(inset: 52)
             }
-            Button("Add Address…") { adds = true }.buttonStyle(.acornSecondary(small: true)).groupRow(vertical: Space.m)
-                .accessibilityIdentifier("addresses.add")
+            AddRow(String(localized: "Add Address")) { adds = true }.accessibilityIdentifier("addresses.add")
         }
         .animation(Motion.standard, value: store.allAddresses)
         .sheet(isPresented: $adds) { AddAddressSheet() }
@@ -44,14 +43,14 @@ private struct AddressRow: View {
 
     var body: some View {
         let name = ServerAddress.display(url)
-        SettingsRow(icon: ServerAddressGroup.symbol(url), title: ServerAddressGroup.breaksAtDots(name), subtitle: place) {
+        SettingsRow(icon: ServerAddressSettings.symbol(url), title: ServerAddressSettings.breaksAtDots(name), subtitle: place) {
             if !isOnly {
                 Button("Remove…") { asks = true }.buttonStyle(.acornSecondary(small: true)).keepsOneLine()
                     .accessibilityLabel("Remove \(name)")
                     .confirmationDialog("Remove \(name)?", isPresented: $asks, titleVisibility: .visible) {
                         Button("Remove", role: .destructive) { store.removeAddress(url) }
                     } message: {
-                        Text("This device no longer uses it. You stay signed in, and you can add it again.")
+                        Text("Removes this address from this device. You stay signed in.")
                     }
             }
         }
@@ -59,7 +58,7 @@ private struct AddressRow: View {
 
     /// "In use" stands here and not beside the address: a phone has no room for both.
     private var place: String {
-        let place = ServerAddressGroup.place(url)
+        let place = ServerAddressSettings.place(url)
         return url == store.addressInUse && store.streamState == .connected ? place + " · " + String(localized: "In use") : place
     }
 }
@@ -82,7 +81,7 @@ struct AddAddressSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let error { ErrorMessageView(error).transition(.reveal) }
-                    SettingsGroup(footer: String(localized: "Another address of the same server, for example one that works away from home. It must answer now: Acorn checks that it is your server before it signs in there.")) {
+                    SettingsGroup(footer: String(localized: "Another address for this server (e.g., for remote access). Must be reachable now so Acorn can verify it.")) {
                         LabeledField(String(localized: "Address")) {
                             TextField("Address", text: $text, prompt: Text("https://acorn.example.com").foregroundStyle(AcornColor.inkTertiary)).textFieldStyle(.plain).font(.acornBody)
                                 .autocorrectionDisabled().onSubmit(add)

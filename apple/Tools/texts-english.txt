@@ -114,11 +114,23 @@ AcornKit/AcornUI/Markdown/MarkdownView.swift: True
 AcornKit/AcornUI/Markdown/MarkdownView.swift: False
 AcornKit/AcornUI/Meetings/MeetingPlayer.swift: %@%@ at %@ of %@, line %@, %@
 AcornKit/AcornUI/Meetings/MeetingPlayer.swift: no problem
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Always allow: 
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Always deny: 
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Always ask: 
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Allow: 
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Deny: 
+AcornKit/AcornUI/Screens/ApprovalRules.swift: Ask: 
 AcornKit/AcornUI/Screens/ChannelsView.swift: Inbox
 AcornKit/AcornUI/Screens/MailChannelSheet.swift: Inbox
-AcornKit/AcornUI/Screens/InboxView.swift: Settings › %@
 AcornKit/AcornUI/Screens/RoutineDetail.swift: curl -X POST…
 AcornKit/AcornUI/Screens/SkillsView.swift: ---\nname: trip-planner…
+AcornKit/AcornUI/Settings/SettingsSection.swift: Backup & Storage › Deleted
+AcornKit/AcornUI/Settings/SettingsSection.swift: Backup & Storage
+AcornKit/AcornUI/Settings/SettingsSection.swift: Server & Devices
+AcornKit/AcornUI/Settings/SettingsSection.swift: Overview
+AcornKit/AcornUI/Settings/SettingsSection.swift: Settings › 
+AcornKit/AcornUI/Settings/SettingsSection.swift: Settings › %@
+AcornKit/AcornUI/Settings/SettingsCatalog.swift: shortcut key
 AcornKit/AcornUI/Settings/DiagnosticsSettings.swift: Acorn Diagnostics %@.txt
 AcornKit/AcornUI/Speech/SpeechCenter.swift: Test
 AcornKit/AcornUI/Speech/SpeechCenter.swift: Hello.

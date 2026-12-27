@@ -14,7 +14,7 @@ struct SecretsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             if store.secrets.isEmpty {
-                EmptyStateView(symbol: "key", title: String(localized: "No secrets yet"), message: String(localized: "Add API keys, passwords and tokens your bots may use.")) {
+                EmptyStateView(symbol: "key", title: String(localized: "No secrets yet"), message: String(localized: "Store API keys, passwords, and tokens for your bots.")) {
                     Button("New Secret") { editing = SecretEditRequest(secret: nil) }.buttonStyle(.acornPrimary(small: true))
                 }
                 .frame(minHeight: 280)
@@ -25,8 +25,8 @@ struct SecretsView: View {
                     if store.secrets.count > 12 { SearchField(String(localized: "Find a secret"), text: $query) }
                 }
                 let filter = AccessFilter(query: query), list = store.secrets.filter { filter.matches(.secret($0.id), store) }
-                SettingsGroup(footer: String(localized: "Values are encrypted on the server. A bot writes the name, like `{{secret:GITHUB_TOKEN}}`, and the server puts the value in.")) {
-                    if list.isEmpty { Text("No secret has this name.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12) }
+                SettingsGroup(footer: String(localized: "Encrypted on the server. Bots reference `{{secret:GITHUB_TOKEN}}` and the server substitutes the value.")) {
+                    if list.isEmpty { Text("No matching secrets.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).groupRow(vertical: 12) }
                     ForEach(Array(list.enumerated()), id: \.element.id) { idx, s in
                         if idx > 0 { RowDivider(inset: 54) }
                         Button { editing = SecretEditRequest(secret: s) } label: { SecretRow(secret: s) }.buttonStyle(.acornRow)
@@ -59,6 +59,7 @@ struct SecretRow: View {
         }
         .groupRow(vertical: 10)
         .contentShape(Rectangle())
+        .settingsMark(secret.name)
     }
 
     var detail: String {
@@ -106,9 +107,9 @@ struct SecretEditor: View {
                     FormTextArea(String(localized: "Notes for bots"), text: $description, prompt: String(localized: "Read-only token for the acme org"), lines: 1...4)
                 } footer: {
                     if !name.isEmpty && normalizedName != name { Text("Saved as \(normalizedName)").font(.acornMono) }
-                    else { Text("The value can't be read back, only replaced.") }
+                    else { Text("Values are write-only and can’t be viewed after saving.") }
                 }
-                Section("Bots") { if let secret { AccessToggles(item: .secret(secret.id)) } else { BotAccessPicker(botIds: $botIds) } }
+                Section("Allowed bots") { if let secret { AccessToggles(item: .secret(secret.id)) } else { BotAccessPicker(botIds: $botIds) } }
                 if let error { Section { ErrorMessageView(error) } }
                 if let secret {
                     Section {

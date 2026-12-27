@@ -656,6 +656,89 @@
      "#AABBCC"
     ],
     "emoji": "🦊",
+    "figure": {
+     "eyeSize": 1,
+     "eyes": [
+      {
+       "tile": "a",
+       "x": -0.72,
+       "y": 0.38
+      }
+     ],
+     "life": [
+      {
+       "speed": 2,
+       "tile": "slant",
+       "turn": 6,
+       "x": 0.1,
+       "y": 0.1
+      }
+     ],
+     "name": "Crab",
+     "order": [
+      "slant",
+      "square",
+      "d",
+      "e",
+      "a",
+      "b",
+      "c"
+     ],
+     "talk": [
+      {
+       "speed": 1,
+       "tile": "c",
+       "turn": 1,
+       "x": 0.1,
+       "y": -0.3
+      }
+     ],
+     "tiles": [
+      {
+       "angle": 180,
+       "flip": true,
+       "x": 1.5,
+       "y": 0.95
+      },
+      {
+       "angle": 270,
+       "flip": true,
+       "x": 1.5,
+       "y": 0.95
+      },
+      {
+       "angle": 45,
+       "flip": true,
+       "x": 1.5,
+       "y": -1.12
+      },
+      {
+       "angle": 1.5,
+       "flip": true,
+       "x": -2,
+       "y": 0.9
+      },
+      {
+       "angle": 90,
+       "flip": true,
+       "x": 2,
+       "y": 0.9
+      },
+      {
+       "angle": 45,
+       "flip": true,
+       "x": 1.5,
+       "y": 0.25
+      },
+      {
+       "angle": 20,
+       "flip": true,
+       "x": 0.55,
+       "y": -1.05
+      }
+     ]
+    },
+    "picture": "/9j/2wAA",
     "seed": 7,
     "shape": "pine"
    },
@@ -715,6 +798,89 @@
     "#AABBCC"
    ],
    "emoji": "🦊",
+   "figure": {
+    "eyeSize": 1,
+    "eyes": [
+     {
+      "tile": "a",
+      "x": -0.72,
+      "y": 0.38
+     }
+    ],
+    "life": [
+     {
+      "speed": 2,
+      "tile": "slant",
+      "turn": 6,
+      "x": 0.1,
+      "y": 0.1
+     }
+    ],
+    "name": "Crab",
+    "order": [
+     "slant",
+     "square",
+     "d",
+     "e",
+     "a",
+     "b",
+     "c"
+    ],
+    "talk": [
+     {
+      "speed": 1,
+      "tile": "c",
+      "turn": 1,
+      "x": 0.1,
+      "y": -0.3
+     }
+    ],
+    "tiles": [
+     {
+      "angle": 180,
+      "flip": true,
+      "x": 1.5,
+      "y": 0.95
+     },
+     {
+      "angle": 270,
+      "flip": true,
+      "x": 1.5,
+      "y": 0.95
+     },
+     {
+      "angle": 45,
+      "flip": true,
+      "x": 1.5,
+      "y": -1.12
+     },
+     {
+      "angle": 1.5,
+      "flip": true,
+      "x": -2,
+      "y": 0.9
+     },
+     {
+      "angle": 90,
+      "flip": true,
+      "x": 2,
+      "y": 0.9
+     },
+     {
+      "angle": 45,
+      "flip": true,
+      "x": 1.5,
+      "y": 0.25
+     },
+     {
+      "angle": 20,
+      "flip": true,
+      "x": 0.55,
+      "y": -1.05
+     }
+    ]
+   },
+   "picture": "/9j/2wAA",
    "seed": 7,
    "shape": "pine"
   },
@@ -5127,6 +5293,47 @@
     "#AABBCC"
    ],
    "emoji": "Some text",
+   "figure": {
+    "eyeSize": 1.5,
+    "eyes": [
+     {
+      "tile": "a",
+      "x": 1.5,
+      "y": 1.5
+     }
+    ],
+    "life": [
+     {
+      "speed": 1.5,
+      "tile": "slant",
+      "turn": 1.5,
+      "x": 1.5,
+      "y": 1.5
+     }
+    ],
+    "name": "Some text",
+    "order": [
+     "a"
+    ],
+    "talk": [
+     {
+      "speed": 1.5,
+      "tile": "slant",
+      "turn": 1.5,
+      "x": 1.5,
+      "y": 1.5
+     }
+    ],
+    "tiles": [
+     {
+      "angle": 1.5,
+      "flip": true,
+      "x": 1.5,
+      "y": 1.5
+     }
+    ]
+   },
+   "picture": "/9j/2wAA",
    "seed": 7,
    "shape": "pine"
   },

@@ -230,10 +230,10 @@ nonisolated struct ImageMarkup: Equatable, Sendable {
         ] as CFDictionary)
     }
 
-    static func encode(_ image: CGImage, jpeg: Bool) -> Data? {
+    static func encode(_ image: CGImage, jpeg: Bool, quality: Double = 0.9) -> Data? {
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, (jpeg ? UTType.jpeg : .png).identifier as CFString, 1, nil) else { return nil }
-        CGImageDestinationAddImage(dest, image, jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary : nil)
+        CGImageDestinationAddImage(dest, image, jpeg ? [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary : nil)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 }

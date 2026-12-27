@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "How long" for a rule on a card. Nothing with a server whose rules have no end.
+/// "Duration" for a rule on a card. Nothing with a server whose rules have no end.
 struct RuleEndPicker: View {
     var choices: [RuleEndChoice]
     @Binding var scope: RuleScope?
@@ -8,12 +8,12 @@ struct RuleEndPicker: View {
     var body: some View {
         if !choices.isEmpty {
             HStack(spacing: 8) {
-                Text("How long").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).accessibilityHidden(true)
-                PopUpPicker(String(localized: "How long"), selection: Binding(get: { scope?.end ?? RuleEndChoice.always }, set: { choose($0) })) {
+                Text("Duration").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).accessibilityHidden(true)
+                PopUpPicker(String(localized: "Duration"), selection: Binding(get: { scope?.end ?? RuleEndChoice.always }, set: { choose($0) })) {
                     ForEach(choices) { Text($0.title).tag($0.id) }
                 }
                 .labelsHidden().fixedSize()
-                .accessibilityLabel("How long the rule counts")
+                .accessibilityLabel("Rule duration")
             }
         }
     }
@@ -36,13 +36,13 @@ struct RuleEndField: View {
     var body: some View {
         if !choices.isEmpty {
             Section {
-                PopUpPicker(String(localized: "How long"), selection: $end) {
+                PopUpPicker(String(localized: "Duration"), selection: $end) {
                     if let text = rule?.endText() { Text(text).tag(String?.none) }
                     ForEach(choices) { Text($0.title).tag(tag($0)) }
                 }
             } footer: {
                 if rule?.hasEnded() == true, end == nil {
-                    Text("This rule has ended and decides nothing. Choose how long it counts to use it again.")
+                    Text("This rule has expired. Choose a new duration to reactivate it.")
                 }
             }
         }

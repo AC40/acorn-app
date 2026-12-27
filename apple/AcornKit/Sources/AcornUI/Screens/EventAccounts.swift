@@ -56,11 +56,11 @@ struct TokenApp {
 
     static var github: TokenApp { TokenApp(
         source: "github", title: String(localized: "Connect GitHub"), word: String(localized: "Token"), prompt: "github_pat_…",
-        help: String(localized: "Make a fine-grained token on GitHub. Give it read access to Contents, Issues, Pull requests and Actions of the repositories you want."),
+        help: String(localized: "Create a fine-grained GitHub token with read access to Contents, Issues, Pull requests, and Actions."),
         link: String(localized: "Open GitHub's token page"), page: URL(string: "https://github.com/settings/personal-access-tokens/new")!) }
     static var linear: TokenApp { TokenApp(
         source: "linear", title: String(localized: "Connect Linear"), word: String(localized: "API key"), prompt: "lin_api_…",
-        help: String(localized: "Make a personal API key in Linear under Settings › Security & access. Read access is enough."),
+        help: String(localized: "Create a read-only personal API key in Linear under Settings › Security & access."),
         link: String(localized: "Open Linear's settings"), page: URL(string: "https://linear.app/settings/account/security")!) }
 }
 
@@ -103,7 +103,7 @@ private struct EventTokenSheet: View {
                 if let error { Section { ErrorMessageView(error) } }
                 key
                 Section {
-                    Label("Stored encrypted on your server. Acorn only reads with it. Bots never see it.", systemImage: "lock.shield")
+                    Label("Encrypted on your server. Read-only; bots never see it.", systemImage: "lock.shield")
                         .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
@@ -165,9 +165,9 @@ struct EventAccountsGroup: View {
     var body: some View {
         let accounts = (store.eventCatalog?.accounts ?? []).filter { $0.source != EventApp.email.rawValue }
         VStack(alignment: .leading, spacing: 10) {
-            SettingsGroup(String(localized: "Accounts that start routines"), footer: String(localized: "New mail can start a routine too: that needs only a mail account.")) {
+            SettingsGroup(String(localized: "Routine triggers"), footer: String(localized: "Email triggers use your mail accounts above.")) {
                 if accounts.isEmpty {
-                    Text("Connect GitHub or Linear, and a new issue or pull request can start a routine.")
+                    Text("Connect GitHub or Linear to trigger routines from new issues or pull requests.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(14)
                 }
                 ForEach(Array(accounts.enumerated()), id: \.element.id) { idx, a in
@@ -213,7 +213,7 @@ struct EventAccountsGroup: View {
                         Task { do { try await store.deleteEventAccount(a.id); error = nil } catch { self.error = AcornError.from(error) } }
                     }
                 } message: { a in
-                    Text(used(a) == 0 ? String(localized: "The stored sign-in is deleted.") : String(localized: "The stored sign-in is deleted.") + " " + (used(a) == 1 ? String(localized: "One routine will stop starting from it.") : String(localized: "\(used(a)) routines will stop starting from it.")))
+                    Text(used(a) == 0 ? String(localized: "Deletes saved credentials.") : String(localized: "Deletes saved credentials.") + " " + (used(a) == 1 ? String(localized: "1 routine will stop triggering.") : String(localized: "\(used(a)) routines will stop triggering.")))
                 }
         }
         .groupRow(vertical: 10)

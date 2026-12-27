@@ -10,8 +10,11 @@ struct ApprovalSettingsView: View {
             if store.maySetUp {
                 SafetySettingsGroup()
                 DecisionsRow(botId: nil)
-                RuleSuggestionsGroup()
-                RulesEditor(botId: nil)
+                // Without suggestions the first one is empty: no gap for it.
+                VStack(alignment: .leading, spacing: 0) {
+                    RuleSuggestionsGroup()
+                    RulesEditor(botId: nil)
+                }
                 ApprovalWaitSetting()
             }
             RiskyApprovalSetting()
@@ -25,14 +28,14 @@ struct ApprovalWaitSetting: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SettingsGroup(String(localized: "Waiting"), footer: String(localized: "When the time is up, the bot goes on without the action. On the ended card, “Ask Again” gives it back to the bot. Cards that are open now keep their time.")) {
-            SettingsRow(icon: "clock", iconTint: AcornColor.amber, title: String(localized: "A card waits"), subtitle: String(localized: "Then it ends without an answer.")) {
+        SettingsGroup(String(localized: "Timeout"), footer: String(localized: "After timeout, the bot continues without the action. Open requests keep their original timeout.")) {
+            SettingsRow(icon: "clock", iconTint: AcornColor.amber, title: String(localized: "Request timeout")) {
                 if let seconds {
-                    PopUpPicker(String(localized: "A card waits"), selection: Binding(get: { seconds }, set: { save($0) })) {
+                    PopUpPicker(String(localized: "Request timeout"), selection: Binding(get: { seconds }, set: { save($0) })) {
                         ForEach(ApprovalSettings.choices, id: \.self) { Text(ApprovalSettings.title($0)).tag($0) }
                     }
                     .labelsHidden().fixedSize()
-                    .accessibilityLabel("How long a card waits")
+                    .accessibilityLabel("Approval timeout")
                 } else if error == nil {
                     ProgressView().controlSize(.small)
                 }

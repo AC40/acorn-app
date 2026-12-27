@@ -216,6 +216,9 @@ targets:
           - UTTypeIdentifier: app.acorn.files # rows of the Files page, while they are dragged
             UTTypeDescription: Acorn Files
             UTTypeConformsTo: [public.data]
+          - UTTypeIdentifier: app.acorn.chat # a pinned chat, while it is dragged
+            UTTypeDescription: Acorn Chat
+            UTTypeConformsTo: [public.data]
         CFBundleDocumentTypes:
           - CFBundleTypeName: Acorn Bot
             LSItemContentTypes: [app.acorn.bot]

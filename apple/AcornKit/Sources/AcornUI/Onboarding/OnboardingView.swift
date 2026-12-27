@@ -577,7 +577,7 @@ struct FirstBotStep: View {
                     ? AnyLayout(VStackLayout(alignment: .center, spacing: 18))
                     : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
                 editorLayout {
-                    BlobEditor(avatar: $draft.avatar, size: 110).frame(width: 290)
+                    BlobEditor(avatar: $draft.avatar, size: 110, maker: app.onboarding.brain.map { .brain($0) }).frame(width: 290)
                     VStack(alignment: .leading, spacing: 10) {
                         TextField("Name", text: $draft.name, prompt: Text("Pip"))
                             .textFieldStyle(.plain).font(.acornDisplay(24))

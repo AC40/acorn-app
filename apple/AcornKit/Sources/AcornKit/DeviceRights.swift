@@ -18,7 +18,7 @@ public enum DeviceRights: String, OpenEnum, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .all: String(localized: "Everything")
+        case .all: String(localized: "Full access")
         case .approve: String(localized: "Chat and approve")
         case .chat: String(localized: "Chat only")
         }
@@ -26,9 +26,9 @@ public enum DeviceRights: String, OpenEnum, CaseIterable, Identifiable {
 
     public var summary: String {
         switch self {
-        case .all: String(localized: "Chats, approves, changes bots and settings, sees files and keys, and adds devices.")
-        case .approve: String(localized: "Talks to your bots, and allows or denies what they ask. No rules, settings, keys or bot files.")
-        case .chat: String(localized: "Talks to your bots and answers their questions. It can’t allow anything or change settings.")
+        case .all: String(localized: "Chat, approve requests, manage bots and settings, view files and keys, and pair devices.")
+        case .approve: String(localized: "Chat and approve or deny requests. No access to rules, settings, keys, or bot files.")
+        case .chat: String(localized: "Chat and answer bot questions. Can’t approve actions or change settings.")
         }
     }
 }

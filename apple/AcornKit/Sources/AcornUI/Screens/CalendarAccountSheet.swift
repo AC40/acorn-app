@@ -7,7 +7,7 @@ struct CalendarAccountsGroup: View {
 
     var body: some View {
         let accounts = store.calendarAccounts?.accounts ?? []
-        SettingsGroup(String(localized: "Calendars"), footer: String(localized: "They work day and night on the server, also while your Mac sleeps. Bots ask before they change something.")) {
+        SettingsGroup(String(localized: "Calendars"), footer: String(localized: "Syncs on the server 24/7, even when your Mac is asleep. Bots ask before making changes.")) {
             ForEach(accounts) { a in
                 Button { open(a) } label: { AccessRow(item: .calendars(a.id)) }.buttonStyle(.acornRow)
                 RowDivider(inset: 54)
@@ -82,7 +82,7 @@ struct CalendarAccountSheet: View {
                     Button(role: .destructive) { confirmsRemove = true } label: { RowLabel(String(localized: "Remove Account…")) }.buttonStyle(.borderless).foregroundStyle(AcornColor.rust)
                         .confirmationDialog("Remove \(account?.name ?? "")?", isPresented: $confirmsRemove, titleVisibility: .visible) {
                             Button("Remove", role: .destructive, action: remove)
-                        } message: { Text("Acorn deletes the sign-in. The calendars themselves stay with your provider.") }
+                        } message: { Text("Deletes saved credentials. Your calendars stay untouched with your provider.") }
                 }
             }
         }
@@ -97,7 +97,7 @@ struct CalendarAccountSheet: View {
                 .accessibilityIdentifier("calendar.service")
         } footer: {
             if providerId == "other" {
-                Text("Any server that speaks CalDAV. Google does not work here: it allows no app passwords for calendars. Add the Google account to your Mac or iPhone instead.")
+                Text("Any CalDAV server. Google doesn’t support calendar app passwords. Add your Google account to macOS or iOS instead.")
             }
         }
     }
@@ -113,7 +113,7 @@ struct CalendarAccountSheet: View {
                     #endif
                     .accessibilityIdentifier("calendar.server")
             }
-            let label = provider?.userLabel.nonEmpty ?? String(localized: "User name")
+            let label = provider?.userLabel.nonEmpty ?? String(localized: "Username")
             TextField(label, text: $user, prompt: Text(asksServer ? "anna" : "anna@example.com"))
                 .autocorrectionDisabled()
                 .textContentType(.username)
@@ -129,10 +129,10 @@ struct CalendarAccountSheet: View {
         } footer: {
             if let p = provider, !p.steps.isEmpty, isNew || current?.status.state == .signIn {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(p.name) needs an app password: a second password only for Acorn. You can take it back at any time.")
+                    Text("\(p.name) requires an app-specific password. You can revoke it anytime.")
                     NumberedSteps(p.steps)
                     if let link = p.passwordUrl.flatMap(URL.init(string:)) {
-                        Link("Open the page for app passwords", destination: link).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
+                        Link("Open App Passwords", destination: link).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +149,7 @@ struct CalendarAccountSheet: View {
                     Text(a.statusLine).font(.acornCaption).foregroundStyle(a.status.state == .signIn ? AcornColor.rust : AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let at = a.status.checkedAt {
-                        Text("Last in contact \(at.formatted(.relative(presentation: .named)))").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                        Text("Last checked \(at.formatted(.relative(presentation: .named)))").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
                 Spacer(minLength: Space.s)
@@ -164,7 +164,7 @@ struct CalendarAccountSheet: View {
         Section {
             TextField("Name", text: $name, prompt: Text(a.name)).phoneLabel(String(localized: "Name"))
             if !a.writable.isEmpty {
-                PopUpPicker(String(localized: "New events go to"), selection: $defaultCalendar) { ForEach(a.writable) { Text($0.name).tag($0.id) } }
+                PopUpPicker(String(localized: "Default calendar"), selection: $defaultCalendar) { ForEach(a.writable) { Text($0.name).tag($0.id) } }
             }
         } footer: {
             Text("Calendars: \(a.calendars.map { $0.readOnly == true ? String(localized: "\($0.name) (read-only)") : $0.name }.joined(separator: ", ")).")
@@ -174,9 +174,9 @@ struct CalendarAccountSheet: View {
     private var bots: some View {
         Section {
             BotAccessPicker(botIds: Binding(get: { chosen }, set: { chosen = $0 ?? [] }), canBeForAll: false)
-        } header: { Text("Bots that may use it") } footer: {
-            Text(chosen.isEmpty ? "No bot reads these calendars until you choose one. Calls in them show up in Meetings."
-                 : "They can read its events, and add, change or delete them after you allowed it.")
+        } header: { Text("Allowed bots") } footer: {
+            Text(chosen.isEmpty ? "No bots have access yet. Meeting links still appear in Meetings."
+                 : "Selected bots can read events and request approval to edit or delete them.")
         }
     }
 

@@ -66,7 +66,7 @@ func Run(ctx context.Context, probes []Probe) []Check {
 			select {
 			case out[i] = <-done:
 			case <-ctx.Done():
-				out[i] = Check{State: Warn, Message: "This check took too long.", Hint: "The machine may be very busy. Try again."}
+				out[i] = Check{State: Warn, Message: "Check timed out.", Hint: "Server may be busy. Try again."}
 			}
 			out[i].ID, out[i].Name, out[i].CanFix = p.ID, p.Name, out[i].fix != nil
 		})

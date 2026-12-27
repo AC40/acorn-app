@@ -30,7 +30,7 @@ struct EditMailAccountSheet: View {
         SheetScaffold(String(localized: "Mail Account"), size: CGSize(width: 520, height: 600), cancelTitle: signedIn != nil ? nil : String(localized: "Close"), confirm: confirm) {
             Group {
                 if let signedIn {
-                    MailAddedPage(added: signedIn, title: String(localized: "\(signedIn.account.address) is signed in again")).transition(.opacity)
+                    MailAddedPage(added: signedIn, title: String(localized: "Signed in to \(signedIn.account.address)")).transition(.opacity)
                 } else { fields.transition(.opacity) }
             }
         }
@@ -51,7 +51,7 @@ struct EditMailAccountSheet: View {
             MailProblem(work: work, adminUrl: lookup?.adminUrl) { form.sends = false; save() }
             state(current)
             MailBots(isEmpty: store.bots(with: .mail(account.id)).isEmpty) {
-                if store.bots.isEmpty { Text("You have no bots yet.").foregroundStyle(AcornColor.inkSecondary) }
+                if store.bots.isEmpty { Text("No bots yet.").foregroundStyle(AcornColor.inkSecondary) }
                 AccessToggles(item: .mail(account.id))
             }
             details
@@ -78,7 +78,7 @@ struct EditMailAccountSheet: View {
                     Text(a.statusLine).font(.acornCaption).foregroundStyle(a.status.state == .signIn ? AcornColor.rust : AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let at = a.status.checked {
-                        Text("Last in contact \(at.formatted(.relative(presentation: .named)))").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                        Text("Last checked \(at.formatted(.relative(presentation: .named)))").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
                 Spacer(minLength: Space.s)
@@ -94,11 +94,11 @@ struct EditMailAccountSheet: View {
             }
         } footer: {
             if a.sending == .blocked {
-                Text(a.provider == "Outlook.com" ? "Microsoft has switched off sending from other programs for this account. Searching, reading and drafts work."
-                     : "Your organization has switched off sending for this mailbox. An administrator can switch on **Authenticated SMTP** for it. Acorn then sends without another sign-in; **Check** looks at once. Searching, reading and drafts work.")
+                Text(a.provider == "Outlook.com" ? "Microsoft disabled SMTP sending for this account. Searching, reading, and drafts still work."
+                     : "Your organization disabled SMTP sending. An admin can enable **Authenticated SMTP**. Then click **Check**. Searching, reading, and drafts still work.")
             } else if a.status.state == .signIn, a.auth == .password {
-                Text(lookup?.passwordUrl == nil ? "Did the password change? Enter the new one here." : "App passwords end when you change your main password. Make a new one and enter it here.")
-                if let link = lookup?.passwordUrl.flatMap(URL.init(string:)) { Link("Open the page for app passwords", destination: link).foregroundStyle(AcornColor.accent) }
+                Text(lookup?.passwordUrl == nil ? "Password changed? Enter the new one here." : "App passwords expire when you change your main password. Create a new one and enter it here.")
+                if let link = lookup?.passwordUrl.flatMap(URL.init(string:)) { Link("Open App Passwords", destination: link).foregroundStyle(AcornColor.accent) }
             }
         }
     }
@@ -107,7 +107,7 @@ struct EditMailAccountSheet: View {
         Section {
             TextField("Name", text: $form.name, prompt: Text("Work")).phoneLabel(String(localized: "Name"))
             TextField("Your name", text: $form.fromName, prompt: Text("Anna Muster")).phoneLabel(String(localized: "Your name"))
-        } footer: { Text("“Name” is for you and your bots. “Your name” is what people see in mail from this account.") }
+        } footer: { Text("“Name” labels this account in Acorn. “Your name” appears as the sender name.") }
     }
 
     // MARK: Work
@@ -137,8 +137,8 @@ struct EditMailAccountSheet: View {
 
     private var removeText: String {
         let n = store.routines.count { $0.triggers.contains { $0.event?.accountId == account.id } }
-        let more = n == 0 ? "" : n == 1 ? " " + String(localized: "One routine will stop starting from it.") : " " + String(localized: "\(n) routines will stop starting from it.")
-        return String(localized: "Acorn deletes the sign-in and its copy of the mail. The mail itself stays with your provider.") + more
+        let more = n == 0 ? "" : n == 1 ? " " + String(localized: "1 routine will stop triggering.") : " " + String(localized: "\(n) routines will stop triggering.")
+        return String(localized: "Deletes saved credentials and local cache. Your emails stay with your provider.") + more
     }
 
     private func remove() {

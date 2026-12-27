@@ -201,7 +201,7 @@ struct NoteCard: View {
 
     /// The page that a note of the server names ("Settings › Connections"). The server writes English.
     private var settingsPage: SettingsSection {
-        SettingsSection.allCases.first { note.body.contains("Settings › \($0.name.key)") } ?? .backup
+        SettingsSection.named(in: note.body) ?? .backup
     }
 
     /// The server titles the note of a failed run "<routine> failed".

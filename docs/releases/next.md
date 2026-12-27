@@ -1,3 +1,20 @@
+## New
+
+- Settings has a General page: open Acorn at login, show or hide it in the menu bar, and set the quick message key.
+- Search in Settings finds single settings, shortcuts, connections and secrets. Results sit under their page, with the match highlighted.
+- Make your own avatar for a bot. Say what it should be, such as a dragon or a snail, and the brain of the bot draws three shapes to pick from. You can ask for a change, too.
+- Use a picture as the avatar of a bot. While the bot works, tiles in the colors of the picture show what it does.
+
 ## Changed
 
+- Settings is simpler, with shorter texts and fewer options on each page. Server, Devices, Backups and Storage are now separate pages. Features has every switch in one place.
+- Devices you have not used for a week are folded away. Acorn can also sign out unused devices by itself.
+- Backups are your choice. Acorn no longer warns you when automatic backups are off.
 - The bars of plan limits and spending limits show what is left. They start full and get shorter as you use them up, on the Usage page and in Settings.
+- Pinned bots and groups are tiles now, as many beside each other as fit. On the Mac, drag one onto another to change the order.
+
+## Fixed
+
+- Acorn on the Mac no longer gets slow after a bot used your Mac. The glow around the screen kept running unseen until you restarted the app.
+- A click on "Waiting for your approval" beside the name of a bot goes to the approval. It opened the details of the bot before.
+- On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.

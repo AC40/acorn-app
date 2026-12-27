@@ -18,7 +18,7 @@ struct ConnectionBanner: View {
         switch state {
         case .waiting(let retryAt, _, let error) where state.isOffline: Message(icon: "wifi.slash", title: error?.message ?? String(localized: "Offline"), detail: .next(retryAt))
         case .connecting(_, let error) where state.isOffline: Message(icon: "wifi.slash", title: error?.message ?? String(localized: "Offline"), detail: .trying)
-        case .unauthorized: Message(icon: "key.slash", title: String(localized: "This device was signed out."), detail: .text(String(localized: "Pair it again from Settings › Server & Devices.")))
+        case .unauthorized: Message(icon: "key.slash", title: String(localized: "This device was signed out."), detail: .text(String(localized: "Pair it again in Settings › Devices.")))
         default: nil
         }
     }

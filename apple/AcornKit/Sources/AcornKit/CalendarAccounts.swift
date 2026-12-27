@@ -45,7 +45,7 @@ public struct CalendarAccount: Codable, Hashable, Identifiable, Sendable {
         switch status.state {
         case .ok: String(localized: "Connected · \(calendars.count == 1 ? String(localized: "1 calendar") : String(localized: "\(calendars.count) calendars"))")
         case .signIn: status.message ?? String(localized: "Enter a new password")
-        case .unreachable: status.message ?? String(localized: "The server cannot be reached. Acorn tries again.")
+        case .unreachable: status.message ?? String(localized: "Server unreachable. Retrying automatically.")
         }
     }
 }

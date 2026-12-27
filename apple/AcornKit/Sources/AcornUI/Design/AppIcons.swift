@@ -98,10 +98,10 @@ nonisolated enum AppIconChoice: String, CaseIterable, Identifiable, Sendable {
 /// Settings › Appearance › App icon, on the Mac and on the phone.
 struct AppIconPicker: View {
     #if os(macOS)
-    static let note = String(localized: "In the Dock while Acorn is open.")
+    static let note = String(localized: "Shown in the Dock while Acorn is running.")
     private let columns = 6
     #else
-    static let note = String(localized: "The first three turn dark when your Home Screen shows dark icons. The others are always dark.")
+    static let note = String(localized: "Top row adapts to Home Screen appearance; bottom row is always dark.")
     private let columns = 3
     #endif
     private var setting: AppIconSetting { .shared }

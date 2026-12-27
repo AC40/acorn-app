@@ -61,7 +61,7 @@ Enter the server address and 6-digit pairing code printed by the installer (or o
 
 ### 4. Add your iPhone
 
-Requires iOS 26. In the Mac app, open **Settings › iPhone**—Acorn signs and installs itself onto your phone using your free Apple account and renews automatically over Wi-Fi. Details in the [iPhone guide](docs/IPHONE.md).
+Requires iOS 26. In the Mac app, open **Settings › Devices › Acorn for iPhone**—Acorn signs and installs itself onto your phone using your free Apple account and renews automatically over Wi-Fi. Details in the [iPhone guide](docs/IPHONE.md).
 
 ### Let your agent install it
 

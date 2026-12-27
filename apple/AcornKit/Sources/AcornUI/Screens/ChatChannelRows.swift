@@ -137,8 +137,8 @@ struct ChatChannelRows<Info: ChatChannelInfo>: View {
 
 private extension ChatSwitch {
     /// Two of the switches read the same for both channels.
-    static let answersWords = RowWords(title: String(localized: "Send answers from the app"), text: String(localized: "Also the bot's answers to what you write in the app."))
-    static func allBotsWords(_ bot: String) -> RowWords { RowWords(title: String(localized: "Notifications from all bots"), text: String(localized: "Not only from \(bot).")) }
+    static let answersWords = RowWords(title: String(localized: "Send answers from the app"), text: String(localized: "Mirror replies to messages sent in Acorn."))
+    static func allBotsWords(_ bot: String) -> RowWords { RowWords(title: String(localized: "Notifications from all bots"), text: String(localized: "Include bots other than \(bot).")) }
 }
 
 extension TelegramInfo: ChatChannelInfo {
@@ -148,17 +148,17 @@ extension TelegramInfo: ChatChannelInfo {
         return TelegramLinkView(url: linkUrl, code: linkCode, expiresAt: linkExpiresAt, waiting: chats.isEmpty)
     }
     var noLink: RowWords {
-        RowWords(title: chats.isEmpty ? String(localized: "No chat is linked") : String(localized: "Link another chat"), text: String(localized: "Only linked chats can talk to the bot."))
+        RowWords(title: chats.isEmpty ? String(localized: "No chat linked") : String(localized: "Link another chat"), text: String(localized: "Only linked chats can message this bot."))
     }
-    static var linkRanOut: RowWords { RowWords(title: String(localized: "The link has run out"), text: String(localized: "A link works for 30 minutes and only once.")) }
+    static var linkRanOut: RowWords { RowWords(title: String(localized: "Link expired"), text: String(localized: "Single-use. Expires after 30 minutes.")) }
     static var newLink: String { String(localized: "New Link") }
     static var tint: Color { AcornColor.sky }
     func name(of chat: LinkedChat) -> String { chat.name.isEmpty ? String(localized: "Chat \(chat.id)") : chat.name }
 
     static func words(_ s: ChatSwitch, bot: String) -> RowWords {
         switch s {
-        case .notifications: RowWords(title: String(localized: "Send notifications to Telegram"), text: String(localized: "Bot notifications and routine results, while no Acorn app is online."))
-        case .approvals: RowWords(title: String(localized: "Send approvals to Telegram"), text: String(localized: "Also for work you started in the app. Approvals for messages from Telegram always go there."))
+        case .notifications: RowWords(title: String(localized: "Send notifications to Telegram"), text: String(localized: "Sends bot alerts and routine results when no Acorn app is online."))
+        case .approvals: RowWords(title: String(localized: "Send approvals to Telegram"), text: String(localized: "Includes actions started in Acorn. Telegram-initiated approvals always go to Telegram."))
         case .answers: ChatSwitch.answersWords
         case .allBots: ChatSwitch.allBotsWords(bot)
         }
@@ -178,10 +178,10 @@ extension SlackInfo: ChatChannelInfo {
     var linked: [LinkedChat] { user.map { [$0] } ?? [] }
     var linkView: SlackLinkView? { linkCode.map { SlackLinkView(code: $0, expiresAt: linkExpiresAt, openUrl: openUrl) } }
     var noLink: RowWords {
-        user == nil ? RowWords(title: String(localized: "No Slack account is linked"), text: String(localized: "The bot answers only the linked account."))
-            : RowWords(title: String(localized: "Link another account"), text: String(localized: "It takes the place of the one that is linked now."))
+        user == nil ? RowWords(title: String(localized: "No Slack account linked"), text: String(localized: "Only the linked account can message this bot."))
+            : RowWords(title: String(localized: "Link another account"), text: String(localized: "Replaces the currently linked account."))
     }
-    static var linkRanOut: RowWords { RowWords(title: String(localized: "The code has run out"), text: String(localized: "A code works for 30 minutes and only once.")) }
+    static var linkRanOut: RowWords { RowWords(title: String(localized: "Code expired"), text: String(localized: "Single-use. Expires after 30 minutes.")) }
     static var newLink: String { String(localized: "New Code") }
     static var tint: Color { AcornColor.plum }
     /// The server knows only the workspace, not the name of the person.
@@ -189,8 +189,8 @@ extension SlackInfo: ChatChannelInfo {
 
     static func words(_ s: ChatSwitch, bot: String) -> RowWords {
         switch s {
-        case .notifications: RowWords(title: String(localized: "Send notifications to Slack"), text: String(localized: "Bot notifications and routine results, while no Acorn app is online."))
-        case .approvals: RowWords(title: String(localized: "Send approvals to Slack"), text: String(localized: "Also for work you started in the app. Approvals for messages from Slack always go there."))
+        case .notifications: RowWords(title: String(localized: "Send notifications to Slack"), text: String(localized: "Sends bot alerts and routine results when no Acorn app is online."))
+        case .approvals: RowWords(title: String(localized: "Send approvals to Slack"), text: String(localized: "Includes actions started in Acorn. Slack-initiated approvals always go to Slack."))
         case .answers: ChatSwitch.answersWords
         case .allBots: ChatSwitch.allBotsWords(bot)
         }

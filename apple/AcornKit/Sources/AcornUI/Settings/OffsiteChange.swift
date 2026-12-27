@@ -77,7 +77,7 @@ extension AcornStore {
     private func goBack(to old: OffsiteStatus, after error: any Error, hasNewLogin: Bool = false) async -> AcornError {
         var failure = AcornError.from(error)
         let note = await putBack(old)
-            ?? (hasNewLogin && old.needsLogin ? String(localized: "The server has only the new sign-in for \(old.place). If it is wrong, enter the right one.") : nil)
+            ?? (hasNewLogin && old.needsLogin ? String(localized: "Only the new credentials for \(old.place) are saved. If they’re wrong, enter the right ones.") : nil)
         failure.hint = [failure.hint, note].compactMap(\.self).joined(separator: " ").nonEmpty
         return failure
     }
@@ -93,9 +93,9 @@ extension AcornStore {
                 setBackups(try await api.saveOffsite(back))
             }
             guard let now = backups?.offsite, now.needsLogin, !now.hasLogin else { return nil }
-            return String(localized: "The copies to \(old.place) are off until you enter its sign-in again.")
+            return String(localized: "Offsite backups to \(old.place) are paused until you re-enter its credentials.")
         } catch {
-            return String(localized: "Acorn could not go back to \(old.place). Look at the place of the copies again.")
+            return String(localized: "Couldn’t revert to \(old.place). Check your offsite backup settings.")
         }
     }
 }

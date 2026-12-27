@@ -93,7 +93,7 @@ Task { @MainActor in
     await store.refreshAll()
     let root = AcornRootView().environment(app)
         .environment(\.voiceModeView) { _ in AnyView(Text("Voice mode")) } // the call itself is in the app; its button shows here
-        .frame(minWidth: 640, minHeight: 480)
+        .mainWindowMinimum()
     Shots.main = Shots.makeWindow(root, size: CGSize(width: 1240, height: 820), toolbar: true)
     Shots.main.identifier = .init("main")
     try await Task.sleep(for: .seconds(1.5))

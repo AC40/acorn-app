@@ -1,7 +1,7 @@
 import AcornKit
 import SwiftUI
 
-/// Settings › Server & Devices › Limits: what each bot may take of the server.
+/// Settings › Server › Bot Limits: what each bot may take of the server.
 struct LimitSettingsView: View {
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
@@ -12,7 +12,7 @@ struct LimitSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             if let state = store.botLimits {
-                SettingsGroup(String(localized: "Limits of each bot"), footer: LimitWords.footer(state)) {
+                SettingsGroup(String(localized: "Default bot limits"), footer: LimitWords.footer(state)) {
                     LimitRows(state: state, own: state.all, below: state.defaults, standard: String(localized: "Default"), save: save)
                 }
                 if let error { ErrorMessageView(error) }
@@ -36,7 +36,7 @@ struct LimitSettingsView: View {
     @ViewBuilder private func now(_ state: BotLimitsState) -> some View {
         let bots = store.bots.filter { state.usage[$0.id] != nil }
         if !bots.isEmpty {
-            SettingsGroup(String(localized: "In use now")) {
+            SettingsGroup(String(localized: "Current usage")) {
                 ForEach(Array(bots.enumerated()), id: \.element.id) { i, bot in
                     if i > 0 { RowDivider(inset: 52) }
                     Button { app.openBotSettings(bot.id, .access) } label: {
@@ -74,8 +74,8 @@ struct BotLimitsGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let state = store.botLimits {
-                SettingsGroup(String(localized: "Limits"), footer: state.usage[bot.id].map { String(localized: "In use now: \(LimitWords.usage($0)).") }) {
-                    LimitRows(state: state, own: bot.limits ?? BotLimits(), below: state.forAll, standard: String(localized: "As for all"), save: save)
+                SettingsGroup(String(localized: "Limits"), footer: state.usage[bot.id].map { String(localized: "Current usage: \(LimitWords.usage($0)).") }) {
+                    LimitRows(state: state, own: bot.limits ?? BotLimits(), below: state.forAll, standard: String(localized: "Default"), save: save)
                     BotOwnNote(what: .limits, bot: bot)
                 }
             }
@@ -101,24 +101,24 @@ private struct LimitRows: View {
 
     var body: some View {
         if state.can.contains(.memory) {
-            row(LocalizedStringResource("Memory (RAM)", defaultValue: "Memory"), "When a bot needs more, its largest program is stopped.", \.memory, LimitWords.memory(state.machine.memory), LimitWords.bytes)
+            row(LocalizedStringResource("Memory (RAM)", defaultValue: "Memory"), "Stops the bot’s largest process if exceeded.", \.memory, LimitWords.memory(state.machine.memory), LimitWords.bytes)
         }
         if state.can.contains(.processes) {
             RowDivider()
-            row("Processes", "How many programs of a bot can run at the same time.", \.processes, [256, 512, 1024, 2048, 4096, 8192], { $0.formatted() })
+            row("Processes", "Maximum concurrent processes per bot.", \.processes, [256, 512, 1024, 2048, 4096, 8192], { $0.formatted() })
         }
         if state.can.contains(.cpu) {
             RowDivider()
-            row("Processor", "The share of all processors. When the server is busy, it goes before the bots anyway.", \.cpu, [10, 25, 50, 75], { "\($0)%" })
+            row("CPU", "Share of total CPU. The server always takes priority.", \.cpu, [10, 25, 50, 75], { "\($0)%" })
         }
         if state.can.contains(.disk) {
             RowDivider()
-            row("Disk", "The size of the bot’s folder. Over it, you get a warning.", \.disk, LimitWords.disk(state.machine.disk), LimitWords.bytes)
+            row("Disk", "Bot folder size before showing a warning.", \.disk, LimitWords.disk(state.machine.disk), LimitWords.bytes)
             RowDivider()
             Toggle(isOn: Binding(get: { own.diskStop ?? below.diskStop ?? false }, set: { on in change { $0.diskStop = on == (below.diskStop ?? false) ? nil : on } })) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Stop programs over the disk limit").font(.acornBody).foregroundStyle(AcornColor.ink)
-                    Text("Only while the folder still grows, so the bot can tidy up.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text("Stop processes over disk limit").font(.acornBody).foregroundStyle(AcornColor.ink)
+                    Text("Only while disk usage keeps growing, so the bot can clean up.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -160,15 +160,15 @@ enum LimitWords {
     private static func steps(_ gb: [Int64], _ most: Int64) -> [Int64] { gb.map { $0 << 30 }.filter { $0 <= most } }
 
     static func usage(_ u: BotLimitsState.Usage) -> String {
-        var parts = [u.processes == 0 ? String(localized: "nothing runs") : u.processes == 1 ? String(localized: "\(bytes(u.memory)) of memory, 1 process") : String(localized: "\(bytes(u.memory)) of memory, \(u.processes) processes")]
+        var parts = [u.processes == 0 ? String(localized: "idle") : u.processes == 1 ? String(localized: "\(bytes(u.memory)) RAM, 1 process") : String(localized: "\(bytes(u.memory)) RAM, \(u.processes) processes")]
         if u.disk >= 0 { parts.append(String(localized: "folder \(bytes(u.disk))")) }
         return parts.joined(separator: " · ")
     }
 
     static func footer(_ s: BotLimitsState) -> String {
-        let machine = String(localized: "The server has \(bytes(s.machine.memory)) of memory and \(s.machine.processors) processors. Tasks and side questions count to their bot.")
+        let machine = String(localized: "Server: \(bytes(s.machine.memory)) RAM, \(s.machine.processors) CPUs. Background tasks and side chats count toward their bot.")
         return s.kind == .watch
-            ? machine + " " + String(localized: "This server looks at the programs every two seconds: one that grows very fast can pass a limit for a moment.")
+            ? machine + " " + String(localized: "Usage is checked every 2 seconds, so sudden spikes may briefly exceed limits.")
             : machine
     }
 }

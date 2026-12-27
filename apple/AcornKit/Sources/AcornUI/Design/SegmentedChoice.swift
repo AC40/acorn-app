@@ -74,13 +74,13 @@ struct SegmentedChoice<Value: Hashable>: View {
 /// under the words: beside them there is no room.
 struct ChoiceRow<Value: Hashable>: View {
     var title: String
-    var subtitle: String
+    var subtitle: String?
     @Binding var selection: Value
     var options: [Value]
     var id: String
     var name: (Value) -> String
 
-    init(_ title: String, subtitle: String, selection: Binding<Value>, options: [Value], id: String, name: @escaping (Value) -> String) {
+    init(_ title: String, subtitle: String? = nil, selection: Binding<Value>, options: [Value], id: String, name: @escaping (Value) -> String) {
         self.title = title
         self.subtitle = subtitle
         _selection = selection
@@ -96,7 +96,7 @@ struct ChoiceRow<Value: Hashable>: View {
         VStack(alignment: .leading, spacing: Space.s) {
             Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
             choice
-            Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+            if let subtitle { Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .groupRow(vertical: Space.m)

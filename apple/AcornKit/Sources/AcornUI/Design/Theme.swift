@@ -52,7 +52,7 @@ nonisolated public enum AcornTheme: String, CaseIterable, Identifiable, Sendable
         switch self {
         case .acorn: String(localized: "Warm paper and caramel.")
         case .quiet: String(localized: "Plain grays, almost no color.")
-        case .glass: String(localized: "See-through panes and your system accent color.")
+        case .glass: String(localized: "Translucent panes with your system accent color.")
         }
     }
 
@@ -361,6 +361,17 @@ extension View {
         self.font(.system(.subheadline, weight: .semibold)).foregroundStyle(AcornColor.inkSecondary)
         #else
         self.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).textCase(.uppercase).tracking(0.6)
+        #endif
+    }
+}
+
+extension View {
+    /// The title over a group of settings: plain words, as in System Settings.
+    @ViewBuilder func acornSettingsLabel() -> some View {
+        #if os(iOS)
+        acornSectionLabel()
+        #else
+        font(.acornBody.weight(.semibold)).foregroundStyle(AcornColor.ink)
         #endif
     }
 }

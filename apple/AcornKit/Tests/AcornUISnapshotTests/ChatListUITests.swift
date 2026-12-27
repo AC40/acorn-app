@@ -101,3 +101,51 @@ struct ChatRowTests {
         #expect(store.lastError?.message.contains("Morning mail") == true)
     }
 }
+
+@Suite("Pins as tiles")
+struct PinGridTests {
+    let steps = PinSteps(above: .inbox, pins: ["a", "b", "c", "d", "e"].map { .bot($0) }, below: .bot("x"), columns: 3)
+
+    @Test func arrowsGoThroughTheTiles() {
+        // a b c
+        // d e
+        #expect(steps.step(.down, from: .inbox) == .bot("a"))
+        #expect(steps.step(.right, from: .bot("a")) == .bot("b"))
+        #expect(steps.step(.left, from: .bot("a")) == nil)
+        #expect(steps.step(.down, from: .bot("b")) == .bot("e"))
+        // Under c is nothing: the last tile is the nearest.
+        #expect(steps.step(.down, from: .bot("c")) == .bot("e"))
+        #expect(steps.step(.down, from: .bot("d")) == .bot("x"))
+        #expect(steps.step(.up, from: .bot("e")) == .bot("b"))
+        #expect(steps.step(.up, from: .bot("b")) == .inbox)
+        #expect(steps.step(.up, from: .bot("x")) == .bot("d"))
+        // Everything else is the list's own.
+        #expect(steps.step(.up, from: .inbox) == nil)
+        #expect(steps.step(.down, from: .bot("x")) == nil)
+        #expect(PinSteps(above: .inbox, pins: [], below: .bot("x"), columns: 3).step(.down, from: .inbox) == nil)
+    }
+
+    @Test func columnsFollowTheWidth() {
+        #expect(PinGrid.columns(in: 194, tile: 62, spacing: 4) == 3)
+        #expect(PinGrid.columns(in: 193, tile: 62, spacing: 4) == 2)
+        #expect(PinGrid.columns(in: 10, tile: 62, spacing: 4) == 1)
+    }
+
+    @Test func theStatusLeadsToTheOldestRequest() async throws {
+        let store = Fixtures.store()
+        await Fixtures.load(store, threadsFor: [])
+        let open = try #require(store.pendingApprovals.first)
+        // A newer one in the same chat waits behind it.
+        var newer = open
+        newer.id = "apr_newer"
+        newer.createdAt = open.createdAt + 60
+        store.apply(.approvalRequested(newer))
+        var bot = try #require(store.bot(open.botId))
+        bot.threadId = open.threadId
+        bot.status.state = .waitingApproval
+        #expect(store.pendingApprovals(thread: open.threadId).contains { $0.id == newer.id })
+        #expect(store.waitingApproval(in: .bot(bot))?.id == open.id)
+        bot.status.state = .thinking
+        #expect(store.waitingApproval(in: .bot(bot)) == nil)
+    }
+}

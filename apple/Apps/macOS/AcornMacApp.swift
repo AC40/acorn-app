@@ -7,6 +7,7 @@ import AcornUI
 struct AcornMacApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var delegate
     @State private var app: AppModel
+    @AppStorage(MenuBarItem.key) private var showsMenuBar = true
 
     init() {
         SpeechCenter.warmUp()
@@ -48,7 +49,7 @@ struct AcornMacApp: App {
                 .environment(app.notifier?.access)
                 .acornVoiceMode()
                 .acornComputerSettings()
-                .frame(minWidth: 640, minHeight: 480)
+                .mainWindowMinimum()
         }
         .defaultSize(width: 1240, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
@@ -84,7 +85,7 @@ struct AcornMacApp: App {
         }
         .windowResizability(.contentMinSize)
 
-        MenuBarExtra {
+        MenuBarExtra(isInserted: $showsMenuBar) {
             MenuBarContent().environment(app)
                 .acornVoiceMode()
         } label: {

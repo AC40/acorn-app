@@ -143,7 +143,7 @@ struct FasterCallsHint: View {
     var add: () -> Void
 
     var body: some View {
-        HintRow(symbol: "bolt", title: quick ? String(localized: "Talk without the name") : String(localized: "Quicker answers"),
+        HintRow(symbol: "bolt", title: quick ? String(localized: "Continuous conversation") : String(localized: "Quicker answers"),
                 message: (quick ? "" : String(localized: "Without an OpenRouter key, each answer takes several seconds.") + " ")
                     + String(localized: "With one, a bot that listens quietly needs its name only once, not in each line."), action: String(localized: "Add Key…"), tint: AcornColor.amber, run: add)
             .accessibilityIdentifier("call.faster")

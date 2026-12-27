@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// Kinds of deleted things (Settings › Deleted).
+// Kinds of deleted things (Settings › Storage › Recently Deleted).
 const (
 	DeletedBot          = "bot"
 	DeletedGroup        = "group"

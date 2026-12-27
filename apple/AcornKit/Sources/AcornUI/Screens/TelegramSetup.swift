@@ -52,7 +52,7 @@ struct TelegramSetupSheet: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text("Open @BotFather in Telegram, press Start and send /newbot. It asks for a name, and for a username that ends in \"bot\". Then it sends you a message with a token.")
+                    Text("In @BotFather, send /newbot and follow the prompts to get a bot token.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     FlowLayout(spacing: Space.s) {
@@ -60,10 +60,10 @@ struct TelegramSetupSheet: View {
                         CopyButton(text: "/newbot", title: String(localized: "Copy /newbot")).buttonStyle(.acornSecondary(small: true))
                     }
                 }
-            } header: { Text("1. Make a bot in Telegram") }
+            } header: { Text("1. Create a Telegram bot") }
             Section {
                 if !store.secrets.isEmpty {
-                    SegmentedChoice(String(localized: "Where it is"), selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "In the vault") : String(localized: "I paste it") }
+                    SegmentedChoice(String(localized: "Token source"), selection: $fromVault, options: [false, true], showsTitle: true) { $0 ? String(localized: "Vault secret") : String(localized: "Paste") }
                 }
                 if usesVault {
                     PopUpPicker(String(localized: "Secret"), selection: $secretName) {
@@ -75,23 +75,23 @@ struct TelegramSetupSheet: View {
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("telegram.token")
                     if looksWrong {
-                        Label("That is not a token. It is a number, a colon and a long code, like 123456789:AAE…", systemImage: "exclamationmark.triangle")
+                        Label("Invalid token format. Expected something like 123456789:AAE…", systemImage: "exclamationmark.triangle")
                             .font(.acornCaption).foregroundStyle(AcornColor.rust)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            } header: { Text("2. Give Acorn the token") } footer: {
-                Text("You can paste the whole message from @BotFather. Acorn keeps the token in the vault and never shows it again. Give it to nobody else: it controls the Telegram bot.")
+            } header: { Text("2. Enter token") } footer: {
+                Text("You can paste the full @BotFather message. Stored encrypted in the vault and never shown again. Keep it private.")
             }
             Section {
                 if store.bots.isEmpty {
-                    Text("Make a bot in Acorn first, then come back.")
+                    Text("Create a bot in Acorn first.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
                     PopUpPicker(String(localized: "Bot"), selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
                 }
-            } header: { Text("3. Choose who answers") } footer: {
-                Text("Messages from Telegram go to this bot's thread. You can change it later.")
+            } header: { Text("3. Choose bot") } footer: {
+                Text("Telegram messages go to this bot’s thread.")
             }
             if let error { Section { ErrorMessageView(error) } }
         }
@@ -108,7 +108,7 @@ struct TelegramSetupSheet: View {
                     Text("Write to @\(t.botUsername) in Telegram. \(store.bot(c.botId)?.name ?? String(localized: "The bot")) answers there.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 } else {
-                    Text("@\(t.botUsername) is connected. One step is left: link your own Telegram chat. The bot answers only linked chats, so nobody else can use it.")
+                    Text("@\(t.botUsername) is connected. Link your Telegram chat so only you can message the bot.")
                         .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     ChatLinkArea(channel: c, info: t).acornSurface()
@@ -117,7 +117,7 @@ struct TelegramSetupSheet: View {
                             .font(.acornCaption).foregroundStyle(AcornColor.rust)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("You can close this window. The link stays in Settings › Channels.")
+                    Text("You can finish this later in Settings › Channels.")
                         .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                 }
             }
@@ -184,11 +184,11 @@ struct TelegramLinkView: View {
     }
 
     var hint: String {
-        var s = String(localized: "Is there no Start button? Send /start \(code) to the bot.")
+        var s = String(localized: "No Start button? Send /start \(code) manually.")
         #if os(macOS)
         s = String(localized: "Or scan the code with your phone.") + " " + s
         #endif
-        if let expiresAt { s += " " + String(localized: "The link works until \(expiresAt.formatted(date: .omitted, time: .shortened)), and only once.") }
+        if let expiresAt { s += " " + String(localized: "Single-use. Expires at \(expiresAt.formatted(date: .omitted, time: .shortened)).") }
         return s
     }
 }

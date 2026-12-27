@@ -71,7 +71,7 @@ struct LinkPreviewSwitch: View {
             .task { do { on = try await store.api.linkPreviewsEnabled() } catch { store.report(error) } }
     }
 
-    static let note = String(localized: "Your server reads the title and icon of a page that a message links to. The page sees the server's visit, not yours.")
+    static let note = String(localized: "Fetched by your server so sites don’t see your device.")
 
     private func set(_ new: Bool) {
         let old = on

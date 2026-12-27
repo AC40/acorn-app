@@ -12,9 +12,9 @@ struct RuleSuggestionLine: View {
         if let s = request.suggestion, !request.ruleChoices.isEmpty, !store.declinedSuggestions.contains(s.id) {
             FlowLayout(spacing: 10) {
                 Text("You allowed this \(s.count) times in \(s.days) days.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                Button("Make a Rule…", action: makeRule).buttonStyle(.acornLink)
+                Button("Create Rule…", action: makeRule).buttonStyle(.acornLink)
                     .help("Choose what this bot may do without asking")
-                Button("No, Keep Asking") { decline(s) }.buttonStyle(.acornLink(tint: AcornColor.inkSecondary))
+                Button("Keep Asking") { decline(s) }.buttonStyle(.acornLink(tint: AcornColor.inkSecondary))
                     .help("Acorn won't suggest this rule again")
             }
             .transition(.reveal)
@@ -41,13 +41,14 @@ struct RuleSuggestionsGroup: View {
         // The group itself, and not nothing, so that the task below runs.
         VStack(alignment: .leading, spacing: 0) {
             if !suggestions.isEmpty {
-                SettingsGroup(String(localized: "Suggested rules"), footer: String(localized: "You allowed these at least 5 times in 30 days and never said no. Acorn makes no rule by itself.")) {
+                SettingsGroup(String(localized: "Suggested rules"), footer: String(localized: "Approved 5+ times in 30 days with no denials. Acorn never creates rules automatically.")) {
                     ForEach(Array(suggestions.enumerated()), id: \.element.id) { i, s in
                         if i > 0 { RowDivider(inset: 12) }
                         row(s)
                     }
                     if let error { ErrorMessageView(error).groupRow(vertical: 12) }
                 }
+                .padding(.bottom, 22)
                 .transition(.reveal)
             }
         }
@@ -67,7 +68,7 @@ struct RuleSuggestionsGroup: View {
             FlowLayout(spacing: 8) {
                 Button("Add Rule") { answer(s, true) }.buttonStyle(.acornSecondary(small: true))
                     .accessibilityLabel("Add the rule \(s.description)")
-                Button("No, Keep Asking") { answer(s, false) }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.inkSecondary))
+                Button("Keep Asking") { answer(s, false) }.buttonStyle(.acornSecondary(small: true, tint: AcornColor.inkSecondary))
                     .accessibilityLabel("No rule for \(s.description)")
             }
             .disabled(busy == s.id)

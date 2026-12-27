@@ -85,12 +85,23 @@ struct MacChatPage: View {
     }
 
     /// The conversation's name in the middle, as in Messages: a click shows or
-    /// hides its details, and opens its settings where they do not fit.
-    private var title: some View {
-        Button { app.perform(.details) } label: { MacChatTitle(chat: chat, room: titleRoom) }
-            .help(app.hasPanel ? AppAction.details.hint(detailsWords) : AppAction.botSettings.hint(isGroup ? String(localized: "Edit group") : String(localized: "Bot settings")))
-            .contextMenu { ChatMenuItems(chat: chat) }
-            .accessibilityIdentifier("thread.title")
+    /// hides its details, and opens its settings where they do not fit. While
+    /// the chat waits for you, its status is a button of its own that goes to
+    /// what it waits for.
+    @ViewBuilder private var title: some View {
+        if let waiting = store.waitingApproval(in: chat) {
+            MacChatTitle(chat: chat, room: titleRoom, onName: { app.perform(.details) }, nameHelp: titleHelp, onStatus: { app.open(approval: waiting) })
+                .contextMenu { ChatMenuItems(chat: chat) }
+        } else {
+            Button { app.perform(.details) } label: { MacChatTitle(chat: chat, room: titleRoom) }
+                .help(titleHelp)
+                .contextMenu { ChatMenuItems(chat: chat) }
+                .accessibilityIdentifier("thread.title")
+        }
+    }
+
+    private var titleHelp: String {
+        app.hasPanel ? AppAction.details.hint(detailsWords) : AppAction.botSettings.hint(isGroup ? String(localized: "Edit group") : String(localized: "Bot settings"))
     }
 
     /// Shows or hides the details, drawn as the system draws the sidebar's switch.
@@ -116,21 +127,48 @@ struct MacChatTitle: View {
     var chat: ChatEntry
     /// Room in the toolbar. An item that does not fit there goes into the ">>" menu.
     var room: CGFloat = 360
+    /// With both, the name and the status are two buttons.
+    var onName: (() -> Void)?
+    var nameHelp = ""
+    var onStatus: (() -> Void)?
     @Environment(AcornStore.self) private var store
 
     var body: some View {
+        if let onName, let onStatus {
+            HStack(spacing: 0) {
+                Button(action: onName) { name.frame(minHeight: 28).contentShape(Rectangle()) }
+                    .help(nameHelp)
+                    .accessibilityIdentifier("thread.title")
+                    .layoutPriority(1)
+                if let status {
+                    Button(action: onStatus) { TitleStatus(text: status, tint: tint).padding(.leading, 7).frame(minHeight: 28).contentShape(Rectangle()) }
+                        .help("Go to what waits for you")
+                        .accessibilityIdentifier("thread.waiting")
+                }
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: min(360, room))
+            .fixedSize()
+        } else {
+            HStack(spacing: 7) {
+                name.layoutPriority(1)
+                if let status { TitleStatus(text: status, tint: tint) }
+            }
+            .frame(maxWidth: min(360, room))
+            .fixedSize()
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var name: some View {
         HStack(spacing: 7) {
             switch chat {
             case .bot(let bot): BlobView(avatar: bot.avatar, mood: BlobMood(bot.status)).frame(width: textScaled(22), height: textScaled(22))
             case .group(let group): GroupAvatar(group: group, size: 22)
             }
-            Text(chat.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1).layoutPriority(1)
-            if let status { TitleStatus(text: status, tint: tint) }
+            Text(chat.name).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
         }
-        .frame(maxWidth: min(360, room))
-        .fixedSize()
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
     /// Nothing while the chat is idle: that is the normal state and needs no words.
@@ -140,7 +178,7 @@ struct MacChatTitle: View {
         case .bot(let bot):
             let s = bot.status
             guard s.state != .idle || s.queueLength > 0 else { return nil }
-            var text = s.detail ?? s.state.label
+            var text = s.state == .waitingApproval ? s.waitingText : s.detail ?? s.state.label
             if s.queueLength > 0 { text += " · " + String(localized: "\(s.queueLength) queued") }
             return text
         }

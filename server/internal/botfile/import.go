@@ -134,6 +134,15 @@ func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
 	if len(in.Avatar.Colors) == 0 {
 		in.Avatar = bots.RandomAvatar()
 	}
+	if f := c.Bot.Avatar.Figure; f != nil {
+		f.Name = line(f.Name, 39)
+		if (domain.Avatar{Figure: f}).Check() == nil {
+			in.Avatar.Figure = f
+		}
+	}
+	if (domain.Avatar{Picture: c.Bot.Avatar.Picture}).Check() == nil {
+		in.Avatar.Picture = c.Bot.Avatar.Picture
+	}
 	switch c.Bot.Approvals {
 	case domain.PresetCareful:
 		in.ApprovalPreset = domain.PresetCareful

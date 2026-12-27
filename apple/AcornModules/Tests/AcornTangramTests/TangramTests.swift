@@ -30,6 +30,34 @@ struct TangramTests {
         }
     }
 
+    /// A shape from the server, as wide as one may be, does all that ours do.
+    @Test func everyChangeOfAnOwnShape() throws {
+        let tiles: [[Double]] = [[0, 0.95, 180, 0], [0, 0.95, 270, 0], [0, -1.12, 45, 0], [-3, 0.9, 0, 0], [3, 0.9, 90, 0], [0, 0.25, 45, 0], [0.55, -1.05, 20, 1]]
+        let order = ["slant", "square", "d", "e", "a", "b", "c"]
+        let shape = try #require(TangramOwnShape(tiles: tiles, order: order, eyes: [("a", [-0.72, 0.38])], eyeSize: 1.1, talk: [("c", [0, -0.3, 0, 0])], life: [("slant", [0, 0, 6, 2])]))
+        #expect(TangramOwnShape(tiles: tiles, order: Array(order.dropLast()), eyes: [("a", [0, 0])], eyeSize: 1, talk: [], life: []) == nil)
+        #expect(TangramOwnShape(tiles: tiles, order: order, eyes: [], eyeSize: 1, talk: [], life: []) == nil)
+        var look = Self.look
+        look.own = TangramOwn(shape: shape, picture: nil)
+        var f = TangramFigure(look: look, state: .idle), t = 0.0
+        for state in TangramState.allCases {
+            f.snap(to: .idle, time: t)
+            for goal in [state, .idle] {
+                for _ in 0..<90 { t += 1.0 / 60; f.step(to: goal, time: t, dt: 1.0 / 60) }
+                #expect(f.eyes.filter { $0.shown > 0.99 }.count == (goal.pose ?? shape.figure).eyes.count, "\(state), then \(goal)")
+                for (p, corners) in zip(f.pieces, Tile.corners) {
+                    for q in corners.map(p.at.place) { #expect(max(abs(q.x - f.center.x), abs(q.y - f.center.y)) <= f.radius, "\(state), then \(goal)") }
+                }
+            }
+        }
+    }
+
+    /// The tiles say what a bot with a picture works on.
+    @Test func aPictureGivesWayToWork() {
+        #expect(TangramState.allCases.filter(\.showsPicture) == TangramState.allCases.filter { [.idle, .done, .asleep, .listening, .speaking].contains($0) })
+        #expect(TangramPicture.image(Data("no picture".utf8)) == nil)
+    }
+
     @Test func noEyesWhileThinking() {
         #expect(TangramState.thinking.pose?.eyes.isEmpty == true)
     }

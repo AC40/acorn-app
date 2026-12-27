@@ -409,8 +409,8 @@ private struct MoveChatMenu: View {
         let pinned = list.isPinned(chat.id), section = list.place(chat.id).sectionId
         Menu("Move", systemImage: "folder") {
             if pinned, list.pins.count > 1 {
-                Button("Move Up", systemImage: "arrow.up") { app.movePin(chat.id, by: -1) }.disabled(list.pins.first == chat.id)
-                Button("Move Down", systemImage: "arrow.down") { app.movePin(chat.id, by: 1) }.disabled(list.pins.last == chat.id)
+                Button("Move Left", systemImage: "arrow.left") { app.movePin(chat.id, by: -1) }.disabled(list.pins.first == chat.id)
+                Button("Move Right", systemImage: "arrow.right") { app.movePin(chat.id, by: 1) }.disabled(list.pins.last == chat.id)
                 Divider()
             }
             ForEach(list.sections) { s in

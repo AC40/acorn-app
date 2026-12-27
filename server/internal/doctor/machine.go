@@ -25,13 +25,13 @@ func DataDir(dir string) Probe {
 		fi, err := os.Stat(dir)
 		switch {
 		case err != nil:
-			return Check{State: Fail, Message: dir + " does not exist", Hint: "Set Acorn up first.", Command: "acorn setup"}
+			return Check{State: Fail, Message: dir + " does not exist", Hint: "Run acorn setup first.", Command: "acorn setup"}
 		case !fi.IsDir():
-			return Check{State: Fail, Message: dir + " is not a folder", Hint: "Move it away, then set Acorn up."}
+			return Check{State: Fail, Message: dir + " is not a folder", Hint: "Move or remove it, then run acorn setup."}
 		}
 		f, err := os.CreateTemp(dir, ".doctor-*")
 		if err != nil {
-			return Check{State: Fail, Message: dir + " cannot be written", Hint: "Check the owner and the permissions of the folder, and whether the disk is full.", Command: "ls -ld " + quote(dir)}
+			return Check{State: Fail, Message: dir + " is not writable", Hint: "Check folder ownership, permissions, and free disk space.", Command: "ls -ld " + quote(dir)}
 		}
 		f.Close()
 		os.Remove(f.Name())
@@ -42,25 +42,25 @@ func DataDir(dir string) Probe {
 // MasterKey: the key of the vault is there, opens, and is closed to others.
 // load tries it; file is where it lies, "" when it comes from outside.
 func MasterKey(file string, load func() error) Probe {
-	return Probe{"key", "Key of the vault", func(context.Context) Check {
+	return Probe{"key", "Vault key", func(context.Context) Check {
 		if file == "" {
 			if err := load(); err != nil {
-				return Check{State: Fail, Message: err.Error(), Hint: "Check ACORN_MASTER_KEY in the settings of the service."}
+				return Check{State: Fail, Message: err.Error(), Hint: "Check ACORN_MASTER_KEY in your service configuration."}
 			}
 			return Check{State: OK, Message: "from ACORN_MASTER_KEY"}
 		}
 		fi, err := os.Stat(file)
 		if err != nil {
-			return Check{State: Fail, Message: "The key is missing", Hint: "Without it nobody can open the saved secrets. Bring the file back from a backup. On a new server, set Acorn up.", Command: "acorn setup"}
+			return Check{State: Fail, Message: "Vault key missing", Hint: "Saved secrets can’t be decrypted without it. Restore it from a backup, or run acorn setup on a new server.", Command: "acorn setup"}
 		}
 		if err := load(); err != nil {
-			return Check{State: Fail, Message: err.Error(), Hint: "Bring the key back from a backup."}
+			return Check{State: Fail, Message: err.Error(), Hint: "Restore the vault key from a backup."}
 		}
 		if fi.Mode().Perm()&0o077 != 0 {
-			return Check{State: Warn, Message: "Other users of this machine can read the key", Hint: "Only Acorn should read it.",
+			return Check{State: Warn, Message: "Key file is readable by other users", Hint: "Restrict permissions to the Acorn user only.",
 				Command: "chmod 600 " + quote(file), fix: func() error { return os.Chmod(file, 0o600) }}
 		}
-		return Check{State: OK, Message: "there, and closed to others"}
+		return Check{State: OK, Message: "Present and private"}
 	}}
 }
 
@@ -69,11 +69,11 @@ func Tool(name, why, hint string) Probe {
 	return Probe{name, name, func(ctx context.Context) Check {
 		p, err := exec.LookPath(name)
 		if err != nil {
-			return Check{State: Warn, Message: "not found. " + why, Hint: hint}
+			return Check{State: Warn, Message: "Not found. " + why, Hint: hint}
 		}
 		out, err := exec.CommandContext(ctx, p, "--version").Output()
 		if err != nil {
-			return Check{State: Warn, Message: p + " does not run: " + err.Error(), Hint: hint}
+			return Check{State: Warn, Message: p + " failed to run: " + err.Error(), Hint: hint}
 		}
 		return Check{State: OK, Message: strings.TrimSpace(string(out)) + " (" + p + ")"}
 	}}
@@ -91,7 +91,7 @@ func Node() Probe {
 		c := run(ctx)
 		major, _, _ := strings.Cut(strings.TrimPrefix(c.Message, "v"), ".")
 		if n, err := strconv.Atoi(major); c.State == OK && err == nil && n < minNode {
-			c = Check{State: Fail, Message: c.Message + " is too old for the agents", Hint: hint}
+			c = Check{State: Fail, Message: c.Message + " is too old for agents", Hint: hint}
 		}
 		return c
 	}
@@ -102,8 +102,8 @@ func Node() Probe {
 func Tools() []Probe {
 	return []Probe{
 		Node(),
-		Tool("npm", "Acorn installs agents with it.", "It comes with Node.js."),
-		Tool("npx", "It starts agents and MCP servers.", "It comes with Node.js."),
+		Tool("npm", "Required to install agents.", "Included with Node.js."),
+		Tool("npx", "Required to run agents and MCP servers.", "Included with Node.js."),
 	}
 }
 
@@ -112,15 +112,15 @@ func Disk(dir string) Probe {
 	return Probe{"disk", "Disk", func(context.Context) Check {
 		d, err := backup.ReadDisk(dir)
 		if err != nil {
-			return Check{State: Warn, Message: "The free space is not known"}
+			return Check{State: Warn, Message: "Unable to read free disk space"}
 		}
-		c := Check{State: OK, Message: fmt.Sprintf("%.1f GB of %.0f GB is free", float64(d.Free)/(1<<30), float64(d.Total)/(1<<30))}
+		c := Check{State: OK, Message: fmt.Sprintf("%.1f GB of %.0f GB free", float64(d.Free)/(1<<30), float64(d.Total)/(1<<30))}
 		if d.Level != backup.DiskOK {
 			c.State = Warn
 			if d.Level == backup.DiskCritical {
 				c.State = Fail
 			}
-			c.Hint, c.Page = "Bots, agents and backups need room. Delete old backups and files, or make the disk larger.", PageStorage
+			c.Hint, c.Page = "Delete old backups or files, or expand the disk.", PageStorage
 		}
 		return c
 	}}
@@ -133,12 +133,12 @@ func Port(addr string) Probe {
 			ln.Close()
 			return Check{State: OK, Message: addr + " is free"}
 		} else if errors.Is(err, os.ErrPermission) {
-			return Check{State: Fail, Message: "This user may not listen on " + addr, Hint: "Ports below 1024 belong to root. Choose another one, like :7777."}
+			return Check{State: Fail, Message: "Permission denied to bind " + addr, Hint: "Ports below 1024 require root. Use a higher port like :7777."}
 		}
 		if info, err := AskServer(addr); err == nil {
 			return Check{State: OK, Message: fmt.Sprintf("Acorn %s (%s) is running on %s", info.Version, info.Name, addr)}
 		}
-		return Check{State: Fail, Message: addr + " is used by another program", Hint: "Stop that program, or start Acorn with --addr :7778"}
+		return Check{State: Fail, Message: addr + " is already in use", Hint: "Stop the other process or start Acorn with --addr :7778."}
 	}}
 }
 

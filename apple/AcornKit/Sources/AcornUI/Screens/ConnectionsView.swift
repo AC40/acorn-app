@@ -32,7 +32,7 @@ struct ConnectionsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Button { sheet = .gallery } label: { Label("Add a Connection", systemImage: "plus") }
+            Button { sheet = .gallery } label: { Label("Add Connection", systemImage: "plus") }
                 .buttonStyle(.acornPrimary(small: true))
                 .accessibilityIdentifier("connections.add")
             if let error { ErrorMessageView(error) { Task { await load() } } }
@@ -61,7 +61,7 @@ struct ConnectionsPage: View {
         await access
     }
 
-    /// "Add Mail Account…" from the menu, or "Add a Connection" of a bot.
+    /// "Add Mail Account…" from the menu, or "Add Connection" of a bot.
     private func takeRequest() {
         if app.addsMailAccount {
             app.addsMailAccount = false
@@ -74,7 +74,7 @@ struct ConnectionsPage: View {
 
     @ViewBuilder private var mail: some View {
         let accounts = store.mail?.accounts ?? []
-        SettingsGroup(String(localized: "Mail accounts"), footer: String(localized: "They work day and night on the server. Bots can search, read and sort, and write for you. Nothing is sent before you have seen it.")) {
+        SettingsGroup(String(localized: "Mail accounts"), footer: String(localized: "Syncs on the server 24/7. Bots can search, read, organize, and draft. Nothing is sent without your approval.")) {
             ForEach(accounts) { a in
                 Button { sheet = .mail(a) } label: {
                     AccessRow(item: .mail(a.id), note: a.title == a.address ? nil : "\(a.address) · \(a.statusLine)")
@@ -90,7 +90,7 @@ struct ConnectionsPage: View {
     @ViewBuilder private var apple: some View {
         let kinds = AppleKind.allCases.filter { k in store.appleHost?.kinds.contains(k) == true || AccessGroup.apple.items(store).contains(.apple(k)) }
         if !kinds.isEmpty {
-            SettingsGroup(String(localized: "Apple apps"), footer: String(localized: "The data stays on your device. A bot gets only what it asks for, and only while the device is awake and Acorn is open on it.")) {
+            SettingsGroup(String(localized: "Apple apps"), footer: String(localized: "Data stays on your device. Bots only receive what they request while this device is awake and Acorn is open.")) {
                 ForEach(Array(kinds.enumerated()), id: \.element) { i, kind in
                     if i > 0 { RowDivider(inset: 54) }
                     Button { sheet = .apple(AppleKindRequest(kind: kind)) } label: {
@@ -106,13 +106,13 @@ struct ConnectionsPage: View {
     /// The Mail app and a mail account are two ways to the same mail.
     private func note(_ kind: AppleKind) -> String? {
         let off = store.state(of: .apple(kind)).level == .off
-        if kind == .mail, off, store.mail?.accounts.isEmpty == false { return String(localized: "Off. You do not need it: the accounts above work without this Mac") }
-        if kind == .calendar, off, store.calendarAccounts?.accounts.isEmpty == false { return String(localized: "Off. You do not need it for the calendars above") }
+        if kind == .mail, off, store.mail?.accounts.isEmpty == false { return String(localized: "Off · Accounts above work without this Mac") }
+        if kind == .calendar, off, store.calendarAccounts?.accounts.isEmpty == false { return String(localized: "Off · Calendars above work without this device") }
         return off ? String(localized: "Off") : nil
     }
 
     private var services: some View {
-        SettingsGroup(String(localized: "Services"), footer: String(localized: "Tools from other services and your own servers (MCP). Sign-ins stay on the server.")) {
+        SettingsGroup(String(localized: "Services"), footer: String(localized: "MCP servers and external tools. Credentials stay on the server.")) {
             ForEach(store.connections) { c in
                 Button { sheet = .connection(c.id) } label: { AccessRow(item: .connection(c.id)) }.buttonStyle(.acornRow)
                     .contextMenu { Button("Remove Connection…", systemImage: "trash", role: .destructive) { removing = c } }
@@ -122,11 +122,11 @@ struct ConnectionsPage: View {
                             Task { do { try await store.deleteConnection(c.id); error = nil } catch { self.error = AcornError.from(error) } }
                         }
                     } message: { _ in
-                        Text("Bots lose its tools. Its saved sign-in is deleted.")
+                        Text("Removes its tools from bots and deletes saved credentials.")
                     }
                 RowDivider(inset: 54)
             }
-            AddRow(String(localized: "Add a Service")) { sheet = .gallery }
+            AddRow(String(localized: "Add Service")) { sheet = .gallery }
         }
     }
 }
@@ -214,7 +214,7 @@ private struct ConnectionGallery: View {
     }
 
     var body: some View {
-        SheetScaffold(String(localized: "Add a Connection"), size: CGSize(width: 660, height: 600)) {
+        SheetScaffold(String(localized: "Add Connection"), size: CGSize(width: 660, height: 600)) {
             VStack(spacing: 0) {
                 #if os(macOS)
                 SearchField(String(localized: "Search"), text: $query).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
@@ -222,7 +222,7 @@ private struct ConnectionGallery: View {
                 #endif
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        let groups = [(String(localized: "Your own data"), found(own)), (String(localized: "Services"), found(services))].filter { !$0.1.isEmpty }
+                        let groups = [(String(localized: "Personal data"), found(own)), (String(localized: "Services"), found(services))].filter { !$0.1.isEmpty }
                         ForEach(groups, id: \.0) { title, tiles in
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(title).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset)
@@ -274,13 +274,13 @@ private struct ConnectionGallery: View {
 
     private func found(_ tiles: [Tile]) -> [Tile] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        // "Your own server" stays: it is the way when nothing fits.
+        // "Custom MCP server" stays: it is the way when nothing fits.
         return q.isEmpty ? tiles : tiles.filter { $0.id == "custom" || ($0.title + " " + $0.text).localizedCaseInsensitiveContains(q) }
     }
 
     private var own: [Tile] {
-        var list = [Tile(id: "mail", title: String(localized: "Mail account"), text: String(localized: "iCloud, Gmail, Outlook or any other address. Works day and night."), icon: .symbol("envelope", AcornColor.sky), sheet: .mail(nil)),
-                    Tile(id: "calendars", title: String(localized: "Calendar account"), text: String(localized: "iCloud, Fastmail, Nextcloud or another CalDAV server. Works day and night."), icon: .symbol("calendar", AcornColor.moss), sheet: .calendars(nil))]
+        var list = [Tile(id: "mail", title: String(localized: "Mail account"), text: String(localized: "iCloud, Gmail, Outlook, or IMAP. Syncs on the server 24/7."), icon: .symbol("envelope", AcornColor.sky), sheet: .mail(nil)),
+                    Tile(id: "calendars", title: String(localized: "Calendar account"), text: String(localized: "iCloud, Fastmail, Nextcloud, or CalDAV. Syncs 24/7."), icon: .symbol("calendar", AcornColor.moss), sheet: .calendars(nil))]
         for kind in store.appleHost?.kinds ?? [] where store.appleHost?.report[kind].on == false {
             // Beside "Mail account", the Mail app would be the wrong choice for most.
             if kind == .mail { continue }
@@ -288,7 +288,7 @@ private struct ConnectionGallery: View {
             list.append(Tile(id: kind.rawValue, title: store.title(of: .apple(kind)), text: info.can.first ?? "", icon: .symbol(info.symbol, info.tint), sheet: .apple(AppleKindRequest(kind: kind))))
         }
         for kind in [EventApp.github, .linear] where store.eventCatalog?.accounts.contains(where: { $0.source == kind.rawValue }) != true {
-            list.append(Tile(id: "event." + kind.rawValue, title: String(localized: "\(kind.addTitle) events"), text: String(localized: "A new issue or pull request can start a routine."),
+            list.append(Tile(id: "event." + kind.rawValue, title: String(localized: "\(kind.addTitle) events"), text: String(localized: "Trigger routines from new issues or pull requests."),
                              icon: .service(name: kind.addTitle, address: nil), sheet: .event(kind)))
         }
         return list
@@ -297,7 +297,7 @@ private struct ConnectionGallery: View {
     private var services: [Tile] {
         store.catalog.filter { t in !store.connections.contains { t.matches($0) } }.map { t in
             Tile(id: t.id, title: t.name, text: t.description, icon: .service(name: t.name, address: t.input.address), sheet: .template(t))
-        } + [Tile(id: "custom", title: String(localized: "Your own server"), text: String(localized: "Any MCP server: paste its URL, command or JSON config."), icon: .symbol("plus", AcornColor.accent), sheet: .custom)]
+        } + [Tile(id: "custom", title: String(localized: "Custom MCP server"), text: String(localized: "Paste a URL, command, or JSON config."), icon: .symbol("plus", AcornColor.accent), sheet: .custom)]
     }
 }
 
@@ -429,7 +429,7 @@ struct ConnectionDetail: View {
                     // Before the tools: some services have 60 of them.
                     Section("Bots") { AccessToggles(item: .connection(c.id)) }
                     Section("Tools (\(c.tools.count))") {
-                        if c.tools.isEmpty { Text("No tools yet. Test the connection to load them.").foregroundStyle(AcornColor.inkSecondary) }
+                        if c.tools.isEmpty { Text("No tools loaded. Click Test Connection to fetch them.").foregroundStyle(AcornColor.inkSecondary) }
                         ForEach(c.tools, id: \.name) { tool in
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
@@ -448,7 +448,7 @@ struct ConnectionDetail: View {
                         Task { do { try await store.deleteConnection(c.id); dismiss() } catch { self.error = AcornError.from(error) } }
                     }
                 } message: {
-                    Text("Bots lose its tools. Its saved sign-in is deleted.")
+                    Text("Removes its tools from bots and deletes saved credentials.")
                 }
                 .disabled(busy)
                 .sheet(isPresented: $editing) { ConnectionEditor(.edit(c)) }
@@ -528,9 +528,9 @@ struct BotAccessPicker: View {
     var body: some View {
         let all = store.bots.map(\.id), ids = botIds ?? all
         if canBeForAll {
-            AllBotsToggle(chosen: ids, note: botIds == nil ? String(localized: "Also the bots you make later") : nil) { botIds = $0 ? nil : [] }
+            AllBotsToggle(chosen: ids, note: botIds == nil ? String(localized: "Includes future bots") : nil) { botIds = $0 ? nil : [] }
         } else if all.isEmpty {
-            Text("You have no bots yet.").foregroundStyle(AcornColor.inkSecondary)
+            Text("No bots yet.").foregroundStyle(AcornColor.inkSecondary)
         } else if all.count > 1 {
             AllBotsToggle(chosen: ids) { botIds = $0 ? all : [] }
         }

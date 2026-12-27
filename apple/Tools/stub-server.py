@@ -165,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
                    "createdAt": now(), "lastSeenAt": now(), "online": True, "computer": None}
             return self.send_json({"token": TOKEN, "device": dev, "server": d["info"]})
         if not self.authed(q):
-            return self.error(401, "unauthorized", "This device is no longer paired.", "Pair it again from Settings › Server & devices.")
+            return self.error(401, "unauthorized", "This device is no longer paired.", "Pair it again from Settings › Devices.")
         if path == "/api/ws":
             return self.websocket()
 

@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// Every shortcut on one page (⌘/). Click a key to change it.
+/// Every shortcut on one page (⌘/). Click a shortcut to change it.
 struct ShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -15,7 +15,8 @@ struct ShortcutsSheet: View {
 }
 
 /// The list of shortcuts, where a click on a key changes it. On the ⌘/
-/// page (two columns) and in Settings › Shortcuts (one column).
+/// page (two columns) and in Settings › Shortcuts (one column, with a search
+/// and a choice of the group in the toolbar).
 struct ShortcutsEditor: View {
     var twoColumns: Bool
     @AppStorage(CustomShortcuts.key) private var custom = CustomShortcuts()
@@ -24,6 +25,9 @@ struct ShortcutsEditor: View {
     /// What the last key press did, under the action's row.
     @State private var message: (action: AppAction, text: String)?
     @State private var recorder = KeyRecorder()
+    @State private var query = ""
+    /// The title of the only group to show.
+    @State private var onlyGroup: String?
 
     /// Shortcuts that are not in the action list: they belong to a field or
     /// a picker. They cannot be changed.
@@ -37,13 +41,40 @@ struct ShortcutsEditor: View {
         ]
     }
     @AppStorage(SendKey.storageKey) private var sendKey: SendKey = .return
-    static let botNumbers: [(keys: String, title: String)] = [("⌘1 – ⌘9", String(localized: "Open a bot by its place in the list. Hold ⌘ to see the numbers"))]
+    static let botNumbers: [(keys: String, title: String)] = [("⌘1 – ⌘9", String(localized: "Open bot by sidebar position (hold ⌘ to preview)"))]
+
+    private struct Group: Identifiable {
+        var title: String
+        var actions: [AppAction] = []
+        var fixed: [(keys: String, title: String)] = []
+        var id: String { title }
+    }
+
+    /// The shortcuts in the order of the menus, then the ones of fields and pickers.
+    private var groups: [Group] {
+        let fixed = Self.fixed(sendKey), titles = AppMenu.allCases.map(\.title)
+        return AppMenu.allCases.map { m in
+            Group(title: m.title, actions: m.shortcuts, fixed: (m == .go ? Self.botNumbers : []) + fixed.filter { $0.group == m.title }.flatMap(\.rows))
+        } + fixed.filter { !titles.contains($0.group) }.map { Group(title: $0.group, fixed: $0.rows) }
+    }
+
+    /// What the search and the choice of a group leave. The keys count too: "⌘K".
+    private var shown: [Group] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return groups.filter { onlyGroup == nil || $0.title == onlyGroup }.compactMap { g in
+            guard !q.isEmpty else { return g }
+            var g = g
+            g.actions = g.actions.filter { $0.plainTitle.localizedStandardContains(q) || custom.combo(for: $0)?.display.localizedStandardContains(q) == true }
+            g.fixed = g.fixed.filter { $0.title.localizedStandardContains(q) || $0.keys.localizedStandardContains(q) }
+            return g.actions.isEmpty && g.fixed.isEmpty ? nil : g
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("Click a key to change it, then press the new keys. ⌫ removes the key, esc stops.")
-                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Text("Click a shortcut to change it. Press ⌫ to remove it.")
+                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).padding(.leading, PageMetrics.rowInset)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if !custom.isEmpty {
@@ -56,59 +87,62 @@ struct ShortcutsEditor: View {
                     .accessibilityIdentifier("shortcuts.restore")
                 }
             }
-            if !twoColumns { QuickMessageSettings() }
             if twoColumns {
+                let half = AppMenu.allCases.count { [.app, .file, .find, .view, .go].contains($0) }
                 HStack(alignment: .top, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 20) { ForEach([AppMenu.app, .file, .find, .view, .go], id: \.self, content: menu) }
-                    VStack(alignment: .leading, spacing: 20) {
-                        ForEach([AppMenu.message, .bot, .approvals], id: \.self, content: menu)
-                        fixedGroups
-                    }
+                    VStack(alignment: .leading, spacing: 20) { ForEach(groups.prefix(half), content: group) }
+                    VStack(alignment: .leading, spacing: 20) { ForEach(groups.dropFirst(half), content: group) }
                 }
             } else {
-                ForEach(AppMenu.allCases, id: \.self, content: menu)
-                fixedGroups
+                if shown.isEmpty { Text("No results").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
+                ForEach(shown, content: group)
             }
         }
+        .modifier(Filters(isOn: !twoColumns, query: $query, group: $onlyGroup, groups: groups.map(\.title)))
         .onDisappear { stopRecording() }
     }
 
-    /// The shortcuts in the order of the menus.
-    private func menu(_ menu: AppMenu) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            group(menu.title, actions: menu.shortcuts, fixed: menu == .go ? Self.botNumbers : [])
-            if menu == .approvals {
-                Text("For the buttons on an approval card in a thread or the inbox.")
-                    .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
-            }
-        }
-    }
+    private struct Filters: ViewModifier {
+        var isOn: Bool
+        @Binding var query: String
+        @Binding var group: String?
+        var groups: [String]
 
-    @ViewBuilder private var fixedGroups: some View {
-        ForEach(Self.fixed(sendKey), id: \.group) { group($0.group, actions: [], fixed: $0.rows) }
-    }
-
-    private func group(_ title: String, actions: [AppAction], fixed: [(keys: String, title: String)]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).acornSectionLabel().padding(.bottom, 6)
-            VStack(spacing: 0) {
-                ForEach(Array(actions.enumerated()), id: \.element) { i, action in
-                    actionRow(action)
-                    if i < actions.count - 1 || !fixed.isEmpty { Divider().padding(.leading, 12) }
-                }
-                ForEach(Array(fixed.enumerated()), id: \.offset) { i, row in
-                    HStack(spacing: 10) {
-                        Text(row.title).font(.acornBody).foregroundStyle(AcornColor.ink)
-                        Spacer(minLength: 8)
-                        KeyCap(row.keys, prominent: true)
+        func body(content: Content) -> some View {
+            if isOn {
+                content
+                    .searchable(text: $query, placement: .toolbar, prompt: Text("Search shortcuts"))
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Picker("Category", selection: $group) {
+                                Text("All Categories").tag(String?.none)
+                                Divider()
+                                ForEach(groups, id: \.self) { Text($0).tag(String?.some($0)) }
+                            }
+                            .pickerStyle(.menu)
+                            .accessibilityIdentifier("shortcuts.category")
+                        }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    if i < fixed.count - 1 { Divider().padding(.leading, 12) }
-                }
-            }
-            .acornSurface(radius: Radius.m)
+            } else { content }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func group(_ g: Group) -> some View {
+        SettingsGroup(g.title) {
+            ForEach(Array(g.actions.enumerated()), id: \.element) { i, action in
+                if i > 0 { RowDivider() }
+                actionRow(action).settingsMark(action.plainTitle)
+            }
+            ForEach(Array(g.fixed.enumerated()), id: \.offset) { i, row in
+                if i > 0 || !g.actions.isEmpty { RowDivider() }
+                HStack(spacing: 10) {
+                    Text(row.title).font(.acornBody).foregroundStyle(AcornColor.ink)
+                    Spacer(minLength: 8)
+                    KeyCap(row.keys, prominent: true)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 7)
+            }
+        }
     }
 
     private func actionRow(_ action: AppAction) -> some View {
@@ -116,19 +150,19 @@ struct ShortcutsEditor: View {
         let combo = custom.combo(for: action)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                Text(action.title.replacingOccurrences(of: "…", with: "")).font(.acornBody).foregroundStyle(AcornColor.ink)
+                Text(action.plainTitle).font(.acornBody).foregroundStyle(AcornColor.ink)
                 Spacer(minLength: 8)
                 if custom.isCustom(action) && !isRecording {
                     Button { set(nil, reset: true, for: action) } label: {
                         Image(systemName: "arrow.uturn.backward").font(.system(size: 10, weight: .semibold))
                     }
                     .buttonStyle(.plain).foregroundStyle(AcornColor.inkTertiary)
-                    .help("Back to \(action.defaultCombo.display)")
-                    .accessibilityLabel("Restore the default key")
+                    .help("Reset to \(action.defaultCombo.display)")
+                    .accessibilityLabel("Reset to default")
                 }
                 Button { isRecording ? stopRecording() : startRecording(action) } label: {
                     if isRecording {
-                        Text("Type keys…")
+                        Text("Press keys…")
                             .font(.system(size: 11.5, weight: .medium, design: .rounded))
                             .foregroundStyle(AcornColor.accent)
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
@@ -136,13 +170,13 @@ struct ShortcutsEditor: View {
                     } else if let combo {
                         KeyCap(combo.display, prominent: true)
                     } else {
-                        Text("No key").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
+                        Text("None").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                             .padding(.horizontal, 6).padding(.vertical, 1.5)
                             .acornOutline(radius: Radius.xs, dash: [3, 2])
                     }
                 }
                 .buttonStyle(.plain)
-                .help(isRecording ? "Press the new keys" : "Change the key")
+                .help(isRecording ? "Press new shortcut" : "Change shortcut")
                 .accessibilityIdentifier("shortcut.\(action.rawValue)")
             }
             if let message, message.action == action {
@@ -153,8 +187,8 @@ struct ShortcutsEditor: View {
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(isRecording ? AcornColor.accentSoft.opacity(0.5) : .clear)
         .contextMenu {
-            Button("Change Key") { startRecording(action) }
-            Button("Remove Key") { set(nil, for: action) }.disabled(combo == nil)
+            Button("Change Shortcut") { startRecording(action) }
+            Button("Clear Shortcut") { set(nil, for: action) }.disabled(combo == nil)
             Button("Restore Default (\(action.defaultCombo.display))") { set(nil, reset: true, for: action) }.disabled(!custom.isCustom(action))
         }
     }
@@ -188,7 +222,7 @@ struct ShortcutsEditor: View {
         let lost = reset ? next.reset(action) : next.set(combo, for: action)
         custom = next
         if let lost {
-            message = (action, String(localized: "Taken from “\(lost.title.replacingOccurrences(of: "…", with: ""))”, which now has no key."))
+            message = (action, String(localized: "Taken from “\(lost.plainTitle)”, which now has no key."))
         } else if message?.action == action {
             message = nil
         }

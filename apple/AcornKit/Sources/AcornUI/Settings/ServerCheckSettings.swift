@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Server & Devices › Check Server: the checks of "acorn doctor".
+/// Settings › Server › Troubleshooting: the checks of "acorn doctor".
 /// Problems are in sight, the rest unfolds.
 struct ServerCheckGroup: View {
     @Environment(AppModel.self) private var app
@@ -19,7 +19,7 @@ struct ServerCheckGroup: View {
     private var fine: [ServerCheck] { (checks ?? []).filter { $0.state == .ok } }
 
     var body: some View {
-        SettingsGroup(String(localized: "Check Server")) {
+        SettingsGroup(String(localized: "Checks")) {
             summary
             ForEach(problems) { c in
                 RowDivider(inset: 52)
@@ -33,8 +33,7 @@ struct ServerCheckGroup: View {
             }
             if !fine.isEmpty {
                 RowDivider(inset: 52)
-                Button(showsAll ? "Show Only Problems" : "Show All Checks") { Motion.toggle(opening: !showsAll) { showsAll.toggle() } }
-                    .buttonStyle(.acornSecondary(small: true)).groupRow(vertical: Space.m)
+                FoldRow(title: showsAll ? String(localized: "Show Issues Only") : String(localized: "Show All Checks"), inset: 52) { Motion.toggle(opening: !showsAll) { showsAll.toggle() } }
             }
             if let error { RowDivider(); ErrorMessageView(error).groupRow(vertical: Space.m) }
         }
@@ -45,11 +44,11 @@ struct ServerCheckGroup: View {
     }
 
     private var summary: some View {
-        SettingsRow(icon: icon, iconTint: tint, title: title, subtitle: checks == nil ? String(localized: "Data, disk, agents, sandbox and backups") : problems.isEmpty ? String(localized: "\(fine.count) checks are fine") : String(localized: "\(fine.count) other checks are fine")) {
+        SettingsRow(icon: icon, iconTint: tint, title: title) {
             if working {
                 ProgressView().controlSize(.small).accessibilityLabel("Checking")
             } else {
-                Button(checks == nil ? "Check Now" : "Check Again") { work { try await store.api.checkServer() } }
+                Button("Check Now") { work { try await store.api.checkServer() } }
                     .buttonStyle(.acornSecondary(small: true)).keepsOneLine()
                     .disabled(store.streamState != .connected)
                     .accessibilityIdentifier("server.check")
@@ -58,8 +57,8 @@ struct ServerCheckGroup: View {
     }
 
     private var title: String {
-        guard checks != nil else { return working ? String(localized: "Checking the server…") : String(localized: "Not checked yet") }
-        return problems.isEmpty ? String(localized: "Everything looks good") : problems.count == 1 ? String(localized: "1 thing needs attention") : String(localized: "\(problems.count) things need attention")
+        guard checks != nil else { return working ? String(localized: "Running checks…") : String(localized: "Not checked yet") }
+        return problems.isEmpty ? String(localized: "All checks passed") : problems.count == 1 ? String(localized: "1 issue found") : String(localized: "\(problems.count) issues found")
     }
     private var icon: String { checks == nil ? "stethoscope" : problems.isEmpty ? "checkmark.seal.fill" : "exclamationmark.triangle.fill" }
     private var tint: Color {
@@ -80,8 +79,8 @@ struct ServerCheckGroup: View {
     private func open(_ page: ServerCheck.Page) {
         switch page {
         case .backups: app.openSettings(.init(.backup, group: String(localized: "Automatic backups")))
-        case .copies: app.openSettings(.init(.backup, group: String(localized: "Copy to another place")))
-        case .storage: app.openSettings(.init(.backup, group: String(localized: "Disk of the server")))
+        case .copies: app.openSettings(.init(.backup, group: String(localized: "Offsite backups")))
+        case .storage: app.openSettings(.init(.storage))
         case .agents: app.openSettings(.init(.agents, group: String(localized: "Agents")))
         case .unknown: break
         }
@@ -115,9 +114,9 @@ struct ServerCheckRow: View {
 
     @ViewBuilder private var action: some View {
         if check.canFix {
-            Button("Fix It", action: fix).buttonStyle(.acornSecondary(small: true)).disabled(busy)
+            Button("Fix", action: fix).buttonStyle(.acornSecondary(small: true)).disabled(busy)
         } else if let page = check.page, page != .unknown {
-            Button("Open Settings") { open(page) }.buttonStyle(.acornSecondary(small: true))
+            Button("Show") { open(page) }.buttonStyle(.acornSecondary(small: true))
         } else if let command = check.command {
             CommandToCopy(command)
         }

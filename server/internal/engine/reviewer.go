@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,7 +210,9 @@ func (e *Engine) askOnce(ctx context.Context, r *reviewer, botID, prompt string,
 	if u != nil {
 		u.Source = source
 		ev := usage.Event{At: e.cfg.Now(), BotID: botID, Brain: r.brain, Usage: *u}
-		if bot, err := e.Store.Bot(context.WithoutCancel(ctx), botID); err == nil {
+		if botID == "" {
+			ev.BotName = "New bot"
+		} else if bot, err := e.Store.Bot(context.WithoutCancel(ctx), botID); err == nil {
 			ev.BotName = bot.Name
 		}
 		e.Usage.Record(context.WithoutCancel(ctx), ev)
@@ -299,4 +302,38 @@ func (e *Engine) AskBare(ctx context.Context, botID, system, prompt string, sour
 		return "", err
 	}
 	return e.askOnce(ctx, r, bot.ID, prompt, source)
+}
+
+// AskPlain puts one question to a brain, with nothing of a bot in it: not its
+// instructions, not its memories. botID "" is a bot that does not exist yet;
+// then the brain is b, else the one of the bot. effort replaces the one that
+// the user chose for its chats; a brain without that setting ignores it.
+func (e *Engine) AskPlain(ctx context.Context, botID string, b domain.Brain, effort, system, prompt string, source runtime.UseSource) (answer string, err error) {
+	ctx, done := e.whileRunning(ctx)
+	defer func() {
+		if err != nil && context.Cause(ctx) == ErrStopped {
+			err = ErrStopped
+		}
+		done()
+	}()
+	if botID != "" {
+		bot, err := e.Store.Bot(ctx, botID)
+		if err != nil {
+			return "", err
+		}
+		b = e.workingBrain(ctx, bot)
+	}
+	if err := e.overLimit(ctx, botID, b); err != nil {
+		return "", err
+	}
+	b.Options = maps.Clone(b.Options) // the one of the bot stays
+	if b.Options == nil {
+		b.Options = map[string]string{}
+	}
+	b.Options["effort"] = effort
+	r, err := e.openBare(ctx, b, system)
+	if err != nil {
+		return "", err
+	}
+	return e.askOnce(ctx, r, botID, prompt, source)
 }

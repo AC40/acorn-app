@@ -74,10 +74,20 @@ extension BotStatus {
     }
 }
 
-/// One line of the chat list, in the sidebar or on the iPhone: a bot or a group.
+/// A bot or a group in the chat list: a line in the sidebar or on the iPhone, or a tile among the pins.
 struct ChatRow: View {
     var entry: ChatEntry
-    var compact = false
+    var layout = Layout.list
+
+    enum Layout {
+        /// The iPhone's list.
+        case list
+        /// The Mac sidebar.
+        case sidebar
+        /// A pin (`PinGrid`).
+        case tile
+    }
+
     /// False for the chat that is open: what arrives there is on screen, and
     /// a badge would flash until the server hears it was read.
     var showsUnread = true
@@ -95,7 +105,13 @@ struct ChatRow: View {
     private var isNews: Bool { unread > 0 && !quiet }
 
     var body: some View {
-        Group { if compact { sidebarRow } else { listRow } }
+        Group {
+            switch layout {
+            case .list: listRow
+            case .sidebar: sidebarRow
+            case .tile: tile
+            }
+        }
             .contentShape(Rectangle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(store.spoken(entry, unread: unread))
@@ -159,6 +175,35 @@ struct ChatRow: View {
         }
         .padding(.vertical, 4)
     }
+
+    /// A pin: the avatar with what is new on its corner, and the name. What
+    /// the bot does shows in its figure.
+    private var tile: some View {
+        VStack(spacing: Self.tileGap) {
+            avatar(size: Self.tileAvatar)
+                .overlay(alignment: .topTrailing) { badge(Self.tileBadge).offset(x: 9, y: -3) }
+                .overlay(alignment: .topLeading) { if let number { KeyCap("⌘\(number)").fixedSize().offset(x: -12, y: -3) } }
+            HStack(spacing: 3) {
+                Text(entry.name).font(Self.tileFont).foregroundStyle(style(AcornColor.ink, selected: .primary)).lineLimit(1)
+                MutedMark(chatId: entry.id)
+            }
+            TaskCountBadge(chatId: entry.id)
+        }
+        .padding(.horizontal, 3).padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+    }
+
+    #if os(macOS)
+    private static var tileAvatar: CGFloat { textScaled(40) }
+    private static let tileGap: CGFloat = 5
+    private static let tileBadge = CountBadge.Size.small
+    private static let tileFont = Font.acornCaption.weight(.medium)
+    #else
+    private static let tileAvatar: CGFloat = 64
+    private static let tileGap: CGFloat = 7
+    private static let tileBadge = CountBadge.Size.large
+    private static let tileFont = Font.acornCallout.weight(.medium)
+    #endif
 
     private func style(_ color: Color, selected: some ShapeStyle) -> AnyShapeStyle {
         isSelected ? AnyShapeStyle(selected) : AnyShapeStyle(color)

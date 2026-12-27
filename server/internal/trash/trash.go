@@ -1,4 +1,4 @@
-// Package trash brings deleted things back (undo, Settings › Deleted) and
+// Package trash brings deleted things back (undo, Settings › Storage › Recently Deleted) and
 // removes them for good when their time is over.
 package trash
 

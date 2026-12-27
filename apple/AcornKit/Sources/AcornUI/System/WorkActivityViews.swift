@@ -95,8 +95,8 @@ struct LiveActivitySetting: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        SettingsGroup(String(localized: "Live Activity"), footer: String(localized: "Acorn sends no push notifications, so iOS updates the Live Activity only while Acorn still runs: for a short time after you leave it. After that it shows when Acorn last heard from the bot.")) {
-            SettingsRow(title: String(localized: "Show working bots"), subtitle: String(localized: "On the Lock Screen and in the Dynamic Island, after you leave Acorn.")) {
+        SettingsGroup(String(localized: "Live Activity"), footer: String(localized: "Without push notifications, iOS only updates Live Activities briefly after leaving Acorn. After that, they show the last known status.")) {
+            SettingsRow(title: String(localized: "Show working bots"), subtitle: String(localized: "Lock Screen and Dynamic Island.")) {
                 Toggle("Show working bots", isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("settings.notifications.liveActivity")
             }

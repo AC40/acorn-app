@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Server & Devices › Server update: looks for a new version,
+/// Settings › Server › Software update: looks for a new version,
 /// installs it, and follows it through the restart of the server.
 struct ServerUpdateGroup: View {
     @Environment(AcornStore.self) private var store
@@ -25,14 +25,14 @@ struct ServerUpdateGroup: View {
         // Something must stand here, or the status would never be read.
         VStack(alignment: .leading, spacing: 0) {
             if let s = status {
-                SettingsGroup(String(localized: "Server update"), footer: s.state == .running ? nil : String(localized: "Before an update the server makes a backup. If the new version does not start, the one from before comes back.")) {
+                SettingsGroup(String(localized: "Software update")) {
                     content(s)
                     auto(s)
                     if s.canNightlies { nightlies(s) }
                     if let error { RowDivider(); ErrorMessageView(error).groupRow(vertical: Space.m) }
                 }
             } else if let readError {
-                SettingsGroup(String(localized: "Server update")) { ErrorMessageView(readError).groupRow(vertical: Space.m) }
+                SettingsGroup(String(localized: "Software update")) { ErrorMessageView(readError).groupRow(vertical: Space.m) }
             }
         }
         .animation(Motion.standard, value: status)
@@ -63,9 +63,9 @@ struct ServerUpdateGroup: View {
                 }
             } message: {
                 if busy.isEmpty {
-                    Text("The server is away for a minute or two. Your chats stay as they are.")
+                    Text("The server restarts for a minute or two. Your chats are preserved.")
                 } else {
-                    Text("Working now: \(ServerUpdateGroup.list(busy)). An update interrupts it. Bots go on with their work afterwards, but a call ends.")
+                    Text("Active now: \(ServerUpdateGroup.list(busy)). Updating interrupts running work and ends active calls; bots resume afterward.")
                 }
             }
         }
@@ -78,7 +78,7 @@ struct ServerUpdateGroup: View {
                 ProgressView().controlSize(.small).frame(width: textScaled(28))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Installing Acorn \(s.to ?? "")").font(.acornBody).foregroundStyle(AcornColor.ink)
-                    Text(away ? String(localized: "The server starts again. The app connects by itself.") : s.step.map { "\($0)…" } ?? String(localized: "Starting…")).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text(away ? String(localized: "Restarting server. Acorn will reconnect automatically.") : s.step.map { "\($0)…" } ?? String(localized: "Starting…")).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -86,11 +86,11 @@ struct ServerUpdateGroup: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("server.update.running")
         case .waiting:
-            SettingsRow(icon: "clock", title: String(localized: "The update waits until the bots are done"), subtitle: s.busy.isEmpty ? String(localized: "It starts in a moment.") : String(localized: "Working now: \(Self.list(s.busy))")) {
+            SettingsRow(title: String(localized: "Waiting for bots to finish"), subtitle: s.busy.isEmpty ? String(localized: "Starting shortly.") : String(localized: "Active: \(Self.list(s.busy))")) {
                 Button("Cancel") { run { try await store.api.forgetServerUpdate() } }.buttonStyle(.acornSecondary(small: true)).disabled(working)
             }
         case .failed:
-            SettingsRow(icon: "exclamationmark.triangle.fill", iconTint: AcornColor.rust, title: String(localized: "The update did not work"), subtitle: s.message) {
+            SettingsRow(icon: "exclamationmark.triangle.fill", iconTint: AcornColor.rust, title: String(localized: "Update failed"), subtitle: s.message) {
                 HStack(spacing: 6) {
                     Button("Dismiss") { run { try await store.api.forgetServerUpdate() } }.buttonStyle(.acornSecondary(small: true))
                     if s.can { Button("Try Again…") { ask() }.buttonStyle(.acornSecondary(small: true)).modifier(question) }
@@ -100,17 +100,16 @@ struct ServerUpdateGroup: View {
         case .idle, .done:
             if let new = offered {
                 if s.can {
-                    SettingsRow(icon: "arrow.down.circle", title: String(localized: "Acorn \(new) is there"), subtitle: s.busy.isEmpty ? String(localized: "The server is away for a minute or two.") : String(localized: "Working now: \(Self.list(s.busy))")) {
+                    SettingsRow(title: String(localized: "Acorn \(new) is available"), subtitle: s.busy.isEmpty ? String(localized: "Restarts the server for a minute or two.") : String(localized: "Active: \(Self.list(s.busy))")) {
                         Button("Update…") { ask() }.buttonStyle(.acornPrimary(small: true)).disabled(working).accessibilityIdentifier("server.update").modifier(question)
                     }
                 } else {
-                    byHand(String(localized: "Acorn \(new) is there"), [s.reason, s.hint].compactMap(\.self).joined(separator: " "), s.command)
+                    byHand(String(localized: "Acorn \(new) is available"), [s.reason, s.hint].compactMap(\.self).joined(separator: " "), s.command)
                 }
             } else {
-                SettingsRow(icon: s.state == .done ? "checkmark.circle.fill" : "arrow.down.circle", iconTint: s.state == .done ? AcornColor.moss : AcornColor.accent,
-                            title: s.state == .done ? String(localized: "Acorn \(s.to ?? s.version) is installed") : String(localized: "Acorn \(s.version)"),
-                            subtitle: s.checkedAt != nil || found.latest != nil ? String(localized: "This is the newest version.") : String(localized: "Look for a newer version.")) {
-                    Button(working ? "Looking…" : "Look Now") { run { try await store.api.lookForServerUpdate() } }
+                SettingsRow(title: s.state == .done ? String(localized: "Acorn \(s.to ?? s.version) is installed") : String(localized: "Acorn \(s.version)"),
+                            subtitle: s.checkedAt != nil || found.latest != nil ? String(localized: "Up to date") : nil) {
+                    Button(working ? "Checking…" : "Check Now") { run { try await store.api.lookForServerUpdate() } }
                         .buttonStyle(.acornSecondary(small: true)).disabled(working).accessibilityIdentifier("server.update.look")
                 }
             }
@@ -119,23 +118,21 @@ struct ServerUpdateGroup: View {
 
     @ViewBuilder private func auto(_ s: ServerUpdate) -> some View {
         if s.canAuto {
-            RowDivider(inset: 52)
-            SettingsRow(icon: "moon.zzz", title: String(localized: "Update automatically"), subtitle: s.nightlies ? String(localized: "At night, when no bot works.") : String(localized: "At night, a day after a version comes out, when no bot works.")) {
+            RowDivider()
+            SettingsRow(title: String(localized: "Update automatically"), subtitle: s.nightlies ? String(localized: "Overnight when no bots are working.") : String(localized: "Overnight when no bots are working, one day after release.")) {
                 Toggle("Update automatically", isOn: Binding(get: { status?.auto == true }, set: { on in run { try await store.api.setServerAutoUpdate(on) } }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.auto")
             }
         } else if let hint = s.autoHint {
-            RowDivider(inset: 52)
+            RowDivider()
             byHand(String(localized: "Update automatically"), hint, s.autoCommand)
         }
     }
 
     private func nightlies(_ s: ServerUpdate) -> some View {
         Group {
-            RowDivider(inset: 52)
-            SettingsRow(icon: "sparkles", title: String(localized: "Nightly versions"), subtitle: s.nightlies
-                ? String(localized: "The server and its apps get new things early. If you turn this off, the version you have stays until the next release.")
-                : String(localized: "New things before the next release, for the server and its apps. Less tested, so expect faults.")) {
+            RowDivider()
+            SettingsRow(title: String(localized: "Nightly versions"), subtitle: String(localized: "Get new features early, on the server and in the apps. Less tested.")) {
                 Toggle("Nightly versions", isOn: Binding(get: { status?.nightlies == true }, set: { on in choose(nightlies: on) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(working).accessibilityIdentifier("server.update.nightlies")
             }
@@ -156,7 +153,6 @@ struct ServerUpdateGroup: View {
 
     private func byHand(_ title: String, _ text: String, _ command: String?) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
-            SymbolTile("arrow.down.circle", tint: AcornColor.accent)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.acornBody).foregroundStyle(AcornColor.ink)
                 Text(text).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
@@ -165,7 +161,7 @@ struct ServerUpdateGroup: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Space.m).padding(.vertical, Space.s + 2)
+        .groupRow(vertical: Space.s + 2)
         .accessibilityElement(children: .contain)
     }
 

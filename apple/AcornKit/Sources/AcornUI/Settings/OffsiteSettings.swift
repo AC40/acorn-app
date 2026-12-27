@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings › Backup & Storage › Copy to another place: where the copies of
+/// Settings › Backups › Copies in another place: where the copies of
 /// the backups go, and how that works.
 struct OffsiteGroup: View {
     var status: OffsiteStatus
@@ -11,10 +11,10 @@ struct OffsiteGroup: View {
     @State private var lists = false
     @State private var asksForKey = false
 
-    static let note = String(localized: "Copies are locked with your password before they leave the server, so nobody at the other place can read them. Acorn reads each copy back and compares it.")
+    static let note = String(localized: "Encrypted with your password before leaving the server and verified after upload.")
 
     var body: some View {
-        SettingsGroup(String(localized: "Copy to another place"), footer: status.isSetUp ? Self.note : String(localized: "Backups lie on the same disk as the server. A copy in another place is still there if the disk breaks.") + " " + Self.note) {
+        SettingsGroup(String(localized: "Offsite backups")) {
             if status.isSetUp { ready } else { empty }
             if let error { RowDivider(); ErrorMessageView(error).groupRow(vertical: Space.m) }
         }
@@ -24,7 +24,7 @@ struct OffsiteGroup: View {
     }
 
     private var empty: some View {
-        SettingsRow(icon: "externaldrive.connected.to.line.below", title: String(localized: "No other place yet"), subtitle: String(localized: "Another computer over SFTP, or storage like Amazon S3, Backblaze B2 or MinIO.")) {
+        SettingsRow(title: String(localized: "Copy backups offsite"), subtitle: String(localized: "Upload to an SFTP server or S3 cloud storage, encrypted with your password.")) {
             Button("Set Up…") { edits = true }.buttonStyle(.acornSecondary(small: true)).keepsOneLine().accessibilityIdentifier("offsite.setup")
         }
     }
@@ -38,23 +38,23 @@ struct OffsiteGroup: View {
         }
         if status.code == "host_key_changed" {
             RowDivider()
-            SettingsRow(title: String(localized: "The other server shows a new key"), subtitle: String(localized: "Known until now: \(status.hostKey ?? "")")) {
-                Button("Trust It…") { asksForKey = true }.buttonStyle(.acornSecondary(small: true))
-                    .confirmationDialog("Trust the new key of \(status.host)?", isPresented: $asksForKey, titleVisibility: .visible) {
-                        Button("Trust It and Try Again") {
+            SettingsRow(title: String(localized: "Remote host key changed"), subtitle: String(localized: "Previous key: \(status.hostKey ?? "")")) {
+                Button("Trust Key…") { asksForKey = true }.buttonStyle(.acornSecondary(small: true))
+                    .confirmationDialog("Trust new host key for \(status.host)?", isPresented: $asksForKey, titleVisibility: .visible) {
+                        Button("Trust & Retry") {
                             run {
                                 store.setBackups(try await store.api.saveOffsite(OffsitePatch(forgetHostKey: true)))
                                 return try await store.api.copyOffsite()
                             }
                         }
                     } message: {
-                        Text("The server there shows another key than before. That is normal after it was set up again. If it was not, somebody may be in between: do not trust it.")
+                        Text("The host key changed. Expected after a server reinstall. Otherwise, it could indicate interception. Don’t trust unless you’re sure.")
                     }
             }
         }
         if status.on, overview.settings.every == .off {
             RowDivider()
-            SettingsRow(title: String(localized: "Automatic backups are off"), subtitle: String(localized: "Only automatic backups are copied by themselves.")) {
+            SettingsRow(title: String(localized: "Automatic backups are off"), subtitle: String(localized: "Backups you make yourself are not uploaded.")) {
                 Button("Back Up Daily") {
                     var next = overview.settings
                     next.every = .daily
@@ -64,24 +64,24 @@ struct OffsiteGroup: View {
             }
         }
         RowDivider()
-        SettingsRow(title: String(localized: "Copy automatic backups")) {
-            Toggle("Copy automatic backups", isOn: Binding(get: { status.on }, set: { v in run { try await store.api.saveOffsite(OffsitePatch(on: v)) } }))
+        SettingsRow(title: String(localized: "Upload automatic backups")) {
+            Toggle("Upload automatic backups", isOn: Binding(get: { status.on }, set: { v in run { try await store.api.saveOffsite(OffsitePatch(on: v)) } }))
                 .labelsHidden().tint(AcornColor.moss)
                 .accessibilityIdentifier("offsite.on")
         }
         RowDivider()
-        SettingsRow(title: String(localized: "Place"), subtitle: status.place + (status.folder.isEmpty ? "" : " · \(status.folder)")) {
+        SettingsRow(title: String(localized: "Destination"), subtitle: status.place + (status.folder.isEmpty ? "" : " · \(status.folder)")) {
             Button("Change…") { edits = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("offsite.change")
         }
         RowDivider()
-        SettingsRow(title: String(localized: "Keep"), subtitle: String(localized: "Older copies that this server made are deleted there. Other files stay.")) {
+        SettingsRow(title: String(localized: "Keep")) {
             PopUpPicker(String(localized: "Keep"), selection: Binding(get: { status.keep }, set: { v in run { try await store.api.saveOffsite(OffsitePatch(keep: v)) } })) {
                 ForEach(Set([3, 7, 14, 30, 60, 90, 180, 365, status.keep]).sorted(), id: \.self) { Text(BackupSettingsView.count($0)).tag($0) }
             }
         }
         RowDivider()
-        SettingsRow(title: String(localized: "Restore from there"), subtitle: fetched) {
-            Button("Show Copies…") { lists = true }.buttonStyle(.acornSecondary(small: true))
+        SettingsRow(title: String(localized: "Restore from offsite"), subtitle: fetched) {
+            Button("Browse…") { lists = true }.buttonStyle(.acornSecondary(small: true))
                 .disabled(overview.job != nil)
                 .accessibilityIdentifier("offsite.list")
         }
@@ -107,10 +107,10 @@ struct OffsiteGroup: View {
     private var title: String {
         let last = status.lastOkAt.map { $0.timeIntervalSinceNow > -60 ? String(localized: "Last copy just now") : String(localized: "Last copy \($0.formatted(.relative(presentation: .named)))") }
         return switch status.state {
-        case .failed: String(localized: "The last copy did not work")
-        case .late: String(localized: "No copy for days")
+        case .failed: String(localized: "Last upload failed")
+        case .late: String(localized: "No backup uploaded for days")
         case .off: String(localized: "Off")
-        case .waiting: String(localized: "No copy yet")
+        case .waiting: String(localized: "No uploads yet")
         case .ok: last ?? String(localized: "Copied")
         }
     }
@@ -119,17 +119,17 @@ struct OffsiteGroup: View {
         switch status.state {
         case .failed, .late:
             var parts = [status.message, status.hint].compactMap(\.self)
-            if status.on, status.state == .failed { parts.append(String(localized: "Acorn tries again every hour.")) }
-            if let at = status.lastOkAt { parts.append(String(localized: "Last copy that worked: \(at.formatted(date: .abbreviated, time: .shortened)).")) }
+            if status.on, status.state == .failed { parts.append(String(localized: "Retries hourly.")) }
+            if let at = status.lastOkAt { parts.append(String(localized: "Last succeeded: \(at.formatted(date: .abbreviated, time: .shortened)).")) }
             return parts.joined(separator: " ")
-        case .off: return String(localized: "Nothing is copied by itself.")
-        case .waiting: return String(localized: "The next automatic backup is copied.")
+        case .off: return String(localized: "Automatic uploads paused.")
+        case .waiting: return String(localized: "Next automatic backup will be uploaded.")
         case .ok: return status.message ?? status.lastOkAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? ""
         }
     }
 
     private var fetched: String {
-        guard let f = status.fetched, f.at > .now.addingTimeInterval(-86_400) else { return String(localized: "Get a copy back to this server. Nothing changes until you restore it.") }
+        guard let f = status.fetched, f.at > .now.addingTimeInterval(-86_400) else { return String(localized: "Download a remote backup to this server. Nothing changes until you restore it.") }
         return f.message
     }
 
@@ -186,7 +186,7 @@ struct OffsiteSetupSheet: View {
     private var hasServer: Bool { !host.trimmed.isEmpty && !user.trimmed.isEmpty && Int(port.trimmed) != nil }
 
     var body: some View {
-        SheetScaffold(String(localized: "Copy to Another Place"), size: CGSize(width: 540, height: 620), cancelTitle: works ? nil : String(localized: "Cancel"),
+        SheetScaffold(String(localized: "Offsite Backups"), size: CGSize(width: 540, height: 620), cancelTitle: works ? nil : String(localized: "Cancel"),
                       confirm: works ? SheetConfirm(String(localized: "Done")) { dismiss() } : SheetConfirm(working ? String(localized: "Testing…") : String(localized: "Test & Turn On"), disabled: !ready, action: save)) {
             if works { done } else { form }
         }
@@ -203,7 +203,7 @@ struct OffsiteSetupSheet: View {
             Section {
                 SegmentedChoice(String(localized: "Kind"), selection: $kind, options: OffsiteStatus.Kind.allCases, showsTitle: true) { $0 == .sftp ? "SFTP" : String(localized: "S3 storage") }
             } footer: {
-                Text(kind == .sftp ? "Any computer you reach over SSH: a NAS, another server, a storage box." : "Amazon S3 and storage that works like it, such as Backblaze B2, Cloudflare R2 or MinIO.")
+                Text(kind == .sftp ? "Any SSH-accessible server, NAS, or storage box." : "Amazon S3 or S3-compatible storage (Backblaze B2, Cloudflare R2, MinIO).")
                     .fixedSize(horizontal: false, vertical: true)
             }
             if kind == .sftp { sftp } else { s3 }
@@ -222,19 +222,19 @@ struct OffsiteSetupSheet: View {
             TextField("Folder", text: $folder, prompt: Text("acorn-backups")).codeEntry()
         }
         Section {
-            SegmentedChoice(String(localized: "Sign in with"), selection: $signIn, options: OffsiteStatus.SignIn.allCases, showsTitle: true) { $0 == .password ? String(localized: "A password") : String(localized: "A key") }
+            SegmentedChoice(String(localized: "Sign in with"), selection: $signIn, options: OffsiteStatus.SignIn.allCases, showsTitle: true) { $0 == .password ? String(localized: "Password") : String(localized: "SSH key") }
             if signIn == .password {
-                SecureField("Password of the user", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Password")).accessibilityIdentifier("offsite.login")
+                SecureField("Password", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Password")).accessibilityIdentifier("offsite.login")
             } else if let line = now.publicKey {
                 Text(line).font(.acornMono).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Public key of this server")
                 CopyButton(text: line, title: String(localized: "Copy Key")).buttonStyle(.acornSecondary(small: true))
             } else {
-                Button("Make a Key") { makeKey() }.buttonStyle(.acornSecondary(small: true)).disabled(!hasServer || working).accessibilityIdentifier("offsite.key")
+                Button("Generate Key") { makeKey() }.buttonStyle(.acornSecondary(small: true)).disabled(!hasServer || working).accessibilityIdentifier("offsite.key")
             }
         } footer: {
-            Text(signIn == .password ? "It is kept in the vault of this server and never shown again."
-                 : now.publicKey == nil ? "Acorn makes a key for this server. Its secret half never leaves the server." : "Add this line to ~/.ssh/authorized_keys of the user on the other server. Then press Test & Turn On.")
+            Text(signIn == .password ? "Stored encrypted in the server vault and never shown again."
+                 : now.publicKey == nil ? "Generates an SSH key pair. The private key never leaves the server." : "Add this key to ~/.ssh/authorized_keys on the remote server, then click Test & Turn On.")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -248,7 +248,7 @@ struct OffsiteSetupSheet: View {
             TextField("Access key", text: $accessKey, prompt: Text("Key ID")).codeEntry()
             SecureField("Secret key", text: $login, prompt: Text(hasSavedLogin ? "Saved" : "Secret key"))
         } header: { Text("Storage") } footer: {
-            Text("The key needs to read, write, list and delete in this bucket. Use one that can do nothing else. Your storage provider may charge for space and traffic.")
+            Text("Requires read, write, list, and delete access to this bucket. Use a scoped key. Provider storage and transfer fees may apply.")
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -262,7 +262,7 @@ struct OffsiteSetupSheet: View {
                     Button("Change…") { withAnimation(Motion.standard) { changesPassword = true } }.buttonStyle(.acornSecondary(small: true))
                 }
             }
-        } header: { Text("Lock the copies") } footer: {
+        } header: { Text("Encryption") } footer: {
             Text(note).foregroundStyle(passwordProblem == nil ? AcornColor.inkSecondary : AcornColor.rust).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -271,21 +271,21 @@ struct OffsiteSetupSheet: View {
 
     private var note: String {
         if let passwordProblem { return passwordProblem }
-        if !asksPassword { return String(localized: "Older copies keep the password they were made with.") }
-        return String(localized: "Write it down outside of this server. If the server is gone, you need it to open the copies, and nobody can find it again. To restore copies of an earlier server, enter the password you used there.")
+        if !asksPassword { return String(localized: "Existing backups keep their original password.") }
+        return String(localized: "Store this password off-server. It’s required to decrypt backups and cannot be recovered. To restore from an older server, enter its password.")
     }
 
     private var done: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("It works", systemImage: "checkmark.circle.fill").font(.acornHeadline).foregroundStyle(AcornColor.moss)
-                Text("Acorn signed in, wrote a small file, read it back and removed it. From now on, each automatic backup is copied to \(now.place).")
+                Label("Connected", systemImage: "checkmark.circle.fill").font(.acornHeadline).foregroundStyle(AcornColor.moss)
+                Text("Verified read and write access. Automatic backups will now upload to \(now.place).")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 if now.kind == .sftp, let key = now.hostKey {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Key of the other server").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
+                        Text("Remote host key").font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink)
                         Text(key).font(.acornMono).foregroundStyle(AcornColor.ink).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        Text("Acorn remembers this key and stops if the server shows another one. To be sure, compare it with what ssh-keygen -lf prints there.")
+                        Text("Saved for future connections. Uploads stop if it changes. Verify with ssh-keygen -lf on the remote server.")
                             .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(Space.m).frame(maxWidth: .infinity, alignment: .leading).acornGroup()
@@ -331,13 +331,13 @@ struct OffsiteSetupSheet: View {
 
     private func makeKey() {
         let old = now
-        ask(old.losesLogin(with: old.keyPatch) ? String(localized: "To make a key, the server forgets the sign-in for \(old.place). The copies are off until the new place works or you enter the sign-in again.") : nil) { try await store.makeOffsiteKey(from: old, form: place) }
+        ask(old.losesLogin(with: old.keyPatch) ? String(localized: "Generating a key clears the saved credentials for \(old.place). Offsite backups stay paused until the new destination works or you re-enter them.") : nil) { try await store.makeOffsiteKey(from: old, form: place) }
     }
 
     private func save() {
         guard ready else { return }
         let old = now
-        ask(old.losesLogin(with: place) ? String(localized: "The server forgets the sign-in for \(old.place). If the new place does not work, you have to enter it again.") : nil) {
+        ask(old.losesLogin(with: place) ? String(localized: "Clears the saved credentials for \(old.place). If the new destination fails, you’ll need to re-enter them.") : nil) {
             try await store.moveOffsite(from: old, to: place, password: asksPassword ? password.text : nil)
             Haptics.success()
             withAnimation(Motion.page) { works = true }
@@ -372,15 +372,15 @@ struct OffsiteCopiesSheet: View {
     init(copies: [OffsiteCopy]? = nil) { _copies = State(initialValue: copies) }
 
     var body: some View {
-        SheetScaffold(String(localized: "Copies in the Other Place"), size: CGSize(width: 520, height: 520), cancelTitle: String(localized: "Close")) {
+        SheetScaffold(String(localized: "Offsite Backups"), size: CGSize(width: 520, height: 520), cancelTitle: String(localized: "Close")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.l) {
                     if let error { ErrorMessageView(error) { Task { await load() } } }
                     if let copies {
                         if copies.isEmpty {
-                            EmptyStateView(symbol: "externaldrive", title: String(localized: "No copies there"), message: String(localized: "The next automatic backup is copied. You can also press Copy Now."))
+                            EmptyStateView(symbol: "externaldrive", title: String(localized: "No remote backups"), message: String(localized: "The next automatic backup will upload here, or click Copy Now."))
                         } else {
-                            SettingsGroup(footer: String(localized: "Get brings the copy to the list of backups on this server. There you choose Restore.")) {
+                            SettingsGroup(footer: String(localized: "Downloads the backup to this server so you can restore it from the Backups list.")) {
                                 ForEach(Array(copies.enumerated()), id: \.element.id) { i, c in
                                     if i > 0 { RowDivider() }
                                     row(c)
@@ -400,9 +400,9 @@ struct OffsiteCopiesSheet: View {
 
     @ViewBuilder private func row(_ c: OffsiteCopy) -> some View {
         SettingsRow(title: c.createdAt.formatted(date: .abbreviated, time: .shortened),
-                    subtitle: BackupSettingsView.size(c.size) + (c.own ? "" : " · " + String(localized: "made by another server"))) {
+                    subtitle: BackupSettingsView.size(c.size) + (c.own ? "" : " · " + String(localized: "from another server"))) {
             if getting == c.name { ProgressView().controlSize(.small) } else {
-                Button("Get") { get(c) }.buttonStyle(.acornSecondary(small: true)).disabled(getting != nil)
+                Button("Fetch") { get(c) }.buttonStyle(.acornSecondary(small: true)).disabled(getting != nil)
                     .accessibilityLabel("Get the copy of \(c.createdAt.formatted(date: .abbreviated, time: .shortened))")
             }
         }

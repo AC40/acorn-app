@@ -4,7 +4,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings › iPhone on the Mac: puts Acorn on the user's own iPhone.
+/// Settings › Devices › Acorn for iPhone on the Mac: puts Acorn on the user's own iPhone.
 public struct PhoneSettings: View {
     @Environment(AcornStore.self) private var store
     private let given: PhoneSetup?
@@ -26,7 +26,7 @@ public struct PhoneSettings: View {
     // MARK: What it needs
 
     private var needs: some View {
-        SettingsGroup(String(localized: "What it needs")) {
+        SettingsGroup(String(localized: "Requirements")) {
             xcodeRow
             RowDivider(inset: 52)
             accountRow
@@ -35,7 +35,7 @@ public struct PhoneSettings: View {
             if let phone = setup.phone, phone.paired {
                 RowDivider(inset: 52)
                 SettingsRow(icon: "hammer", title: String(localized: "Developer Mode"),
-                            subtitle: phone.developerMode ? nil : String(localized: "On the iPhone: Settings › Privacy & Security › Developer Mode, at the end of the page. The iPhone restarts once.")) {
+                            subtitle: phone.developerMode ? nil : String(localized: "On iPhone: Settings › Privacy & Security › Developer Mode (at the bottom). Requires a restart.")) {
                     if phone.developerMode { Done() } else { Waiting() }
                 }
             }
@@ -45,13 +45,13 @@ public struct PhoneSettings: View {
     @ViewBuilder private var xcodeRow: some View {
         switch setup.xcode {
         case nil:
-            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Looking…")) { Waiting() }
+            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Checking…")) { Waiting() }
         case .missing:
-            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Apple’s free program that signs apps. The download is large, so take some time for it.")) {
+            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Apple’s free tool for signing apps. Large download.")) {
                 Button("Get Xcode") { open("macappstore://apps.apple.com/app/id497799835") }.buttonStyle(.acornSecondary(small: true))
             }
         case .needsOpening:
-            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Open it once. Accept the license, and choose iOS when it asks what to install.")) {
+            SettingsRow(icon: "wrench.and.screwdriver", title: String(localized: "Xcode"), subtitle: String(localized: "Open once, accept the license, and select iOS when prompted.")) {
                 Button("Open Xcode") { openXcode() }.buttonStyle(.acornSecondary(small: true))
             }
         case .ready(let version):
@@ -70,7 +70,7 @@ public struct PhoneSettings: View {
                 } else { Done() }
             }
         } else {
-            SettingsRow(icon: "person.crop.circle", title: String(localized: "Apple account"), subtitle: String(localized: "In Xcode, open Settings › Accounts, press + and sign in. Acorn never sees your password.")) {
+            SettingsRow(icon: "person.crop.circle", title: String(localized: "Apple account"), subtitle: String(localized: "In Xcode: Settings › Accounts › + to sign in. Acorn never sees your password.")) {
                 Button("Open Xcode") { openXcode() }.buttonStyle(.acornSecondary(small: true)).disabled(!hasXcode)
             }
         }
@@ -93,7 +93,7 @@ public struct PhoneSettings: View {
 
     private func phoneState(_ phone: ApplePhone) -> String {
         if !phone.paired { return String(localized: "Unlock it and tap Trust.") }
-        if !phone.reachable { return String(localized: "Out of reach. Unlock it, and connect it with a cable or bring it into the same Wi-Fi.") }
+        if !phone.reachable { return String(localized: "Unreachable. Unlock and connect via cable or the same Wi-Fi.") }
         return "\(phone.model) · iOS \(phone.system)"
     }
 
@@ -115,7 +115,7 @@ public struct PhoneSettings: View {
                 .disabled(!setup.isReady || setup.isBusy)
                 .accessibilityIdentifier("phone.install")
                 if setup.step != nil {
-                    Text("This takes a minute. Keep the iPhone unlocked.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text("Takes about a minute. Keep iPhone unlocked.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
         }
@@ -125,7 +125,7 @@ public struct PhoneSettings: View {
     static func words(_ step: PhoneInstaller.Step) -> String {
         switch step {
         case .unpacking: String(localized: "Preparing…")
-        case .profile(let n, let all): String(localized: "Getting signature \(n) of \(all)…")
+        case .profile(let n, let all): String(localized: "Signing profile \(n) of \(all)…")
         case .signing: String(localized: "Signing…")
         case .installing: String(localized: "Installing…")
         }
@@ -135,19 +135,19 @@ public struct PhoneSettings: View {
 
     private func onPhone(_ i: PhoneInstall) -> some View {
         SettingsGroup(String(localized: "On \(i.phone.name)"), footer: i.team.isFree
-            ? String(localized: "Apple ends the signature of a free account after some days. Then Acorn does not start on the iPhone, and nothing is lost: install it again. This Mac does it in time by itself while Acorn runs here and the iPhone is in the same network.")
+            ? String(localized: "Free Apple signing expires after a few days. No data is lost, just reinstall. This Mac re-signs automatically while Acorn runs on the same network.")
             : nil) {
             if !i.opened {
                 SettingsRow(icon: "hand.tap", title: String(localized: "Trust your account on the iPhone"),
-                            subtitle: String(localized: "On the iPhone: Settings › General › VPN & Device Management › your Apple account › Trust. Then open Acorn from here; it connects to this server by itself.")) {
+                            subtitle: String(localized: "On iPhone: Settings › General › VPN & Device Management › your Apple account › Trust. Then open Acorn from here to connect automatically.")) {
                     openButton
                 }
             } else {
                 SettingsRow(icon: "iphone", iconTint: AcornColor.moss, title: String(localized: "Acorn \(i.version)"), subtitle: until(i)) { openButton }
             }
             RowDivider(inset: 52)
-            SettingsRow(icon: "arrow.triangle.2.circlepath", title: String(localized: "Keep it working"), subtitle: String(localized: "Sign it again before it ends, and install new versions")) {
-                Toggle("Keep it working", isOn: Binding(get: { i.keepsFresh }, set: { setup.setKeepsFresh($0) })).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
+            SettingsRow(icon: "arrow.triangle.2.circlepath", title: String(localized: "Auto-renew and update"), subtitle: String(localized: "Re-signs before expiry and installs updates")) {
+                Toggle("Auto-renew and update", isOn: Binding(get: { i.keepsFresh }, set: { setup.setKeepsFresh($0) })).labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
             }
         }
     }
@@ -163,15 +163,15 @@ public struct PhoneSettings: View {
     }
 
     private func until(_ i: PhoneInstall) -> String {
-        i.expires < .now ? String(localized: "Ended on \(i.expires.formatted(date: .long, time: .omitted)). Install it again.")
-            : String(localized: "Works until \(i.expires.formatted(date: .long, time: .omitted))")
+        i.expires < .now ? String(localized: "Expired \(i.expires.formatted(date: .long, time: .omitted)). Reinstall to continue.")
+            : String(localized: "Valid until \(i.expires.formatted(date: .long, time: .omitted))")
     }
 
     // MARK: Without Xcode
 
     private var withoutXcode: some View {
-        SettingsGroup(String(localized: "Without Xcode"), footer: String(localized: "Free programs such as AltStore and Sideloadly put this file on an iPhone. They ask for your Apple account themselves. [How it works](\(AcornRelease.guides.appendingPathComponent("IPHONE.md").absoluteString))")) {
-            SettingsRow(icon: "doc.zipper", title: String(localized: "The iPhone app as a file"), subtitle: "Acorn-iOS.ipa") {
+        SettingsGroup(String(localized: "Without Xcode"), footer: String(localized: "Sideload with tools like AltStore or Sideloadly using your Apple account. [How it works](\(AcornRelease.guides.appendingPathComponent("IPHONE.md").absoluteString))")) {
+            SettingsRow(icon: "doc.zipper", title: String(localized: "iOS app package"), subtitle: "Acorn-iOS.ipa") {
                 Button("Save…") { saveFile() }.buttonStyle(.acornSecondary(small: true))
             }
             if let saveError { ErrorMessageView(saveError).padding(Space.m) }

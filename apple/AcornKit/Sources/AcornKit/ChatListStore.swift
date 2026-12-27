@@ -27,6 +27,20 @@ extension AcornStore {
         return Set(bots.filter { threads.contains($0.threadId) }.map(\.id) + groups.filter { threads.contains($0.threadId) }.map(\.id))
     }
 
+    /// What a chat that waits for the user waits for: the oldest request in
+    /// its thread, else in the thread of one of its tasks.
+    public func waitingApproval(in chat: ChatEntry) -> ApprovalRequest? {
+        let state = switch chat {
+        case .bot(let b): b.status.state
+        case .group(let g): g.status.state
+        }
+        guard state == .waitingApproval else { return nil }
+        let own = pendingApprovals(thread: chat.threadId)
+        let threads = own.isEmpty ? Set(openTasks(chat: chat.id).map(\.threadId)) : []
+        let all = own.isEmpty ? pendingApprovals.filter { threads.contains($0.threadId) } : own
+        return all.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
     /// The notes in the inbox, without the snoozed ones.
     public var inboxNotes: [AcornNotification] { notifications.filter { !isSnoozed($0) } }
     public var snoozedNotes: [AcornNotification] { notifications.filter { isSnoozed($0) } }

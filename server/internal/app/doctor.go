@@ -30,7 +30,7 @@ func MachineChecks(dataDir, addr string) []doctor.Probe {
 		{ID: "database", Name: "Database", Run: func(ctx context.Context) doctor.Check {
 			st, err := store.OpenExisting(ctx, DBPath(dataDir), nil)
 			if errors.Is(err, os.ErrNotExist) {
-				return doctor.Check{State: doctor.Warn, Message: "not there yet", Hint: "Acorn makes it when it starts."}
+				return doctor.Check{State: doctor.Warn, Message: "Not created yet", Hint: "Created automatically on first start."}
 			}
 			if err != nil {
 				return databaseCheck(ctx, nil, err)
@@ -45,7 +45,7 @@ func MachineChecks(dataDir, addr string) []doctor.Probe {
 			exe, _ := os.Executable()
 			sb, err := sandbox.New(sandbox.Config{Mode: sandbox.Mode(os.Getenv("ACORN_SANDBOX")), DataDir: dataDir, HostHome: home, Helper: exe, Log: slog.New(slog.DiscardHandler)})
 			if err != nil {
-				return doctor.Check{State: doctor.Fail, Message: err.Error(), Hint: "The server does not start like this. Run the installer again; it says what is missing."}
+				return doctor.Check{State: doctor.Fail, Message: err.Error(), Hint: "Server can’t start in this state. Re-run the installer to see what’s missing."}
 			}
 			return boxCheck(sb)
 		}}, limitsCheck},
@@ -69,20 +69,20 @@ func databaseCheck(ctx context.Context, st *store.Store, err error) doctor.Check
 	if err == nil {
 		switch known := store.SchemaLatest(); {
 		case schema < known:
-			return doctor.Check{State: doctor.Warn, Message: fmt.Sprintf("has the form %d, and this version of Acorn makes it %d", schema, known), Hint: "Restart the server."}
+			return doctor.Check{State: doctor.Warn, Message: fmt.Sprintf("Schema v%d (this version upgrades to v%d)", schema, known), Hint: "Restart the server."}
 		case schema > known:
-			return doctor.Check{State: doctor.Fail, Message: fmt.Sprintf("comes from a newer Acorn (form %d, this one knows %d)", schema, known), Hint: "Install the newest version.", Command: "acorn update"}
+			return doctor.Check{State: doctor.Fail, Message: fmt.Sprintf("Schema v%d is newer than supported (v%d)", schema, known), Hint: "Update Acorn to the latest version.", Command: "acorn update"}
 		}
 		bots, err = st.Bots(ctx)
 	}
 	if err != nil {
-		return doctor.Check{State: doctor.Fail, Message: "The database does not open: " + err.Error(), Hint: "Go back to a backup.", Command: "acorn restore"}
+		return doctor.Check{State: doctor.Fail, Message: "Can’t open database: " + err.Error(), Hint: "Restore from a backup.", Command: "acorn restore"}
 	}
 	n := fmt.Sprintf("%d bots", len(bots))
 	if len(bots) == 1 {
 		n = "1 bot"
 	}
-	return doctor.Check{State: doctor.OK, Message: fmt.Sprintf("answers, with %s (form %d)", n, schema)}
+	return doctor.Check{State: doctor.OK, Message: fmt.Sprintf("OK · %s (schema v%d)", n, schema)}
 }
 
 // newDoctor checks the running server: the machine, and what bots need.
@@ -94,7 +94,7 @@ func (a *App) newDoctor() *doctor.Service {
 		{ID: "brains", Name: "Brains", Run: func(ctx context.Context) doctor.Check { return brainCheck(ctx, a.API.Agents, a.API.Providers) }}}
 	probes = append(probes, doctor.Probe{ID: "sandbox", Name: "Sandbox", Run: func(context.Context) doctor.Check { return boxCheck(a.Sandbox) }},
 		limitsCheck, doctor.Probe{ID: "backups", Name: "Backups", Run: a.backupCheck},
-		doctor.Probe{ID: "copies", Name: "Copies in another place", Run: a.copyCheck})
+		doctor.Probe{ID: "copies", Name: "Offsite backups", Run: a.copyCheck})
 	return &doctor.Service{Probes: append(probes, doctor.Tools()...)}
 }
 
@@ -114,18 +114,18 @@ func brainCheck(ctx context.Context, ag api.AgentService, pr api.ProviderService
 		}
 	}
 	if err != nil && len(ready) == 0 {
-		return doctor.Check{State: doctor.Warn, Message: "The agents and models are not known: " + err.Error()}
+		return doctor.Check{State: doctor.Warn, Message: "Can’t check agents and models: " + err.Error()}
 	}
-	c := doctor.Check{State: doctor.OK, Message: "ready: " + strings.Join(ready, ", ")}
+	c := doctor.Check{State: doctor.OK, Message: "Ready: " + strings.Join(ready, ", ")}
 	if len(ready) == 0 {
-		c = doctor.Check{State: doctor.Fail, Message: "No agent or model is ready, so bots cannot answer", Hint: "Install an agent and sign in, or add an API key.", Page: doctor.PageAgents}
+		c = doctor.Check{State: doctor.Fail, Message: "No agent or model is ready; bots can’t reply", Hint: "Install an agent and sign in, or add an API key.", Page: doctor.PageAgents}
 	}
 	if len(waiting) > 0 {
 		if c.State == doctor.OK {
 			c.State = doctor.Warn
-			c.Hint, c.Page = "Sign in again, or remove what you do not use.", doctor.PageAgents
+			c.Hint, c.Page = "Sign in again or remove unused agents.", doctor.PageAgents
 		}
-		c.Message += "; needs a sign-in: " + strings.Join(waiting, ", ")
+		c.Message += "; sign-in required: " + strings.Join(waiting, ", ")
 	}
 	return c
 }
@@ -133,7 +133,7 @@ func brainCheck(ctx context.Context, ag api.AgentService, pr api.ProviderService
 func boxCheck(sb *sandbox.Sandbox) doctor.Check {
 	c := sandboxCheck(sb.Active(), sb.Missing(), sb.Reason(), goruntime.GOOS)
 	if sb.Active() && !sb.CanLimitNet() {
-		c = doctor.Check{State: doctor.Warn, Message: "A list of websites does not hold for the commands of bots: " + sb.NetReason(), Hint: "Everything else in the sandbox works. Without a list for a bot you need nothing."}
+		c = doctor.Check{State: doctor.Warn, Message: "Domain allowlists don’t apply to shell commands: " + sb.NetReason(), Hint: "Other sandbox protections work. Only needed if you restrict bot websites."}
 	}
 	return c
 }
@@ -141,11 +141,11 @@ func boxCheck(sb *sandbox.Sandbox) doctor.Check {
 func sandboxCheck(active, missing bool, reason, goos string) doctor.Check {
 	switch {
 	case active:
-		return doctor.Check{State: doctor.OK, Message: "Bots cannot read the data of Acorn or your home folder"}
+		return doctor.Check{State: doctor.OK, Message: "Active (Acorn data and home folder isolated)"}
 	case goos != "linux" && goos != "darwin":
-		return doctor.Check{State: doctor.Warn, Message: "There is no sandbox on this system", Hint: "Bots with the shell can read what the user of the server can read. A Linux or a Mac server keeps them apart."}
+		return doctor.Check{State: doctor.Warn, Message: "Sandbox unavailable on this OS", Hint: "Shell commands run with server user permissions. Use Linux or macOS for sandboxing."}
 	}
-	c := doctor.Check{State: doctor.Warn, Message: "Bots run without a sandbox: " + reason, Hint: "They can read the data folder of Acorn. After a change, start Acorn again."}
+	c := doctor.Check{State: doctor.Warn, Message: "Running without sandbox: " + reason, Hint: "Bots can read Acorn’s data folder. Restart Acorn after fixing."}
 	if missing {
 		c.Command = "sudo apt-get install bubblewrap"
 	}
@@ -153,11 +153,11 @@ func sandboxCheck(active, missing bool, reason, goos string) doctor.Check {
 }
 
 // limitsCheck says how the limits of the bots are held. Both ways work.
-var limitsCheck = doctor.Probe{ID: "limits", Name: "Limits of the bots", Run: func(context.Context) doctor.Check {
+var limitsCheck = doctor.Probe{ID: "limits", Name: "Bot limits", Run: func(context.Context) doctor.Check {
 	if err := botlimits.Check(); err != nil {
-		return doctor.Check{State: doctor.OK, Message: "Acorn looks at the programs of the bots every two seconds (no systemd: " + err.Error() + ")"}
+		return doctor.Check{State: doctor.OK, Message: "Polling bot processes every 2s (no systemd: " + err.Error() + ")"}
 	}
-	return doctor.Check{State: doctor.OK, Message: "systemd holds them"}
+	return doctor.Check{State: doctor.OK, Message: "Enforced by systemd"}
 }}
 
 func (a *App) backupCheck(ctx context.Context) doctor.Check {
@@ -170,15 +170,16 @@ func (a *App) backupCheck(ctx context.Context) doctor.Check {
 		return doctor.Check{State: doctor.Warn, Message: err.Error()}
 	}
 	if last != nil && !last.OK {
-		return doctor.Check{State: doctor.Fail, Message: "The last backup did not work: " + last.Message, Page: doctor.PageBackups}
+		return doctor.Check{State: doctor.Fail, Message: "Last backup failed: " + last.Message, Page: doctor.PageBackups}
 	}
 	if o.Settings.Every == backup.EveryOff {
-		return doctor.Check{State: doctor.Warn, Message: "Automatic backups are off", Hint: "Turn them on, so that you can go back after a mistake.", Page: doctor.PageBackups}
+		// A choice of the user, not a fault.
+		return doctor.Check{State: doctor.OK, Message: "automatic backups are off"}
 	}
 	if len(o.Backups) == 0 {
-		return doctor.Check{State: doctor.OK, Message: "automatic, and the first one is still to come"}
+		return doctor.Check{State: doctor.OK, Message: "Enabled · first backup pending"}
 	}
-	return doctor.Check{State: doctor.OK, Message: "automatic, the newest is of " + a.clock(ctx, o.Backups[0].CreatedAt)}
+	return doctor.Check{State: doctor.OK, Message: "Enabled · latest: " + a.clock(ctx, o.Backups[0].CreatedAt)}
 }
 
 func (a *App) copyCheck(ctx context.Context) doctor.Check {
@@ -188,13 +189,14 @@ func (a *App) copyCheck(ctx context.Context) doctor.Check {
 	}
 	switch o.State {
 	case backup.OffsiteOff:
-		return doctor.Check{State: doctor.Warn, Message: "Backups are only on this server's disk", Hint: "If the disk breaks, they are gone, too. Copy them to another place.", Page: doctor.PageCopies}
+		// A choice too.
+		return doctor.Check{State: doctor.OK, Message: "not set up"}
 	case backup.OffsiteFailed, backup.OffsiteLate:
 		return doctor.Check{State: doctor.Fail, Message: o.Message, Hint: o.Hint, Page: doctor.PageCopies}
 	case backup.OffsiteWaiting:
-		return doctor.Check{State: doctor.OK, Message: "on, and the first copy is still to come"}
+		return doctor.Check{State: doctor.OK, Message: "Enabled · first upload pending"}
 	}
-	return doctor.Check{State: doctor.OK, Message: "the last one was made on " + a.clock(ctx, *o.LastOK)}
+	return doctor.Check{State: doctor.OK, Message: "Last uploaded " + a.clock(ctx, *o.LastOK)}
 }
 
 // clock says a moment as the user's clock shows it.

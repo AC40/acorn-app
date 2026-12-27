@@ -15,7 +15,7 @@ struct BotAccessSection: View {
         let many = AccessGroup.allCases.reduce(0) { $0 + items($1).count } > 24
         VStack(alignment: .leading, spacing: 22) {
             #if os(macOS)
-            if many { SearchField(String(localized: "Find a service or a secret"), text: $query) }
+            if many { SearchField(String(localized: "Filter by name"), text: $query) }
             #endif
             ForEach(AccessGroup.allCases) { group in
                 let part = AccessPart(group, all: items(group).filter { filter.matches($0, store) }, open: unfolded.contains(group))
@@ -36,7 +36,7 @@ struct BotAccessSection: View {
                         }
                         if group == .services, !filter.isOn {
                             if !items.isEmpty { RowDivider(inset: 0) }
-                            AddRow(String(localized: "Add a Connection")) {
+                            AddRow(String(localized: "Add Connection")) {
                                 app.botSettings = nil
                                 app.addsConnection = true
                                 app.openSettings(.init(.connections))
@@ -50,7 +50,7 @@ struct BotAccessSection: View {
             if !filter.isOn { BotLimitsGroup(bot: bot) }
         }
         #if os(iOS)
-        .modifier(PageSearch(isOn: many || !query.isEmpty, text: $query, prompt: String(localized: "Find a service or a secret")))
+        .modifier(PageSearch(isOn: many || !query.isEmpty, text: $query, prompt: String(localized: "Filter by name")))
         #endif
         .sheet(item: $request) { r in AppleTurnOnSheet(kind: r.kind, botId: r.botId) }
         .task { store.appleHost?.refresh(); await store.refreshAccess() }
@@ -66,11 +66,11 @@ struct BotAccessSection: View {
     private func footer(_ group: AccessGroup) -> String? {
         switch group {
         case .abilities: nil
-        case .services: String(localized: "\(bot.name) asks before it changes something there, as you set it under Approvals.")
-        case .mail: String(localized: "\(bot.name) can search, read and sort the mail of an account that is on. It always asks before it sends.")
-        case .calendars: String(localized: "\(bot.name) can read the calendars of an account that is on, also while no Mac is awake. It asks before it adds or changes something, and always before it deletes.")
-        case .apple: String(localized: "\(bot.name) asks before it changes something, and always before it sends or deletes.")
-        case .secrets: String(localized: "\(bot.name) uses a secret by its name and never sees the value.")
+        case .services: String(localized: "Changes follow your Approvals settings.")
+        case .mail: String(localized: "Can search, read, and organize enabled accounts. Always asks before sending.")
+        case .calendars: String(localized: "Works even when your Mac is asleep. Asks before editing and always asks before deleting.")
+        case .apple: String(localized: "Asks before making changes, and always before sending or deleting.")
+        case .secrets: String(localized: "Uses secrets by name without seeing their values.")
         }
     }
 
@@ -107,8 +107,8 @@ struct BotAccessSection: View {
     }
 
     private var allSecrets: some View {
-        SettingsRow(icon: "key.horizontal", iconTint: AcornColor.amber, title: String(localized: "Also secrets you add later"), subtitle: String(localized: "Unless a secret is only for some bots.")) {
-            Toggle("Also secrets you add later", isOn: Binding(get: { bot.secretIds == nil }, set: { all in
+        SettingsRow(icon: "key.horizontal", iconTint: AcornColor.amber, title: String(localized: "Include future secrets"), subtitle: String(localized: "Unless restricted to specific bots.")) {
+            Toggle("Include future secrets", isOn: Binding(get: { bot.secretIds == nil }, set: { all in
                 // Off keeps what it has today.
                 let now = store.secrets.filter { store.allows(.secret($0.id), bot) }.map(\.id)
                 Task { do { _ = try await store.updateBot(bot.id, BotPatch(secretIds: .some(all ? nil : now))) } catch { store.report(error) } }

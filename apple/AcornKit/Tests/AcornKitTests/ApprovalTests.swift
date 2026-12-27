@@ -134,13 +134,13 @@ struct RuleEndTests {
         func text(_ r: ApprovalRule, _ now: Date = now) -> String? { r.endText(now: now, locale: Locale(identifier: "en_GB"), timeZone: .gmt) }
         #expect(text(rule()) == nil && !rule().hasEnded())
         let hour = rule(["ends": ["from": "2026-07-01T10:00:00Z", "at": "2026-07-01T11:00:00Z"]])
-        #expect(text(hour) == "Ends 11:00" && text(hour, now + 3600) == "Ended")
+        #expect(text(hour) == "Ends 11:00" && text(hour, now + 3600) == "Expired")
         // Midnight is still today.
         #expect(["Ends 0:00", "Ends 00:00"].contains(text(rule(["ends": ["at": "2026-07-02T00:00:00Z"]]))))
         #expect(text(rule(["ends": ["at": "2026-07-03T09:00:00Z"]])) == "Ends Fri 09:00")
-        #expect(text(rule(["ends": ["taskId": "t"]])) == "Until its task ends" && text(rule(["ends": ["turnId": "t"]])) == "Until its answer is done")
+        #expect(text(rule(["ends": ["taskId": "t"]])) == "Until task finishes" && text(rule(["ends": ["turnId": "t"]])) == "Until reply finishes")
         let ended = rule(["ends": ["taskId": "t"], "endedAt": "2026-07-01T09:00:00Z"])
-        #expect(text(ended) == "Ended" && [ended, hour].endedLast(now: now) == [hour, ended])
+        #expect(text(ended) == "Expired" && [ended, hour].endedLast(now: now) == [hour, ended])
     }
 
     @Test func previewWords() throws {

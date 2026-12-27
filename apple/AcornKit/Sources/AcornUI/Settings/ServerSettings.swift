@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Settings › Server & Devices.
+/// Settings › Server: the server this app uses, its updates, and the ways to
+/// another one.
 struct ServerSettings: View {
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
@@ -10,22 +11,24 @@ struct ServerSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            if store.maySetUp, let disk = store.disk, disk.level != .ok { LowDiskCard(disk: disk) }
-            server
-            ServerAddressGroup()
-            if store.maySetUp {
-                ServerUpdateGroup()
-                ServerCheckGroup()
-                DiagnosticsGroup()
+            SettingsGroup {
+                SettingsRow(icon: "server.rack", title: store.serverInfo?.name ?? store.account.serverName, subtitle: ServerAddress.display(store.addressInUse ?? store.account.serverURL)) {
+                    ServerStatusBadge()
+                }
             }
-            ThisDeviceRightsGroup()
-            if store.maySetUp { PairDeviceGroup() }
-            #if os(macOS)
-            if store.maySetUp { SettingsGroup { SettingsPageLink(section: .phone) } }
-            #endif
-            if store.maySetUp { SettingsGroup { SettingsPageLink(section: .limits) } }
-            DevicesGroup()
-            IdleDevicesGroup()
+            if store.maySetUp { ServerUpdateGroup() }
+            SettingsGroup {
+                if store.maySetUp {
+                    SettingsPageLink(section: .limits)
+                    RowDivider()
+                }
+                // The addresses are kept on this device: every device has them.
+                SettingsPageLink(section: .addresses, value: store.allAddresses.count.formatted())
+                if store.maySetUp {
+                    RowDivider()
+                    SettingsPageLink(section: .troubleshooting)
+                }
+            }
             if app.accounts.count > 1 { OtherServersGroup() }
             HStack {
                 Button("Add Another Server…") {
@@ -44,54 +47,40 @@ struct ServerSettings: View {
                             do { try app.signOut(store.account) } catch { self.error = AcornError.from(error) }
                         }
                     } message: {
-                        Text("This device forgets the server. Your bots keep running.")
+                        Text("Removes this server from this device. Your bots keep running.")
                     }
             }
             if let error { ErrorMessageView(error) }
         }
-        .task {
-            await store.refreshDevices()
-            guard store.maySetUp else { return }
-            try? await store.refreshBackups()
-        }
     }
+}
 
-    private var server: some View {
-        SettingsGroup(String(localized: "Server")) {
-            SettingsRow(icon: "server.rack", title: store.serverInfo?.name ?? store.account.serverName, subtitle: ServerAddress.display(store.addressInUse ?? store.account.serverURL)) {
-                ServerStatusBadge()
-            }
-            if let info = store.serverInfo {
-                RowDivider(inset: 52)
-                SettingsRow(title: String(localized: "Version"), subtitle: nil) { fact(info.version) }
-                // Not known while the server is away.
-                if !info.hostname.isEmpty {
+/// Settings › Server › Troubleshooting: is the server well, and what to send
+/// when it is not.
+struct TroubleshootingSettings: View {
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            ServerCheckGroup()
+            DiagnosticsGroup()
+            // Not known while the server is away.
+            if let info = store.serverInfo, !info.hostname.isEmpty {
+                SettingsGroup(String(localized: "Details")) {
+                    fact(String(localized: "Version"), info.version)
                     RowDivider()
-                    SettingsRow(title: String(localized: "Host"), subtitle: nil) { fact("\(info.hostname) · \(info.os)/\(info.arch)") }
+                    fact(String(localized: "Host"), "\(info.hostname) · \(info.os)/\(info.arch)")
                     RowDivider()
-                    SettingsRow(title: String(localized: "Up for"), subtitle: nil) {
-                        fact(Duration.seconds(info.uptimeSeconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)))
-                    }
+                    fact(String(localized: "Uptime"), Duration.seconds(info.uptimeSeconds).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated, maximumUnitCount: 2)))
                 }
-            }
-            if store.maySetUp, let disk = store.disk {
-                RowDivider()
-                Button { app.openSettings(.init(.backup, group: String(localized: "Disk of the server"))) } label: {
-                    SettingsRow(title: String(localized: "Disk"), subtitle: nil) {
-                        HStack(spacing: 6) {
-                            fact(String(localized: "\(BackupSettingsView.size(disk.free)) free"), tint: disk.level == .ok ? AcornColor.inkSecondary : AcornColor.rust)
-                            RowChevron()
-                        }
-                    }
-                }
-                .buttonStyle(.acornRow)
-                .accessibilityHint("Opens Backup & Storage")
             }
         }
     }
 
-    private func fact(_ text: String, tint: Color = AcornColor.inkSecondary) -> some View {
-        Text(text).font(.acornCallout).foregroundStyle(tint)
+    private func fact(_ title: String, _ value: String) -> some View {
+        SettingsRow(title: title) {
+            Text(value).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).textSelection(.enabled).multilineTextAlignment(.trailing)
+        }
     }
 }
 
@@ -115,7 +104,7 @@ private struct OtherServersGroup: View {
                                     do { try app.signOut(a); error = nil } catch { self.error = AcornError.from(error) }
                                 }
                             } message: {
-                                Text("This device stops connecting to it. Bots on that server keep running; you can add it again with a pairing code.")
+                                Text("Disconnects this device from this server. Your bots keep running, and you can pair again anytime.")
                             }
                         Button("Switch") { app.activate(a) }.buttonStyle(.acornSecondary(small: true))
                     }

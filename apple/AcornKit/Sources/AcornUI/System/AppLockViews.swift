@@ -91,12 +91,12 @@ struct AppLockSettingsForm: View {
         let kind = lock.kind
         VStack(alignment: .leading, spacing: 22) {
             if lock.turnedOffNotice {
-                note(String(localized: "Acorn turned the lock off, because this \(AuthKind.device) no longer has a \(AuthKind.code.insideSentence)."), symbol: "lock.open.fill")
+                note(String(localized: "App Lock was turned off because this \(AuthKind.device) no longer has a \(AuthKind.code.insideSentence)."), symbol: "lock.open.fill")
                     .transition(.reveal)
             }
             SettingsGroup(Self.title, footer: footer(kind)) {
                 SettingsRow(title: kind == .none || kind == .passcode ? String(localized: "Lock Acorn") : String(localized: "Lock with \(kind.title)"),
-                            subtitle: kind == .none ? String(localized: "First set up a \(AuthKind.code.insideSentence) for this \(AuthKind.device).") : nil) {
+                            subtitle: kind == .none ? String(localized: "Set up a \(AuthKind.code.insideSentence) on this \(AuthKind.device) first.") : nil) {
                     // Changes only after the check: the switch shows what is, not what was tapped.
                     Toggle("Lock Acorn", isOn: Binding(get: { lock.settings.isOn }, set: { on in run { () async throws(AppLock.ChangeError) in try await lock.setOn(on) } }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
@@ -108,8 +108,8 @@ struct AppLockSettingsForm: View {
                 if lock.settings.isOn {
                     VStack(spacing: 0) {
                         RowDivider()
-                        SettingsRow(title: String(localized: "Lock"), subtitle: Self.delayNote) {
-                            PopUpPicker(String(localized: "Lock"), selection: Binding(get: { lock.settings.delay }, set: { lock.setDelay($0) })) {
+                        SettingsRow(title: String(localized: "Lock after"), subtitle: Self.delayNote) {
+                            PopUpPicker(String(localized: "Lock after"), selection: Binding(get: { lock.settings.delay }, set: { lock.setDelay($0) })) {
                                 ForEach(AppLockDelay.allCases) { Text($0.title).tag($0) }
                             }
                             .labelsHidden().pickerStyle(.menu).fixedSize()
@@ -120,7 +120,7 @@ struct AppLockSettingsForm: View {
                 }
             }
             if lock.settings.isOn {
-                SettingsGroup(footer: String(localized: "Notifications then only say that a bot needs you, and they have no Allow or Deny. Widgets, the share sheet, Siri and Spotlight show no names or text until you unlock Acorn.")) {
+                SettingsGroup(footer: String(localized: "Hides bot names, message previews, and approval buttons in notifications, widgets, Share Sheet, Siri, and Spotlight while locked.")) {
                     SettingsRow(title: String(localized: "Hide content outside Acorn"), subtitle: Self.hideNote) {
                         Toggle("Hide content outside Acorn", isOn: Binding(get: { lock.settings.hidesContent }, set: { on in run { () async throws(AppLock.ChangeError) in try await lock.setHidesContent(on) } }))
                             .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss).disabled(busy)
@@ -159,17 +159,17 @@ struct AppLockSettingsForm: View {
 
     private func footer(_ kind: AuthKind) -> String {
         switch kind {
-        case .none: String(localized: "Acorn uses the \(AuthKind.code.insideSentence) of this \(AuthKind.device), so it needs one.")
-        case .passcode: String(localized: "You unlock Acorn with the \(AuthKind.code.insideSentence) of this \(AuthKind.device).")
-        default: String(localized: "If \(kind.title) does not work, you can use the \(AuthKind.code.insideSentence) of this \(AuthKind.device).")
+        case .none: String(localized: "Requires a \(AuthKind.code.insideSentence) on this \(AuthKind.device).")
+        case .passcode: String(localized: "Unlocks with your \(AuthKind.device) \(AuthKind.code.insideSentence).")
+        default: String(localized: "Falls back to your \(AuthKind.device) \(AuthKind.code.insideSentence) if \(kind.title) fails.")
         }
     }
 
     #if os(macOS)
-    static let delayNote = String(localized: "Counted from when you leave Acorn or lock the screen.")
+    static let delayNote: String? = String(localized: "Measured from leaving Acorn or locking the screen.")
     static let hideNote = String(localized: "In notifications and widgets.")
     #else
-    static let delayNote = String(localized: "The time starts when you leave Acorn.")
+    static let delayNote: String? = nil
     static let hideNote = String(localized: "In the app switcher, notifications, widgets and the Live Activity.")
     #endif
 }

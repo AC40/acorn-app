@@ -25,7 +25,7 @@ struct PhoneCallsRow: View {
 
     var body: some View {
         RowDivider()
-        SettingsRow(title: String(localized: "Show as phone calls"), subtitle: String(localized: "Mute and end a call on the Lock Screen or your headphones. A real phone call puts it on hold.")) {
+        SettingsRow(title: String(localized: "Show as phone calls"), subtitle: String(localized: "Use Lock Screen and headphone controls. Incoming phone calls place bot calls on hold.")) {
             Toggle("Show as phone calls", isOn: $isOn)
                 .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 .accessibilityIdentifier("settings.voice.phoneCalls")

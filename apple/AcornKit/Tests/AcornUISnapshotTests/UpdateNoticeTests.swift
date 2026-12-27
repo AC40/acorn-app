@@ -40,7 +40,7 @@ struct UpdateNoticeTests {
     @Test func aServerWithoutAButtonShowsItsCommand() throws {
         let docker = try #require(offer(try Self.status(#""can":false,"reason":"Docker","command":"docker compose pull && docker compose up -d""#), app: "0.4.2"))
         #expect(docker.server?.command?.hasPrefix("docker") == true && !docker.canStart)
-        #expect(offer(try Self.status(#""can":false,"reason":"Somebody runs this server for you.""#), app: "0.4.2") == nil, "its host updates it")
+        #expect(offer(try Self.status(#""can":false,"reason":"Managed server.""#), app: "0.4.2") == nil, "its host updates it")
     }
 
     @Test func thePhoneSpeaksOnlyWhenItsMacDidNotUpdateIt() throws {
@@ -73,7 +73,7 @@ struct UpdateNoticeTests {
         server.on("GET /api/update", 200, Self.json(#""state":"running","to":"0.4.2","step":"Restarting the server""#))
         server.on("GET /api/update", fails: .cannotConnectToHost)
         server.on("GET /api/update", 200, Self.json(#""state":"done","version":"0.4.2","to":"0.4.2""#))
-        server.on("POST /api/update", 202, Self.json(#""state":"running","to":"0.4.2","step":"Making a backup""#))
+        server.on("POST /api/update", 202, Self.json(#""state":"running","to":"0.4.2","step":"Creating backup""#))
         let (notice, store, _) = try rig(server, installs: installs)
         let watch = Task { await notice.watch(store) }
         defer { watch.cancel() }

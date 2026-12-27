@@ -93,7 +93,7 @@ private struct ConfirmsDelete: ViewModifier {
     private func message(_ chat: ChatEntry) -> String {
         let isGroup = if case .group = chat { true } else { false }
         return (isGroup ? String(localized: "The group is working now.") : String(localized: "The bot is working now."))
-            + " " + String(localized: "Deleting it stops the work. You can bring it back for 30 days in Settings › Backup & Storage › Deleted.")
+            + " " + String(localized: "Deleting stops active work. You can restore it within 30 days in Settings › Storage › Recently Deleted.")
     }
 }
 

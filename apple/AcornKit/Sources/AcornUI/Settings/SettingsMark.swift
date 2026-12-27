@@ -52,6 +52,8 @@ struct SettingsPageScroll<Content: View>: View {
     var target: SettingsSpot?
     /// Changes with each hit, also when it is the same row again.
     var token: Int
+    /// The reader has scrolled past the large title of the page.
+    var isPastHero: Binding<Bool> = .constant(false)
     @ViewBuilder var content: Content
     @State private var shown: SettingsSpot?
     /// The hit whose row is on the page. Some rows come later, from the server.
@@ -66,6 +68,7 @@ struct SettingsPageScroll<Content: View>: View {
                     .environment(\.settingsTarget, shown)
                     .environment(\.settingsTargetMoved) { show(proxy) }
             }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > SettingsHero.height } action: { _, past in isPastHero.wrappedValue = past }
             .onScrollPhaseChange { _, phase in if phase == .interacting { isLeftAlone = true } }
             .onChange(of: token, initial: true) {
                 isLeftAlone = false
@@ -92,7 +95,7 @@ extension AppModel {
     /// Opens a page of Settings, and shows the row.
     public func openSettings(_ target: SettingsTarget) {
         // A limited device has no such page: the one that says why.
-        let target = store?.shows(target.section) == false ? SettingsTarget(.server) : target
+        let target = store?.shows(target.section) == false ? SettingsTarget(.devices) : target
         settingsTarget = target
         settingsToken += 1
         #if os(macOS)

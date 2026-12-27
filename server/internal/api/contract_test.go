@@ -89,7 +89,7 @@ var choices = map[string]any{
 	"ApprovalOption.ID": domain.DecisionAllowOnce, "ApprovalOption.Kind": domain.DecisionAllowOnce,
 	"ApprovalRequest.Kind": "mcp", "ApprovalRequest.Risk": domain.RiskHigh, "ApprovalRequest.State": domain.ApprovalDenied,
 	"ApprovalReview.Decision": domain.ReviewDeny, "ApprovalRule.Action": domain.ActionAllow, "ApprovalWarning.Kind": domain.WarnSends,
-	"Author.Type": domain.AuthorBot, "Avatar.Shape": "pine",
+	"Author.Type": domain.AuthorBot, "Avatar.Shape": "pine", "Avatar.Picture": "/9j/2wAA", "AvatarEye.Tile": "a", "AvatarMove.Tile": "slant", "AvatarFigure.Order": "a",
 	"AutoDecision.By": domain.ByReview, "AutoDecision.Decision": domain.ActionDeny, "AutoDecision.Kind": "mcp", "AutoDecision.Risk": domain.RiskHigh,
 	"Balance.Currency": "USD", "Backup.Kind": "auto", "Job.Kind": "backup", "Outcome.Kind": "auto", "Settings.Every": backup.EveryDay, "Settings.Time": "03:30", "Disk.Level": "low",
 	"Offsite.Kind": backup.PlaceSFTP, "Offsite.SignIn": backup.SignInKey, "OffsiteStatus.State": backup.OffsiteFailed, "Address.Kind": addresses.Tailscale,
@@ -306,6 +306,9 @@ func plain(v any, key string, ids map[string]string) any {
 			return 1000
 		}
 	case string:
+		if key == "picture" && x != "" { // the rules for ids below would break it
+			return "/9j/2wAA"
+		}
 		if timestamp.MatchString(x) {
 			return "2026-01-02T03:04:05.678Z"
 		}
@@ -604,7 +607,7 @@ func TestContractAnswers(t *testing.T) {
 	other := c.createBot("Bob", nil)
 	var group domain.Group
 	c.do("POST", "/api/groups", map[string]any{"name": "Team", "memberIds": []string{bot.ID, other.ID}}, 201, &group)
-	c.do("PATCH", "/api/bots/"+bot.ID, map[string]any{"instructions": "Be brief.", "avatar": filled(domain.Avatar{Emoji: domain.Ptr("🦊")}),
+	c.do("PATCH", "/api/bots/"+bot.ID, map[string]any{"instructions": "Be brief.", "avatar": filled(domain.Avatar{Emoji: domain.Ptr("🦊"), Figure: aFigure(t), Picture: aPicture(16, 16)}),
 		"voice": map[string]any{"id": "voice1", "name": "Vera"}, "secretIds": []string{}, "fallback": map[string]any{"mode": "own", "brain": map[string]any{"kind": "acp", "agentId": "fake"}}}, 200, nil)
 	c.must(st.SetSetting(ctx, "bot_commands:"+bot.ID, `{"harness":"acp:fake:","commands":[{"name":"compact","description":"Shorten","hint":"what to keep"}]}`))
 

@@ -35,12 +35,12 @@ struct VoiceSettingsView: View {
     }
 
     private var footer: String {
-        let own = String(localized: "A bot can have a voice of its own in its settings.")
+        let own = String(localized: "Override per bot in Bot Settings › Profile.")
         guard let s = center.info?.settings, s.hears != VoiceProvider.elevenLabs || s.speaks != VoiceProvider.elevenLabs else {
-            return String(localized: "Calls hear you and speak with ElevenLabs, for about 30 cents an hour. The key stays on the server.") + " " + own
+            return String(localized: "Uses ElevenLabs for voice calls (~$0.30/hour). Key stays on the server.") + " " + own
         }
         let paid = [s.hears, s.speaks].filter { $0 != VoiceProvider.ownServer }.map(VoiceProvider.inSentence)
-        guard let one = paid.first else { return String(localized: "Your own server hears you and speaks, so what is said in calls does not go to a speech company.") + " " + own }
+        guard let one = paid.first else { return String(localized: "Call audio stays on your own server.") + " " + own }
         return (paid.count > 1 && paid[1] != one ? String(localized: "\(one) and \(paid[1]) charge your account for calls.") : String(localized: "\(one) charges your account for calls."))
             + " " + String(localized: "Keys stay on the server.") + " " + own
     }
@@ -153,7 +153,7 @@ private struct AudioDeviceSettings: View {
     var center: SpeechCenter
 
     var body: some View {
-        SettingsGroup(String(localized: "Microphone and speaker"), footer: String(localized: "For calls, dictation and reading aloud on this device. You can also change them during a call.")) {
+        SettingsGroup(String(localized: "Microphone and speaker"), footer: String(localized: "Used for calls, dictation, and read aloud on this device.")) {
             row(.input)
             RowDivider()
             row(.output)
@@ -171,7 +171,7 @@ private struct AudioDeviceSettings: View {
 
     private func row(_ d: AudioDirection) -> some View {
         let r = center.devices.resolution(d)
-        let missing = r == .missing ? center.devices.choice(d).map { String(localized: "\($0.name) is not connected. Using \(center.devices.usedName(d)) until it is back.") } : nil
+        let missing = r == .missing ? center.devices.choice(d).map { String(localized: "\($0.name) disconnected. Using \(center.devices.usedName(d)).") } : nil
         // On Automatic: which one that is now.
         let now = center.devices.choice(d) == nil ? center.devices.usedName(d) : nil
         return SettingsRow(title: AudioDeviceChoices.title(d), subtitle: missing ?? now) {
@@ -189,8 +189,8 @@ private struct DictationSettings: View {
     @State private var languages: [DictationLanguage] = []
 
     var body: some View {
-        SettingsGroup(String(localized: "Dictation"), footer: String(localized: "Your words are written down on this device and go into the message. Nothing is sent until you press Send.")) {
-            SettingsRow(title: String(localized: "Language"), subtitle: center.language.isEmpty ? String(localized: "The language of this device: \(DictationLanguage.short(""))") : String(localized: "What you speak when you dictate")) {
+        SettingsGroup(String(localized: "Dictation"), footer: String(localized: "Transcribed on-device into the composer. Nothing is sent automatically.")) {
+            SettingsRow(title: String(localized: "Language"), subtitle: center.language.isEmpty ? String(localized: "Device language (\(DictationLanguage.short("")))") : nil) {
                 PopUpPicker(String(localized: "Language"), selection: Binding(get: { center.language }, set: { center.language = $0 })) {
                     ForEach(offered) { l in Text(l.name).tag(l.id) }
                 }
@@ -211,7 +211,7 @@ private struct ReadingSettings: View {
     @State private var sampled: SystemVoice?
 
     var body: some View {
-        SettingsGroup(String(localized: "Reading aloud"), footer: String(localized: "Choose Read Aloud on an answer to hear it.")) {
+        SettingsGroup(String(localized: "Reading aloud")) {
             SettingsRow(title: String(localized: "Read with"), subtitle: explanation) {
                 PopUpPicker(String(localized: "Read with"), selection: Binding(get: { center.readsWithDevice }, set: { center.readsWithDevice = $0 })) {
                     Text(maker).tag(false)
@@ -220,10 +220,10 @@ private struct ReadingSettings: View {
                 .accessibilityIdentifier("settings.reading.with")
             }
             RowDivider()
-            SettingsRow(title: String(localized: "Voice of this device"), subtitle: String(localized: "For bots without a voice of their own")) {
+            SettingsRow(title: String(localized: "System voice"), subtitle: String(localized: "Default for bots without a custom voice")) {
                 HStack(spacing: Space.s) {
                     if let v = sampled { SampleButton(id: "system." + v.id, name: v.name) { center.sample(v) } }
-                    SystemVoicePicker(title: String(localized: "Voice of this device"), none: String(localized: "Automatic"), selection: center.systemVoice) { v in
+                    SystemVoicePicker(title: String(localized: "System voice"), none: String(localized: "Automatic"), selection: center.systemVoice) { v in
                         center.systemVoice = v?.id ?? ""
                         if let v { center.stopSample(); center.sample(v) }
                     }
@@ -244,11 +244,11 @@ private struct ReadingSettings: View {
     }
 
     private var explanation: String {
-        if center.readsWithDevice { return String(localized: "Free, and works without a connection") }
+        if center.readsWithDevice { return String(localized: "Free, works offline") }
         if center.info?.canSpeak == false {
-            return center.speaker == VoiceProvider.ownServer ? String(localized: "Your server has no address yet, so this device reads") : String(localized: "There is no \(maker) key, so this device reads")
+            return center.speaker == VoiceProvider.ownServer ? String(localized: "No server URL configured. Using system voice") : String(localized: "No \(maker) key configured. Using system voice")
         }
-        return String(localized: "The bot's voice. This device reads when \(VoiceProvider.inSentence(center.speaker)) cannot")
+        return String(localized: "Uses the bot’s voice; falls back to system voice if \(VoiceProvider.inSentence(center.speaker)) is unavailable")
     }
     private var maker: String { VoiceProvider.inSentence(center.speaker).capitalizedFirst }
 }
@@ -267,11 +267,11 @@ private struct VoiceTermsGroup: View {
     }
 
     var body: some View {
-        SettingsGroup(String(localized: "Names and terms"), footer: String(localized: "Names of people, companies and products that Acorn should write and say correctly. Your bots' names are known already.")) {
+        SettingsGroup(String(localized: "Names and terms"), footer: String(localized: "Custom spellings and pronunciations. Bot names are included automatically.")) {
             if !center.termsLoaded, center.termsError == nil {
                 SkeletonRows(count: 2, avatar: false)
             } else if center.terms.isEmpty, center.termsError == nil {
-                Text("Does Acorn mishear a name? Add it here.")
+                Text("No custom terms yet.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                     .groupRow(vertical: Space.s + 4)
             }
@@ -295,7 +295,7 @@ private struct VoiceTermsGroup: View {
                 ErrorMessageView(e) { Task { await center.loadTerms(store) } }.padding(Space.s)
             }
             RowDivider(inset: 0)
-            AddRow(String(localized: "Add a Name or Term")) { editing = Edit() }
+            AddRow(String(localized: "Add Term")) { editing = Edit() }
             .accessibilityIdentifier("voice.terms.add")
         }
         .task { await center.loadTerms(store) }
@@ -303,7 +303,7 @@ private struct VoiceTermsGroup: View {
     }
 
     static func words(_ t: VoiceTerm) -> String? {
-        let parts = [t.say.isEmpty ? nil : String(localized: "Said “\(t.say)”"), t.heard.isEmpty ? nil : String(localized: "Often heard as") + " " + t.heard.map { String(localized: "“\($0)”") }.joined(separator: ", ")]
+        let parts = [t.say.isEmpty ? nil : String(localized: "Said “\(t.say)”"), t.heard.isEmpty ? nil : String(localized: "Common mishearings") + " " + t.heard.map { String(localized: "“\($0)”") }.joined(separator: ", ")]
         let words = parts.compactMap { $0 }
         return words.isEmpty ? nil : words.joined(separator: " · ")
     }
@@ -336,25 +336,25 @@ struct VoiceTermSheet: View {
     private var input: VoiceTermInput { VoiceTermInput(term: name, say: say, heard: VoiceTermInput.list(heard)) }
 
     var body: some View {
-        SheetScaffold(term == nil ? String(localized: "New Name or Term") : String(localized: "Edit Name or Term"), size: CGSize(width: 480, height: term == nil ? 440 : 490),
+        SheetScaffold(term == nil ? String(localized: "New Term") : String(localized: "Edit Term"), size: CGSize(width: 480, height: term == nil ? 440 : 490),
                       confirm: SheetConfirm(String(localized: "Save"), disabled: input.term.isEmpty || saving, action: save)) {
             Form {
                 Section {
-                    TextField("Written", text: $name, prompt: Text("Kees"))
+                    TextField("Spelling", text: $name, prompt: Text("Kees"))
                         .accessibilityIdentifier("voice.term.name")
-                } header: { phoneLabel(String(localized: "Written")) } footer: { Text("This is how Acorn writes it when you speak.") }
+                } header: { phoneLabel(String(localized: "Spelling")) } footer: { Text("How Acorn transcribes this term.") }
                 Section {
                     HStack {
-                        TextField("Said", text: $say, prompt: Text("Case"))
+                        TextField("Pronunciation", text: $say, prompt: Text("Case"))
                             .accessibilityIdentifier("voice.term.say")
                         SampleButton(id: "term", name: input.term.isEmpty ? String(localized: "the name") : input.term) { center.sampleTerm(input) }
                             .disabled(input.term.isEmpty)
                     }
-                } header: { phoneLabel(String(localized: "Said")) } footer: { Text("Spell it as it sounds. Leave it empty when voices already say it well.") }
+                } header: { phoneLabel(String(localized: "Pronunciation")) } footer: { Text("Phonetic spelling. Leave empty if pronounced correctly.") }
                 Section {
-                    TextField("Often heard as", text: $heard, prompt: Text("keys, case"))
+                    TextField("Common mishearings", text: $heard, prompt: Text("keys, case"))
                         .accessibilityIdentifier("voice.term.heard")
-                } header: { phoneLabel(String(localized: "Often heard as")) } footer: { Text("What Acorn writes by mistake, with commas between. It is put right each time, so leave out words you use for something else.") }
+                } header: { phoneLabel(String(localized: "Common mishearings")) } footer: { Text("Comma-separated mistakes to auto-correct. Avoid common words you use normally.") }
                 if let error { Section { ErrorMessageView(error) } }
                 if let term {
                     Section {

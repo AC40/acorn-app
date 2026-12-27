@@ -30,7 +30,7 @@ struct AddMailAccountSheet: View {
         SheetScaffold(String(localized: "Add Mail Account"), size: CGSize(width: 520, height: 600),
                       cancelTitle: done != nil ? nil : count > 0 ? String(localized: "Done") : String(localized: "Cancel"), confirm: confirm) {
             Group {
-                if let done { MailAddedPage(added: done, title: String(localized: "\(done.account.address) is added"), another: another).transition(.opacity) } else { fields.transition(.opacity) }
+                if let done { MailAddedPage(added: done, title: String(localized: "Added \(done.account.address)"), another: another).transition(.opacity) } else { fields.transition(.opacity) }
             }
         }
         // Once the app ID is there, the address can go on.
@@ -67,7 +67,7 @@ struct AddMailAccountSheet: View {
                 MailServers(form: $form, isOpen: $showsServer, imap: found.imap, smtp: found.smtp, user: found.user ?? form.address.trimmed)
             }
             Section {
-                Label(isMicrosoft ? "The sign-in is stored encrypted on your server. Bots never see it." : "Stored encrypted on your server. Bots never see the password.", systemImage: "lock.shield")
+                Label(isMicrosoft ? "Credentials are encrypted on your server. Bots never see them." : "Stored encrypted on your server. Bots never see the password.", systemImage: "lock.shield")
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
             }
         }
@@ -98,10 +98,10 @@ struct AddMailAccountSheet: View {
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 switch lookup.state {
-                case .looking(nil): HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Looking for the mail server…") }
+                case .looking(nil): HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Looking up mail server…") }
                 case .found(let l), .looking(let l?): advice(l)
                 case .failed(let e): ErrorMessageView(e) { Task { await look() } }
-                case .idle: if form.address.trimmed.isEmpty { Text("Type the address. Acorn finds the mail server.") }
+                case .idle: if form.address.trimmed.isEmpty { Text("Enter an email address to detect server settings.") }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -110,7 +110,7 @@ struct AddMailAccountSheet: View {
 
     @ViewBuilder private func advice(_ l: MailLookup) -> some View {
         if l.existing != nil {
-            Text("This address is added already. Sign in again to give it a new password; its bots and routines stay.")
+            Text("Already added. Signing in again updates credentials while keeping bots and routines.")
         }
         if let why = l.problem {
             Text(why).foregroundStyle(AcornColor.rust).fixedSize(horizontal: false, vertical: true)
@@ -118,14 +118,14 @@ struct AddMailAccountSheet: View {
                 Button("Set Up Microsoft…") { settingUp = true }.buttonStyle(.acornSecondary(small: true))
             }
         } else if l.auth == .microsoft {
-            Text("\(l.provider) opens in the browser. Sign in there with this address.")
+            Text("Opens \(l.provider) in your browser to sign in.")
             if let note = l.note { Text(note) }
         } else if let link = l.passwordUrl.flatMap(URL.init(string:)) {
-            Text("\(l.provider) needs an app password: a second password only for Acorn. You can take it back at any time.")
+            Text("\(l.provider) requires an app-specific password. You can revoke it anytime.")
             if !l.steps.isEmpty { NumberedSteps(l.steps) } else if let note = l.note { Text(note) }
-            Link("Open the page for app passwords", destination: link).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
+            Link("Open App Passwords", destination: link).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.accent)
         } else {
-            Text(l.found ? "Found: \(l.provider)." : "Acorn does not know this provider and tries the usual server names.")
+            Text(l.found ? "Found: \(l.provider)." : "Unknown provider. Will try standard server settings.")
             if let note = l.note { Text(note) }
         }
     }

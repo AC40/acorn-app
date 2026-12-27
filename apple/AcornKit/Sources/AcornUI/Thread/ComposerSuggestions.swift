@@ -325,7 +325,7 @@ struct SuggestionBuilder {
         case .command:
             return (String(localized: "No command named “/\(q)”"), bot.brain.kind == .acp ? String(localized: "Return sends it to the agent as typed.") : String(localized: "Return sends it as a message."))
         case .skill:
-            if !store.has(.skills) { return (String(localized: "Skills are off"), String(localized: "Turn them on in Settings › Overview.")) }
+            if !store.has(.skills) { return (String(localized: "Skills are off"), String(localized: "Turn them on in Settings › Features.")) }
             if store.skills.isEmpty { return (String(localized: "No skills yet"), String(localized: "Add one in Skills, in the Library.")) }
             return (String(localized: "No skill named “$\(q)”"), nil)
         case .mention:

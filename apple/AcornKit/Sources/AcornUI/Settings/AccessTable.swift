@@ -12,8 +12,8 @@ struct AccessFilter: Equatable {
         var title: String {
             switch self {
             case .everything: String(localized: "Everything")
-            case .some: String(localized: "Only for some bots")
-            case .none: String(localized: "For no bot")
+            case .some: String(localized: "Some bots")
+            case .none: String(localized: "No bots")
             }
         }
     }
@@ -83,13 +83,13 @@ struct AccessView: View {
             if store.bots.isEmpty, !store.hasLoaded {
                 SkeletonRows(count: 6)
             } else if store.bots.isEmpty {
-                EmptyStateView(symbol: "person.2", title: String(localized: "No bots yet"), message: String(localized: "Make a bot, and this page shows what it may use."))
+                EmptyStateView(symbol: "person.2", title: String(localized: "No bots yet"), message: String(localized: "Create a bot to manage its access here."))
             } else {
                 #if os(macOS)
                 if filter.isOn || all.reduce(0, { $0 + $1.1.count }) > 12 { search }
                 #endif
                 if parts.isEmpty {
-                    EmptyStateView(symbol: "magnifyingglass", title: String(localized: "Nothing found"), message: String(localized: "Try another name, or show everything.")) {
+                    EmptyStateView(symbol: "magnifyingglass", title: String(localized: "Nothing found"), message: String(localized: "Try a different search or reset the filter.")) {
                         Button("Show Everything") { filter = AccessFilter() }.buttonStyle(.acornSecondary(small: true))
                     }
                 } else if isWide {
@@ -113,7 +113,7 @@ struct AccessView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         #if os(iOS)
-        .modifier(PageSearch(isOn: filter.isOn || all.reduce(0) { $0 + $1.1.count } > 12, text: $filter.query, prompt: String(localized: "Find a service or a secret")))
+        .modifier(PageSearch(isOn: filter.isOn || all.reduce(0) { $0 + $1.1.count } > 12, text: $filter.query, prompt: String(localized: "Filter by name")))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Show", systemImage: "line.3.horizontal.decrease") {
@@ -132,7 +132,7 @@ struct AccessView: View {
     #if os(macOS)
     private var search: some View {
         HStack(spacing: Space.s) {
-            SearchField(String(localized: "Find a service or a secret"), text: $filter.query).accessibilityIdentifier("access.search")
+            SearchField(String(localized: "Filter by name"), text: $filter.query).accessibilityIdentifier("access.search")
             PopUpPicker(String(localized: "Show"), selection: $filter.show) { ForEach(AccessFilter.Show.allCases) { Text($0.title).tag($0) } }
                 .environment(\.popUpsAreDrawn, true).fixedSize()
                 .accessibilityIdentifier("access.show")
@@ -190,7 +190,7 @@ private struct AccessTable: View {
         let rows = rows
         // How far the head can go down: to the last row.
         let travel = rows.reduce(0) { $0 + height($1) } - 2 * height(.title(.abilities))
-        SettingsGroup(footer: String(localized: "Choose a name for more. A new connection and a new secret start open for all bots, unless you choose the bots when you add them.")) {
+        SettingsGroup(footer: String(localized: "New connections and secrets are shared with all bots by default unless restricted during setup.")) {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .bottom, spacing: 0) {
@@ -328,8 +328,8 @@ private struct AccessTable: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Settings of \(bot.name)")
-        .accessibilityLabel("Settings of \(bot.name)")
+        .help("\(bot.name) settings")
+        .accessibilityLabel("\(bot.name) settings")
     }
 }
 

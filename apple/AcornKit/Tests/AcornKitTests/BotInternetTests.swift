@@ -118,13 +118,13 @@ struct BotInternetTests {
         var old = p.with(internet: .before)
         old.network = false
         #expect(InternetWords.title(old) == "Web tools off")
-        #expect(InternetWords.detail(old, nil).contains("commands still reach"))
-        #expect(InternetWords.note(p.with(internet: .sites, sites: [])) == "Only websites you allow")
+        #expect(InternetWords.detail(old, nil).contains("commands still have internet access"))
+        #expect(InternetWords.note(p.with(internet: .sites, sites: [])) == "Allowed sites only")
         #expect(InternetWords.note(p.with(internet: .sites, sites: ["a.org"])) == "Only 1 website")
         #expect(InternetWords.note(p.with(internet: .off)) == nil)
         let weak = try AcornJSON.decoder.decode(BotInternetState.self, from: Data(#"{"commands":false,"why":"No sandbox.","brain":[],"brainKnown":false}"#.utf8))
         #expect(InternetWords.detail(p.with(internet: .off), weak).hasSuffix("No sandbox."))
-        #expect(InternetWords.footer(Fixtures.bots[0], weak).contains("cannot answer"))
+        #expect(InternetWords.footer(Fixtures.bots[0], weak).contains("can reply"))
         #expect(AddSitesSheet.sites(" a.org, b.org\nhttps://c.org/x ;") == ["a.org", "b.org", "https://c.org/x"])
     }
 

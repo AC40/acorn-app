@@ -96,7 +96,7 @@ struct RecoveryPlanTests {
         for hours in [1.0, 24, 100] {
             let until = Date() + hours * 3600
             let words = StandInNote.words(FallbackNow(brain: .api("openrouter", model: "x"), cause: .limit, until: until), bot: pip, store: store)
-            #expect(words.contains(" stands in \(LimitTime.until(until)): ") && !words.contains("until at ") && !words.contains("until on "), "\(words)")
+            #expect(words.hasPrefix("Using ") && words.contains(" \(LimitTime.until(until)): ") && !words.contains("until at ") && !words.contains("until on "), "\(words)")
         }
     }
 

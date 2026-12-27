@@ -52,12 +52,12 @@ struct AcornPrimaryButtonStyle: ButtonStyle {
     }
 }
 
-struct AcornSecondaryButtonStyle: ButtonStyle {
+public struct AcornSecondaryButtonStyle: ButtonStyle {
     var small: Bool
     var tint: Color?
     @Environment(\.isEnabled) private var isEnabled
 
-    func makeBody(configuration: Configuration) -> some View {
+    public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(small ? .acornCallout.weight(.medium) : .acornBody.weight(.medium))
             .foregroundStyle(tint ?? AcornColor.ink)
@@ -203,7 +203,7 @@ extension ButtonStyle where Self == AcornPrimaryButtonStyle {
 
 extension ButtonStyle where Self == AcornSecondaryButtonStyle {
     static var acornSecondary: AcornSecondaryButtonStyle { AcornSecondaryButtonStyle(small: false, tint: nil) }
-    static func acornSecondary(small: Bool = false, tint: Color? = nil) -> AcornSecondaryButtonStyle { AcornSecondaryButtonStyle(small: small, tint: tint) }
+    public static func acornSecondary(small: Bool = false, tint: Color? = nil) -> AcornSecondaryButtonStyle { AcornSecondaryButtonStyle(small: small, tint: tint) }
 }
 
 extension ButtonStyle where Self == AcornIconButtonStyle {

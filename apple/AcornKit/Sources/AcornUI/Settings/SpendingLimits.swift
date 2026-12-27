@@ -9,8 +9,8 @@ struct SpendingLimitsGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: PageMetrics.spacing) {
             if let s = store.spending {
-                SettingsGroup(String(localized: "Spending limits"), footer: String(localized: "At the limit, turns on an API key stop and no new voice call starts. Acorn tells you at 80%. Subscriptions are not counted, and neither are models without a known price. Costs can be estimates, so also set a limit at your provider. Each bot can have its own limit in its Brain settings.")) {
-                    SpendingLimitRow(title: String(localized: "All bots together"), limit: s.limitUsd, spent: s.spentUsd, resetsAt: s.resetsAt)
+                SettingsGroup(String(localized: "Spending limits"), footer: String(localized: "Pauses API-key turns and new voice calls at 100%, with a warning at 80%. Excludes subscriptions and unpriced models. Estimates only. Also set limits with your provider.")) {
+                    SpendingLimitRow(title: String(localized: "All bots"), limit: s.limitUsd, spent: s.spentUsd, resetsAt: s.resetsAt)
                 }
                 BotsWithOwn(what: .spending)
             }
@@ -29,7 +29,7 @@ struct BotSpendingGroup: View {
         VStack(spacing: 0) {
             if let s = store.spending {
                 let own = s.bot(bot.id)
-                SettingsGroup(String(localized: "Spending limit"), footer: String(localized: "At the limit, \(bot.name) stops work on an API key until you raise it or a new month starts. Subscriptions are not counted.")) {
+                SettingsGroup(String(localized: "Spending limit"), footer: String(localized: "Pauses \(bot.name)’s API-key turns until you raise the limit or next month starts. Excludes subscriptions.")) {
                     SpendingLimitRow(title: String(localized: "Monthly limit"), bot: bot.id, limit: own?.limitUsd, spent: own?.spentUsd ?? 0, resetsAt: s.resetsAt)
                     BotOwnNote(what: .spending, bot: bot)
                 }
@@ -75,7 +75,7 @@ private struct SpendingLimitRow: View {
                 #endif
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTyped() }
-        } message: { Text("In US dollars, for one month.") }
+        } message: { Text("Monthly limit in USD.") }
     }
 
     private var menu: some View {
@@ -86,7 +86,7 @@ private struct SpendingLimitRow: View {
                 Button { save(v) } label: { CheckedLabel(SpendingText.dollars(v), isOn: limit == v) }
             }
             Divider()
-            Button("Another Amount…") {
+            Button("Custom Amount…") {
                 typed = limit.map(SpendingText.dollars) ?? ""
                 typing = true
             }
@@ -96,7 +96,7 @@ private struct SpendingLimitRow: View {
 
     private func saveTyped() {
         guard let v = Spending.amount(typed) else {
-            error = AcornError(code: "invalid_input", message: String(localized: "“\(typed)” is not an amount."), hint: String(localized: "Write dollars, for example 40."))
+            error = AcornError(code: "invalid_input", message: String(localized: "Invalid amount: “\(typed)”."), hint: String(localized: "Enter a dollar amount, e.g., 40."))
             return
         }
         save(v)

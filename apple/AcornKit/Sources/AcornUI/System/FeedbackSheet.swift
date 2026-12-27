@@ -31,7 +31,7 @@ extension FeedbackReport.Kind {
         switch self {
         case .problem: String(localized: "Problem")
         case .idea: String(localized: "Idea")
-        case .praise: String(localized: "I Like This")
+        case .praise: String(localized: "Praise")
         }
     }
 
@@ -122,8 +122,8 @@ struct FeedbackSheet: View {
             }
             picture(draft.picture)
             diagnostics(draft)
-            SettingsGroup(footer: (draft.diagnostics == nil ? String(localized: "Sent with it: \(about.line).") : String(localized: "Sent with it: \(about.line), and the diagnostics."))
-                + " " + String(localized: "No chats, no names, and not the address of your server.")) {
+            SettingsGroup(footer: (draft.diagnostics == nil ? String(localized: "Included: \(about.line).") : String(localized: "Included: \(about.line), plus diagnostics."))
+                + " " + String(localized: "No chats, names, or server address.")) {
                 LabeledField(String(localized: "Reply to")) {
                     TextField("Reply to", text: $root.feedbackDraft.contact, prompt: Text("Name or email (optional)").foregroundStyle(AcornColor.inkTertiary)).textFieldStyle(.plain).font(.acornBody).autocorrectionDisabled()
                         #if os(iOS)
@@ -169,7 +169,7 @@ struct FeedbackSheet: View {
                     .acornClipped(radius: Radius.m)
                     .accessibilityLabel("The picture that will be sent")
                 HStack(spacing: 10) {
-                    Text("Look for anything private before you send it.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+                    Text("Check for sensitive info before sending.").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
                     Spacer(minLength: 4)
                     Button("Remove") { root.feedbackDraft.picture = nil }.buttonStyle(.acornSecondary(small: true))
                 }
@@ -178,11 +178,11 @@ struct FeedbackSheet: View {
             HStack(spacing: 10) {
                 #if os(macOS)
                 if let window = root.feedbackWindow {
-                    Button("Add Picture of the Window", systemImage: "macwindow") { add(window) }
+                    Button("Attach Window Screenshot", systemImage: "macwindow") { add(window) }
                         .buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("feedback.window")
                 }
                 #endif
-                Button("Choose Picture…", systemImage: "photo") { picking = true }
+                Button("Attach Image…", systemImage: "photo") { picking = true }
                     .buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("feedback.picture")
             }
         }
@@ -192,7 +192,7 @@ struct FeedbackSheet: View {
     @ViewBuilder private func diagnostics(_ draft: FeedbackDraft) -> some View {
         if draft.diagnostics != nil {
             HStack(spacing: 10) {
-                Label("Diagnostics are added", systemImage: "checkmark.circle.fill").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
+                Label("Diagnostics attached", systemImage: "checkmark.circle.fill").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
                 Spacer(minLength: 4)
                 Button("Show") { showsDiagnostics = true }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Show the diagnostics")
                 Button("Remove") { root.feedbackDraft.diagnostics = nil }.buttonStyle(.acornSecondary(small: true)).accessibilityLabel("Remove the diagnostics")
@@ -212,7 +212,7 @@ struct FeedbackSheet: View {
 
     private func add(_ data: Data?) {
         guard let jpeg = data.flatMap(Self.small) else {
-            error = AcornError(code: "picture", message: String(localized: "Couldn't read that picture."), hint: String(localized: "Choose another one."))
+            error = AcornError(code: "picture", message: String(localized: "Couldn’t read that image."), hint: String(localized: "Choose another one."))
             return
         }
         error = nil
@@ -275,21 +275,21 @@ struct HelpAcornGroup: View {
     @State private var showsNews = false
 
     var body: some View {
-        SettingsGroup(String(localized: "Help Acorn")) {
+        SettingsGroup {
             if ReleaseNotes.current != nil {
-                SettingsRow(icon: AppAction.whatsNew.symbol, title: String(localized: "What's New"), subtitle: String(localized: "What changed in this version.")) {
-                    Button("Read…") { showsNews = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.whatsNew")
+                SettingsRow(title: String(localized: "What's New")) {
+                    Button("Show") { showsNews = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.whatsNew")
                 }
                 .sheet(isPresented: $showsNews) { WhatsNewSheet() }
-                RowDivider(inset: 52)
+                RowDivider()
             }
-            SettingsRow(icon: "bubble.left.and.exclamationmark.bubble.right", title: String(localized: "Send Feedback"), subtitle: String(localized: "Tell us what is broken, missing or good. You need no account.")) {
+            SettingsRow(title: String(localized: "Send Feedback")) {
                 Button("Write…") { writes = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("about.feedback")
             }
             if numbers.isAvailable {
-                RowDivider(inset: 52)
-                SettingsRow(icon: "chart.bar", title: String(localized: "Share anonymous numbers"), subtitle: String(localized: "Which version of Acorn, of the system, and which parts are in use. Never what you write or who you are.")) {
-                    Toggle("Share anonymous numbers", isOn: Binding(get: { numbers.shares == true }, set: { numbers.share($0) }))
+                RowDivider()
+                SettingsRow(title: String(localized: "Share anonymous usage data"), subtitle: String(localized: "App and OS versions and active features. Never your content or identity.")) {
+                    Toggle("Share anonymous usage data", isOn: Binding(get: { numbers.shares == true }, set: { numbers.share($0) }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                 }
             }

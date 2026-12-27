@@ -34,12 +34,12 @@ shasum -a 256 ~/Downloads/Acorn-mac.dmg
 
 Acorn checks GitHub Releases every hour. When there is a new version, a button at the bottom of the sidebar says so. It updates your server first, then this app; the iPhone app follows from the Mac. The × hides it until the next version. You also find the update in **Settings › About**. Updates are only applied if the release is signed with Acorn's key and the app by the same developer identity. You can turn off these checks on the same screen.
 
-To get new things before the next release, turn on **Settings › Server & Devices › Nightly versions**. It counts for your server and all its apps. Nightly versions are less tested, so expect faults.
+To get new things before the next release, turn on **Settings › Server › Nightly versions**. It counts for your server and all its apps. Nightly versions are less tested, so expect faults.
 
 ## Install on iPhone
 
-Open **Settings › iPhone** inside the Mac app to sign and install Acorn onto your iPhone with a free Apple account. See the [iPhone guide](IPHONE.md) for details.
+Open **Settings › Devices › Acorn for iPhone** inside the Mac app to sign and install Acorn onto your iPhone with a free Apple account. See the [iPhone guide](IPHONE.md) for details.
 
 ## Uninstall
 
-Quit Acorn and drag `Acorn.app` from `/Applications` to the Trash. Your server and bots keep running unaffected. To revoke this Mac's access token, remove it under **Settings › Server & Devices** from another paired device.
+Quit Acorn and drag `Acorn.app` from `/Applications` to the Trash. Your server and bots keep running unaffected. To revoke this Mac's access token, remove it under **Settings › Devices** from another paired device.

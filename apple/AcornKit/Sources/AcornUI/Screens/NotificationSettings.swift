@@ -15,8 +15,8 @@ struct NotificationSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup(String(localized: "Notifications")) {
-                SettingsRow(title: String(localized: "Show notifications"), subtitle: String(localized: "While Acorn runs, it tells you when a bot needs you or has news.")) {
+            SettingsGroup {
+                SettingsRow(title: String(localized: "Show notifications")) {
                     toggle(String(localized: "Show notifications"), $prefs.enabled, id: "enabled")
                 }
                 if prefs.enabled, let access, access.status == .denied || access.status == .notAsked {
@@ -28,19 +28,19 @@ struct NotificationSettings: View {
             .animation(Motion.standard, value: access?.status)
 
             SettingsGroup(String(localized: "Notify me about")) {
-                SettingsRow(title: String(localized: "Approvals and questions"), subtitle: String(localized: "A bot needs your OK or asks you something.")) {
+                SettingsRow(title: String(localized: "Approvals and questions")) {
                     toggle(String(localized: "Approvals and questions"), $prefs.approvals, id: "approvals")
                 }
                 RowDivider()
-                SettingsRow(title: String(localized: "Answers"), subtitle: String(localized: "A bot answered your message and you are not in its thread.")) {
+                SettingsRow(title: String(localized: "Answers"), subtitle: String(localized: "When a bot replies outside the active thread.")) {
                     toggle(String(localized: "Answers"), $prefs.answers, id: "answers")
                 }
                 RowDivider()
-                SettingsRow(title: String(localized: "Notes and routine results"), subtitle: String(localized: "A bot or a routine sends you a note.")) {
+                SettingsRow(title: String(localized: "Notes and routine results")) {
                     toggle(String(localized: "Notes and routine results"), $prefs.notes, id: "notes")
                 }
                 RowDivider()
-                SettingsRow(title: String(localized: "Errors"), subtitle: String(localized: "An error stops a bot.")) {
+                SettingsRow(title: String(localized: "Errors")) {
                     toggle(String(localized: "Errors"), $prefs.errors, id: "errors")
                 }
                 RowDivider()
@@ -50,8 +50,8 @@ struct NotificationSettings: View {
             }
             .disabled(!prefs.enabled)
 
-            SettingsGroup(footer: String(localized: "One bot can be quiet too: in its own settings, under Profile.")) {
-                SettingsRow(title: Self.badgeTitle, subtitle: String(localized: "The number of open approvals and unread notes.")) {
+            SettingsGroup(footer: String(localized: "Mute individual bots in Bot Settings › Profile.")) {
+                SettingsRow(title: Self.badgeTitle, subtitle: String(localized: "Counts pending approvals and unread notes.")) {
                     toggle(Self.badgeTitle, $prefs.badge, id: "badge")
                 }
             }
@@ -126,8 +126,8 @@ struct BotNotificationsGroup: View {
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        SettingsGroup(String(localized: "Notifications"), footer: prefs.enabled ? String(localized: "Applies at once, on all your devices.") : String(localized: "Notifications are off for all bots in Settings › Notifications.")) {
-            SettingsRow(title: String(localized: "Notifications"), subtitle: String(localized: "Tell me when \(bot.name) needs me or has news.")) {
+        SettingsGroup(String(localized: "Notifications"), footer: prefs.enabled ? String(localized: "Syncs across all your devices.") : String(localized: "Notifications are turned off in Settings › Notifications.")) {
+            SettingsRow(title: String(localized: "Notifications")) {
                 Toggle("Notifications", isOn: Binding(get: { !store.isMuted(bot.id) }, set: { on in
                     Task { do { try await store.setMuted(bot.id, !on) } catch { store.report(error) } }
                 }))

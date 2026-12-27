@@ -33,6 +33,7 @@ source and fail with the name of the part to use. All paths are in
 | The circle of a row that can be chosen | `SelectionMark` |
 | Switches | `.toggleStyle(.switch).tint(AcornColor.moss)` |
 | Motion | `Design/Motion.swift` |
+| A chat in the list | `ChatRow` (`.list`, `.sidebar`); the pins: `PinGrid`, tiles. With "Reorder Pins" or very large text the iPhone shows them as rows |
 | A thing bots use, in a list | `AccessRow` (picture, name, state, bots); its picture alone: `AccessIcon` |
 | The switch "may this bot use it" | `AccessSwitch`, `AccessPicker` (all bots), `AccessToggles` (in a form). Never a list of ids of your own |
 | Bots with a switch each, chosen before it is saved | `BotSwitches` (a group of a page), `BotAccessPicker` (in a form). Both start with "All bots" |
@@ -103,7 +104,7 @@ One word for each thing, in the app, the docs and the answers of the bots.
 | Ability | What a bot can do without a connection: commands, internet, other bots, your Mac | Access |
 | Access | Which bot may use which ability, connection or secret | Settings › Access for all bots, Bot Settings › Access for one. The same switches |
 | Approval | When a bot must ask you first | Settings › Approvals for all, Bot Settings › Approvals for one |
-| Feature | Something that is on or off as a whole | its page in Settings; all of them in Settings › Overview. Routines, meetings, tasks, pages, skills, voice and channels have a switch (`Feature`) |
+| Feature | Something that is on or off as a whole | its page in Settings; all switches together in Settings › Features. Routines, meetings, tasks, pages, skills, voice and channels have a switch (`Feature`) |
 | Own setting | A bot's choice in place of the one for all (voice, fallback brain, spending limit, notifications, limits) | Bot Settings; marked there and listed on the page for all |
 
 Rules for a new feature:
@@ -111,8 +112,8 @@ Rules for a new feature:
 1. It gets one home. If it reaches something outside, that is Connections; if it
    is content, that is the Library; else a page under Features.
 2. If bots use it, it becomes an `AccessItem`. Then it is in all places that show access.
-3. It gets a case in `AppFeature` (`Settings/Overview.swift`), so that the
-   Overview says if it is on, and an entry in `SettingsCatalog` for the search.
+3. It gets a case in `AppFeature` (`Settings/Features.swift`), so that the
+   Features page has it, and an entry in `SettingsCatalog` for the search.
 4. A setting for all that a bot can replace is a case of `BotOwn`.
 5. At most two levels: a page, and pages with a `parent`.
 6. If somebody could do without it, it can be turned off: a name in the server's
@@ -127,6 +128,25 @@ Rules for a new feature:
    keeps its switch in the lists of bots, with a note of what the bot has
    (`accessNote`). The choice itself is on the bot's Access page. Turning the
    switch off and on again brings the part back, never more.
+
+How a page of Settings looks:
+
+- The page starts with its first group. Only a feature that needs a word of
+  explanation has a `purpose`: then the icon, the name and that one sentence
+  stand in the middle at the top and scroll away with the page (`SettingsHero`).
+  No other icons beside titles, no subtitle in the toolbar.
+- The toolbar has back, forward and the name of the page. A page below another
+  page is a row with an arrow on it (`SettingsPageLink`), not a path of names.
+- What people change often stands first; what they need once a year stands on a
+  page of its own. Setup steps and repair tools never stand between switches.
+- A row has a title. It gets a second line only when the title alone leaves a
+  real question open, and that line is one short sentence. A footer is for what
+  counts for the whole group. Do not say how it works inside.
+- The app does not warn about something the user chose. Backups that are off are
+  a choice, a backup that failed is a problem. Only a problem gets a dot in the
+  sidebar (`troubledPages`).
+- Search shows each hit below its page, with the letters marked. A page with a
+  search of its own (Shortcuts) has it in the toolbar.
 
 ## A new version
 

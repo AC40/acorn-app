@@ -250,36 +250,35 @@ struct QuickMessageBody: View {
     }
 }
 
-/// Settings › Shortcuts: the key that works in every app.
+/// Settings › General: the key that works in every app.
 struct QuickMessageSettings: View {
     private var key: QuickKey { QuickMessageCenter.shared.key }
-    @Environment(AppModel.self) private var app
     @State private var recording = false
     @State private var note: String?
     @State private var recorder = KeyRecorder()
 
     var body: some View {
-        SettingsGroup(String(localized: "Quick message"), footer: String(localized: "Opens a small field over the app you are in. Type, press ↩, and read the answer there. It needs no permission from macOS.")) {
-            SettingsRow(title: String(localized: "Quick message from any app"), subtitle: String(localized: "A key that works everywhere on this Mac")) {
-                Toggle("Quick message from any app", isOn: Binding(get: { key.setting.isOn }, set: { stop(); note = nil; key.turn(on: $0) }))
+        SettingsGroup(String(localized: "Quick message")) {
+            SettingsRow(title: String(localized: "Global shortcut"), subtitle: String(localized: "Opens a message field over any app.")) {
+                Toggle("Global shortcut", isOn: Binding(get: { key.setting.isOn }, set: { stop(); note = nil; key.turn(on: $0) }))
                     .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                     .accessibilityIdentifier("quick.on")
             }
             if key.setting.isOn {
                 RowDivider()
-                SettingsRow(title: String(localized: "Key"), subtitle: recording ? String(localized: "Press the new keys, esc stops") : nil) {
+                SettingsRow(title: String(localized: "Shortcut"), subtitle: recording ? String(localized: "Press new shortcut, or Esc to cancel") : nil) {
                     HStack(spacing: 8) {
                         if key.setting.combo != QuickKeySetting.standard.combo, !recording {
                             Button { note = nil; key.reset() } label: { Image(systemName: "arrow.uturn.backward") }
                                 .buttonStyle(.acornIcon(size: 24))
-                                .help("Back to \(QuickKeySetting.standard.combo.display)").accessibilityLabel("Restore the default key")
+                                .help("Reset to \(QuickKeySetting.standard.combo.display)").accessibilityLabel("Reset to default")
                         }
                         Button { recording ? stop() : record() } label: {
-                            KeyCap(recording ? String(localized: "Type keys…") : key.setting.combo.display, prominent: true)
+                            KeyCap(recording ? String(localized: "Press keys…") : key.setting.combo.display, prominent: true)
                         }
                             .buttonStyle(.plain)
-                            .help(recording ? "Press the new keys" : "Change the key")
-                            .accessibilityLabel(recording ? "Press the new keys" : "Key \(key.setting.combo.display). Change")
+                            .help(recording ? "Press new shortcut" : "Change shortcut")
+                            .accessibilityLabel(recording ? "Press new shortcut" : "Key \(key.setting.combo.display). Change")
                             .accessibilityIdentifier("quick.key")
                     }
                 }
@@ -291,10 +290,6 @@ struct QuickMessageSettings: View {
                     .font(.acornCallout)
                     .padding(.horizontal, 12).padding(.bottom, 10)
                 }
-            }
-            RowDivider()
-            SettingsRow(title: String(localized: "Try it"), subtitle: String(localized: "Also in the command palette: Quick Message")) {
-                Button("Open") { QuickMessageCenter.shared.open(app) }.buttonStyle(.acornSecondary(small: true))
             }
         }
         .onDisappear { stop() }

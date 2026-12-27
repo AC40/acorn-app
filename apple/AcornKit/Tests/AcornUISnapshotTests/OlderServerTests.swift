@@ -161,9 +161,9 @@ struct OlderServerPictures {
         },
         Page(name: "inbox", isOlder: false) { _ in AnyView(InboxView()) },
         library(.routines), library(.meetings), library(.tasks), library(.files), library(.pages), library(.skills), library(.usage, true),
-        section(.overview, true), section(.access, true), section(.connections, true), section(.secrets), section(.agents), section(.rules),
+        section(.features), section(.access, true), section(.connections, true), section(.secrets), section(.agents), section(.rules),
         section(.meetings), section(.voice), section(.channels), section(.notifications), section(.ntfy, true),
-        section(.server, true), section(.limits, true), section(.backup), section(.deleted), section(.about, true),
+        section(.server, true), section(.addresses), section(.troubleshooting), section(.devices, true), section(.limits, true), section(.backup), section(.storage), section(.deleted), section(.about),
         Page(name: "new-rule", isOlder: true) { _ in AnyView(RuleSheet()) },
         bot(.profile), bot(.brain, true), bot(.instructions), bot(.memory), bot(.access, true), bot(.permissions), bot(.routines), bot(.chief),
     ]

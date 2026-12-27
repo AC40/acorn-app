@@ -84,12 +84,12 @@ public struct CustomShortcuts: Equatable, Sendable, RawRepresentable {
     /// Why a key cannot be used, or nil when it can.
     public static func problem(with combo: KeyCombo) -> String? {
         guard combo.mods.contains(.command) || combo.mods.contains(.control) else {
-            return String(localized: "Hold ⌘ or ⌃ and press a key.")
+            return String(localized: "Include ⌘ or ⌃ in the shortcut.")
         }
         if combo.mods == .command, let n = Int(combo.key), (1...9).contains(n) {
             return String(localized: "⌘1 to ⌘9 open the bots in the list.")
         }
-        if reserved.contains(combo) { return String(localized: "\(combo.display) belongs to macOS.") }
+        if reserved.contains(combo) { return String(localized: "\(combo.display) is reserved by macOS.") }
         return nil
     }
 }

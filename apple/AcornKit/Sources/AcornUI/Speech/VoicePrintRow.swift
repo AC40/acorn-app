@@ -24,7 +24,7 @@ struct VoicePrintRow: View {
                     .confirmationDialog("Forget your voice?", isPresented: $confirms, titleVisibility: .visible) {
                         Button("Forget My Voice", role: .destructive, action: forget)
                     } message: {
-                        Text("Your server deletes what it knows about your voice. Calls work as before, but do not say who spoke.")
+                        Text("Deletes your voice print from the server. Calls continue without speaker recognition.")
                     }
                 } else {
                     Button("Teach…") { teaching = true }
@@ -43,9 +43,9 @@ struct VoicePrintRow: View {
     }
 
     static func subtitle(_ print: VoicePrint) -> String {
-        guard print.taught else { return String(localized: "Teach it, and calls can tell you from other people.") }
+        guard print.taught else { return String(localized: "Recognize your voice in calls with multiple speakers.") }
         return (print.at.map { String(localized: "Taught on \($0.formatted(date: .abbreviated, time: .omitted)).") } ?? String(localized: "Taught."))
-            + " " + String(localized: "Notes say who spoke, and a yes in another voice does not count. It is not always right.")
+            + " " + String(localized: "Identifies speakers in notes and blocks voice approvals from others. Not 100% accurate.")
     }
 
     private func forget() {
@@ -119,7 +119,7 @@ struct VoicePrintSheet: View {
     // MARK: Parts
 
     @ViewBuilder private var lesson: some View {
-        Text("Press Start and read this aloud, alone and in a quiet place. You can also say something else, in any language. It takes about 20 seconds.")
+        Text("Press Start and read aloud in a quiet room (or speak naturally in any language) for about 20 seconds.")
             .font(.acornBody).foregroundStyle(AcornColor.ink).fixedSize(horizontal: false, vertical: true)
         Text(Self.text)
             .font(.acornTitle.weight(.regular)).foregroundStyle(AcornColor.ink).lineSpacing(4)
@@ -130,7 +130,7 @@ struct VoicePrintSheet: View {
         } else if step == .learning {
             HStack(spacing: 12) {
                 ProgressView().controlSize(.small)
-                Text("Your server learns your voice. The first time, it loads a small program (28 MB).")
+                Text("Learning your voice (first run downloads a 28 MB model).")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
@@ -142,21 +142,21 @@ struct VoicePrintSheet: View {
             }
             .transition(.swap)
         }
-        Text("Your server keeps only an encrypted voice print: numbers that describe your voice. It deletes the recording at once. The voices of other people are kept only until a call ends.")
+        Text("Stores only an encrypted voice print and deletes the recording immediately. Other speakers’ voices are discarded when the call ends.")
             .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
     }
 
     private var learned: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Label("Your server knows your voice.", systemImage: "checkmark.circle.fill").font(.acornTitle).foregroundStyle(AcornColor.moss)
+            Label("Voice recognition ready.", systemImage: "checkmark.circle.fill").font(.acornTitle).foregroundStyle(AcornColor.moss)
             SettingsGroup {
-                SettingsRow(icon: "text.bubble", title: String(localized: "Who said what"), subtitle: String(localized: "In calls with others, your bot knows what you said and what somebody else said."))
+                SettingsRow(icon: "text.bubble", title: String(localized: "Who said what"), subtitle: String(localized: "Distinguishes you from other speakers in calls."))
                 RowDivider()
-                SettingsRow(icon: "checkmark.shield", iconTint: AcornColor.moss, title: String(localized: "Your yes"),
-                            subtitle: String(localized: "When a bot asks for your okay in a call, a yes in another voice does not count."))
+                SettingsRow(icon: "checkmark.shield", iconTint: AcornColor.moss, title: String(localized: "Voice approvals"),
+                            subtitle: String(localized: "Other voices can’t approve requests during a call."))
                 RowDivider()
-                SettingsRow(icon: "exclamationmark.triangle", iconTint: AcornColor.amber, title: String(localized: "It can be wrong"),
-                            subtitle: String(localized: "A very short yes from somebody else can still get through. When it is not sure, a call works as before."))
+                SettingsRow(icon: "exclamationmark.triangle", iconTint: AcornColor.amber, title: String(localized: "Limitations"),
+                            subtitle: String(localized: "Very brief responses from others may still slip through. Falls back to normal behavior when unsure."))
             }
         }
     }

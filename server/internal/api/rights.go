@@ -75,7 +75,7 @@ var routeRights = map[domain.Rights][]string{
 		"POST /api/devices/pairing-code", "PATCH /api/devices/{id}", "GET /api/device-settings", "PUT /api/device-settings",
 		"PATCH /api/features",
 		"POST /api/bots", "PATCH /api/bots/{id}", "DELETE /api/bots/{id}", "POST /api/bots/{id}/brain", "POST /api/bots/{id}/brain/preview",
-		"POST /api/bots/{id}/duplicate", "GET /api/bot-templates", "GET /api/bot-limits", "PUT /api/bot-limits", "GET /api/bots/{id}/internet",
+		"POST /api/bots/{id}/duplicate", "GET /api/bot-templates", "POST /api/avatar-shapes", "GET /api/bot-limits", "PUT /api/bot-limits", "GET /api/bots/{id}/internet",
 		"GET /api/bots/{id}/instructions/history", "POST /api/bots/{id}/instructions/restore",
 		"POST /api/groups", "PATCH /api/groups/{id}", "DELETE /api/groups/{id}",
 		"DELETE /api/tasks/{id}", "PUT /api/turn-settings",
@@ -191,7 +191,7 @@ func limitedErr(need domain.Rights) error {
 	if need == domain.RightsAll {
 		what = "This device may not do that."
 	}
-	return httpx.Err(403, "device_limited", what, "Change its rights on a device that may do everything, in Settings › Server & Devices.")
+	return httpx.Err(403, "device_limited", what, "Change its rights on a device that may do everything, in Settings › Devices.")
 }
 
 // withoutSetup leaves the names and models a chat shows, without the addresses,

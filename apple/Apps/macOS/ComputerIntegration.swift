@@ -41,7 +41,7 @@ final class MacComputer {
 
         safety.appearance = { [weak self] botId, _ in
             guard let bot = self?.store?.bot(botId) else { return nil }
-            return ComputerBotAppearance(name: bot.name, colors: bot.avatar.paletteColors, seed: bot.avatar.seed, shape: bot.avatar.shape)
+            return ComputerBotAppearance(name: bot.name, colors: bot.avatar.paletteColors, seed: bot.avatar.seed, shape: bot.avatar.shape, own: bot.avatar.own)
         }
         // Stop (overlay button or Esc held): cancel the actions and the bots' work.
         safety.onStop = { [weak self] botIds in
@@ -116,38 +116,42 @@ struct MacComputerSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            SettingsGroup(String(localized: "Let bots use this Mac"),
-                          footer: String(localized: "Bots with the \"Use your Mac\" permission can run commands, open apps and files here, and — with the permissions below — see the screen, click and type. Risky actions still ask you first. While a bot acts, a panel with a Stop button shows on screen; holding Esc for a second also stops it.")) {
-                SettingsRow(icon: "desktopcomputer", title: String(localized: "Let bots use this Mac"),
-                            subtitle: safety.isStopped ? String(localized: "Stopped for a moment. New requests are refused.") : (safety.isEnabled ? String(localized: "On") : String(localized: "Off"))) {
+            SettingsGroup(footer: String(localized: "Risky actions require approval. To stop a bot, click Stop on screen or hold Esc for 1 second.")) {
+                SettingsRow(title: String(localized: "Let bots use this Mac"),
+                            subtitle: safety.isStopped ? String(localized: "Paused temporarily.") : nil) {
                     Toggle("Let bots use this Mac", isOn: Binding(get: { safety.isEnabled }, set: { MacComputer.shared.isEnabled = $0 }))
                         .labelsHidden().toggleStyle(.switch).tint(AcornColor.moss)
                         .accessibilityIdentifier("computer.enabled")
                 }
             }
-            TimelineView(.periodic(from: .now, by: 2)) { _ in
-                SettingsGroup(String(localized: "Permissions"), footer: String(localized: "macOS asks once per app. After you turn a permission on, Acorn may need to restart before it takes effect.")) {
-                    permissionRow(title: String(localized: "Screen Recording"), subtitle: String(localized: "Screenshots, so bots can see the screen."),
-                                  icon: "rectangle.dashed.badge.record", granted: ComputerPermissions.screenRecording) {
-                        if !ComputerPermissions.requestScreenRecording() { ComputerPermissions.openSettings(.screenRecording) }
-                    }
-                    permissionRow(title: String(localized: "Accessibility"), subtitle: String(localized: "Clicks, typing, keys and scrolling."),
-                                  icon: "accessibility", granted: ComputerPermissions.accessibility) {
-                        if !ComputerPermissions.requestAccessibility() { ComputerPermissions.openSettings(.accessibility) }
+            SettingsGroup(String(localized: "What bots can do")) {
+                TimelineView(.periodic(from: .now, by: 2)) { _ in
+                    VStack(spacing: 0) {
+                        permissionRow(title: String(localized: "See the screen"), subtitle: String(localized: "Needs Screen Recording in macOS."),
+                                      granted: ComputerPermissions.screenRecording) {
+                            if !ComputerPermissions.requestScreenRecording() { ComputerPermissions.openSettings(.screenRecording) }
+                        }
+                        RowDivider()
+                        permissionRow(title: String(localized: "Click and type"), subtitle: String(localized: "Needs Accessibility in macOS."),
+                                      granted: ComputerPermissions.accessibility) {
+                            if !ComputerPermissions.requestAccessibility() { ComputerPermissions.openSettings(.accessibility) }
+                        }
                     }
                 }
-            }
-            SettingsGroup(String(localized: "Allowed actions")) {
-                SettingsRow(icon: "terminal", title: String(localized: "Shell commands"), subtitle: String(localized: "Run commands in zsh as you.")) {
+                RowDivider()
+                SettingsRow(title: String(localized: "Shell commands"), subtitle: String(localized: "Run commands with your user account.")) {
                     toggle(String(localized: "Shell commands"), .shell)
                 }
-                SettingsRow(icon: "applescript", title: String(localized: "AppleScript"), subtitle: String(localized: "Control other apps.")) {
+                RowDivider()
+                SettingsRow(title: String(localized: "AppleScript"), subtitle: String(localized: "Control other apps.")) {
                     toggle(String(localized: "AppleScript"), .appleScript)
                 }
             }
             if !safety.log.isEmpty {
                 SettingsGroup(String(localized: "Recent actions")) {
-                    ForEach(safety.log.suffix(8).reversed()) { entry in
+                    let entries = Array(safety.log.suffix(5).reversed())
+                    ForEach(entries) { entry in
+                        if entry.id != entries.first?.id { RowDivider(inset: 48) }
                         SettingsRow(icon: entry.symbol, title: "\(entry.botName): \(entry.summary)",
                                     subtitle: entry.date.formatted(date: .omitted, time: .shortened) + " · " + outcome(entry.outcome))
                     }
@@ -169,14 +173,14 @@ struct MacComputerSettingsView: View {
         }
     }
 
-    private func permissionRow(title: String, subtitle: String, icon: String, granted: Bool, request: @escaping () -> Void) -> some View {
-        SettingsRow(icon: icon, title: title, subtitle: subtitle) {
+    private func permissionRow(title: String, subtitle: String, granted: Bool, request: @escaping () -> Void) -> some View {
+        SettingsRow(title: title, subtitle: granted ? nil : subtitle) {
             if granted {
                 Label("Allowed", systemImage: "checkmark.circle.fill")
                     .font(.acornCaption.weight(.medium))
                     .foregroundStyle(AcornColor.moss)
             } else {
-                Button("Allow…", action: request)
+                Button("Allow…", action: request).buttonStyle(.acornSecondary(small: true))
             }
         }
     }

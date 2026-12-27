@@ -111,6 +111,10 @@ public enum TangramShape: String, CaseIterable, Sendable, Hashable {
     /// The shape for a bot that has none yet.
     public init(seed: Int) { self = Self.allCases[Int(seed.magnitude % UInt(Self.allCases.count))] }
 
+    /// The shapes to choose from. The boat gave its place to the user's own
+    /// shape (2026-12-26); a bot that has it keeps it.
+    public static let choices = allCases.filter { $0 != .boat }
+
     var figure: Figure { Self.figures[self]! }
 
     private static let figures: [TangramShape: Figure] = [

@@ -51,10 +51,10 @@ enum HotKeyProblem: Equatable, Sendable {
 
     func text(_ combo: KeyCombo) -> String {
         switch self {
-        case .taken: String(localized: "Another app already uses \(combo.display). Choose another key, or free it there.")
-        case .system: String(localized: "macOS uses \(combo.display). Choose another key, or turn it off in System Settings › Keyboard › Keyboard Shortcuts.")
-        case .acorn(let action): String(localized: "In Acorn, \(combo.display) is “\(action.title.replacingOccurrences(of: "…", with: ""))”. Choose another key.")
-        case .failed(let code): String(localized: "macOS did not accept \(combo.display) (error \(String(code))). Choose another key.")
+        case .taken: String(localized: "\(combo.display) is already used by another app.")
+        case .system: String(localized: "\(combo.display) is used by macOS. Pick another or disable it in System Settings › Keyboard › Keyboard Shortcuts.")
+        case .acorn(let action): String(localized: "\(combo.display) is already assigned to “\(action.title.replacingOccurrences(of: "…", with: ""))”.")
+        case .failed(let code): String(localized: "macOS rejected \(combo.display) (error \(String(code))). Choose another shortcut.")
         }
     }
 }
@@ -189,10 +189,10 @@ final class QuickKey {
 
     /// Keys that would take something away from every other app.
     static func rule(_ combo: KeyCombo) -> String? {
-        guard combo.mods.contains(.command) || combo.mods.contains(.control) else { return String(localized: "Hold ⌘ or ⌃ and press a key.") }
-        if combo.mods == .command || combo.mods == [.command, .shift] { return String(localized: "Add ⌥ or ⌃: other apps use \(combo.display) themselves.") }
-        if combo.mods == .control, combo.key.count == 1 { return String(localized: "Add ⌥, ⇧ or ⌘: text fields and the Terminal use \(combo.display).") }
-        if CustomShortcuts.reserved.contains(combo) { return String(localized: "\(combo.display) belongs to macOS.") }
+        guard combo.mods.contains(.command) || combo.mods.contains(.control) else { return String(localized: "Include ⌘ or ⌃ in the shortcut.") }
+        if combo.mods == .command || combo.mods == [.command, .shift] { return String(localized: "Add ⌥ or ⌃ to avoid conflicting with other apps.") }
+        if combo.mods == .control, combo.key.count == 1 { return String(localized: "Add ⌥, ⇧, or ⌘ to avoid conflicting with text editing and Terminal.") }
+        if CustomShortcuts.reserved.contains(combo) { return String(localized: "\(combo.display) is reserved by macOS.") }
         return nil
     }
 

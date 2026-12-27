@@ -30,12 +30,13 @@ public struct SettingsList: View {
             }
             if !isSearching {
                 ForEach(SettingsCategory.allCases) { category in
-                    ListGroup(category.title) {
+                    ListGroup(nil) {
                         ForEach(app.pages(category)) { s in
                             ListPageRow(symbol: s.symbol, tint: s.tint, title: s.title, isOpen: app.phoneSettingsPath.first == s) {
                                 app.phoneSettingsPath.append(s)
                             } detail: {
                                 if s == .agents, let store = app.store { AgentUpdatesBadge().environment(store) }
+                                if app.store?.troubledPages.contains(s) == true { SettingsTroubleDot() }
                             }
                             .accessibilityIdentifier("settings.page.\(s.rawValue)")
                         }
@@ -56,20 +57,30 @@ public struct SettingsList: View {
         .navigationTitle("Settings")
         .sheet(isPresented: $writesFeedback) { FeedbackSheet() }
         .searchable(text: $query, prompt: "Search settings")
+        .task { await app.store?.loadTroubles() }
         .navigationDestination(for: SettingsSection.self) { s in SettingsPhonePage(section: s) }
     }
 
+    /// The hits below the page they are on.
     @ViewBuilder private var results: some View {
-        let hits = app.searchSettings(query)
-        Section {
-            if hits.isEmpty {
-                Text("No setting found. Try another word.").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-            }
-            ForEach(hits) { hit in
-                ListPageRow(symbol: hit.symbol, tint: hit.tint, title: hit.title, text: hit.path == hit.title ? nil : hit.path) { app.open(setting: hit) }
-            }
+        let groups = SettingsHits.groups(app.searchSettings(query))
+        if groups.isEmpty {
+            Text("No results").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).listRowBackground(AcornColor.surface)
         }
-        .listRowBackground(AcornColor.surface)
+        ForEach(groups) { group in
+            Section {
+                ListPageRow(symbol: group.page.symbol, tint: group.page.tint, title: group.page.title) { app.open(setting: group.page) }
+                ForEach(group.hits) { hit in
+                    ListRowButton { app.open(setting: hit) } label: {
+                        Text(SettingsCatalog.marked(hit.title, query)).font(.acornBody).foregroundStyle(AcornColor.ink)
+                            .padding(.leading, 42)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityLabel("\(hit.title), \(hit.path)")
+                }
+            }
+            .listRowBackground(AcornColor.surface)
+        }
     }
 }
 
@@ -83,7 +94,7 @@ private struct SettingsPhonePage: View {
     var body: some View {
         SettingsPageScroll(target: target?.spot, token: token) {
             VStack(alignment: .leading, spacing: 16) {
-                SettingsPurpose(section: section).acornPageNote()
+                SettingsHero(section: section)
                 SettingsSectionView(section)
             }
             .padding(16)

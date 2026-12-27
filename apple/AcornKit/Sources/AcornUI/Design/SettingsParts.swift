@@ -16,14 +16,14 @@ public struct SettingsGroup<Content: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            if let title { Text(title).acornSectionLabel().padding(.horizontal, PageMetrics.labelInset) }
+            if let title { Text(title).acornSettingsLabel().padding(.horizontal, PageMetrics.rowInset) }
             VStack(alignment: .leading, spacing: 0) { content }
                 .environment(\.settingsGroupTitle, title)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .acornGroup()
                 .modifier(SettingsMark(group: title))
             if let footer {
-                Text(markdown: footer).font(.acornCaption).foregroundStyle(PageMetrics.footerInk).padding(.horizontal, PageMetrics.labelInset)
+                Text(markdown: footer).font(.acornCaption).foregroundStyle(PageMetrics.footerInk).padding(.horizontal, PageMetrics.rowInset)
             }
         }
     }
@@ -104,17 +104,17 @@ struct LabeledField<Field: View>: View {
 }
 
 /// A hairline divider inset to line up with row text.
-struct RowDivider: View {
+public struct RowDivider: View {
     var inset: CGFloat
     @Environment(\.groupInset) private var groupInset
     /// `inset` counts from a row with 12 points of room; a group with more
     /// room (`acornGroup` on the iPhone) moves the line along with the text.
-    init(inset: CGFloat = Space.m) { self.inset = inset }
-    var body: some View {
+    public init(inset: CGFloat = 12) { self.inset = inset }
+    public var body: some View {
         Rectangle().fill(AcornColor.hairline).frame(height: 1)
             .padding(.leading, inset < Space.m ? inset : inset + groupInset - Space.m)
             // It ends where the text ends, as in the system's lists.
-            .padding(.trailing, inset >= Space.m && groupInset > Space.m ? groupInset : 0)
+            .padding(.trailing, inset >= Space.m ? max(groupInset, Space.m) : 0)
     }
 }
 

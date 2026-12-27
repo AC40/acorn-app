@@ -3,7 +3,7 @@ import AcornKit
 import AppKit
 import Observation
 
-/// Settings › iPhone: what is there, the install, and what keeps it alive.
+/// Settings › Devices › Acorn for iPhone: what is there, the install, and what keeps it alive.
 @MainActor @Observable
 public final class PhoneSetup {
     public static let shared = PhoneSetup()

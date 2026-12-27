@@ -130,10 +130,10 @@ public struct ServerStorage: Codable, Hashable, Sendable {
 
         public var title: String {
             switch kind {
-            case "database": String(localized: "Chats, memory and settings")
-            case "bots": String(localized: "Files of the bots")
+            case "database": String(localized: "Chats, memory, and settings")
+            case "bots": String(localized: "Bot files")
             case "shared": String(localized: "Shared files")
-            case "uploads": String(localized: "Files you sent")
+            case "uploads": String(localized: "Uploaded files")
             case "agents": String(localized: "Agents")
             case "archive": String(localized: "Deleted bots")
             case "voice": String(localized: "Voice mode")

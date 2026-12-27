@@ -3,7 +3,7 @@ import SwiftUI
 // Turning a part of Acorn off: the switch, and what stands where the part was.
 
 extension Feature {
-    /// Name, words, picture and tint are the ones of the overview.
+    /// Name, words, picture and tint are the ones of Settings › Features.
     var shown: AppFeature {
         switch self {
         case .routines: .routines
@@ -19,13 +19,13 @@ extension Feature {
     /// What is gone while it is off.
     var whenOff: String {
         switch self {
-        case .routines: String(localized: "No routine runs, and bots cannot make one. The Chief of Staff keeps its own.")
-        case .meetings: String(localized: "No bot joins a call, and Acorn records nothing.")
-        case .tasks: String(localized: "Bots do one thing after the other, in the chat.")
-        case .pages: String(localized: "Bots make no pages or trackers. Cards in your chats still open the ones you have.")
-        case .skills: String(localized: "Bots do not know the skills, and $ does nothing in a message.")
-        case .voice: String(localized: "No calls, no dictation, and nothing is read aloud.")
-        case .channels: String(localized: "Telegram, Slack and email to your bots rest. Messages wait until you turn it on.")
+        case .routines: String(localized: "Routines are paused and bots can’t create new ones. Chief of Staff keeps running.")
+        case .meetings: String(localized: "Bots won’t join calls and recording is disabled.")
+        case .tasks: String(localized: "Bots handle one request at a time in chat.")
+        case .pages: String(localized: "Bots can’t create pages. Existing pages stay accessible from chat.")
+        case .skills: String(localized: "Skills are hidden from bots and $ shortcuts are disabled.")
+        case .voice: String(localized: "Calls, dictation, and read aloud are disabled.")
+        case .channels: String(localized: "Telegram, Slack, and email channels are paused until re-enabled.")
         }
     }
 }
@@ -60,8 +60,7 @@ struct FeatureSettings<Content: View>: View {
         let on = store.has(feature)
         VStack(alignment: .leading, spacing: 22) {
             SettingsGroup(footer: on ? nil : feature.whenOff + " " + String(localized: "Nothing was deleted.")) {
-                SettingsRow(icon: feature.shown.symbol, iconTint: on ? feature.shown.tint : AcornColor.inkTertiary, title: feature.shown.title,
-                            subtitle: on ? String(localized: "On for all devices and bots") : String(localized: "Off for all devices and bots")) {
+                SettingsRow(title: feature.shown.title) {
                     FeatureSwitch(feature: feature)
                 }
             }

@@ -253,7 +253,7 @@ func TestErrorsSayWhatToDo(t *testing.T) {
 	w.want("location_current", m{}, true, "turned off in Acorn on iPhone", "Settings › Connections")
 	set("mac", `{"kinds":{"messages":{"on":true,"permission":"denied"}}}`)
 	w.want("message_chats", m{}, true, "System Settings › Privacy & Security › Full Disk Access")
-	w.want("note_search", m{}, true, "No device offers Notes yet. Only a Mac can", "Settings › Computer Use › Apple data")
+	w.want("note_search", m{}, true, "No device offers Notes yet. Only a Mac can", "Settings › Connections")
 	set("mac", allOn)
 	w.b.online["mac"] = false
 	w.want("mail_search", m{}, true, "MacBook cannot be reached", "wake MacBook")

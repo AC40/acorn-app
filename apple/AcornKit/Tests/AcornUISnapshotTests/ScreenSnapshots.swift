@@ -226,7 +226,7 @@ struct ScreenSnapshots {
 
     @Test func settingsSections() async {
         let app = await Stage.app()
-        for section in [SettingsSection.overview, .access, .server, .limits, .agents, .connections, .secrets, .rules, .appearance] {
+        for section in [SettingsSection.general, .features, .access, .server, .devices, .storage, .limits, .agents, .connections, .secrets, .rules, .appearance] {
             await Snapshot.record("\(p)-settings-\(section.rawValue)", size: Stage.sheet, schemes: section == .agents ? .both : .light, settle: 1.0) {
                 NavigationStack { SettingsSectionView(section) }
                     .environment(app).environment(app.store!)

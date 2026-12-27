@@ -78,5 +78,25 @@ struct OverlaySnapshotTests {
         }
         #expect(try !glow(stopped: false).looksLike(glow(stopped: true)))
     }
+
+    /// A glow that SwiftUI plays costs a whole core, also in a window that is hidden.
+    @Test func theRenderServerPlaysTheGlow() {
+        let glow = GlowHost(frame: CGRect(x: 0, y: 0, width: 640, height: 400))
+        glow.show(colors: nova.colors, stopped: false)
+        glow.layoutSubtreeIfNeeded()
+        #expect(glow.soft.contents != nil)
+        for part in [glow.gradient, glow.soft] { #expect(part.animation(forKey: "glow")?.repeatCount == .infinity) }
+    }
+
+    @Test func noGlowIsLeftWhenTheBotIsDone() {
+        let safety = ComputerSafety(isEnabled: true)
+        let indicator = ComputerIndicator(safety: safety)
+        let before = OverlayWindows.ids
+        indicator.makeGlowWindows(safety) // made, never shown
+        #expect(indicator.glowWindows.count == NSScreen.screens.count)
+        indicator.hide()
+        #expect(indicator.glowWindows.isEmpty)
+        #expect(OverlayWindows.ids == before)
+    }
 }
 #endif

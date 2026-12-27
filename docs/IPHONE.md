@@ -4,7 +4,7 @@ Acorn requires **iOS 26**. Because Acorn isn't on the App Store, iOS requires th
 
 ## Install Using the Mac App (Recommended)
 
-Open **Settings › iPhone** in Acorn on your Mac. The checklist detects what's already ready and walks you through each step:
+Open **Settings › Devices › Acorn for iPhone** in Acorn on your Mac. The checklist detects what's already ready and walks you through each step:
 
 1. **Install Xcode** from the Mac App Store (free; it's a large download). Open it once, accept the license, and install the **iOS** platform component when prompted.
 2. **Sign in to Xcode:** Open **Xcode › Settings › Accounts**, click **+**, and sign in with your Apple account. Acorn never sees your Apple credentials.
@@ -16,7 +16,7 @@ Open **Settings › iPhone** in Acorn on your Mac. The checklist detects what's 
 
 ### Automatic 7-day renewal
 
-Apps signed with a free Apple account expire after 7 days (Acorn won't open until re-signed, though no data is lost). Whenever your Mac is running Acorn and your iPhone is on the same Wi-Fi network, Acorn automatically re-signs itself before expiration and pushes app updates. You can see the next expiry date in **Settings › iPhone**.
+Apps signed with a free Apple account expire after 7 days (Acorn won't open until re-signed, though no data is lost). Whenever your Mac is running Acorn and your iPhone is on the same Wi-Fi network, Acorn automatically re-signs itself before expiration and pushes app updates. You can see the next expiry date in **Settings › Devices › Acorn for iPhone**.
 
 - A **free Apple account** supports up to 3 sideloaded apps per iPhone and renews every 7 days.
 - A **paid Apple Developer account** signs for a full year.
@@ -32,7 +32,7 @@ You can sideload [Acorn-iOS.ipa](https://github.com/AC40/acorn-app/releases/late
 
 These tools are third-party and require your Apple account directly (many people use a secondary Apple account). Note that the Share Sheet extension and Home Screen widgets may not be available with this method.
 
-Once installed, open Acorn and scan the QR code from `acorn pair` (or **Settings › Server & Devices › Pair another device** on your Mac), or open your pairing link on the iPhone.
+Once installed, open Acorn and scan the QR code from `acorn pair` (or **Settings › Devices** on your Mac), or open your pairing link on the iPhone.
 
 ---
 
@@ -61,7 +61,7 @@ To keep calls inside Acorn, turn off **Settings › Voice › Show as phone call
 | Symptom | Fix |
 |---|---|
 | *"Unable to verify"* or app closes immediately | Complete Step 6 (*Trust* your developer profile in iPhone Settings) while online. |
-| App stopped opening after a week | The 7-day signature expired. Click **Install Again** in **Settings › iPhone** on your Mac. |
+| App stopped opening after a week | The 7-day signature expired. Click **Install Again** in **Settings › Devices › Acorn for iPhone** on your Mac. |
 | *"Has three apps from free Apple accounts already"* | Remove one of your other sideloaded apps on the iPhone. |
 | *"Made too many App IDs this week"* | Free Apple accounts allow 10 new App IDs per 7 days, and Acorn uses 3 (app + share extension + widgets). Wait a few days and retry. |
 | *"Xcode does not have its iOS part yet"* | Open **Xcode › Settings › Components** and download the iOS platform. |

@@ -52,8 +52,8 @@ struct TravelTests {
         let yes = BotInstall(name: offer.name)
         #expect(BotAbility.allCases.allSatisfy { !yes.permissions[$0] } && yes.connections.isEmpty && yes.secrets.isEmpty && yes.skills.isEmpty)
         #expect(BotAbility.allCases.filter { offer.permissions[$0] } == [.shell, .network])
-        #expect(offer.connections.map(BotFileReview.about) == ["It asks for this, and you don’t have it. You can add it later.", "It does not ask for this, but all your bots can use it."])
-        #expect(BotFileReview.brainNote(offer, name: "GPT-5.5").contains("not set up here"))
+        #expect(offer.connections.map(BotFileReview.about) == ["Requested, not configured yet.", "Not requested, but shared with all bots."])
+        #expect(BotFileReview.brainNote(offer, name: "GPT-5.5").contains("not configured here"))
     }
 
     @Test func whatIsKnownOrSecretStartsUnticked() async throws {

@@ -109,19 +109,6 @@ const (
 	GroupDefaultMaxAnswers = 3
 )
 
-// Avatar is drawn by clients as a tangram: seven tiles in seven shades of
-// Colors that form Shape. Without a shape the clients pick one from Seed.
-type Avatar struct {
-	Emoji  *string  `json:"emoji"`
-	Colors []string `json:"colors"`
-	Seed   int64    `json:"seed"`
-	Shape  string   `json:"shape,omitempty"`
-}
-
-// AvatarShapes are the shapes the clients can draw.
-var AvatarShapes = []string{"fox", "owl", "cat", "rabbit", "dog", "fish", "whale", "bird",
-	"rocket", "boat", "house", "acorn", "mug", "scholar", "crown", "gem"}
-
 // BotPermissions gate Acorn tools.
 type BotPermissions struct {
 	ManageBots  bool `json:"manageBots"`

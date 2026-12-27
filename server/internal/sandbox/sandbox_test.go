@@ -97,7 +97,10 @@ func TestSandboxReadOnlyHostAndPrivateSessions(t *testing.T) {
 	os.WriteFile(filepath.Join(opProject, "o.jsonl"), []byte("OPERATOR"), 0o600)
 
 	// A host file outside /tmp and outside the data folder.
-	wd, _ := os.Getwd()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("the folder of this test is gone: %v", err) // CreateTemp would take /tmp, where a bot may write
+	}
 	outside, err := os.CreateTemp(wd, "outside-*.txt")
 	if err != nil {
 		t.Fatal(err)

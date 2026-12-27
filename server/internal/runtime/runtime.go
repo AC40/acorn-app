@@ -321,6 +321,7 @@ const (
 	UseCall    UseSource = "call"    // a voice call
 	UseMeeting UseSource = "meeting" // the notes of a meeting
 	UseImport  UseSource = "import"  // reading memories from elsewhere
+	UseAvatar  UseSource = "avatar"  // drawing a shape for an avatar
 )
 
 // Add adds o to u. Context fields take o's values when set.

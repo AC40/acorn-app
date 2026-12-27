@@ -50,7 +50,7 @@ public struct DeviceAuthenticator: Authenticator {
         var error: NSError?
         // Biometrics first, then the code of the device: the policy does both.
         guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            return error?.code == LAError.passcodeNotSet.rawValue ? .unavailable : .failed(error?.localizedDescription ?? String(localized: "This device can't check who you are now."))
+            return error?.code == LAError.passcodeNotSet.rawValue ? .unavailable : .failed(error?.localizedDescription ?? String(localized: "Authentication isn’t available right now."))
         }
         do {
             return try await c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) ? .passed : .failed(String(localized: "That didn't work. Try again."))

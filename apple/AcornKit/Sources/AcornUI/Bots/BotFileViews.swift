@@ -262,7 +262,7 @@ struct ImportBotSheet: View {
     @State private var error: AcornError?
 
     var body: some View {
-        SheetScaffold(String(localized: "Import a Bot"), size: CGSize(width: 620, height: 680), cancelDisabled: installing,
+        SheetScaffold(String(localized: "Import Bot"), size: CGSize(width: 620, height: 680), cancelDisabled: installing,
                       confirm: offer.map { _ in SheetConfirm(installing ? String(localized: "Adding…") : String(localized: "Add Bot"), disabled: installing || yes.brain == nil || yes.name.trimmed.isEmpty, action: install) }) {
             Group {
                 if let offer {
@@ -291,7 +291,7 @@ struct ImportBotSheet: View {
         VStack(spacing: 16) {
             if let error { ErrorMessageView(error) }
             EmptyStateView(symbol: "square.and.arrow.down", title: String(localized: "Choose a bot file"),
-                           message: String(localized: "Somebody shared a bot with you as a file that ends in .acornbot. You see everything in it before the bot is added.")) {
+                           message: String(localized: "Select a .acornbot file. You can review everything before adding the bot.")) {
                 Button("Choose File…") { choosing = true }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("bot.import.choose")
             }
             .frame(maxHeight: .infinity)
@@ -386,12 +386,12 @@ struct BotFileReview: View {
                 if let error { ErrorMessageView(error) }
                 header
                 VStack(alignment: .leading, spacing: 8) {
-                    CautionNote(text: String(localized: "Read what it should do before you add it. It can do only what you turn on here, and you can change that later."), symbol: "person.fill.questionmark", tint: AcornColor.inkTertiary)
-                    if offer.loosened { CautionNote(text: String(localized: "The file asks for approvals that let it act without you. It gets “Balanced” instead: it asks before anything risky.")) }
+                    CautionNote(text: String(localized: "Review instructions before adding. Only the permissions you enable below are granted."), symbol: "person.fill.questionmark", tint: AcornColor.inkTertiary)
+                    if offer.loosened { CautionNote(text: String(localized: "Requested autonomous approvals. Set to “Balanced” instead for safety.")) }
                     ForEach(offer.notes, id: \.self) { CautionNote(text: $0) }
                 }
                 SettingsGroup(String(localized: "Instructions")) {
-                    FoldingText(offer.instructions.isEmpty ? String(localized: "It has none.") : offer.instructions, lines: 14)
+                    FoldingText(offer.instructions.isEmpty ? String(localized: "None.") : offer.instructions, lines: 14)
                         .font(.acornBody).foregroundStyle(offer.instructions.isEmpty ? AcornColor.inkTertiary : AcornColor.ink)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 12)
@@ -428,7 +428,7 @@ struct BotFileReview: View {
 
     private var brain: some View {
         SettingsGroup(String(localized: "Brain"), footer: Self.brainNote(offer, name: offer.brain.map { store.shortModelName(for: $0) ?? store.sourceName(for: $0) })) {
-            SettingsRow(icon: "brain", iconTint: AcornColor.plum, title: yes.brain == nil ? String(localized: "No brain is set up") : String(localized: "It runs on"), subtitle: yes.brain == nil ? String(localized: "Set one up in Settings › Brains first.") : nil) {
+            SettingsRow(icon: "brain", iconTint: AcornColor.plum, title: yes.brain == nil ? String(localized: "No brain is set up") : String(localized: "Brain"), subtitle: yes.brain == nil ? String(localized: "Set one up in Settings › Brains first.") : nil) {
                 if let brain = yes.brain {
                     Button { showsPicker = true } label: { BrainChipLabel(brain: brain) }
                         .buttonStyle(.plain)
@@ -441,8 +441,8 @@ struct BotFileReview: View {
     }
 
     static func brainNote(_ offer: BotImport, name: String?) -> String {
-        guard let name else { return String(localized: "The file names no brain.") }
-        return offer.brainReady ? String(localized: "It was made with \(name), which you have too.") : String(localized: "It was made with \(name). That is not set up here, so choose another one.")
+        guard let name else { return String(localized: "No brain specified in file.") }
+        return offer.brainReady ? String(localized: "Created with \(name).") : String(localized: "Created with \(name) (not configured here). Choose another.")
     }
 
     /// With a list of websites the bot gets the internet only for those.
@@ -457,7 +457,7 @@ struct BotFileReview: View {
     @ViewBuilder private var access: some View {
         let abilities = BotAbility.allCases.filter { offer.permissions[$0] }
         if !abilities.isEmpty {
-            SettingsGroup(String(localized: "Abilities it asks for")) {
+            SettingsGroup(String(localized: "Requested abilities")) {
                 ForEach(Array(abilities.enumerated()), id: \.element) { i, a in
                     if i > 0 { RowDivider() }
                     BotFileSwitch(icon: a.symbol, tint: AcornColor.moss, title: a.title, subtitle: Self.detail(a, offer.permissions), isOn: $yes.permissions[a])
@@ -468,7 +468,7 @@ struct BotFileReview: View {
             SettingsGroup(String(localized: "Connections")) { needs(offer.connections, icon: "puzzlepiece.extension", tint: AcornColor.plum, chosen: $yes.connections) }
         }
         if !offer.secrets.isEmpty {
-            SettingsGroup(String(localized: "Secrets"), footer: String(localized: "A bot with a secret and the internet could send it to somebody. Turn on only what it needs.")) {
+            SettingsGroup(String(localized: "Secrets"), footer: String(localized: "A bot with both secrets and internet access could exfiltrate them. Grant only what’s needed.")) {
                 needs(offer.secrets, icon: "key", tint: AcornColor.amber, chosen: $yes.secrets)
             }
         }
@@ -486,8 +486,8 @@ struct BotFileReview: View {
     }
 
     static func about(_ n: BotImport.Need) -> String {
-        if n.id == nil { return String(localized: "It asks for this, and you don’t have it. You can add it later.") }
-        return n.asked ? String(localized: "It asks for this.") : String(localized: "It does not ask for this, but all your bots can use it.")
+        if n.id == nil { return String(localized: "Requested, not configured yet.") }
+        return n.asked ? String(localized: "Requested.") : String(localized: "Not requested, but shared with all bots.")
     }
 
     @ViewBuilder private var skills: some View {
@@ -505,7 +505,7 @@ struct BotFileReview: View {
 
     @ViewBuilder private var routines: some View {
         if !offer.routines.isEmpty {
-            SettingsGroup(String(localized: "Routines"), footer: String(localized: "They are added turned off. Turn them on when you have read them.")) {
+            SettingsGroup(String(localized: "Routines"), footer: String(localized: "Imported disabled. Review before turning on.")) {
                 BotFileSwitch(icon: "clock.arrow.circlepath", tint: AcornColor.sky, title: String(localized: "Add its routines"), isOn: $yes.routines)
                 ForEach(Array(offer.routines.enumerated()), id: \.offset) { _, r in
                     RowDivider(inset: 12)
@@ -513,7 +513,7 @@ struct BotFileReview: View {
                         Text(r.name).font(.acornBody).foregroundStyle(AcornColor.ink)
                         if !r.when.isEmpty { Text(r.when).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
                         FoldingText(r.prompt, lines: 4).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
-                        if let problem = r.problem { CautionNote(text: String(localized: "It is not added: \(problem).")) }
+                        if let problem = r.problem { CautionNote(text: String(localized: "Skipped: \(problem).")) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 12)
                 }
@@ -540,17 +540,5 @@ struct BotFileReview: View {
                 }
             }
         }
-    }
-}
-
-/// The way in from Settings: the same sheet.
-struct ImportBotRow: View {
-    @State private var importing = false
-
-    var body: some View {
-        SettingsRow(icon: "square.and.arrow.down", iconTint: AcornColor.moss, title: String(localized: "Import a bot"), subtitle: String(localized: "A file that ends in .acornbot")) {
-            Button("Import…") { importing = true }.buttonStyle(.acornSecondary(small: true)).accessibilityIdentifier("backup.importBot")
-        }
-        .sheet(isPresented: $importing) { ImportBotSheet(pick: BotFilePick()) }
     }
 }

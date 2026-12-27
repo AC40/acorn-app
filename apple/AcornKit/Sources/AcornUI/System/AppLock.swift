@@ -217,8 +217,8 @@ public final class AppLock {
 
         @MainActor var words: String {
             switch self {
-            case .noPasscode: String(localized: "Set up a \(AuthKind.code.insideSentence) for this \(AuthKind.device) first.")
-            case .notConfirmed: String(localized: "Nothing changed: Acorn could not check that it is you.")
+            case .noPasscode: String(localized: "Set up a \(AuthKind.code.insideSentence) on this \(AuthKind.device) first.")
+            case .notConfirmed: String(localized: "Authentication failed. No changes made.")
             }
         }
     }
@@ -238,7 +238,7 @@ public final class AppLock {
     /// could lock its owner out, or open it for later.
     public func setOn(_ on: Bool) async throws(ChangeError) {
         guard on != settings.isOn, !isAsking else { return }
-        try await confirmChange(on: on, on ? String(localized: "Turn on the app lock") : String(localized: "Turn off the app lock"))
+        try await confirmChange(on: on, on ? String(localized: "Turn on App Lock") : String(localized: "Turn off App Lock"))
         change { $0.isOn = on }
         if on { cameToFront() } else {
             timer?.cancel()
