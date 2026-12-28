@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 )
 
-// serve runs a hub; the path of a request names the device.
 func serve(t *testing.T, bus *Bus) (*Hub, string) {
 	t.Helper()
 	h := NewHub(bus, nil)
@@ -58,7 +57,6 @@ func (c client) want(typ string) Event {
 	return ev
 }
 
-// ended waits until the server closed the connection.
 func (c client) ended() error {
 	c.t.Helper()
 	for {
@@ -83,7 +81,7 @@ func until(t *testing.T, what string, ok func() bool) {
 func TestHubResumes(t *testing.T) {
 	bus := NewBus(2)
 	h, url := serve(t, bus)
-	h.RestoreID = "backup"
+	h.LastRestoreID = "backup"
 	for i := range 4 {
 		bus.Publish("x", i)
 	}
@@ -106,7 +104,6 @@ func TestHubResumes(t *testing.T) {
 		t.Errorf("live event %d", ev.Seq)
 	}
 
-	// Away for too long, or since before a restart: load everything again.
 	for _, since := range []string{"1", "99"} {
 		c := dial(t, url+"mac?since="+since)
 		c.want(TypeHello)
@@ -130,12 +127,12 @@ func TestHubTalksToOneDevice(t *testing.T) {
 	if err := h.SendTo("mac", "private", "for the Mac"); err != nil {
 		t.Fatal(err)
 	}
-	if ev := mac.want("private"); ev.Seq != 0 { // not part of what is replayed
+	if ev := mac.want("private"); ev.Seq != 0 {
 		t.Errorf("seq %d", ev.Seq)
 	}
 	second.want("private")
 	bus.Publish("for all", 1)
-	phone.want("for all") // and nothing before it
+	phone.want("for all")
 
 	send := func(c client, msg string) {
 		t.Helper()
@@ -143,12 +140,10 @@ func TestHubTalksToOneDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// What makes no sense is passed over, and the connection stays.
 	send(phone, `{`)
 	send(phone, `{"type":"no such type"}`)
 	send(phone, `{"type":"ping"}`)
 	phone.want(TypePong)
-	// A client cannot say that it is another device.
 	send(phone, `{"type":"computer.status","deviceId":"mac","data":{"enabled":true}}`)
 	if got := <-heard; got != (said{"phone", `{"enabled":true}`}) {
 		t.Errorf("heard %+v", got)
@@ -176,15 +171,13 @@ func TestPresence(t *testing.T) {
 	}
 }
 
-// A device that was removed hears nothing more, also when it was just about
-// to connect: its token was checked, but its connection is not in the list yet.
 func TestRemovedDeviceIsCutOff(t *testing.T) {
 	bus := NewBus(8)
 	h := NewHub(bus, nil)
 	var removed atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Path[1:]
-		h.ServeLimited(w, r, id, &Limits{Current: func() bool { return id != "lost" || !removed.Load() }})
+		h.ServeLimited(w, r, id, &Limits{StillValid: func() bool { return id != "lost" || !removed.Load() }})
 	}))
 	defer srv.Close()
 	url := srv.URL + "/"
@@ -205,20 +198,35 @@ func TestRemovedDeviceIsCutOff(t *testing.T) {
 	bus.Publish("news", 1)
 	mine.want("news")
 
-	// A device that only got other rights comes back.
-	h.Disconnect("mine")
-	mine.ended()
-	dial(t, url+"mine").want(TypeHello)
+	t.Run("a device that only got other rights comes back", func(t *testing.T) {
+		h.Disconnect("mine")
+		mine.ended()
+		dial(t, url+"mine").want(TypeHello)
+	})
 }
 
-// A client that does not read is closed with a reason that makes it connect
-// again and go on where it was.
+func TestDeviceRemovedWhileItConnectsIsCutOff(t *testing.T) {
+	h := NewHub(NewBus(8), nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeLimited(w, r, "mac", &Limits{StillValid: func() bool {
+			if !h.Online("mac") {
+				t.Error("the rights were checked before Disconnect could find the connection")
+			}
+			return false
+		}})
+	}))
+	defer srv.Close()
+	if err := dial(t, srv.URL).ended(); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Errorf("closed with %v", err)
+	}
+}
+
 func TestSlowClientIsToldToReconnect(t *testing.T) {
 	bus := NewBus(1 << 14)
 	_, url := serve(t, bus)
 	c := dial(t, url+"phone")
 	c.want(TypeHello)
-	big := make([]byte, 16<<10) // fills what the network holds
+	big := make([]byte, 16<<10)
 	for i := range big {
 		big[i] = 'x'
 	}

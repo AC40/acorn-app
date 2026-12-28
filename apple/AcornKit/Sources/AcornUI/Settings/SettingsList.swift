@@ -29,8 +29,8 @@ public struct SettingsList: View {
                 .listRowBackground(AcornColor.surface)
             }
             if !isSearching {
-                ForEach(SettingsCategory.allCases) { category in
-                    ListGroup(nil) {
+                ForEach(app.settingsCategories) { category in
+                    ListGroup(category.title) {
                         ForEach(app.pages(category)) { s in
                             ListPageRow(symbol: s.symbol, tint: s.tint, title: s.title, isOpen: app.phoneSettingsPath.first == s) {
                                 app.phoneSettingsPath.append(s)

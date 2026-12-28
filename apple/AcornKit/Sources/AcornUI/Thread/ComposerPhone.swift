@@ -5,6 +5,10 @@ import SwiftUI
 /// After Telegram on iOS 26: a round attach button, the message field in
 /// a glass capsule, and a round button that is the microphone, send or
 /// stop. Each floats on its own over the thread.
+///
+/// Dictation happens in the same three pieces: the attach button becomes
+/// Cancel, the last one Done, and the line under the words shows the sound and
+/// the microphone. Nothing is stacked on top of the field.
 struct ComposerPhoneBar: View {
     @Bindable var model: ComposerModel
     var focused: FocusState<Bool>.Binding
@@ -20,7 +24,7 @@ struct ComposerPhoneBar: View {
     var body: some View {
         FloatingGroup(spacing: 10) {
             HStack(alignment: .bottom, spacing: 8) {
-                attachMenu
+                if dictates { cancelButton.transition(.pop) } else { attachMenu.transition(.pop) }
                 VStack(alignment: .leading, spacing: 8) {
                     ComposerFileRow(model: model)
                     // One line of text stands next to the buttons; more gets the
@@ -37,18 +41,34 @@ struct ComposerPhoneBar: View {
                                 if size.height > textScaled(24) * 1.6, !model.text.isEmpty { manyLines = true }
                             }
                             .onChange(of: model.text.isEmpty) { _, empty in if empty { manyLines = false } }
-                        HStack(alignment: .bottom, spacing: 8) { buttons }
+                        if dictates {
+                            DictationLine(state: model.dictation, center: .shared).transition(.swap)
+                        } else {
+                            HStack(alignment: .bottom, spacing: 8) {
+                                if let done = model.dictation.finished {
+                                    undoButton(done)
+                                    Spacer(minLength: 0)
+                                }
+                                buttons
+                            }
+                            .transition(.swap)
+                        }
                     }
                 }
                 .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
                 .frame(minHeight: textScaled(46))
                 .acornFloating(radius: textScaled(46) / 2)
-                ComposerMainButton(model: model)
+                if dictates { doneButton.transition(.pop) } else { ComposerMainButton(model: model).transition(.pop) }
             }
         }
         .animation(Motion.quick, value: model.mainAction)
         .animation(Motion.quick, value: model.canSend)
         .animation(Motion.quick, value: stacked)
+        .animation(Motion.standard, value: dictates)
+        .onChange(of: model.dictation.showsBar) { _, shows in
+            // The words keep their lines when the line under them goes.
+            if !shows, !model.text.isEmpty, model.text.contains("\n") || width(model.text) > fieldWidth { manyLines = true }
+        }
         .photosPicker(isPresented: $showsPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
         .onChange(of: photoItems) { _, items in
             for item in items { addPhoto(item) }
@@ -66,11 +86,11 @@ struct ComposerPhoneBar: View {
     }
 
     /// With very large text the buttons leave no room for words beside them.
-    private var stacked: Bool { manyLines || model.suggestion != nil || typeSize.isAccessibilitySize }
+    private var stacked: Bool { manyLines || model.dictation.showsBar || model.suggestion != nil || typeSize.isAccessibilitySize }
 
     private var field: some View {
         let suggestion = model.suggestion
-        return TextField(suggestion == nil ? placeholder : "", text: $model.text, selection: $model.selection, axis: .vertical)
+        return TextField(suggestion == nil ? placeholder : "", text: $model.text, selection: $model.selection, prompt: listening, axis: .vertical)
             .textFieldStyle(.plain)
             .font(.acornMessage)
             .lineLimit(1...10)
@@ -82,14 +102,25 @@ struct ComposerPhoneBar: View {
             .typesWhenTapped(focused)
     }
 
+    /// In the empty field while the microphone is on. It says what happens, so it is
+    /// darker than a placeholder.
+    private var listening: Text? {
+        guard dictates, SpeechCenter.shared.dictation.phase == .listening else { return nil }
+        // It has one line only.
+        return Text(typeSize.isAccessibilitySize ? String(localized: "Listening…") : model.dictation.status(.listening)).foregroundStyle(AcornColor.inkSecondary)
+    }
+
     /// The placeholder where it fits; it has one line and was cut in the
     /// middle of the bot's name. The name is at the top of the chat as well.
     private var placeholder: String {
         let words = model.placeholder
         guard fieldWidth > 0, !stacked || typeSize.isAccessibilitySize else { return words }
-        let width = (words as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width
-        guard width > fieldWidth, words.contains(model.bot.name) else { return words }
+        guard width(words) > fieldWidth, words.contains(model.bot.name) else { return words }
         return model.busy ? String(localized: "Add a message…") : String(localized: "Message…")
+    }
+
+    private func width(_ words: String) -> CGFloat {
+        (words as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .body)]).width
     }
 
     @ViewBuilder private var buttons: some View {
@@ -103,7 +134,7 @@ struct ComposerPhoneBar: View {
                 .accessibilityIdentifier("composer.suggestion")
         }
         if model.kind.isChat { ContextRing(bot: model.bot) }
-        if store.has(.voice) || model.dictation.isOn { DictateButton(isOn: model.dictation.isOn, action: model.toggleDictation) }
+        if store.has(.voice) { DictateButton(isOn: false, action: model.toggleDictation) }
         if model.kind.isChat {
             ComposerBrainButton(model: model) { brain in
                 HStack(spacing: 3) {
@@ -116,6 +147,44 @@ struct ComposerPhoneBar: View {
                 .contentShape(Rectangle())
             }
         }
+    }
+
+    // MARK: Dictation
+
+    private var dictates: Bool { model.dictation.isOn }
+
+    private var cancelButton: some View {
+        Button { model.dictation.discard(.shared) } label: { ComposerRoundLabel(symbol: "xmark") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cancel dictation")
+            .accessibilityHint("Stop and take the words out again")
+            .accessibilityIdentifier("dictation.cancel")
+    }
+
+    private var doneButton: some View {
+        let finishing = SpeechCenter.shared.dictation.phase == .finishing
+        return Button { Task { await model.dictation.stop(.shared) } } label: {
+            ComposerRoundLabel(symbol: "checkmark", weight: .bold, color: finishing ? AcornColor.inkTertiary : AcornColor.onAccent,
+                               tint: finishing ? nil : AcornColor.accent)
+        }
+        .buttonStyle(.plain)
+        .disabled(finishing)
+        .accessibilityLabel("Stop dictation")
+        .accessibilityIdentifier("dictation.done")
+        .contextMenu {
+            if model.canSend { Button("Send", systemImage: "arrow.up") { model.send() } }
+        }
+    }
+
+    /// For a moment after dictation. The words themselves are in the field.
+    private func undoButton(_ done: DictationDraft) -> some View {
+        Button { model.dictation.undo() } label: {
+            Label("Undo", systemImage: "arrow.uturn.backward").lineLimit(1).frame(minHeight: textScaled(24))
+        }
+        .buttonStyle(.acornLink(.acornCallout))
+        .accessibilityLabel("Undo dictation")
+        .accessibilityValue(done.count == 1 ? "1 word added. Nothing is sent." : "\(done.count) words added. Nothing is sent.")
+        .accessibilityIdentifier("dictation.undo")
     }
 
     // MARK: Adding
@@ -131,10 +200,7 @@ struct ComposerPhoneBar: View {
                 Button("Paste Image", systemImage: "doc.on.clipboard", action: pasteImages)
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 19, weight: .medium)).foregroundStyle(AcornColor.ink)
-                .frame(width: textScaled(46), height: textScaled(46))
-                .acornFloating(in: Circle())
-                .contentShape(Circle())
+            ComposerRoundLabel(symbol: "plus", size: 19)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -182,6 +248,22 @@ struct ComposerPhoneBar: View {
                 Haptics.error()
             }
         }
+    }
+}
+
+/// A round button beside the field.
+struct ComposerRoundLabel: View {
+    var symbol: String
+    var size: CGFloat = 17
+    var weight: Font.Weight = .medium
+    var color = AcornColor.ink
+    var tint: Color?
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: size, weight: weight)).foregroundStyle(color)
+            .frame(width: textScaled(46), height: textScaled(46))
+            .acornFloating(in: Circle(), tint: tint)
+            .contentShape(Circle())
     }
 }
 

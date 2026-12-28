@@ -186,7 +186,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("outcome: %+v", o.LastRestore)
 	}
 	// Apps drop what they keep when hello names another restore.
-	if a.Hub.RestoreID == "" {
+	if a.Hub.LastRestoreID == "" {
 		t.Fatal("hello does not name the restore")
 	}
 	// A limited device does not get its rights back with an old backup.

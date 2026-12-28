@@ -141,6 +141,11 @@ type contents struct {
 	texts  map[string]string // page name → content
 	skills []skills.Bundle   // to write
 	found  *skills.Found     // as read
+
+	// What only a bot from elsewhere brings (sources.go).
+	from     Source
+	memories []string // what it knew there
+	notes    []string // sentences about what could not come along
 }
 
 // encode writes the file.

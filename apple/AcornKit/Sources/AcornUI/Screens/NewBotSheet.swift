@@ -12,8 +12,12 @@ public struct NewBotSheet: View {
     @State private var error: AcornError?
     @State private var showsPicker = false
     @State private var importing = false
+    /// Most bots start from nothing: the templates wait behind their button.
+    @State private var showsTemplates: Bool
 
-    public init() {}
+    public init() { self.init(showsTemplates: false) }
+
+    init(showsTemplates: Bool) { _showsTemplates = State(initialValue: showsTemplates) }
 
     private var canCreate: Bool { draft.isReady && !creating }
 
@@ -65,9 +69,30 @@ public struct NewBotSheet: View {
     private var form: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if !store.templates.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Start from").acornSectionLabel()
+                    VStack(alignment: .leading, spacing: 12) {
+                        FlowLayout(spacing: 10) {
+                            if !store.templates.isEmpty {
+                                Button { withAnimation(Motion.standard) { showsTemplates.toggle() } } label: {
+                                    // Its picture takes the room of the taller one beside it, so
+                                    // that both buttons have one height.
+                                    Label {
+                                        HStack(spacing: 6) {
+                                            Text(Self.templatesTitle(draft.template))
+                                            FoldChevron(isOpen: showsTemplates)
+                                        }
+                                    } icon: { Image(systemName: Self.importSymbol).hidden().overlay { Image(systemName: "square.grid.2x2") } }
+                                }
+                                .buttonStyle(.acornSecondary(small: true))
+                                .accessibilityValue(showsTemplates ? String(localized: "Open (state)", defaultValue: "Open") : String(localized: "Closed"))
+                                .accessibilityIdentifier("newBot.templates")
+                            }
+                            Button("Import a Bot…", systemImage: Self.importSymbol) { importing = true }
+                                .buttonStyle(.acornSecondary(small: true))
+                                .accessibilityHint("Adds a bot from a file, a link or another app")
+                                .accessibilityIdentifier("newBot.import")
+                                .sheet(isPresented: $importing) { ImportBotSheet(pick: BotFilePick(), done: { dismiss() }) }
+                        }
+                        if showsTemplates, !store.templates.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
                                     ForEach(store.templates) { t in
@@ -79,13 +104,9 @@ public struct NewBotSheet: View {
                             // The row runs on to the right: fade it out so the cut card reads as "more".
                             .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.93), .init(color: .clear, location: 1)],
                                                  startPoint: .leading, endPoint: .trailing))
+                            .transition(.reveal)
                         }
                     }
-                    Button("Import a Bot…", systemImage: "square.and.arrow.down") { importing = true }
-                        .buttonStyle(.acornSecondary(small: true))
-                        .accessibilityHint("Adds a bot from a file that somebody shared")
-                        .accessibilityIdentifier("newBot.import")
-                        .sheet(isPresented: $importing) { ImportBotSheet(pick: BotFilePick(), done: { dismiss() }) }
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .top, spacing: 24) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }).frame(width: 300); fields.frame(minWidth: 300) }
                         VStack(spacing: 20) { BlobEditor(avatar: $draft.avatar, size: 110, maker: brain.map { .brain($0) }); fields }
@@ -136,6 +157,15 @@ public struct NewBotSheet: View {
                     }
             }
         }
+    }
+
+    private static let importSymbol = "square.and.arrow.down"
+
+    /// The button that opens the templates. It names the one that is chosen,
+    /// so that the choice shows while the row is closed.
+    static func templatesTitle(_ chosen: BotTemplate?) -> String {
+        guard let chosen else { return String(localized: "Start from a Template") }
+        return String(localized: "Template: \(chosen.name)")
     }
 
     /// What a new bot starts with, until the user picks another one.

@@ -360,11 +360,9 @@ struct ComposerMainButton: View {
             .background(action == .stop ? AcornColor.ink : action == .call || model.canSend ? AcornColor.accent : AcornColor.inkTertiary.opacity(0.5), in: Circle())
         #else
         // The microphone in the field is dictation; the waveform is a call.
-        Image(systemName: symbol(action)).font(.system(size: action == .stop ? 15 : action == .call ? 18 : 17, weight: action == .call ? .semibold : .bold))
-            .foregroundStyle(action != .send ? AcornColor.ink : model.canSend ? AcornColor.onAccent : AcornColor.inkTertiary)
-            .frame(width: textScaled(46), height: textScaled(46))
-            .acornFloating(in: Circle(), tint: action == .send && model.canSend ? AcornColor.accent : nil)
-            .contentShape(Circle())
+        ComposerRoundLabel(symbol: symbol(action), size: action == .stop ? 15 : action == .call ? 18 : 17, weight: action == .call ? .semibold : .bold,
+                           color: action != .send ? AcornColor.ink : model.canSend ? AcornColor.onAccent : AcornColor.inkTertiary,
+                           tint: action == .send && model.canSend ? AcornColor.accent : nil)
         #endif
     }
 

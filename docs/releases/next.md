@@ -5,9 +5,12 @@
 - Make your own avatar for a bot. Say what it should be, such as a dragon or a snail, and the brain of the bot draws three shapes to pick from. You can ask for a change, too.
 - Use a picture as the avatar of a bot. While the bot works, tiles in the colors of the picture show what it does.
 - See everything that needs an update in one list: the server, this Mac and your iPhone, with old and new versions. Update All does it in the right order, or update one at a time.
+- Bring a bot from another app. "Import a Bot…" also takes the export of a Hermes agent, the link of a Grok Bot (from the marketplace, or one that somebody shared) and the link of a Hermes agent on GitHub. For any other bot, copy a prompt, send it to the bot and paste its answer. You review everything before the bot is added, and what it knew can come along as memories.
 
 ## Changed
 
+- New Bot starts with the bot itself. The templates are behind "Start from a Template".
+- Dictation on the iPhone happens in the message field itself. Your words, the sound and the microphone have the whole width, with ✕ to cancel and ✓ when you are done.
 - The server and each Mac choose nightly versions on their own. When you turn them on for the server, your Mac asks whether it should follow.
 - Settings is simpler, with shorter texts and fewer options on each page. Server, Devices, Backups and Storage are now separate pages. Features has every switch in one place.
 - Devices you have not used for a week are folded away. Acorn can also sign out unused devices by itself.

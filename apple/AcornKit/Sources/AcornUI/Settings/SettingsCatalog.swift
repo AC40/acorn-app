@@ -1,14 +1,24 @@
 import AcornKit
 import SwiftUI
 
-/// The groups of the Settings list, on the Mac and on the iPhone. They have no
-/// titles: the space between them is enough.
+/// The groups of the Settings list, on the Mac and on the iPhone.
 /// A new page needs a case in `SettingsSection`, its group in
 /// `SettingsSection.category`, and entries in `SettingsCatalog`, so that
 /// search finds it (`SettingsCatalogTests` says what is missing).
 public enum SettingsCategory: String, CaseIterable, Identifiable, Sendable {
     case app, bots, features, server, about
     public var id: String { rawValue }
+
+    /// About stands alone, below the groups.
+    public var title: String? {
+        switch self {
+        case .app: String(localized: "App")
+        case .bots: String(localized: "Bots")
+        case .features: String(localized: "Features")
+        case .server: String(localized: "Server")
+        case .about: nil
+        }
+    }
 
     /// The pages of the list. One that is part of another has its row there.
     public var sections: [SettingsSection] { SettingsSection.visible.filter { $0.category == self && $0.parent == nil } }
@@ -251,6 +261,7 @@ public enum SettingsCatalog {
             row(.phone, nil, "Install Acorn on iPhone", "sideload put app phone ios sign again renew expired")
             row(.phone, nil, "Auto-renew and update", "sign again automatic renew expired update", shown: "Auto-renew iPhone app")
             row(.phone, "Without Xcode", "iOS app package", "ipa altstore sideloadly download")
+            row(.phone, "Without Xcode", "How it works", "guide help altstore sideloadly sideload", shown: "Guide to installing without Xcode")
         }
         page(.agents, "agents api keys model provider llm claude codex gemini")
         group(.agents, "Agents", "claude code codex gemini acp subscription sign in log in install brain model")

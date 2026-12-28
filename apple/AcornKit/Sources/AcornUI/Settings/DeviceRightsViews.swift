@@ -342,6 +342,9 @@ extension AcornStore {
 }
 
 extension AppModel {
+    /// The groups that this device has pages of: no title stands over nothing.
+    var settingsCategories: [SettingsCategory] { SettingsCategory.allCases.filter { !pages($0).isEmpty } }
+
     func pages(_ category: SettingsCategory) -> [SettingsSection] { category.sections.filter { store?.shows($0) ?? true } }
 
     func searchSettings(_ query: String, limit: Int = 30) -> [SettingsEntry] {

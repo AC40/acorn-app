@@ -106,7 +106,7 @@ var routeRights = map[domain.Rights][]string{
 		"GET /api/skills", "POST /api/skills", "GET /api/skills/{name}", "PUT /api/skills/{name}", "DELETE /api/skills/{name}",
 		"GET /api/skills/{name}/file", "POST /api/skills/{name}/check-update", "POST /api/skill-imports", "GET /api/skill-imports/{id}/file",
 		"POST /api/skill-imports/{id}/install", "DELETE /api/skill-imports/{id}",
-		"GET /api/bots/{id}/share", "POST /api/bots/{id}/share", "POST /api/bot-imports", "GET /api/bot-imports/{id}/page",
+		"GET /api/bots/{id}/share", "POST /api/bots/{id}/share", "POST /api/bot-imports", "POST /api/bot-imports/link", "POST /api/bot-imports/text", "GET /api/bot-imports/{id}/page",
 		"POST /api/bot-imports/{id}/install", "DELETE /api/bot-imports/{id}",
 		"DELETE /api/pages/{id}", "GET /api/pages/{id}/versions", "GET /api/pages/{id}/versions/{version}", "POST /api/pages/{id}/restore",
 		"DELETE /api/pages/{id}/data/{name}",
@@ -237,12 +237,12 @@ func (s *Server) mayDecide(r *http.Request, decision string) error {
 func (s *Server) ws(w http.ResponseWriter, r *http.Request) error {
 	id := deviceID(r)
 	rights, _ := r.Context().Value(rightsKey).(domain.Rights)
-	limits := &events.Limits{Rights: rights, Current: func() bool {
+	limits := &events.Limits{Rights: rights, StillValid: func() bool {
 		d, err := s.Store.Device(context.Background(), id)
 		return err == nil && d.Rights == rights
 	}}
 	if rights != domain.RightsAll {
-		limits.Sees = func(typ string) bool { return rights.Cover(eventRights[typ]) }
+		limits.ListensOnlyTo = func(typ string) bool { return rights.Cover(eventRights[typ]) }
 	}
 	r, done := s.untilStop(r)
 	defer done()

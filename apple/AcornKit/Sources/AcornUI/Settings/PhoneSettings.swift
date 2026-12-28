@@ -170,11 +170,16 @@ public struct PhoneSettings: View {
     // MARK: Without Xcode
 
     private var withoutXcode: some View {
-        SettingsGroup(String(localized: "Without Xcode"), footer: String(localized: "Sideload with tools like AltStore or Sideloadly using your Apple account. [How it works](\(AcornRelease.guides.appendingPathComponent("IPHONE.md").absoluteString))")) {
+        SettingsGroup(String(localized: "Without Xcode"), footer: String(localized: "Sideload with tools like AltStore or Sideloadly using your Apple account.")) {
             SettingsRow(icon: "doc.zipper", title: String(localized: "iOS app package"), subtitle: "Acorn-iOS.ipa") {
                 Button("Save…") { saveFile() }.buttonStyle(.acornSecondary(small: true))
             }
             if let saveError { ErrorMessageView(saveError).padding(Space.m) }
+            RowDivider()
+            // A row of its own: in the wrapped note VoiceOver could get no place for the link.
+            SettingsRow(icon: "book", title: String(localized: "How it works")) {
+                Link("Open Guide", destination: AcornRelease.guides.appendingPathComponent("IPHONE.md")).buttonStyle(.acornSecondary(small: true))
+            }
         }
     }
 

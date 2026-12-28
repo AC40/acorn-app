@@ -84,6 +84,10 @@ sheet of the system. The parts are in `Design/PhoneNative.swift`.
 - **Glass** is for what floats: bars, the composer, a sheet at half height. A page, a
   group and a row are solid, and so is the sheet once it is pulled up. Nothing is
   blurred because it was tapped.
+- **Dictation** happens in the message field, not in a bar above it: `+` becomes ✕
+  (cancel), the last button becomes ✓ (done), and one line under the words shows the
+  sound, the microphone and the language. Undo stands in the field for a moment after.
+  The Mac has room and keeps its bar (`DictationBar`).
 - **Questions** ("Delete?") hang on the button or the row they are about, because the
   iPhone points at it: `.confirmationDialog` there, never on the page. For a list:
   `isPresented: $deleting.holds(row)`. What has no button of its own is an `.alert`.

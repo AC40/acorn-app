@@ -53,7 +53,58 @@ struct TravelTests {
         #expect(BotAbility.allCases.allSatisfy { !yes.permissions[$0] } && yes.connections.isEmpty && yes.secrets.isEmpty && yes.skills.isEmpty)
         #expect(BotAbility.allCases.filter { offer.permissions[$0] } == [.shell, .network])
         #expect(offer.connections.map(BotFileReview.about) == ["Requested, not configured yet.", "Not requested, but shared with all bots."])
-        #expect(BotFileReview.brainNote(offer, name: "GPT-5.5").contains("not configured here"))
+        #expect(BotFileReview.brainNote(offer, name: "GPT-5.5")?.contains("not configured here") == true)
+        #expect(BotFileReview.origin(offer.source) == nil && offer.memories.isEmpty)
+    }
+
+    @Test func aBotFromElsewhereSaysWhereItComesFrom() async throws {
+        let store = try #require(await Stage.app().store)
+        let offer = try await store.api.openBotLink("grok.com/marketplace/bots/desk-owl")
+        #expect(offer.source.kind == .grok && offer.memories.count == 8)
+        #expect(BotFileReview.origin(offer.source) == "A Grok Bot, made by Mira Stone")
+        #expect(BotFileReview.origin(.init(kind: .hermes, author: "")) == "A Hermes agent")
+        #expect(BotFileReview.origin(.init(kind: .answer, author: "Ada")) == "As the bot described itself")
+        // It names no brain, and that needs no word.
+        #expect(BotFileReview.brainNote(offer, name: nil) == nil)
+        // What it knew comes along unless the user says no; nothing else is on.
+        let yes = BotInstall(name: offer.name)
+        #expect(yes.memories && BotAbility.allCases.allSatisfy { !yes.permissions[$0] })
+        let sent = try JSONSerialization.jsonObject(with: AcornJSON.encoder.encode(yes)) as? [String: Any]
+        #expect(sent?["memories"] as? Bool == true)
+    }
+
+    /// A server from before knows neither the source nor memories.
+    @Test func anOlderServerGivesAPlainFile() throws {
+        let old = ##"{"id":"a","name":"Atlas","avatar":{"colors":["#5B8DEF"],"seed":1},"permissions":{}}"##
+        let offer = try AcornJSON.decoder.decode(BotImport.self, from: Data(old.utf8))
+        #expect(offer.source.kind == .acorn && offer.memories.isEmpty)
+        let new = ##"{"id":"a","name":"Atlas","avatar":{"colors":["#5B8DEF"],"seed":1},"permissions":{},"source":{"kind":"a later one"}}"##
+        #expect(try AcornJSON.decoder.decode(BotImport.self, from: Data(new.utf8)).source.kind == .acorn)
+    }
+
+    @Test func onlyAnAddressOfABotIsRead() {
+        for yes in ["grok.com/marketplace/bots/desk-owl", " https://grok.com/marketplace/bots/desk-owl ", "x.ai/bot/Ab3_xY-9kQ", "https://grok.com/product/bot/Ab3_xY-9kQ", "https://github.com/ada/agent", "WWW.GitHub.com/ada/agent/tree/main/x"] {
+            #expect(BotFile.isAddress(yes), "\(yes)")
+        }
+        for no in ["", "grok.com/", "x.ai", "https://github.com/", "example.com/bot", "http://grok.com/marketplace/bots/x", "look at grok.com/marketplace/bots/x", "desk owl"] {
+            #expect(!BotFile.isAddress(no), "\(no)")
+        }
+    }
+
+    /// The prompt asks for what the server reads (`botfile/answer.go`).
+    @Test func thePromptAsksForEveryPartTheServerReads() {
+        for key in ["name", "role", "instructions", "memories", "routines", "prompt", "cron", "timezone", "skills", "description", "connections", "secrets", "abilities", "commands", "internet"] {
+            #expect(BotImportText.question.contains("\"\(key)\""), "\(key)")
+        }
+        #expect(BotImportText.question.contains("Never write the value of a password"))
+    }
+
+    @Test func theTemplatesButtonNamesTheChosenOne() async throws {
+        let store = try #require(await Stage.app().store)
+        await store.loadTemplates()
+        let template = try #require(store.templates.first)
+        #expect(NewBotSheet.templatesTitle(nil) == "Start from a Template")
+        #expect(NewBotSheet.templatesTitle(template) == "Template: \(template.name)")
     }
 
     @Test func whatIsKnownOrSecretStartsUnticked() async throws {
@@ -114,6 +165,12 @@ struct TravelPictures {
         // Taller than the sheet, to see all of it.
         await record("bot-import", size(620, 2000)) { BotFileReview(offer: offer, yes: .constant(yes)).background(AcornColor.canvas) }
         await record("bot-new", size(720, 700)) { NewBotSheet() }
+        await record("bot-new-templates", size(720, 700)) { NewBotSheet(showsTemplates: true) }
+        // A bot from elsewhere: by its address, or as it described itself.
+        await record("bot-choose-link", size(620, 680)) { ImportBotSheet(pick: BotFilePick(), source: .link) }
+        await record("bot-choose-ask", size(620, 680)) { ImportBotSheet(pick: BotFilePick(), source: .ask) }
+        let elsewhere = try await store.api.openBotLink("https://grok.com/marketplace/bots/desk-owl")
+        await record("bot-import-elsewhere", size(620, 1900)) { BotFileReview(offer: elsewhere, yes: .constant(BotInstall(name: elsewhere.name, brain: store.bots[0].brain))).background(AcornColor.canvas) }
     }
 
     @Test func memoryPictures() async throws {

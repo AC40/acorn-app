@@ -148,18 +148,45 @@ func (s *Service) Kind() Kind {
 	return KindWatch
 }
 
-// defaults are generous: they protect the server, and what bots do today
-// goes on.
+// defaults protect the server and leave a bot room to work.
 func (s *Service) defaults() domain.BotLimits { return defaultsFor(s.machine) }
 
+// The steps that the apps offer, in GB (LimitWords in LimitSettings.swift).
+// A default is one of them, so that the list in the settings has it too.
+var (
+	memorySteps = []int64{1, 2, 4, 8, 16, 32, 64, 128}
+	diskSteps   = []int64{5, 10, 20, 50, 100, 200, 500, 1000}
+)
+
 func defaultsFor(m Machine) domain.BotLimits {
+	memory, disk := 4*gb, 5*gb // when the size of the machine is unknown
+	if m.Memory > 0 {
+		memory = nearest(memorySteps, m.Memory*6/10, m.Memory)
+	}
+	if m.Disk > 0 {
+		disk = nearest(diskSteps, m.Disk/4, m.Disk)
+	}
 	return domain.BotLimits{
-		Memory:    domain.Ptr(max(4*gb, m.Memory*6/10)),
+		Memory:    domain.Ptr(memory),
 		Processes: domain.Ptr(int64(4096)),
 		CPU:       domain.Ptr(int64(0)),
-		Disk:      domain.Ptr(max(5*gb, m.Disk/4)),
+		Disk:      domain.Ptr(disk),
 		DiskStop:  domain.Ptr(false),
 	}
+}
+
+// nearest returns the step closest to want that is not over most, in bytes.
+// Between two steps it takes the smaller one. A machine below the first step
+// gets the first step.
+func nearest(steps []int64, want, most int64) int64 {
+	best := steps[0] * gb
+	for _, step := range steps[1:] {
+		n := step * gb
+		if n <= most && max(n-want, want-n) < max(best-want, want-best) {
+			best = n
+		}
+	}
+	return best
 }
 
 // All returns what the user set for all bots.

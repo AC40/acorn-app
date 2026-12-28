@@ -372,10 +372,29 @@ func TestDisk(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	small := defaultsFor(Machine{Memory: 2 * gb, Processors: 1, Disk: 10 * gb})
-	big := defaultsFor(Machine{Memory: 64 * gb, Processors: 16, Disk: 1000 * gb})
-	if *small.Memory != 4*gb || *big.Memory != 64*gb*6/10 || *big.CPU != 0 || *big.DiskStop || *small.Disk != 5*gb {
-		t.Fatalf("%+v %+v", small, big)
+	for _, c := range []struct {
+		name                          string
+		machine, disk, memory, warnAt int64
+	}{
+		{"unknown", 0, 0, 4 * gb, 5 * gb},
+		{"negative", -1, -1, 4 * gb, 5 * gb},
+		{"below the first steps", gb / 2, 3 * gb, 1 * gb, 5 * gb},
+		{"2 GB", 2 * gb, 10 * gb, 1 * gb, 5 * gb},
+		{"just under 4 GB", 39 * gb / 10, 40 * gb, 2 * gb, 10 * gb},
+		{"between two steps", 10 * gb, 60 * gb, 4 * gb, 10 * gb},
+		{"8 GB", 8 * gb, 80 * gb, 4 * gb, 20 * gb},
+		{"16 GB", 16 * gb, 160 * gb, 8 * gb, 50 * gb},
+		{"31.34 GB", 3134 * gb / 100, 1927 * gb / 10, 16 * gb, 50 * gb},
+		{"64 GB", 64 * gb, 1000 * gb, 32 * gb, 200 * gb},
+		{"over the last steps", 1024 * gb, 16000 * gb, 128 * gb, 1000 * gb},
+	} {
+		l := defaultsFor(Machine{Memory: c.machine, Processors: 4, Disk: c.disk})
+		if *l.Memory != c.memory || *l.Disk != c.warnAt {
+			t.Errorf("%s: memory %s, disk %s; want %s, %s", c.name, size(*l.Memory), size(*l.Disk), size(c.memory), size(c.warnAt))
+		}
+		if *l.Processes != 4096 || *l.CPU != 0 || *l.DiskStop {
+			t.Errorf("%s: %+v", c.name, l)
+		}
 	}
 	got := strings.Join(properties(domain.BotLimits{Memory: domain.Ptr(int64(0)), CPU: domain.Ptr(int64(50))}, 8), " ")
 	if got != "MemoryMax=infinity MemorySwapMax=infinity TasksMax=infinity CPUQuota=400%" {

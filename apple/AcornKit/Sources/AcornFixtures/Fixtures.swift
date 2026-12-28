@@ -196,6 +196,7 @@ public nonisolated struct FixtureTransport: HTTPTransport {
         if method == "POST", path == "/api/memory-imports/save" { return respond(Data("[]".utf8), 201) }
         if parts.last == "share" { return respond(Data(Self.botShare.utf8)) }
         if method == "POST", path == "/api/bot-imports" { return respond(Data(Self.botImport.utf8), 201) }
+        if method == "POST", path == "/api/bot-imports/link" || path == "/api/bot-imports/text" { return respond(Data(Self.botImportElsewhere.utf8), 201) }
         if method == "GET", path.hasPrefix("/api/bot-imports/") { return respond(Data(##"{"text":"# Packing list\n\n- Passport\n- Charger\n"}"##.utf8)) }
         if method == "POST", path.hasPrefix("/api/bot-imports/") {
             var bots = try JSONSerialization.jsonObject(with: Fixtures.data("bots")) as! [[String: Any]]
@@ -261,7 +262,19 @@ public nonisolated struct FixtureTransport: HTTPTransport {
      "pages":[{"name":"packing","title":"Packing list","format":"markdown","size":420}],
      "skills":{"id":"si1","skills":[{"name":"trip-planner","description":"Plan a trip: trains, stays and a day-by-day outline, with prices.","installed":true,
        "files":[{"path":"SKILL.md","size":2300,"text":true},{"path":"scripts/prices.py","size":3400,"text":true,"program":true}]}],"problems":[]},
-     "notes":["3 characters that do not show were taken out of its texts."]}
+     "notes":["3 characters that do not show were taken out of its texts."],"source":{"kind":"acorn"},"memories":[]}
+    """#
+    /// A bot of a marketplace: only what its public page shows.
+    static let botImportElsewhere = #"""
+    {"id":"bi2","name":"Desk Owl","role":"Keeps the team desk tidy.","instructions":"Keeps the team desk tidy. Sorts what comes in, and asks before it sends anything. Short answers, no small talk.\n\n## Playbooks it had at Grok\n\nOnly what they are for came along, not their steps.\n\n- Sort the inbox: Use when new mail came in.\n- Weekly review: Use on Fridays, to say what is still open.",
+     "avatar":{"colors":["#8E6FD8","#F2C879","#5B8DEF"],"seed":9,"shape":"owl"},"brain":null,"brainReady":false,
+     "approvalPreset":"balanced","loosened":false,"permissions":{"shell":true,"network":true},
+     "routines":[{"name":"morning-sort","prompt":"Sorts the mail of the night; stays quiet when there is none.","when":"Weekdays at 07:30"},
+                 {"name":"on-request","prompt":"Runs when a teammate asks for a summary.","when":"Runs only when you start it."}],
+     "connections":[{"name":"Tracker","id":null,"asked":true,"everyBot":false}],"secrets":[],"pages":[],"skills":null,
+     "notes":["The page names 2 playbooks, but not their steps. What they are for is at the end of the instructions.","This is what its public page shows. The bot at Grok can know and do more: to bring all of it, ask the bot itself."],
+     "source":{"kind":"grok","url":"https://grok.com/marketplace/bots/desk-owl","author":"Mira Stone"},
+     "memories":["The desk opens at nine.","Invoices go to Mira.","Say “we”, not “I”.","A request without a date is due on Friday.","The team writes in English and German.","Nobody is asked twice on the same day.","Old threads are closed after two weeks.","The owner of a task is the one who wrote it down."]}
     """#
     /// What another assistant knew, taken apart.
     static let memoryImport = #"""

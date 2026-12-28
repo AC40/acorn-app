@@ -35,8 +35,11 @@ struct DeviceRightsUITests {
         let pages = Set(SettingsCategory.allCases.flatMap(app.pages))
         #expect(pages.contains(.server) && pages.contains(.appearance))
         #expect(pages.isDisjoint(with: [.features, .access, .secrets, .connections, .agents, .rules, .backup, .thisMac]))
+        // No title of a group without pages.
+        #expect(app.settingsCategories == [.app, .server, .about])
         store.deviceRights = .approve
         #expect(app.pages(.bots) == [.rules])
+        #expect(app.settingsCategories == [.app, .bots, .server, .about])
     }
 
     /// Search leads only to what the device has.

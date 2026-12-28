@@ -90,6 +90,16 @@ final class ComposerDictation {
         }
     }
 
+    /// What it does now, in words.
+    func status(_ phase: Dictation.Phase) -> String {
+        switch phase {
+        case .idle: String(localized: "Getting ready…")
+        case .preparing(let step): step
+        case .listening: draft?.words.isEmpty == false ? String(localized: "Listening…") : String(localized: "Listening. Go ahead.")
+        case .finishing: String(localized: "Writing the last words…")
+        }
+    }
+
     private func heard(_ words: String) {
         guard var d = draft, !d.isFrozen else { return }
         d.say(words)
@@ -118,17 +128,20 @@ final class ComposerDictation {
     }
 }
 
-/// What dictation shows above the field: a problem, or its bar.
+/// What dictation shows above the field: a problem and, on the Mac, its bar.
+/// On the iPhone the field itself becomes the bar (see `ComposerPhoneBar`).
 struct DictationSlot: View {
     var state: ComposerDictation
 
     var body: some View {
         if let problem = state.problem { ErrorMessageView(AcornError(problem)).transition(.opacity) }
+        #if os(macOS)
         if state.showsBar {
             DictationBar(state: state, center: .shared)
                 .acornFloating()
                 .transition(.reveal)
         }
+        #endif
     }
 }
 
@@ -143,11 +156,11 @@ extension View {
     }
 }
 
+#if os(macOS)
 /// Above the message field while the user dictates, and for a moment after.
 struct DictationBar: View {
     var state: ComposerDictation
     var center: SpeechCenter
-    @Environment(AcornStore.self) private var store
 
     var body: some View {
         HStack(spacing: 10) {
@@ -174,15 +187,9 @@ struct DictationBar: View {
 
     @ViewBuilder private var running: some View {
         let phase = center.dictation.phase
-        Group {
-            switch phase {
-            case .listening: MicrophoneLevel { center.dictation.level }
-            default: ProgressView().controlSize(.small)
-            }
-        }
-        .frame(width: textScaled(24))
+        DictationSign(center: center)
         VStack(alignment: .leading, spacing: 1) {
-            Text(title(phase)).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
+            Text(state.status(phase)).font(.acornCallout.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(1)
                 .accessibilityAddTraits(.updatesFrequently)
             sourceMenu
         }
@@ -200,23 +207,107 @@ struct DictationBar: View {
             .accessibilityIdentifier("dictation.done")
     }
 
-    private func title(_ phase: Dictation.Phase) -> String {
-        switch phase {
-        case .idle: String(localized: "Getting ready…")
-        case .preparing(let step): step
-        case .listening: state.draft?.words.isEmpty == false ? String(localized: "Listening…") : String(localized: "Listening. Go ahead.")
-        case .finishing: String(localized: "Writing the last words…")
-        }
-    }
-
-    /// The iPhone names no microphone before the user allows it.
     private var source: String {
         let language = DictationLanguage.short(center.language)
         return center.dictation.phase == .listening ? "\(center.devices.usedName(.input)) · \(language)" : language
     }
 
-    /// Which microphone and language, and a way to change them.
     private var sourceMenu: some View {
+        DictationSourceMenu(state: state, center: center) {
+            HStack(spacing: 3) {
+                Text(center.devices.notice ?? source)
+                    .lineLimit(1)
+                PopUpChevron()
+            }
+            .font(.acornCaption).foregroundStyle(center.devices.notice == nil ? AcornColor.inkSecondary : AcornColor.amber)
+            .contentShape(Rectangle())
+        }
+    }
+}
+#else
+/// The line under the words in the message field while the user dictates: the
+/// sound, and the microphone with the language. Cancel and Done are the round
+/// buttons beside the field.
+struct DictationLine: View {
+    var state: ComposerDictation
+    var center: SpeechCenter
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let phase = center.dictation.phase
+        HStack(spacing: 8) {
+            // While the line fades out after the end, it must not say "Getting ready…".
+            if state.isOn { content(phase) }
+        }
+        .frame(maxWidth: .infinity, minHeight: textScaled(24), alignment: .leading)
+        .animation(Motion.fade, value: phase)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dictation-bar")
+    }
+
+    @ViewBuilder private func content(_ phase: Dictation.Phase) -> some View {
+        DictationSign(center: center)
+            .accessibilityElement()
+            .accessibilityLabel(state.status(phase))
+            .accessibilityAddTraits(.updatesFrequently)
+        if phase == .listening {
+            source.transition(.swap)
+        } else {
+            // The iPhone names no microphone before the user allows it.
+            Text(state.status(phase)).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
+                .accessibilityHidden(true)
+                .transition(.swap)
+        }
+    }
+
+    private var source: some View {
+        DictationSourceMenu(state: state, center: center) {
+            HStack(spacing: 4) {
+                if let notice = center.devices.notice {
+                    Text(notice).foregroundStyle(AcornColor.amber).lineLimit(2).multilineTextAlignment(.leading)
+                } else {
+                    // A long name of a headset gives way, the language stays. With very
+                    // large text there is room for one of them; the menu has both.
+                    Text(center.devices.usedName(.input)).lineLimit(1)
+                    if !typeSize.isAccessibilitySize {
+                        Text(verbatim: "· \(DictationLanguage.short(center.language))").lineLimit(1).layoutPriority(1)
+                    }
+                }
+                PopUpChevron()
+            }
+            .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
+            .frame(minHeight: textScaled(24))
+            // A finger needs more than the words.
+            .contentShape(Rectangle().inset(by: -10))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+#endif
+
+/// The sound while it listens, else that it works.
+private struct DictationSign: View {
+    var center: SpeechCenter
+
+    var body: some View {
+        Group {
+            switch center.dictation.phase {
+            case .listening: MicrophoneLevel { center.dictation.level }
+            default: ProgressView().controlSize(.small)
+            }
+        }
+        .frame(width: textScaled(24))
+    }
+}
+
+/// Which microphone and language, and a way to change them.
+private struct DictationSourceMenu<Label: View>: View {
+    var state: ComposerDictation
+    var center: SpeechCenter
+    @ViewBuilder var label: Label
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
         Menu {
             AudioDeviceChoices(.input, devices: center.devices).pickerStyle(.inline)
             Picker("Language", selection: Binding(get: { center.language }, set: { l in
@@ -227,15 +318,7 @@ struct DictationBar: View {
                 ForEach(DictationLanguage.quick(current: center.language)) { l in Text(l.name).tag(l.id) }
             }
             .pickerStyle(.inline)
-        } label: {
-            HStack(spacing: 3) {
-                Text(center.devices.notice ?? source)
-                    .lineLimit(1)
-                PopUpChevron()
-            }
-            .font(.acornCaption).foregroundStyle(center.devices.notice == nil ? AcornColor.inkSecondary : AcornColor.amber)
-            .contentShape(Rectangle())
-        }
+        } label: { label }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)

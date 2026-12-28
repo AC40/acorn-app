@@ -5358,6 +5358,9 @@
   "id": "ID7",
   "instructions": "Some text",
   "loosened": true,
+  "memories": [
+   "Some text"
+  ],
   "name": "Some text",
   "notes": [
    "Some text"
@@ -5433,6 +5436,11 @@
      "same": true
     }
    ]
+  },
+  "source": {
+   "author": "Some text",
+   "kind": "Some text",
+   "url": "https://example.com/"
   }
  },
  "POST /api/files/folder": {

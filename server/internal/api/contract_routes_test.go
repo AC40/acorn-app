@@ -223,7 +223,7 @@ func wordOf(t *testing.T, x ast.Expr) (string, bool) {
 // socket adds the messages that only a connection gets: hello, pong, resync.
 func (c *contract) socket(out map[string]any) {
 	c.t.Helper()
-	c.app.Hub.RestoreID = "backup"
+	c.app.Hub.LastRestoreID = "backup"
 	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.srv.URL, "http")+"/api/ws?since=999999999&token="+c.token, nil)

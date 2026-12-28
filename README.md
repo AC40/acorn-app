@@ -119,6 +119,7 @@ Secrets stay encrypted in the vault. Bots reference `{{secret:NAME}}` (or `acorn
 - **Bot-to-bot & group chats** — Bots can message each other, delegate background tasks while keeping chat free, or collaborate with you in shared threads.
 - **Skills from anywhere** — Import whole skill folders from GitHub, a zip or a folder. You can read every file before it is installed, and Acorn looks for updates only when you ask.
 - **Bots as files** — Share a bot as an `.acornbot` file, without chats, memories or secrets, and import bots of others with everything turned off until you say yes.
+- **Bring your bots** — Import a Hermes agent, a Grok Bot by its link (from the marketplace, or one that somebody shared), or any other bot: send it one prompt and paste its answer.
 - **Bring your history** — Import what ChatGPT, Claude or another assistant knows about you, line by line.
 - **Meetings & calls** — Send a self-hosted bot into Meet, Teams, Zoom, or Webex, or record directly on your Mac or iPhone for transcripts, summaries, and action items. See [Calls & Meetings](docs/CALLS.md).
 - **Mac computer use** — Let approved bots see your screen, click, type, or work quietly in the background via Accessibility—with an always-visible Stop button (or hold `Esc`).

@@ -127,6 +127,15 @@ type Options struct {
 }
 
 // App is a running server.
+// addressClient fetches what the user names by an address: skills, and bots
+// from elsewhere. It goes only to the public internet.
+func (o Options) addressClient() *http.Client {
+	if o.SkillsClient != nil {
+		return o.SkillsClient
+	}
+	return linkpreview.Client(2 * time.Minute)
+}
+
 type App struct {
 	Opts      Options
 	Store     *store.Store
@@ -317,7 +326,7 @@ func (a *App) buildCore(ctx context.Context, eng *engine.Ref) error {
 	a.Bus = events.NewBus(8192)
 	a.Hub = events.NewHub(a.Bus, o.Log)
 	if last := backup.LastRestore(o.DataDir); last != nil && last.OK {
-		a.Hub.RestoreID = last.At.UTC().Format(time.RFC3339Nano)
+		a.Hub.LastRestoreID = last.At.UTC().Format(time.RFC3339Nano)
 	}
 	a.Writer = threads.New(st, a.Bus)
 	a.Approvals = approvals.New(approvals.Deps{Store: st, Bus: a.Bus, Writer: a.Writer, Engine: eng, Scrub: scrubAll(st, o.Log), Log: o.Log})
@@ -326,11 +335,7 @@ func (a *App) buildCore(ctx context.Context, eng *engine.Ref) error {
 	a.Files = files.New(o.DataDir)
 	a.Computer = computer.New(a.Hub, st, o.Log)
 	a.Tokens = auth.NewBotTokens(key, st)
-	skillsClient := o.SkillsClient
-	if skillsClient == nil {
-		skillsClient = linkpreview.Client(2 * time.Minute)
-	}
-	a.Skills = skills.New(SkillsDir(o.DataDir), a.Bus, skillsClient)
+	a.Skills = skills.New(SkillsDir(o.DataDir), a.Bus, o.addressClient())
 	var brains usage.Brains
 	if o.Full {
 		brains = usage.Brains{Name: a.brainName, Recorded: a.recorded}
@@ -473,8 +478,8 @@ func (a *App) buildAPI() {
 		Doctor:      a.newDoctor(),
 		Updates:     a.newUpdates(),
 		Diagnostics: &api.Diagnostics{Logs: o.Logs, Text: a.diagnostics},
-		BotFiles: botfile.New(botfile.Deps{Store: a.Store, Bots: a.Bots, Routines: a.Routines, Pages: a.Pages, Skills: a.Skills,
-			CanRun: a.Engine.CanRun}),
+		BotFiles: botfile.New(botfile.Deps{Store: a.Store, Bots: a.Bots, Routines: a.Routines, Pages: a.Pages, Skills: a.Skills, Memory: a.Memory,
+			Web: o.addressClient(), CanRun: a.Engine.CanRun}),
 		FeatureChanged: a.featureChanged,
 		DataDir:        o.DataDir, Addr: o.Addr, PublicURL: o.PublicURL, Log: o.Log}
 	if o.Full {

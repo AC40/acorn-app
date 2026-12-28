@@ -16,6 +16,8 @@ func (s *Server) botFileRoutes() {
 	s.device("GET /api/bots/{id}/share", s.lookAtShare)
 	s.device("POST /api/bots/{id}/share", s.shareBot)
 	s.device("POST /api/bot-imports", s.openBotImport)
+	s.device("POST /api/bot-imports/link", s.openBotLink)
+	s.device("POST /api/bot-imports/text", s.openBotText)
 	s.device("GET /api/bot-imports/{id}/page", s.botImportPage)
 	s.device("POST /api/bot-imports/{id}/install", s.installBotImport)
 	s.device("DELETE /api/bot-imports/{id}", s.closeBotImport)
@@ -51,6 +53,39 @@ func (s *Server) openBotImport(w http.ResponseWriter, r *http.Request) error {
 		return tooLarge(err, httpx.Err(413, "too_large", "This file is too large for a bot.", "Ask for a file with fewer skills or pages."))
 	}
 	out, err := s.BotFiles.Offer(r.Context(), data)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, 201, out)
+	return nil
+}
+
+// openBotLink reads a bot from an address: a page of the Grok marketplace or
+// a Hermes agent on GitHub.
+func (s *Server) openBotLink(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	out, err := s.BotFiles.OfferLink(r.Context(), in.URL)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, 201, out)
+	return nil
+}
+
+// openBotText reads what a bot said about itself.
+func (s *Server) openBotText(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	out, err := s.BotFiles.OfferText(r.Context(), in.Text)
 	if err != nil {
 		return err
 	}

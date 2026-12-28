@@ -68,6 +68,18 @@ struct SpeechTests {
         #expect(!field.state.showsBar)
     }
 
+    /// The iPhone shows it in the empty field, and VoiceOver reads it.
+    @Test func statusSaysWhatDictationDoes() async throws {
+        let store = await Stage.app().store!
+        let field = Field(try center(), "", cursor: 0)
+        field.start(store)
+        #expect(field.state.status(.preparing("Loading English…")) == "Loading English…")
+        #expect(field.state.status(.listening) == "Listening. Go ahead.")
+        try await until("words") { !field.text.isEmpty }
+        #expect(field.state.status(.listening) == "Listening…")
+        await field.state.stop(field.center)
+    }
+
     @Test func cancelTakesTheWordsOut() async throws {
         let store = await Stage.app().store!
         let field = Field(try center(), "Draft", cursor: 5)

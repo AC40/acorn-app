@@ -12,6 +12,7 @@ import (
 	"acorn/internal/bots"
 	"acorn/internal/domain"
 	"acorn/internal/features"
+	"acorn/internal/memory"
 	"acorn/internal/pages"
 	"acorn/internal/routines"
 	"acorn/internal/skills"
@@ -47,6 +48,11 @@ type Import struct {
 	Skills *skills.Import `json:"skills"`
 	// Notes are sentences about what was changed or cannot be used.
 	Notes []string `json:"notes"`
+	// Source says where the bot comes from.
+	Source Source `json:"source"`
+	// Memories are what the bot knew where it was. They are saved only when
+	// the user says so.
+	Memories []string `json:"memories"`
 }
 
 // ImportRoutine is a routine of the file. It is saved turned off.
@@ -89,6 +95,7 @@ type Install struct {
 	Replace     []string              `json:"replace"`     // skills that may replace installed ones
 	Routines    bool                  `json:"routines"`
 	Pages       bool                  `json:"pages"`
+	Memories    bool                  `json:"memories"`
 }
 
 // ErrNoImport: the file is not open any more.
@@ -96,14 +103,25 @@ var ErrNoImport = errors.New("this import is no longer open")
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
-// Offer reads a file and says what is in it. Nothing is saved.
+// Offer reads a file and says what is in it. Nothing is saved. The file is a
+// bot file of Acorn, the export of a Hermes agent, or a text with what a bot
+// said about itself.
 func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
-	c, err := decode(ctx, data)
+	c, err := read(ctx, data)
 	if err != nil {
 		return Import{}, err
 	}
+	return s.offer(ctx, c)
+}
+
+// offer says what a bot from anywhere holds, and keeps it until the user decides.
+func (s *Service) offer(ctx context.Context, c contents) (Import, error) {
+	var err error
 	in := Import{ID: domain.NewID(), Notes: []string{}, Routines: []ImportRoutine{}, Connections: []Need{}, Secrets: []Need{}, Pages: []ImportPage{},
-		ApprovalPreset: domain.PresetBalanced}
+		ApprovalPreset: domain.PresetBalanced, Source: c.from, Memories: []string{}}
+	if in.Source.Kind == "" {
+		in.Source.Kind = SourceAcorn
+	}
 	hidden := false
 	text := func(s string) string {
 		out, had := visible(s)
@@ -120,6 +138,15 @@ func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
 	in.Name, in.Role, in.Instructions = line(c.Bot.Name, 79), line(c.Bot.Role, 199), text(c.Bot.Instructions)
 	if in.Name == "" {
 		return Import{}, invalid("the bot in the file has no name")
+	}
+	in.Source.Author = line(in.Source.Author, 79)
+	in.Memories = known(c.memories, func(m string) string { return line(m, memory.MaxContent-1) }, &in.Notes)
+	in.Notes = append(in.Notes, c.notes...)
+	if in.Source.Kind != SourceAcorn {
+		atLocalTime(c.Routines, s.zone(ctx))
+		if HoldsSecret(in.Instructions) {
+			in.Notes = append(in.Notes, "The instructions hold something that looks like a password or a key. A bot gets such a thing as a secret, not in its instructions: take it out after you added the bot.")
+		}
 	}
 	in.Avatar = domain.Avatar{Seed: c.Bot.Avatar.Seed, Colors: []string{}}
 	if slices.Contains(domain.AvatarShapes, c.Bot.Avatar.Shape) {
@@ -195,6 +222,44 @@ func (s *Service) Offer(ctx context.Context, data []byte) (Import, error) {
 	return in, nil
 }
 
+// maxMemories is how many things a bot brings along at most.
+const maxMemories = 200
+
+// known cleans what a bot knew: one line each, none twice, and nothing that
+// looks like a password or a key.
+func known(all []string, line func(string) string, notes *[]string) []string {
+	out, secrets, over := []string{}, 0, 0
+	for _, m := range all {
+		m = line(m)
+		switch {
+		case m == "" || slices.Contains(out, m):
+		case HoldsSecret(m):
+			secrets++
+		case len(out) == maxMemories:
+			over++
+		default:
+			out = append(out, m)
+		}
+	}
+	if secrets > 0 {
+		*notes = append(*notes, fmt.Sprintf("%s it knew %s like a password or a key, and %s left out.", count(secrets, "thing"), plural(secrets, "looks", "look"), plural(secrets, "is", "are")))
+	}
+	if over > 0 {
+		*notes = append(*notes, fmt.Sprintf("It knew more than Acorn takes at once: the last %s left out.", plural(over, "one is", fmt.Sprint(over, " are"))))
+	}
+	return out
+}
+
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return one
+	}
+	return more
+}
+
+// count is "1 thing" or "3 things".
+func count(n int, what string) string { return fmt.Sprintf("%d %s", n, plural(n, what, what+"s")) }
+
 // hiddenInSkills names files with characters that do not show. They are
 // installed as they are, so the user must know.
 func hiddenInSkills(list []skills.FoundSkill) (notes []string) {
@@ -250,6 +315,7 @@ func inFull(in domain.RoutineInput) (lines []string) {
 			lines = append(lines, line)
 		}
 	}
+	add(len(in.Triggers) == 0, "Runs only when you start it.")
 	for _, t := range in.Triggers {
 		if t.Watch == nil {
 			continue
@@ -408,6 +474,16 @@ func (s *Service) fill(ctx context.Context, botID string, o *offer, yes Install)
 			if _, _, err := s.deps.Pages.Write(ctx, pages.WriteInput{BotID: botID, Name: p.Name, Title: p.Title, Format: p.Format, Content: o.contents.texts[p.Name]}); err != nil {
 				return err
 			}
+		}
+	}
+	if yes.Memories && len(o.Memories) > 0 {
+		items := make([]memory.ImportItem, len(o.Memories))
+		for i, m := range o.Memories {
+			// It had them at hand in every chat where it was.
+			items[i] = memory.ImportItem{Text: m, Kind: domain.MemoryCore}
+		}
+		if _, err := s.deps.Memory.SaveImport(ctx, botID, items); err != nil {
+			return err
 		}
 	}
 	if yes.Routines {

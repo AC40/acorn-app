@@ -39,7 +39,7 @@ func setup(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.Close() })
-	return fixture{botfile.New(botfile.Deps{Store: a.Store, Bots: a.Bots, Routines: a.Routines, Pages: a.Pages, Skills: a.Skills, CanRun: a.Engine.CanRun}), a}
+	return fixture{botfile.New(botfile.Deps{Store: a.Store, Bots: a.Bots, Routines: a.Routines, Pages: a.Pages, Skills: a.Skills, Memory: a.Memory, Web: web, CanRun: a.Engine.CanRun}), a}
 }
 
 // file makes a bot file: bot.json and pairs of a name and a text.

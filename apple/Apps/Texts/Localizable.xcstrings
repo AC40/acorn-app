@@ -4445,6 +4445,17 @@
         }
       }
     },
+    "1. Ask the bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1. Frag den Bot"
+          }
+        }
+      }
+    },
     "1. Ask the other assistant" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4803,6 +4814,17 @@
         }
       }
     },
+    "A bot in the Grok marketplace, the link of a shared Grok Bot, or a Hermes agent on GitHub. Acorn reads what is public there. You can review everything before adding the bot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Bot im Grok-Marktplatz, der Link eines geteilten Grok Bots oder ein Hermes-Agent auf GitHub. Acorn liest, was dort öffentlich ist. Du siehst den gesamten Inhalt vor dem Hinzufügen."
+          }
+        }
+      }
+    },
     "A bot needs you." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4924,6 +4946,28 @@
         }
       }
     },
+    "A Grok Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Grok Bot"
+          }
+        }
+      }
+    },
+    "A Grok Bot, made by %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Grok Bot, erstellt von %@"
+          }
+        }
+      }
+    },
     "A group answers in Acorn. Ask one bot, or use Send Message." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4942,6 +4986,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eine Gruppe hat höchstens %lld Bots."
+          }
+        }
+      }
+    },
+    "A Hermes agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Hermes-Agent"
+          }
+        }
+      }
+    },
+    "A Hermes agent, made by %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Hermes-Agent, erstellt von %@"
           }
         }
       }
@@ -5628,6 +5694,17 @@
         }
       }
     },
+    "Acorn needs only the answer of the bot, not your chats with it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn braucht nur die Antwort des Bots, nicht deine Chats mit ihm."
+          }
+        }
+      }
+    },
     "Acorn needs only the memories, not all your chats. Choose the file with the memories, or copy them." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5960,6 +6037,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ hinzufügen"
+          }
+        }
+      }
+    },
+    "Add 1 memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Erinnerung übernehmen"
           }
         }
       }
@@ -6356,6 +6444,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aufgabe hinzufügen"
+          }
+        }
+      }
+    },
+    "Add its %lld memories" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seine %lld Erinnerungen übernehmen"
           }
         }
       }
@@ -6855,13 +6954,13 @@
         }
       }
     },
-    "Adds a bot from a file that somebody shared" : {
+    "Adds a bot from a file, a link or another app" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fügt einen Bot aus einer Datei hinzu, die jemand geteilt hat"
+            "value" : "Fügt einen Bot aus einer Datei, von einem Link oder aus einer anderen App hinzu"
           }
         }
       }
@@ -7988,6 +8087,17 @@
         }
       }
     },
+    "An Acorn bot (.acornbot) or the export of a Hermes agent (.tar.gz). You can review everything before adding the bot." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Acorn-Bot (.acornbot) oder der Export eines Hermes-Agenten (.tar.gz). Du siehst den gesamten Inhalt vor dem Hinzufügen."
+          }
+        }
+      }
+    },
     "An audio file from another app or a dictaphone." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8857,6 +8967,17 @@
         }
       }
     },
+    "As the bot described itself" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie der Bot sich selbst beschrieben hat"
+          }
+        }
+      }
+    },
     "As your providers report it" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9139,6 +9260,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Etwas fragen, ohne den Chat zu stören"
+          }
+        }
+      }
+    },
+    "Ask the Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot fragen"
           }
         }
       }
@@ -21712,6 +21844,28 @@
         }
       }
     },
+    "guide help altstore sideloadly sideload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anleitung hilfe altstore sideloadly sideload"
+          }
+        }
+      }
+    },
+    "Guide to installing without Xcode" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anleitung zur Installation ohne Xcode"
+          }
+        }
+      }
+    },
     "Handle" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22291,6 +22445,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "So läuft sie"
+          }
+        }
+      }
+    },
+    "How it works" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So funktioniert es"
           }
         }
       }
@@ -22907,6 +23072,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Im App-Umschalter, in Mitteilungen, Widgets und der Live-Aktivität."
+          }
+        }
+      }
+    },
+    "In the app where the bot is now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der App, in der der Bot jetzt ist."
           }
         }
       }
@@ -32964,6 +33140,17 @@
         }
       }
     },
+    "Open Guide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anleitung öffnen"
+          }
+        }
+      }
+    },
     "Open in Chat" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -34407,6 +34594,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antwort einsetzen"
+          }
+        }
+      }
+    },
+    "Paste the answer of the bot instead." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setze stattdessen die Antwort des Bots ein."
           }
         }
       }
@@ -39533,6 +39731,17 @@
         }
       }
     },
+    "Saved as memories of the bot. You can change them later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird als Erinnerungen des Bots gesichert. Du kannst sie später ändern."
+          }
+        }
+      }
+    },
     "Saved as secrets on the server. Bots never see the values." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -40431,17 +40640,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auswählen"
-          }
-        }
-      }
-    },
-    "Select a .acornbot file. You can review everything before adding the bot." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wähle eine .acornbot-Datei. Du siehst den gesamten Inhalt vor dem Hinzufügen."
           }
         }
       }
@@ -42712,13 +42910,13 @@
         }
       }
     },
-    "Sideload with tools like AltStore or Sideloadly using your Apple account. [How it works](%@)" : {
+    "Sideload with tools like AltStore or Sideloadly using your Apple account." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit Tools wie AltStore oder Sideloadly und deinem Apple-Account installieren. [So funktioniert es](%@)"
+            "value" : "Mit Tools wie AltStore oder Sideloadly und deinem Apple-Account installieren."
           }
         }
       }
@@ -43928,17 +44126,6 @@
         }
       }
     },
-    "Start from" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beginnen mit"
-          }
-        }
-      }
-    },
     "Start from a role or from scratch. You can change everything later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -43946,6 +44133,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Beginne mit einer Rolle oder ganz von vorn. Du kannst später alles ändern."
+          }
+        }
+      }
+    },
+    "Start from a Template" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Vorlage beginnen"
           }
         }
       }
@@ -46013,6 +46211,17 @@
         }
       }
     },
+    "Template: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorlage: %@"
+          }
+        }
+      }
+    },
     "Tenant ID" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -46339,6 +46548,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Antwort zu neuen Versionen ergibt keinen Sinn."
+          }
+        }
+      }
+    },
+    "The answer of the bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Antwort des Bots"
           }
         }
       }
@@ -54050,6 +54270,17 @@
         }
       }
     },
+    "What It Knows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was er weiß"
+          }
+        }
+      }
+    },
     "What it needs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -54431,6 +54662,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wenn der Anruf beginnt, stehen seine Worte hier."
+          }
+        }
+      }
+    },
+    "Where the bot comes from" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Woher der Bot kommt"
           }
         }
       }
@@ -55020,6 +55262,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Funktioniert für eigene Zoom-Besprechungen. Für fremde Besprechungen muss Zoom deine App erst freigeben."
+          }
+        }
+      }
+    },
+    "Works with any bot: Grok Bot, Hermes, ChatGPT and others. The bot describes itself, and you can review everything before adding it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geht mit jedem Bot: Grok Bot, Hermes, ChatGPT und anderen. Der Bot beschreibt sich selbst, und du siehst alles vor dem Hinzufügen."
           }
         }
       }

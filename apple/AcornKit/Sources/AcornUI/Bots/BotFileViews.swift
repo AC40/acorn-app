@@ -260,10 +260,49 @@ struct ImportBotSheet: View {
     @State private var targeted = false
     @State private var installing = false
     @State private var error: AcornError?
+    @State private var source: Source
+    @State private var address = ""
+    @State private var answer = ""
+
+    init(pick: BotFilePick, done: @escaping () -> Void = {}, source: Source = .file) {
+        self.pick = pick
+        self.done = done
+        _source = State(initialValue: source)
+    }
+
+    /// Where a bot comes from.
+    enum Source: CaseIterable {
+        /// A bot file of Acorn, or the export of a Hermes agent.
+        case file
+        /// A bot of Grok (its marketplace page or its share link), or a Hermes agent on GitHub.
+        case link
+        /// Any bot, which describes itself.
+        case ask
+
+        var title: String {
+            switch self {
+            case .file: String(localized: "File")
+            case .link: String(localized: "Link")
+            case .ask: String(localized: "Ask the Bot")
+            }
+        }
+    }
+
+    private var confirm: SheetConfirm? {
+        if offer != nil {
+            return SheetConfirm(installing ? String(localized: "Adding…") : String(localized: "Add Bot"), disabled: installing || yes.brain == nil || yes.name.trimmed.isEmpty, action: install)
+        }
+        let reading = opening != nil
+        let title = reading ? String(localized: "Reading…") : String(localized: "Continue")
+        switch source {
+        case .file: return nil
+        case .link: return SheetConfirm(title, disabled: reading || !BotFile.isAddress(address), action: readLink)
+        case .ask: return SheetConfirm(title, disabled: reading || answer.trimmed.isEmpty, action: readAnswer)
+        }
+    }
 
     var body: some View {
-        SheetScaffold(String(localized: "Import Bot"), size: CGSize(width: 620, height: 680), cancelDisabled: installing,
-                      confirm: offer.map { _ in SheetConfirm(installing ? String(localized: "Adding…") : String(localized: "Add Bot"), disabled: installing || yes.brain == nil || yes.name.trimmed.isEmpty, action: install) }) {
+        SheetScaffold(String(localized: "Import Bot"), size: CGSize(width: 620, height: 680), cancelDisabled: installing, confirm: confirm) {
             Group {
                 if let offer {
                     BotFileReview(offer: offer, yes: $yes, error: error)
@@ -288,10 +327,24 @@ struct ImportBotSheet: View {
     }
 
     private var chooser: some View {
+        VStack(spacing: 0) {
+            SegmentedChoice(String(localized: "Where the bot comes from"), selection: $source.animation(Motion.quick), options: Source.allCases, name: \.title)
+                .frame(maxWidth: 380).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 4)
+                .accessibilityIdentifier("bot.import.source")
+            switch source {
+            case .file: fromFile
+            case .link: fromLink
+            case .ask: fromBot
+            }
+        }
+        .onChange(of: source) { error = nil }
+    }
+
+    private var fromFile: some View {
         VStack(spacing: 16) {
             if let error { ErrorMessageView(error) }
             EmptyStateView(symbol: "square.and.arrow.down", title: String(localized: "Choose a bot file"),
-                           message: String(localized: "Select a .acornbot file. You can review everything before adding the bot.")) {
+                           message: String(localized: "An Acorn bot (.acornbot) or the export of a Hermes agent (.tar.gz). You can review everything before adding the bot.")) {
                 Button("Choose File…") { choosing = true }.buttonStyle(.acornPrimary(small: true)).accessibilityIdentifier("bot.import.choose")
             }
             .frame(maxHeight: .infinity)
@@ -308,17 +361,88 @@ struct ImportBotSheet: View {
         .animation(Motion.quick, value: targeted)
     }
 
+    private var fromLink: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let error { ErrorMessageView(error) }
+                SettingsGroup(String(localized: "Address"), footer: String(localized: "A bot in the Grok marketplace, the link of a shared Grok Bot, or a Hermes agent on GitHub. Acorn reads what is public there. You can review everything before adding the bot.")) {
+                    TextField("Address", text: $address, prompt: Text(verbatim: "grok.com/marketplace/bots/…"))
+                        .textFieldStyle(.plain).font(.acornBody).autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        #endif
+                        .onSubmit { if BotFile.isAddress(address), opening == nil { readLink() } }
+                        .groupRow(vertical: 12)
+                        .accessibilityIdentifier("bot.import.address")
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Ask the bot, paste its answer: as for memories (`MemoryImportSheet`).
+    private var fromBot: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Works with any bot: Grok Bot, Hermes, ChatGPT and others. The bot describes itself, and you can review everything before adding it.")
+                    .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
+                if let error { ErrorMessageView(error) }
+                SettingsGroup(String(localized: "1. Ask the bot")) {
+                    FoldingText(BotImportText.question, lines: 4).font(.acornCallout).foregroundStyle(AcornColor.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 12)
+                    RowDivider(inset: 0)
+                    SettingsRow(title: String(localized: "Send it this message"), subtitle: String(localized: "In the app where the bot is now.")) {
+                        CopyButton(text: BotImportText.question, title: String(localized: "Copy")).buttonStyle(.acornSecondary(small: true))
+                            .accessibilityIdentifier("bot.import.copy")
+                    }
+                }
+                SettingsGroup(String(localized: "2. Bring its answer here")) {
+                    TextEditor(text: $answer)
+                        .font(.acornBody).scrollContentBackground(.hidden).frame(height: 170).padding(8)
+                        .overlay(alignment: .topLeading) {
+                            if answer.isEmpty {
+                                Text("Paste the answer").font(.acornBody).foregroundStyle(AcornColor.inkTertiary)
+                                    .padding(.horizontal, 13).padding(.vertical, 8).allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
+                        .accessibilityLabel("The answer of the bot")
+                        .accessibilityIdentifier("bot.import.answer")
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private func open(_ url: URL) {
+        read {
+            let data = try await Task.detached { try BotFile.data(of: url) }.value
+            let found = try await Self.offer(in: data, api: $0)
+            #if os(iOS)
+            if Self.isCopyForAcorn(url) { try? FileManager.default.removeItem(at: url) }
+            #endif
+            return found
+        }
+    }
+
+    private func readLink() {
+        let address = address.trimmed
+        read { api in try await Self.offer { try await api.openBotLink(address) } closing: { id in _ = try? await api.closeBotFile(id) } }
+    }
+
+    private func readAnswer() {
+        let answer = answer
+        read { api in try await Self.offer { try await api.openBotAnswer(answer) } closing: { id in _ = try? await api.closeBotFile(id) } }
+    }
+
+    /// Asks the server what is in a source, and shows it.
+    private func read(_ ask: @escaping (APIClient) async throws -> BotImport?) {
         error = nil
         opening = Task {
             do {
-                let data = try await Task.detached { try BotFile.data(of: url) }.value
-                let found = try await Self.offer(in: data, api: store.api)
-                #if os(iOS)
-                if Self.isCopyForAcorn(url) { try? FileManager.default.removeItem(at: url) }
-                #endif
-                guard let found else { return }
-                show(found)
+                if let found = try await ask(store.api) { show(found) }
             } catch { self.error = AcornError.from(error) }
             opening = nil
         }
@@ -328,9 +452,15 @@ struct ImportBotSheet: View {
     /// end then: only the answer has the id to tell the server that nobody
     /// wants this file.
     static func offer(in data: Data, api: APIClient) async throws -> BotImport? {
-        let found = try await Task { try await api.openBotFile(data) }.value
+        try await offer { try await api.openBotFile(data) } closing: { id in _ = try? await api.closeBotFile(id) }
+    }
+
+    /// The same for any source: `ask` opens it, `closing` tells the server that
+    /// nobody wants it.
+    static func offer(_ ask: @escaping @Sendable () async throws -> BotImport, closing: @escaping @Sendable (String) async -> Void) async throws -> BotImport? {
+        let found = try await Task { try await ask() }.value
         guard Task.isCancelled else { return found }
-        await Task { try? await api.closeBotFile(found.id) }.value
+        await Task { await closing(found.id) }.value
         return nil
     }
 
@@ -379,6 +509,9 @@ struct BotFileReview: View {
     @State private var showsPicker = false
     @State private var reading: SkillReading?
     @State private var page: BotImport.Page?
+    @State private var showsAllMemories = false
+    /// How many memories show before "Show More".
+    static let memoriesShown = 6
 
     var body: some View {
         ScrollView {
@@ -396,6 +529,7 @@ struct BotFileReview: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 12)
                 }
+                memories
                 brain
                 access
                 skills
@@ -422,7 +556,23 @@ struct BotFileReview: View {
                     .acornSurface(radius: Radius.m)
                     .accessibilityIdentifier("bot.import.name")
                 if !offer.role.isEmpty { Text(offer.role).font(.acornBody).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true) }
+                if let from = Self.origin(offer.source) {
+                    Text(from).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("bot.import.origin")
+                }
             }
+        }
+    }
+
+    /// Where a bot from elsewhere comes from, and who made it. A file of Acorn
+    /// needs no word.
+    static func origin(_ source: BotImport.Source) -> String? {
+        let author = source.author.flatMap { $0.isEmpty ? nil : $0 }
+        switch source.kind {
+        case .acorn: return nil
+        case .hermes: return author.map { String(localized: "A Hermes agent, made by \($0)") } ?? String(localized: "A Hermes agent")
+        case .grok: return author.map { String(localized: "A Grok Bot, made by \($0)") } ?? String(localized: "A Grok Bot")
+        case .answer: return String(localized: "As the bot described itself")
         }
     }
 
@@ -440,8 +590,9 @@ struct BotFileReview: View {
         }
     }
 
-    static func brainNote(_ offer: BotImport, name: String?) -> String {
-        guard let name else { return String(localized: "No brain specified in file.") }
+    static func brainNote(_ offer: BotImport, name: String?) -> String? {
+        // Only a file of Acorn can name one.
+        guard let name else { return offer.source.kind == .acorn ? String(localized: "No brain specified in file.") : nil }
         return offer.brainReady ? String(localized: "Created with \(name).") : String(localized: "Created with \(name) (not configured here). Choose another.")
     }
 
@@ -499,6 +650,26 @@ struct BotFileReview: View {
                     ImportSkillCard(skill: s, chosen: $yes.skills.has(s.name)) { reading = SkillReading(importId: found.id, skill: s.name, file: $0) }
                 }
                 ForEach(found.problems, id: \.self) { CautionNote(text: String(localized: "\($0.folder) cannot be installed: \($0.reason).")) }
+            }
+        }
+    }
+
+    /// What the bot knew where it was. A long list shows its first lines.
+    @ViewBuilder private var memories: some View {
+        if !offer.memories.isEmpty {
+            let shown = showsAllMemories ? offer.memories : Array(offer.memories.prefix(Self.memoriesShown))
+            SettingsGroup(String(localized: "What It Knows"), footer: String(localized: "Saved as memories of the bot. You can change them later.")) {
+                BotFileSwitch(icon: "books.vertical.fill", tint: AcornColor.plum, title: offer.memories.count == 1 ? String(localized: "Add 1 memory") : String(localized: "Add its \(offer.memories.count) memories"), isOn: $yes.memories)
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, m in
+                    RowDivider(inset: 12)
+                    Text(m).font(.acornCallout).foregroundStyle(AcornColor.ink).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading).groupRow(vertical: 10)
+                }
+                if offer.memories.count > Self.memoriesShown, !showsAllMemories {
+                    RowDivider(inset: 12)
+                    FoldRow(title: String(localized: "Show \(offer.memories.count - Self.memoriesShown) More"), inset: 12) { Motion.toggle(opening: true) { showsAllMemories = true } }
+                }
             }
         }
     }

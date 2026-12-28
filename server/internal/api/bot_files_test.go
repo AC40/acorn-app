@@ -179,3 +179,29 @@ func TestABotFileOfAStrangerIsShownAsItIs(t *testing.T) {
 	h.sendRaw("POST", "/api/bot-imports", "application/zip", []byte("no zip"), 400, nil)
 	h.do("DELETE", "/api/bot-imports/"+in.ID, nil, 204, nil)
 }
+
+// A bot from elsewhere comes through the same door as a file: first a look,
+// then only what the user said yes to.
+func TestABotFromElsewhereIsOffered(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	var in botfile.Import
+	h.do("POST", "/api/bot-imports/text", map[string]any{"text": "Here I am:\n```json\n" +
+		`{"name": "Atlas", "role": "Plans trips", "instructions": "Be brief.", "memories": ["Likes window seats"], "abilities": {"commands": true}}` + "\n```"}, 201, &in)
+	if in.Source.Kind != botfile.SourceAnswer || in.Name != "Atlas" || !reflect.DeepEqual(in.Memories, []string{"Likes window seats"}) || !in.Permissions.Shell {
+		t.Fatalf("%+v", in)
+	}
+	var b domain.Bot
+	h.do("POST", "/api/bot-imports/"+in.ID+"/install", map[string]any{"brain": map[string]any{"kind": "acp", "agentId": "fake"}, "memories": true}, 201, &b)
+	if b.Name != "Atlas" || b.Instructions != "Be brief." || b.Permissions.Shell {
+		t.Fatalf("%+v", b)
+	}
+	var known []domain.Memory
+	h.do("GET", "/api/bots/"+b.ID+"/memories", nil, 200, &known)
+	if len(known) != 1 || known[0].Content != "Likes window seats" || known[0].Source != domain.SourceImported {
+		t.Fatalf("%+v", known)
+	}
+	h.do("POST", "/api/bot-imports/text", map[string]any{"text": "I am a bot."}, 400, nil)
+	h.do("POST", "/api/bot-imports/link", map[string]any{"url": "https://example.com/bots/atlas"}, 400, nil)
+	h.do("POST", "/api/bot-imports/link", map[string]any{"url": ""}, 400, nil)
+}

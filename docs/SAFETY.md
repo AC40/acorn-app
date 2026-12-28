@@ -70,10 +70,10 @@ One bot must not take the whole server. All programs of a bot count together, wi
 
 | Limit | At the start | When a bot reaches it |
 | --- | --- | --- |
-| Memory | 60% of the server's memory, at least 4 GB | The largest program of the bot is stopped |
+| Memory | About 60% of the server's memory, as the nearest step of the list in the settings (16 GB on a server with 32 GB) | The largest program of the bot is stopped |
 | Processes | 4,096 | New programs do not start |
 | Processor | No limit. When the server is busy, it goes before the bots | The bot gets slower |
-| Disk | A warning at 25% of the disk, at least 5 GB | A warning. If you want, the bot's programs are stopped while the folder still grows |
+| Disk | A warning at about 25% of the disk, as the nearest step of the list (50 GB on a disk of 200 GB) | A warning. If you want, the bot's programs are stopped while the folder still grows |
 
 You change them in **Settings › Server & Devices › Limits**, or for one bot in its settings under **Access**. When a limit stops something, the bot's thread says so, and the bot learns it too.
 
@@ -128,6 +128,7 @@ Bot files, skills and the notes of another assistant come from outside. Acorn sh
 
 - **Sharing a bot** (`.acornbot`): the file holds its look, role, instructions, routines, and the skills and pages you pick. Chats, memories, sign-ins and the values of secrets are never in it. Mail addresses, phone numbers and the like are found by their form and taken out unless you say otherwise. This can miss something, so read the texts before you share them.
 - **Importing a bot:** you read its instructions, routines, pages and skill files first. Its approvals are never looser than *Balanced*, its routines start turned off, and it gets only the abilities, connections and secrets you turn on.
+- **A bot from another app** (a Hermes agent, a page of the Grok marketplace, or the answer of a bot that you asked to describe itself) goes through the same review. Acorn reads a page or a repository only from the address you give, and only from `grok.com`, `x.ai` and `github.com`. What the bot knew becomes memories only if you leave that switch on; a line that looks like a password or a key is left out. From a page of Grok Acorn gets only what is public, so such a bot is an estimate.
 - **Importing a skill folder:** you see every file, and which ones are programs. Links that lead out of the folder are left out. Acorn looks for a newer version only when you ask, and shows what changed before it replaces anything. A skill can be used by all bots.
 - **Importing memories:** you check each line. What looks like a password is unticked. If a brain sorts free text, it has no tools and gets the text marked as outside content.
 

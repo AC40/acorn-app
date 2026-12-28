@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"acorn/internal/deps"
 	"acorn/internal/domain"
 	"acorn/internal/features"
+	"acorn/internal/memory"
 	"acorn/internal/offers"
 	"acorn/internal/pages"
 	"acorn/internal/routines"
@@ -28,6 +30,9 @@ type Deps struct {
 	Routines *routines.Service
 	Pages    *pages.Service
 	Skills   *skills.Library
+	Memory   *memory.Service
+	// Web reads a bot from an address. It must reach only the public internet.
+	Web *http.Client
 	// CanRun says whether a brain is set up here.
 	CanRun func(domain.Brain) bool
 }

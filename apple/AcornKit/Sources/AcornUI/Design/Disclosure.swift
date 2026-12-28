@@ -13,3 +13,13 @@ extension View {
         #endif
     }
 }
+
+/// The arrow of a button that opens a part of the page below it. It turns
+/// when the part is open.
+struct FoldChevron: View {
+    var isOpen: Bool
+    var body: some View {
+        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(AcornColor.inkSecondary)
+            .rotationEffect(.degrees(isOpen ? 180 : 0)).accessibilityHidden(true)
+    }
+}

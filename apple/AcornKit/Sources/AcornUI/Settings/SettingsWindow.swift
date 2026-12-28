@@ -203,8 +203,13 @@ private struct SettingsWindowContent: View {
     }
 
     private var pages: some View {
-        ForEach(SettingsCategory.allCases) { category in
-            VStack(spacing: 1) {
+        ForEach(app.settingsCategories) { category in
+            VStack(alignment: .leading, spacing: 1) {
+                if let title = category.title {
+                    // Starts where the tiles of the rows start.
+                    Text(title).acornSectionLabel().accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 7).padding(.bottom, 3)
+                }
                 ForEach(app.pages(category)) { s in
                     SettingsSidebarRow(isSelected: s == current) { show(.init(s)) } label: {
                         IconTile(symbol: s.symbol, tint: s.tint, size: 21)
