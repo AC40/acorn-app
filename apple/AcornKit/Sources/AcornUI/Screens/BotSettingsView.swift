@@ -67,7 +67,7 @@ public struct BotSettingsView: View {
 
     public var body: some View {
         page
-            .needsEverything(String(localized: "Bot Settings"))
+            .needsEverything(String(localized: "Configure Bot"))
             #if os(macOS)
             .onChange(of: app.botSettings?.section) { _, asked in if let asked { section = asked } }
             .onChange(of: section) { app.botSettings?.section = section }
@@ -176,7 +176,7 @@ public struct BotSettingsView: View {
                         .navigationTitle(s.title)
                         .navigationBarTitleDisplayMode(.inline)
                 }
-                .navigationTitle("Bot Settings")
+                .navigationTitle("Configure Bot")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             }
@@ -320,7 +320,7 @@ struct BotBrainSection: View {
                     Text(store.modelName(for: bot.brain) ?? String(localized: "Default model")).font(.acornBody).foregroundStyle(AcornColor.inkSecondary)
                 }
             }
-            Text("Switch anytime, even mid-thread. Changing agents summarizes the thread first; switching models within the same agent continues seamlessly.")
+            Text("Switch at any time, also in the middle of a chat. A change of the agent sums up the session first; another model of the same agent goes on at once.")
                 .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
             StandInNote(bot: bot)
             BrainPicker(current: bot.brain, botId: bot.id, embedded: true) { brain in
@@ -392,7 +392,7 @@ struct PresetCard: View {
         switch preset {
         case .autonomous: return String(localized: "Asks only for risky actions like deleting or spending.")
         case .balanced: return String(localized: "Asks before modifying external accounts or services.")
-        case .careful: return String(localized: "Asks before every action with side effects.")
+        case .careful: return String(localized: "Asks before every action that changes something.")
         }
     }
 }

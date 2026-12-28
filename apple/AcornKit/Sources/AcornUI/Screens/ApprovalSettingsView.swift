@@ -37,7 +37,7 @@ struct ApprovalWaitSetting: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            if let error { ErrorMessageView(error) { Task { await load() } }.groupRow(vertical: 12) }
+            if let error { ErrorMessageView(error, reload: load).groupRow(vertical: 12) }
         }
         .task { await load() }
     }

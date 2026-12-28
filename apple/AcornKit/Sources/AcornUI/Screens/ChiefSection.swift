@@ -26,7 +26,7 @@ struct BotChiefSection: View {
             }
             if let error { ErrorMessageView(error) }
         }
-        .task(id: bot.id) { await run { try await store.refreshChief(bot.id) } }
+        .loads(id: bot.id) { await run { try await store.refreshChief(bot.id) } }
         .sheet(item: $editing) { WorkSheet(botId: bot.id, draft: $0) }
     }
 
@@ -227,25 +227,33 @@ struct WorkRow: View {
     var onEdit: (() -> Void)?
     var onDrop: (() -> Void)?
     var onDelete: (() -> Void)?
+    var isBrief = false
 
     private var isOpen: Bool { work.state == .open }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: isBrief ? PanelMetrics.rowGap : 10) {
             Button(action: onDone) {
                 Image(systemName: isOpen ? "circle" : work.state == .done ? "checkmark.circle.fill" : "minus.circle.fill")
-                    .font(.system(size: 17)).foregroundStyle(isOpen ? AcornColor.inkTertiary : AcornColor.moss)
-                    .frame(width: textScaled(24), height: textScaled(24)).contentShape(Rectangle())
+                    .font(.system(size: isBrief ? 15 : 17)).foregroundStyle(isOpen ? AcornColor.inkTertiary : AcornColor.moss)
+                    .frame(width: textScaled(isBrief ? PanelMetrics.rowIcon : 24), height: textScaled(isBrief ? PanelMetrics.rowIcon : 24)).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isOpen ? "Mark as done: \(work.what)" : "Open again: \(work.what)")
             .help(isOpen ? "Mark as done" : "Open again")
             VStack(alignment: .leading, spacing: 2) {
-                FoldingText(work.what, lines: 4).font(.acornBody).foregroundStyle(isOpen ? AcornColor.ink : AcornColor.inkSecondary)
-                let detail = isOpen ? work.detail() : work.closed ?? ""
+                if isBrief {
+                    Text(work.what).font(.acornCallout).foregroundStyle(AcornColor.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        .help(work.what)
+                } else {
+                    FoldingText(work.what, lines: 4).font(.acornBody).foregroundStyle(isOpen ? AcornColor.ink : AcornColor.inkSecondary)
+                }
+                let detail = isOpen ? (isBrief ? work.brief() : work.detail()) : work.closed ?? ""
                 if !detail.isEmpty {
                     Text(work.isLate() ? String(localized: "Late · \(detail)") : detail).font(.acornCaption).foregroundStyle(work.isLate() ? AcornColor.rust : AcornColor.inkSecondary)
+                        .lineLimit(isBrief ? 1 : nil)
                         .fixedSize(horizontal: false, vertical: true)
+                        .help(isBrief ? work.detail() : "")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,7 +273,7 @@ struct WorkRow: View {
                     .accessibilityLabel("More for \(work.what)")
             }
         }
-        .groupRow(vertical: 9)
+        .groupRow(vertical: isBrief ? PanelMetrics.rowRoom : 9)
     }
 }
 
@@ -387,16 +395,13 @@ struct ToldFeedbackRow: View {
 
 struct InspectorWork: View {
     var bot: Bot
+    var all: PanelLink?
     @Environment(AcornStore.self) private var store
 
     var body: some View {
-        let open = store.chiefs[bot.id]?.work.open ?? []
-        VStack(alignment: .leading, spacing: 8) {
-            if open.isEmpty { Text("No open items.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary) }
-            ForEach(open.prefix(5)) { w in
-                WorkRow(work: w, onDone: { done(w) }).padding(.horizontal, -12).padding(.vertical, -5)
-            }
-            if open.count > 5 { Text("\(open.count - 5) more").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary) }
+        let open = WorkItem.lateFirst(store.chiefs[bot.id]?.work.open ?? [])
+        PanelList(items: open, all: all) { w in
+            WorkRow(work: w, onDone: { done(w) }, isBrief: true)
         }
         .animation(Motion.standard, value: open.map(\.id))
     }

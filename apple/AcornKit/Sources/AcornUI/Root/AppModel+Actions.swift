@@ -196,7 +196,11 @@ extension AppModel {
         #if os(iOS)
         if hasPanel { Motion.toggle(opening: !showsSidePanel) { showsSidePanel.toggle() } } else { infoToken += 1 }
         #else
-        guard hasPanel else { return perform(.botSettings) }
+        guard hasPanel else {
+            guard currentChat != nil else { return false }
+            floatsDetails.toggle()
+            return true
+        }
         showsSidePanel.toggle()
         #endif
         return true

@@ -366,7 +366,7 @@ struct OffsiteCopiesSheet: View {
         SheetScaffold(String(localized: "Offsite Backups"), size: CGSize(width: 520, height: 520), cancelTitle: String(localized: "Close")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.l) {
-                    if let error { ErrorMessageView(error) { Task { await load() } } }
+                    if let error { ErrorMessageView(error, reload: load) }
                     if let copies {
                         if copies.isEmpty {
                             EmptyStateView(symbol: "externaldrive", title: String(localized: "No remote backups"), message: String(localized: "The next automatic backup will upload here, or click Copy Now."))

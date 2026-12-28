@@ -100,6 +100,7 @@ public final class LockCover {
         var hidden: [NSView] = []
     }
     private var covers: [ObjectIdentifier: Covered] = [:]
+    var windowsToCover: () -> [NSWindow] = { NSApp.windows }
 
     public func start() {
         let lock = lock
@@ -134,7 +135,7 @@ public final class LockCover {
             covers = [:]
             return
         }
-        for window in NSApp.windows where covers[ObjectIdentifier(window)] == nil { cover(window) }
+        for window in windowsToCover() where covers[ObjectIdentifier(window)] == nil { cover(window) }
         for (id, c) in covers where c.window == nil { covers[id] = nil }
         for id in covers.keys { hideBehind(id) }
     }

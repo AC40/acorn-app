@@ -56,6 +56,7 @@ private struct ChatWindowBody: View {
                 SkeletonRows(count: 4).padding(24).frame(maxHeight: .infinity, alignment: .top)
             }
         }
+        .floatingDetails()
         .noToolbarBand(fades: false)
         .toolbar(removing: .title)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -6,6 +6,7 @@ public struct RoutinesView: View {
     @State private var editing: RoutineEditorRequest?
     @State private var showing: RoutineRef?
     @AppStorage(RoutineLayout.key) private var layout = RoutineLayout.list
+    @State private var numbers = NumberKeyHints()
 
     struct RoutineRef: Identifiable { var id: String }
 
@@ -45,7 +46,7 @@ public struct RoutinesView: View {
                         RoutineExampleList { editing = RoutineEditorRequest(botId: first, draft: $0.input(botId: first)) }
                     }
                 } else {
-                    SegmentedChoice(String(localized: "View"), selection: $layout, options: RoutineLayout.allCases) { $0.title }.fixedSize()
+                    SegmentedChoice(String(localized: "View"), selection: $layout, options: RoutineLayout.allCases, hints: numbers) { $0.title }.fixedSize()
                     if layout == .week { RoutineWeekView(botId: botId) { showing = RoutineRef(id: $0) } } else { VStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { idx, routine in
                             if idx > 0 { RowDivider(inset: 56) }
@@ -69,6 +70,7 @@ public struct RoutinesView: View {
         }
         .scrollDisabled(botId != nil)
         .background(botId == nil ? AcornColor.page : .clear)
+        .numberedTabs(numbers, RoutineLayout.allCases, isOn: botId == nil && !list.isEmpty) { layout = $0 }
         .refreshable { await store.refreshRoutines() }
         .task { await store.refreshRoutines() }
         .sheet(item: $editing) { req in

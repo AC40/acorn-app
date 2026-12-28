@@ -16,7 +16,7 @@ func (k keyStore) record(ctx context.Context, p domain.Provider) (native.Provide
 	if err != nil {
 		return native.ProviderRecord{}, err
 	}
-	return native.ProviderRecord{ID: p.ID, Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, APIKey: key,
+	return native.ProviderRecord{ID: p.ID, Name: p.Name, Kind: p.Kind, BaseURL: p.BaseURL, Models: p.Models, APIKey: key,
 		Enabled: p.Enabled, UpdatedAt: p.UpdatedAt}, nil
 }
 
@@ -57,7 +57,7 @@ func (k keyStore) PutProvider(ctx context.Context, rec native.ProviderRecord) er
 		created = domain.Now()
 	}
 	key := rec.APIKey
-	return k.st.PutProvider(ctx, domain.Provider{ID: rec.ID, Name: rec.Name, Kind: rec.Kind, BaseURL: rec.BaseURL,
+	return k.st.PutProvider(ctx, domain.Provider{ID: rec.ID, Name: rec.Name, Kind: rec.Kind, BaseURL: rec.BaseURL, Models: rec.Models,
 		Enabled: rec.Enabled, CreatedAt: created, UpdatedAt: rec.UpdatedAt}, &key)
 }
 

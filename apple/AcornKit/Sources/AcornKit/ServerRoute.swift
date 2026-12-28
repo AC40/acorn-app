@@ -40,6 +40,20 @@ public final class ServerRoute: @unchecked Sendable {
         set { lock.withLock { change = newValue } }
     }
 
+    public var onAnswer: (@Sendable () -> Void)? {
+        get { lock.withLock { answer } }
+        set { lock.withLock { answer = newValue } }
+    }
+
+    func answered() { onAnswer?() }
+
+    public var onFailure: (@Sendable () -> Void)? {
+        get { lock.withLock { failure } }
+        set { lock.withLock { failure = newValue } }
+    }
+
+    func failed() { onFailure?() }
+
     private let serverURL: URL, token: String, deviceId: String
     private let transport: any HTTPTransport
     private let lastKey: String?
@@ -51,6 +65,8 @@ public final class ServerRoute: @unchecked Sendable {
     private var round = 0
     private var search: Task<URL, any Error>?
     private var change: (@Sendable (URL) -> Void)?
+    private var answer: (@Sendable () -> Void)?
+    private var failure: (@Sendable () -> Void)?
 
     public init(account: ServerAccount, transport: any HTTPTransport, remembers: Bool = false) {
         serverURL = account.serverURL
@@ -228,7 +244,12 @@ extension APIClient {
     func noting<T>(_ r: URLRequest, _ send: (URLRequest) async throws -> T) async throws -> T {
         let used = route?.current
         do { return try await send(r) } catch {
-            if let route, let used, AcornError.from(error).isConnectivity { route.forget(used) }
+            let failure = AcornError.from(error)
+            ConnectionFaults.note(failure)
+            if let route, failure.isConnectivity {
+                if let used { route.forget(used) }
+                route.failed()
+            }
             throw error
         }
     }

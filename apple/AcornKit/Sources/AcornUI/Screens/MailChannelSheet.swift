@@ -39,7 +39,7 @@ struct MailChannelSheet: View {
             if store.mail == nil {
                 VStack(alignment: .leading, spacing: Space.l) {
                     if let loadError {
-                        ErrorMessageView(loadError) { Task { await loadAccounts() } }
+                        ErrorMessageView(loadError, reload: loadAccounts)
                         if isNew { zohoButton }
                     } else {
                         SkeletonRows(count: 3, avatar: false)

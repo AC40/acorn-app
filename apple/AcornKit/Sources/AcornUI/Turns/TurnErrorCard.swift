@@ -34,7 +34,7 @@ struct TurnErrorCard: View {
         .contextMenu { menu }
         .sheet(item: $signingIn) { AgentSignInSheet(agent: $0) }
         .sheet(item: $addingKey) { ProviderKeySheet(id: $0.id, kind: $0.kind, existing: $0.provider) }
-        .task {
+        .loads {
             if recovery.state == .open, [.signedOut, .key, .notInstalled].contains(recovery.cause), store.agents.isEmpty || store.providers.isEmpty {
                 await store.refreshAgents()
             }

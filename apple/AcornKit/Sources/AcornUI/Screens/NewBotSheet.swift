@@ -9,7 +9,6 @@ public struct NewBotSheet: View {
     @State private var creating = false
     @State private var created = false
     @State private var error: AcornError?
-    @State private var showsPicker = false
     @State private var importing = false
     @State private var showsTemplates: Bool
 
@@ -126,7 +125,7 @@ public struct NewBotSheet: View {
                 #endif
             }
             .background(AcornColor.page)
-            .task {
+            .loads {
                 await store.loadTemplates()
                 if brain == nil {
                     brain = Self.firstBrain(store)
@@ -143,11 +142,7 @@ public struct NewBotSheet: View {
                 .textFieldStyle(.plain).lineLimit(2...3).padding(10)
                 .acornField()
             if let brain {
-                Button { showsPicker = true } label: { BrainChipLabel(brain: brain) }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showsPicker) {
-                        BrainPicker(current: brain) { self.brain = $0 }.presentationCompactAdaptation(.sheet)
-                    }
+                BrainChoiceButton(brain: brain) { self.brain = $0 }
             }
         }
     }

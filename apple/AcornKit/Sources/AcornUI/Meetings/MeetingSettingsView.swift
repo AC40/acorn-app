@@ -36,7 +36,7 @@ struct MeetingSettingsView: View {
                 SkeletonRows(count: 5, avatar: false)
             }
         }
-        .task { await load() }
+        .loads { await load() }
         .sheet(item: $sheet) { s in
             Group {
                 switch s {

@@ -211,7 +211,7 @@ struct RoutineReportsSection: View {
         if routine.options.remember || routine.reportCount > 0 {
             Section {
                 if let error {
-                    ErrorMessageView(error) { Task { await load() } }
+                    ErrorMessageView(error, reload: load)
                 } else if let reports {
                     if reports.isEmpty {
                         Text("Nothing yet. What the routine tells you is kept here.").foregroundStyle(AcornColor.inkSecondary)

@@ -16,7 +16,7 @@ struct DeletedView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
-                ErrorMessageView(error, retry: store.deletedThings == nil ? { Task { await load() } } : nil)
+                if store.deletedThings == nil { ErrorMessageView(error, reload: load) } else { ErrorMessageView(error) }
             }
             if let things = store.deletedThings {
                 if things.isEmpty {

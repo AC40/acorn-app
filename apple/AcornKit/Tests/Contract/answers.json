@@ -1140,7 +1140,11 @@
      }
     ],
     "name": "Some text",
-    "purpose": "brain"
+    "noModelList": true,
+    "purpose": "brain",
+    "typedModels": [
+     "Some text"
+    ]
    }
   ]
  },
@@ -4141,7 +4145,11 @@
     }
    ],
    "name": "Some text",
-   "purpose": "brain"
+   "noModelList": true,
+   "purpose": "brain",
+   "typedModels": [
+    "Some text"
+   ]
   },
   {
    "baseUrl": null,
@@ -4152,7 +4160,9 @@
    "lastError": null,
    "models": [],
    "name": "ElevenLabs",
-   "purpose": "voice"
+   "noModelList": false,
+   "purpose": "voice",
+   "typedModels": null
   }
  ],
  "GET /api/providers/{}/models": [

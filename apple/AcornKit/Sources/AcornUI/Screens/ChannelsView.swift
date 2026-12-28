@@ -73,7 +73,7 @@ public struct ChannelsView: View {
             }
         }
         .animation(Motion.standard, value: store.channels.map(\.id))
-        .task {
+        .loads {
             await store.refreshChannels()
             await store.refreshSecrets()
         }

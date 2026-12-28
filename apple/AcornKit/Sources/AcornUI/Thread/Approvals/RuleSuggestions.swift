@@ -49,7 +49,7 @@ struct RuleSuggestionsGroup: View {
                 .transition(.reveal)
             }
         }
-        .task {
+        .loads {
             if let list = try? await store.api.ruleSuggestions() { withAnimation(Motion.standard) { suggestions = list } }
         }
     }

@@ -132,7 +132,10 @@ import AppleFixtures
                 _ = try f.flag()
                 let which = try f.window()
                 return {
-                    for p in Shots.views(NSPopUpButton.self, in: try Shots.window(which)) { print("menu", p.frame.size, p.itemTitles, "shows", p.titleOfSelectedItem ?? "nothing") }
+                    for p in Shots.views(NSPopUpButton.self, in: try Shots.window(which)) {
+                        print("menu", p.frame.size, p.itemTitles, "shows", p.titleOfSelectedItem ?? "nothing")
+                        for item in p.itemArray { if let says = item.subtitle, !says.isEmpty { print("menu item", item.title, "says", says) } }
+                    }
                 }
             },
             Command("textfit", "check that every message text is as high as its row; the value names the check") { f in

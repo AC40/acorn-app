@@ -56,7 +56,7 @@ public struct SettingsList: View {
         .navigationTitle("Settings")
         .sheet(isPresented: $writesFeedback) { FeedbackSheet() }
         .searchable(text: $query, prompt: "Search settings")
-        .task { await app.store?.loadTroubles() }
+        .loads { await app.store?.loadTroubles() }
         .navigationDestination(for: SettingsSection.self) { s in SettingsPhonePage(section: s) }
     }
 

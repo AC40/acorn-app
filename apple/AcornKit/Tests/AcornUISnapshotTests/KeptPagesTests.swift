@@ -13,6 +13,7 @@ struct KeptPagesTests {
         @ObservationIgnored var words: [String] = []
         var page = "a"
         var ahead: String?
+        var forgets = 0
         var number = 0
         @ObservationIgnored var shown: [String: Int] = [:]
         func take() -> [String] { defer { words = [] }; return words }
@@ -42,7 +43,7 @@ struct KeptPagesTests {
 
     struct Window: View {
         var log: Log
-        @State private var keeper = PageKeeper()
+        @State private var keeper = PageKeeper(forgetsWhenMemoryIsLow: false)
         var body: some View {
             NavigationSplitView { Text("Sidebar") } detail: {
                 ZStack {
@@ -52,6 +53,7 @@ struct KeptPagesTests {
                 .background { PageStage(keeper: keeper).ignoresSafeArea() }
                 .inspector(isPresented: .constant(log.page != "a")) { Text("Details") }
                 .environment(\.pageKeeper, keeper)
+                .onChange(of: log.forgets) { keeper.forget() }
             }
         }
     }
@@ -90,6 +92,19 @@ struct KeptPagesTests {
         let shown = hosts(in: try #require(w.contentView))
         #expect(shown.count == 1)
         #expect(shown.first?.frame == shown.first?.superview?.bounds)
+        w.close()
+    }
+
+    @Test func aForgottenPageStartsFresh() async throws {
+        let log = Log()
+        let w = open(log)
+        _ = try await words(of: log, 2)
+        log.page = "b"
+        _ = try await words(of: log, 3)
+        log.forgets += 1
+        await settle()
+        log.page = "a"
+        #expect(try await words(of: log, 3) == ["b left", "a appears", "a visit 0 "])
         w.close()
     }
 

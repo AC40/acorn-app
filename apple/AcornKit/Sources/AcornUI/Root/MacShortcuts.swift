@@ -28,22 +28,38 @@ public enum MacShortcuts {
         }
     }
 
-    public static func flagsChanged(_ flags: NSEvent.ModifierFlags, app: AppModel) {
+    public static func flagsChanged(_ flags: NSEvent.ModifierFlags, app: AppModel, in keyWindow: NSWindow? = NSApp.keyWindow) {
         let mods = flags.intersection([.command, .shift, .option, .control])
-        numbersTimer?.cancel()
-        guard mods == .command, app.store != nil, !app.isOnboarding, !app.isLocked else { app.commandKey(isDown: false); return }
-        app.commandKey(isDown: true)
-        numbersTimer = Task {
+        hideNumberHints()
+        let isUsable = app.store != nil && !app.isOnboarding && !app.isLocked
+        app.commandKey(isDown: isUsable && mods == .command)
+        guard isUsable, NumberKeys.kind(of: mods) != nil, let keyWindow else { return }
+        numbersTimer = Task { [weak keyWindow] in
             try? await Task.sleep(for: .milliseconds(250))
-            if !Task.isCancelled { app.showsChatNumbers = true }
+            guard !Task.isCancelled, let keyWindow, !NumberKeys.showHints(mods, in: keyWindow) else { return }
+            if mods == .command, opensChats(keyWindow) { app.showsChatNumbers = true }
         }
     }
+
+    private static func hideNumberHints() {
+        numbersTimer?.cancel()
+        NumberKeys.hideHints()
+    }
+
+    private static func opensChats(_ window: NSWindow) -> Bool {
+        guard window.attachedSheet == nil, window.sheetParent == nil else { return false }
+        return sequence(first: window, next: \.parent).contains { ChatWindow.model(for: $0) != nil || isMain($0) }
+    }
+
+    private static func isMain(_ window: NSWindow) -> Bool { window.identifier?.rawValue.hasPrefix("main") == true }
 
     @discardableResult
     public static func handle(_ event: NSEvent, app: AppModel, in keyWindow: NSWindow? = NSApp.keyWindow) -> Bool {
         guard app.store != nil, !app.isOnboarding, !app.isLocked, let window = keyWindow else { return false }
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let combo = combo(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers, flags: mods)
+        if NumberKeys.take(event, mods: mods, in: window) { return true }
+        if combo?.isChatNumber != true { hideNumberHints() }
         if combo == KeyCombo("z", .command), app.undo?.run != nil, (window.firstResponder as? NSTextView)?.undoManager?.canUndo != true {
             app.runUndo()
             return true
@@ -54,19 +70,19 @@ public enum MacShortcuts {
         }
         guard window.sheetParent == nil, window.attachedSheet == nil else { return false }
         let own = ChatWindow.model(for: window)
-        guard own != nil || window.identifier?.rawValue.hasPrefix("main") == true else { return false }
+        guard own != nil || isMain(window) else { return false }
         let model = own ?? app
+        if closesFloatingDetails(event, mods: mods, window: window, app: model) { return true }
         if sendsMessage(event, window: window, app: model) || escapes(event, mods: mods, window: window, app: model) { return true }
         if typeAhead(event, mods: mods, window: window, app: model) { return true }
         guard let combo else { return false }
-        if combo.mods == .command, combo.key.count == 1, let i = Int(combo.key), i > 0 {
+        if combo.isChatNumber, let i = Int(combo.key) {
             let chats = app.visibleChats
             guard chats.indices.contains(i - 1) else { return false }
             app.open(chat: chats[i - 1].id)
             if own != nil { app.showMainWindow?() }
             return true
         }
-        numbersTimer?.cancel()
         app.showsChatNumbers = false
         guard let action = AppAction.matching(combo) else { return false }
         return model.perform(action)
@@ -104,6 +120,13 @@ extension MacShortcuts {
         guard let field = window.firstResponder as? ComposerNSTextView else { return app.composerSendFromComment?() ?? false }
         guard !field.hasMarkedText() else { return false }
         field.keyDown(with: event)
+        return true
+    }
+
+    static func closesFloatingDetails(_ event: NSEvent, mods: NSEvent.ModifierFlags, window: NSWindow, app: AppModel) -> Bool {
+        guard event.keyCode == 53, mods.isEmpty, app.floatsDetails, !app.hasPanel, !app.showsCommandPalette, app.botSettings == nil,
+              (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        app.floatsDetails = false
         return true
     }
 

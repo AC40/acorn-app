@@ -29,7 +29,7 @@ struct NotificationSettings: View {
                     toggle(String(localized: "Approvals and questions"), $prefs.approvals, id: "approvals")
                 }
                 RowDivider()
-                SettingsRow(title: String(localized: "Answers"), subtitle: String(localized: "When a bot replies outside the active thread.")) {
+                SettingsRow(title: String(localized: "Answers"), subtitle: String(localized: "When a bot replies outside the open chat.")) {
                     toggle(String(localized: "Answers"), $prefs.answers, id: "answers")
                 }
                 RowDivider()
@@ -47,7 +47,7 @@ struct NotificationSettings: View {
             }
             .disabled(!prefs.enabled)
 
-            SettingsGroup(footer: String(localized: "Mute individual bots in Bot Settings › Profile.")) {
+            SettingsGroup(footer: String(localized: "Mute individual bots in Configure Bot › Profile.")) {
                 SettingsRow(title: Self.badgeTitle, subtitle: String(localized: "Counts pending approvals and unread notes.")) {
                     toggle(Self.badgeTitle, $prefs.badge, id: "badge")
                 }

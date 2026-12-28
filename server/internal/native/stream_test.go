@@ -37,10 +37,11 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 
 func TestAStreamThatBreaksOffIsAnError(t *testing.T) {
 	for name, c := range map[string]struct{ kind, stream string }{
-		"anthropic ends early":  {domain.ProviderAnthropic, anthropicHello},
-		"openai ends early":     {domain.ProviderOpenAICompatible, openaiHello},
-		"anthropic broken data": {domain.ProviderAnthropic, anthropicHello + "data: {\"type\":\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n"},
-		"openai broken data":    {domain.ProviderOpenAICompatible, openaiHello + "data: {\"choices\":\n\ndata: [DONE]\n\n"},
+		"anthropic ends early":   {domain.ProviderAnthropic, anthropicHello},
+		"an endpoint ends early": {domain.ProviderAnthropicCompatible, anthropicHello},
+		"openai ends early":      {domain.ProviderOpenAICompatible, openaiHello},
+		"anthropic broken data":  {domain.ProviderAnthropic, anthropicHello + "data: {\"type\":\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n"},
+		"openai broken data":     {domain.ProviderOpenAICompatible, openaiHello + "data: {\"choices\":\n\ndata: [DONE]\n\n"},
 	} {
 		resp, err := chatOver(t, c.kind, c.stream)
 		if !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -60,6 +61,7 @@ func TestAStreamThatBreaksOffIsAnError(t *testing.T) {
 func TestAStreamWithOtherEventsIsWhole(t *testing.T) {
 	for name, c := range map[string]struct{ kind, stream string }{
 		"anthropic, an empty event": {domain.ProviderAnthropic, anthropicHello + "data:\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n"},
+		"an endpoint, no reason":    {domain.ProviderAnthropicCompatible, anthropicHello + "data: {\"type\":\"message_stop\"}\n\n"},
 		"openai, an empty event":    {domain.ProviderOpenAICompatible, "event: ping\ndata: \n\n" + openaiHello + "data: [DONE]\n\n"},
 		"openai, thoughts as parts": {domain.ProviderOpenAICompatible, `data: {"choices":[{"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"hm"}]}]}}]}` + "\n\n" + openaiHello + "data: [DONE]\n\n"},
 	} {
@@ -73,6 +75,8 @@ func TestErrorsInsideAStreamHaveACause(t *testing.T) {
 	for name, c := range map[string]struct{ kind, event, code, cause string }{
 		"anthropic overloaded": {domain.ProviderAnthropic, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "provider_error", runtime.CauseDown},
 		"anthropic rate limit": {domain.ProviderAnthropic, `{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}`, "provider_rate_limited", runtime.CauseDown},
+		"an endpoint is busy":  {domain.ProviderAnthropicCompatible, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, "provider_error", runtime.CauseDown},
+		"an endpoint, no key":  {domain.ProviderAnthropicCompatible, `{"type":"error","error":{"type":"authentication_error","message":"token expired"}}`, "provider_auth", runtime.CauseKey},
 		"openrouter 502":       {domain.ProviderOpenRouter, `{"error":{"code":502,"message":"Provider disconnected"},"choices":[]}`, "provider_error", runtime.CauseDown},
 		"openrouter 429":       {domain.ProviderOpenRouter, `{"error":{"code":429,"message":"slow"}}`, "provider_rate_limited", runtime.CauseDown},
 		"openai server":        {domain.ProviderOpenAI, `{"error":{"type":"server_error","code":null,"message":"oops"}}`, "provider_error", runtime.CauseDown},

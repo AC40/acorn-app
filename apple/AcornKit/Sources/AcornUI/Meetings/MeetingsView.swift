@@ -150,7 +150,7 @@ struct MeetingsView: View {
                 .acornGroup()
             }
         } else if let e = meetings.upcomingError, !isBlank {
-            part(String(localized: "Coming up")) { ErrorMessageView(e, retry: { Task { await meetings.loadUpcoming(refresh: true) } }) }
+            part(String(localized: "Coming up")) { ErrorMessageView(e, reload: { await meetings.loadUpcoming(refresh: true) }) }
         } else if meetings.hasLoadedUpcoming, !isBlank {
             if !meetings.sources.contains(where: \.isConnected) {
                 HintRow(symbol: "calendar.badge.plus", title: String(localized: "See your next calls here"), message: String(localized: "Add your calendar, and a bot can join its calls by itself."), action: String(localized: "Add a Calendar")) {
@@ -200,7 +200,7 @@ struct MeetingsView: View {
     @ViewBuilder private var pastPart: some View {
         let past = shownPast
         if !meetings.hasLoaded {
-            if let e = meetings.error { ErrorMessageView(e, retry: { Task { await refresh() } }) } else { SkeletonRows(count: 4) }
+            if let e = meetings.error { ErrorMessageView(e, reload: refresh) } else { SkeletonRows(count: 4) }
         } else if isBlank {
             FirstMeeting(record: app.recordings.recorder != nil) { picksFile = true }
         } else {
@@ -224,7 +224,7 @@ struct MeetingsView: View {
             }
             if meetings.hasMore {
                 if let e = meetings.error {
-                    ErrorMessageView(e, retry: { Task { await meetings.loadMore() } })
+                    ErrorMessageView(e, reload: { await meetings.loadMore() })
                 } else {
                     HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                         .padding(.vertical, 8)

@@ -78,7 +78,7 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var path: String {
         switch place {
         case .settings(let t): [t.section.title, t.row == nil && title == t.group ? nil : t.group].compactMap { $0 }.joined(separator: " › ")
-        case .bot(let s, _): String(localized: "Bot Settings › \(s.title)")
+        case .bot(let s, _): String(localized: "Configure Bot › \(s.title)")
         }
     }
 }
@@ -105,7 +105,7 @@ extension SettingsEntry {
     var page: SettingsEntry {
         switch place {
         case .settings(let t): SettingsEntry(title: t.section.title, place: .settings(.init(t.section)), words: "")
-        case .bot(let s, _): SettingsEntry(title: String(localized: "Bot Settings › \(s.title)"), place: .bot(s), words: "")
+        case .bot(let s, _): SettingsEntry(title: String(localized: "Configure Bot › \(s.title)"), place: .bot(s), words: "")
         }
     }
 }
@@ -164,11 +164,11 @@ public enum SettingsCatalog {
         if mac {
             row(.appearance, "Text", "Text size", "font bigger larger smaller zoom scale readable letters accessibility")
         }
-        if mac { row(.appearance, "Thread", "Width", "chat column narrow wide full text line length", shown: "Chat width") }
-        row(.appearance, "Thread", "Link previews", "url website title picture card unfurl privacy internet")
-        row(.appearance, "Thread", "Tool calls", "steps details actions hide show chat commands")
-        row(.appearance, "Thread", "Thinking", "reasoning thoughts hide show chat")
-        row(.appearance, "Thread", "Answer footer", "time tokens cost model summary duration usage footer")
+        if mac { row(.appearance, "Chat", "Width", "chat column narrow wide full text line length", shown: "Chat width") }
+        row(.appearance, "Chat", "Link previews", "url website title picture card unfurl privacy internet")
+        row(.appearance, "Chat", "Tool calls", "steps details actions hide show chat commands")
+        row(.appearance, "Chat", "Thinking", "reasoning thoughts hide show chat")
+        row(.appearance, "Chat", "Answer footer", "time tokens cost model summary duration usage footer")
 
         page(.notifications, "alerts push banners")
         row(.notifications, nil, "Show notifications", "alerts push banners turn off silence mute do not disturb")

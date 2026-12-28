@@ -32,7 +32,7 @@ struct ConnectionsPage: View {
             Button { sheet = .gallery } label: { Label("Add Connection", systemImage: "plus") }
                 .buttonStyle(.acornPrimary(small: true))
                 .accessibilityIdentifier("connections.add")
-            if let error { ErrorMessageView(error) { Task { await load() } } }
+            if let error { ErrorMessageView(error, reload: load) }
             mail
             CalendarAccountsGroup { sheet = .calendars($0) }
             apple
@@ -242,7 +242,7 @@ private struct ConnectionGallery: View {
                 #endif
             }
         }
-        .task { await store.refreshConnections() }
+        .loads { await store.refreshConnections() }
     }
 
     #if os(iOS)

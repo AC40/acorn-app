@@ -95,7 +95,7 @@ public struct PagesLibraryView: View {
     @ViewBuilder private var list: some View {
         if store.pages.isEmpty {
             if let error {
-                ErrorMessageView(error, retry: { Task { await load() } })
+                ErrorMessageView(error, reload: load)
             } else if loaded {
                 EmptyStateView(symbol: "doc.richtext", title: String(localized: "No pages yet"),
                                message: String(localized: "When a bot makes a page, it shows here and as a card in its chat."))

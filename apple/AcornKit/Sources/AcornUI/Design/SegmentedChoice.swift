@@ -7,10 +7,12 @@ struct SegmentedChoice<Value: Hashable>: View {
     var options: [Value]
     var name: (Value) -> String
     var showsTitle: Bool
+    var hints: NumberKeyHints?
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, selection: Binding<Value>, options: [Value], showsTitle: Bool = false, name: @escaping (Value) -> String) {
+    init(_ title: String, selection: Binding<Value>, options: [Value], showsTitle: Bool = false, hints: NumberKeyHints? = nil, name: @escaping (Value) -> String) {
         self.showsTitle = showsTitle
+        self.hints = hints
         self.title = title
         _selection = selection
         self.options = options
@@ -35,7 +37,7 @@ struct SegmentedChoice<Value: Hashable>: View {
                 ForEach(options, id: \.self) { option in
                     let on = option == selection
                     Button { selection = option } label: {
-                        Text(name(option)).font(.acornCallout.weight(on ? .medium : .regular)).foregroundStyle(AcornColor.ink)
+                        Text(label(option)).font(.acornCallout.weight(on ? .medium : .regular)).foregroundStyle(AcornColor.ink)
                             .lineLimit(1)
                             .padding(.horizontal, 10).padding(.vertical, 4)
                             .frame(maxWidth: .infinity)
@@ -57,8 +59,13 @@ struct SegmentedChoice<Value: Hashable>: View {
 
     private var picker: some View {
         Picker(title, selection: $selection) {
-            ForEach(options, id: \.self) { Text(name($0)).tag($0) }
+            ForEach(options, id: \.self) { Text(label($0)).tag($0) }
         }
+    }
+
+    private func label(_ option: Value) -> String {
+        guard let key = hints?.tab(options.firstIndex(of: option)) else { return name(option) }
+        return "\(key) \(name(option))"
     }
 
     private func move(_ by: Int) {

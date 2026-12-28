@@ -150,13 +150,12 @@ public struct MacMainView: View {
     private var inspectorFits: Bool { windowWidth >= 1040 }
     private var titleRoom: CGFloat { max(120, windowWidth - 400) }
     private var facesRoom: CGFloat { windowWidth - 270 - (showsPanel ? 370 : 120) - 400 }
-    private var taskFits: Bool { windowWidth >= 1140 }
     private static let sidebarFitsFrom: CGFloat = 900
     nonisolated static let sidebarMinWidth: CGFloat = 220
     nonisolated static let pageMinWidth: CGFloat = 400
     nonisolated static let sidebarMargin: CGFloat = 8
     nonisolated static func sidebarMaxWidth(window: CGFloat) -> CGFloat { min(340, max(sidebarMinWidth, window - pageMinWidth - sidebarMargin)) }
-    private var showsPanel: Bool { app.panel != nil ? taskFits : app.showsInspector && hasDetails && inspectorFits }
+    private var showsPanel: Bool { inspectorFits && (app.panel != nil || app.showsInspector && hasDetails) }
     @State private var panelEcho = PanelEcho()
     @State private var sidebarAutoHidden = false
     @State private var keeper = PageKeeper()
@@ -232,7 +231,7 @@ public struct MacMainView: View {
         .environment(\.macWindowSize, windowSize)
     }
 
-    private static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
+    static func panel(_ width: CGFloat) -> CGFloat { (width + textScaled(width)) / 2 }
 
     private var hasDetails: Bool { app.currentChat != nil }
 
@@ -245,9 +244,9 @@ public struct MacMainView: View {
         // page by itself, and SwiftUI would build the whole column with its
         // side panel anew each time the page changes.
         ZStack {
-            if let panel = app.panel, !taskFits {
+            if let panel = app.panel, !inspectorFits {
                 PanelView(content: panel, takesPage: true)
-                    .toolbar { ToolbarItem(placement: .principal) { Text(PanelView(content: panel).title).font(.acornHeadline).foregroundStyle(AcornColor.inkSecondary).padding(.horizontal, 12) } }
+                    .toolbar { ToolbarItem(placement: .navigation) { ToolbarBackButton(label: String(localized: "Back")) { app.panel = nil }.accessibilityIdentifier("panel.back") } }
             } else { switch app.selection {
             case .bot(let id), .group(let id):
                 if let chat = store.chat(id) { MacChatPage(chat: chat, titleRoom: titleRoom, facesRoom: facesRoom, besideDetails: showsPanel) } else { ChatNotFound() }
@@ -259,6 +258,7 @@ public struct MacMainView: View {
             case .meeting(let id): MeetingView(meetingId: id).id(id)
             } }
         }
+        .floatingDetails()
         .noToolbarBand(fades: !hasDetails)
         .background { PageStage(keeper: keeper).ignoresSafeArea() }
         .background { PagesAhead(details: app.showsInspector && inspectorFits) }
@@ -268,12 +268,8 @@ public struct MacMainView: View {
         // was more than the column, and the page stood off its middle.
         .frame(minWidth: 0, maxWidth: .infinity)
         .inspector(isPresented: Binding(get: { showsPanel },
-                                         set: { if panelEcho.isByHand, app.panel != nil ? taskFits : inspectorFits && hasDetails { app.showsSidePanel = $0 } })) {
-            if let panel = app.panel {
-                PanelView(content: panel).inspectorColumnWidth(min: 340, ideal: 420, max: 680)
-            } else if let chat = app.currentChat {
-                ChatInspector(chat: chat).acornSidePane().inspectorColumnWidth(min: Self.panel(280), ideal: Self.panel(300), max: Self.panel(380))
-            }
+                                         set: { if panelEcho.isByHand, inspectorFits, app.panel != nil || hasDetails { app.showsSidePanel = $0 } })) {
+            PanePages().acornSidePane().inspectorColumnWidth(min: Self.panel(300), ideal: Self.panel(340), max: 680)
         }
         .onChange(of: showsPanel, initial: true) { panelEcho.changed = .now }
         .background { PanelKeeper(shows: showsPanel) }

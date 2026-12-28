@@ -43,6 +43,14 @@ struct DesignSystemTests {
         }
     }
 
+    @Test func theChipOfABrainIsAlwaysAButton() throws {
+        for (name, text) in try SourceFiles.swift() where name != "Thread/BrainPicker.swift" {
+            for (n, line) in text.components(separatedBy: "\n").enumerated() where line.contains("BrainChipLabel(") {
+                #expect(line.contains("ComposerBrainButton("), "\(name):\(n + 1) use BrainChoiceButton: the chip alone looks like a choice and does nothing")
+            }
+        }
+    }
+
     @Test func confirmationsShowTheirQuestion() throws {
         for (name, text) in try SourceFiles.swift() {
             let lines = text.components(separatedBy: "\n")

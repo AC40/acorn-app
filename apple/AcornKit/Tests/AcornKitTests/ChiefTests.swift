@@ -35,6 +35,24 @@ import Testing
         #expect(try work(nil).dueText(now: now, calendar: c, locale: us) == nil && (try work(nil)).detail(now: now) == "Anna Berg")
     }
 
+    @Test func briefLineNamesTheDateFirstAndLeavesOutTheMailAddress() throws {
+        var w = try work("2030-03-13T16:00:00Z")
+        w.who = "Finom <no-reply@finom.example.com>"
+        #expect(w.brief(now: now).hasSuffix(" · Finom") && !w.brief(now: now).contains("@"))
+        #expect(w.detail(now: now).contains("no-reply@finom.example.com"))
+        #expect(WorkItem.name(of: "\"Anna Berg\" <anna@example.com>") == "Anna Berg")
+        #expect(WorkItem.name(of: "<anna@example.com>") == "anna@example.com")
+        #expect(WorkItem.name(of: "Anna Berg") == "Anna Berg")
+        w.who = nil
+        #expect(!w.brief(now: now).contains("·"))
+    }
+
+    @Test func lateWorkComesFirstAndKeepsItsOrder() throws {
+        var soon = try work("2030-03-14T16:00:00Z"), late = try work("2030-03-13T08:00:00Z"), later = try work("2030-03-12T08:00:00Z"), open = try work(nil)
+        soon.id = "soon"; late.id = "late"; later.id = "later"; open.id = "open"
+        #expect(WorkItem.lateFirst([soon, late, open, later], now: now).map(\.id) == ["late", "later", "soon", "open"])
+    }
+
     @Test func late() throws {
         let c = Self.calendar
         #expect(try work("2030-03-13T08:00:00Z").isLate(now: now, calendar: c))

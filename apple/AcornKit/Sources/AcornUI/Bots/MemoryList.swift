@@ -2,7 +2,9 @@ import SwiftUI
 
 public struct MemoryListView: View {
     var botId: String
-    var limit: Int?
+    var isPart: Bool
+    var all: PanelLink?
+    var onCount: ((Int) -> Void)?
     @Environment(AcornStore.self) private var store
     @State private var memories: [Memory] = []
     @Environment(AppModel.self) private var app
@@ -18,14 +20,21 @@ public struct MemoryListView: View {
     @State private var forgets = false
     @State private var imports = false
 
-    public init(botId: String, limit: Int? = nil) {
+    public init(botId: String) {
         self.botId = botId
-        self.limit = limit
+        isPart = false
+    }
+
+    init(partOf botId: String, all: PanelLink?, onCount: @escaping (Int) -> Void) {
+        self.botId = botId
+        self.all = all
+        self.onCount = onCount
+        isPart = true
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if limit == nil {
+            if !isPart {
                 Text("What this bot remembers across conversations and brains. It saves memories itself; you can add, pin and forget them.")
                     .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).acornPageNote()
                 if let reach, !reach.leftOut.isEmpty, let bot = store.bot(botId) {
@@ -56,24 +65,29 @@ public struct MemoryListView: View {
             } else if memories.isEmpty {
                 Text(query.isEmpty ? "No memories yet." : "Nothing matches.").font(.acornCallout).foregroundStyle(AcornColor.inkTertiary)
             } else {
-                let shown = limit.map { Array(memories.prefix($0)) } ?? memories
-                VStack(spacing: 0) {
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { idx, m in
-                        if idx > 0 { RowDivider(inset: 34) }
-                        MemoryRow(memory: m, compact: limit != nil, isLeftOut: reach?.leftOut.contains { $0.id == m.id } ?? false) { pin(m) } onEdit: { editing = m } onDelete: { delete(m) }
+                if isPart {
+                    PanelList(items: memories, all: all, dividerInset: Self.partDivider) { m in
+                        MemoryRow(memory: m, compact: true) { pin(m) } onEdit: { editing = m } onDelete: { delete(m) }
                     }
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(memories.enumerated()), id: \.element.id) { idx, m in
+                            if idx > 0 { RowDivider(inset: 34) }
+                            MemoryRow(memory: m, compact: false, isLeftOut: reach?.leftOut.contains { $0.id == m.id } ?? false) { pin(m) } onEdit: { editing = m } onDelete: { delete(m) }
+                        }
+                    }
+                    .acornGroup()
                 }
-                .modifier(MemoryGround(isPart: limit != nil))
             }
-            if limit == nil {
+            if !isPart {
                 ViewThatFits(in: .horizontal) { HStack(spacing: 8) { ends }; VStack(alignment: .leading, spacing: 8) { ends } }
             }
         }
         #if os(iOS)
-        .modifier(PageSearch(isOn: limit == nil, text: $query, prompt: String(localized: "Search memories")))
+        .modifier(PageSearch(isOn: !isPart, text: $query, prompt: String(localized: "Search memories")))
         #endif
-        .onAppear { if limit == nil, let q = app.memoryQuery { query = q; app.memoryQuery = nil } }
-        .task(id: botId + "\n" + query) {
+        .onAppear { if !isPart, let q = app.memoryQuery { query = q; app.memoryQuery = nil } }
+        .loads(id: botId + "\n" + query) {
             if memories.first.map({ $0.botId != nil && $0.botId != botId }) ?? false { memories = []; loading = true }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             await load()
@@ -96,10 +110,17 @@ public struct MemoryListView: View {
             .accessibilityHint("Takes words out of all that this bot reads")
     }
 
+    #if os(iOS)
+    private static let partDivider: CGFloat? = 34
+    #else
+    private static let partDivider: CGFloat? = nil
+    #endif
+
     func load() async {
         do {
             let list = try await store.api.memories(bot: botId, query: query)
             memories = list.sorted { ($0.pinned ? 0 : 1, $0.kind == .core ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $1.kind == .core ? 0 : 1, $0.updatedAt) }
+            onCount?(memories.count)
             loading = false
             error = nil
             await loadReach()
@@ -112,7 +133,7 @@ public struct MemoryListView: View {
     }
 
     private func loadReach() async {
-        guard limit == nil else { return }
+        guard !isPart else { return }
         do {
             let (now, new) = try await (store.api.memoryReach(bot: botId), store.api.learned(bot: botId))
             if now != reach { reach = now }
@@ -161,17 +182,6 @@ public struct MemoryListView: View {
     }
 }
 
-private struct MemoryGround: ViewModifier {
-    var isPart: Bool
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if isPart { content.environment(\.groupInset, 0) } else { content.acornGroup() }
-        #else
-        content.acornSurface()
-        #endif
-    }
-}
-
 struct MemoryRow: View {
     @Environment(AcornStore.self) private var store: AcornStore?
     var memory: Memory
@@ -187,11 +197,11 @@ struct MemoryRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: compact ? PanelMetrics.rowGap : 10) {
             Image(systemName: memory.pinned ? "pin.fill" : memory.kind == .core ? "star.fill" : memory.kind == .episode ? "calendar" : "circle.fill")
                 .font(.system(size: memory.kind == .fact && !memory.pinned ? 5 : 10))
                 .foregroundStyle(memory.pinned ? AcornColor.accent : memory.kind == .core ? AcornColor.amber : AcornColor.inkTertiary)
-                .frame(width: textScaled(14), height: textScaled(16))
+                .frame(width: textScaled(compact ? PanelMetrics.rowIcon : 14), height: textScaled(16))
             VStack(alignment: .leading, spacing: 3) {
                 let words = MarkdownCache.shared.attributed(memory.content)
                 Group {
@@ -205,7 +215,7 @@ struct MemoryRow: View {
             }
             Spacer(minLength: 0)
         }
-        .groupRow(vertical: 9)
+        .groupRow(vertical: compact ? PanelMetrics.rowRoom : 9)
         .contentShape(Rectangle())
         .contextMenu {
             Button(memory.pinned ? "Unpin" : "Pin", systemImage: "pin", action: onPin)

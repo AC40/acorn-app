@@ -12,9 +12,7 @@ struct LockCoverTests {
         let lock = AppLock(space: space, authenticator: FakeAuthenticator())
         await lock.unlock()
         try #require(!lock.isLocked)
-        let cover = LockCover(lock: lock)
-        cover.start()
-        return (cover, lock)
+        return (LockCover(lock: lock), lock)
     }
 
     #if os(iOS)
@@ -39,6 +37,7 @@ struct LockCoverTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         func reads(_ words: String) -> Bool { labels(scene).contains { $0.contains(words) } }
         let (cover, lock) = try await openLock()
+        cover.start()
         let chat = window(scene, "private words")
         defer { chat.isHidden = true }
         try await until("the words are read") { reads("private words") }
@@ -73,6 +72,8 @@ struct LockCoverTests {
         defer { bubble.close(); w.close() }
 
         let (cover, lock) = try await openLock()
+        cover.windowsToCover = { [ownWindows = [w, bubble]] in ownWindows }
+        cover.start()
         let before = shown(w), content = try #require(w.contentView)
         #expect(before.contains(content) && before.count > 1, "The content and the bars")
         lock.lockNow()

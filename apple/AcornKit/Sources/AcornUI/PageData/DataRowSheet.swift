@@ -399,12 +399,12 @@ struct DataHistorySheet: View {
                         }
                         .acornSurface()
                         if let moreError {
-                            ErrorMessageView(moreError, retry: { Task { await more() } })
+                            ErrorMessageView(moreError, reload: more)
                         } else if hasMore {
                             Button("Show Earlier Changes") { Task { await more() } }.buttonStyle(.acornSecondary(small: true)).frame(maxWidth: .infinity)
                         }
                     } else if let error {
-                        ErrorMessageView(error, retry: { Task { await load() } })
+                        ErrorMessageView(error, reload: load)
                     } else { SkeletonRows(count: 4, avatar: false) }
                 }
                 .padding(20)

@@ -61,10 +61,8 @@ struct MacChatPage: View {
                         title
                     }
                 }
-                if app.hasPanel {
-                    ToolbarItem(placement: .primaryAction) { detailsSwitch }
-                        .sharedBackgroundVisibility(.hidden)
-                }
+                ToolbarItem(placement: .primaryAction) { detailsSwitch }
+                    .sharedBackgroundVisibility(.hidden)
             }
     }
 
@@ -73,7 +71,7 @@ struct MacChatPage: View {
             MacChatTitle(chat: chat, room: titleRoom, onName: { app.perform(.details) }, nameHelp: titleHelp, onStatus: { app.open(approval: waiting) })
                 .contextMenu { ChatMenuItems(chat: chat) }
         } else {
-            Button { app.perform(.details) } label: { MacChatTitle(chat: chat, room: titleRoom) }
+            Button { app.perform(.details) } label: { MacChatTitle(chat: chat, room: titleRoom).clickableWhereItsBarButtonLightsUp() }
                 .help(titleHelp)
                 .contextMenu { ChatMenuItems(chat: chat) }
                 .accessibilityIdentifier("thread.title")
@@ -81,7 +79,7 @@ struct MacChatPage: View {
     }
 
     private var titleHelp: String {
-        app.hasPanel ? AppAction.details.hint(detailsWords) : AppAction.botSettings.hint(isGroup ? String(localized: "Edit group") : String(localized: "Bot settings"))
+        AppAction.details.hint(detailsWords)
     }
 
     private var detailsSwitch: some View {
@@ -92,12 +90,11 @@ struct MacChatPage: View {
         .buttonStyle(.plain)
         .help(AppAction.details.hint(detailsWords))
         .accessibilityLabel(detailsWords)
-        .accessibilityAddTraits(app.showsSidePanel ? .isSelected : [])
+        .accessibilityAddTraits(app.detailsShow ? .isSelected : [])
         .accessibilityIdentifier("thread.details")
     }
 
-    private var detailsWords: String { app.showsSidePanel ? String(localized: "Hide details") : String(localized: "Show details") }
-    private var isGroup: Bool { if case .group = chat { true } else { false } }
+    private var detailsWords: String { app.detailsShow ? String(localized: "Hide details") : String(localized: "Show details") }
 }
 
 struct MacChatTitle: View {

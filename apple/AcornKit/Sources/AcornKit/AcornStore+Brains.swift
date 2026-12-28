@@ -112,9 +112,17 @@ extension AcornStore {
         }
     }
 
-    public func saveProvider(_ id: String, _ input: ProviderInput) async throws {
-        providers.upsert(try await api.saveProvider(id, input))
+    @discardableResult
+    public func saveProvider(_ id: String, _ input: ProviderInput) async throws -> ProviderInfo {
+        let wasThere = providers.contains { $0.id == id }
+        let saved = try await api.saveProvider(id, input)
+        if let format = input.kind, saved.kind != format {
+            if wasThere { providers.upsert(saved) } else { try? await api.deleteProvider(id) }
+            throw AcornError.olderServer
+        }
+        providers.upsert(saved)
         await refreshBrains()
+        return providers.first { $0.id == id } ?? saved
     }
 
     public func deleteProvider(_ id: String) async throws {

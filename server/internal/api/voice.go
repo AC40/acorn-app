@@ -19,6 +19,8 @@ func (s *Server) voiceRoutes() {
 	s.device("GET /api/voice", s.voiceInfo)
 	s.device("PATCH /api/voice/settings", s.voiceSettings)
 	s.device("GET /api/voice/voices", s.voiceVoices)
+	s.device("POST /api/voice/custom-voices", s.voiceVoiceAdd)
+	s.device("DELETE /api/voice/custom-voices/{id}", s.voiceVoiceRemove)
 	s.device("POST /api/voice/transcribe", s.voiceTranscribe)
 	s.device("POST /api/voice/speech", s.voiceSpeech)
 	s.device("GET /api/voice/server", s.voiceServer)
@@ -122,6 +124,37 @@ func (s *Server) voiceVoices(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpx.Write(w, 200, list)
+	return nil
+}
+
+func (s *Server) voiceVoiceAdd(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.voiceService()
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Voice string `json:"voice"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	added, err := v.AddVoice(r.Context(), in.Voice)
+	if err != nil {
+		return err
+	}
+	httpx.Write(w, 200, added)
+	return nil
+}
+
+func (s *Server) voiceVoiceRemove(w http.ResponseWriter, r *http.Request) error {
+	v, err := s.voiceService()
+	if err != nil {
+		return err
+	}
+	if err := v.RemoveVoice(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	w.WriteHeader(204)
 	return nil
 }
 

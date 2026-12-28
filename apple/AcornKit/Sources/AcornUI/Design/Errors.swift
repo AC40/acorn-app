@@ -3,12 +3,27 @@ import AcornKit
 import SwiftUI
 
 struct ErrorMessageView: View {
+    @Environment(AcornStore.self) private var store: AcornStore?
     var error: AcornError
     var retry: (() -> Void)?
+    var reload: (() async -> Void)?
 
     init(_ error: AcornError, retry: (() -> Void)? = nil) {
         self.error = error
         self.retry = retry
+    }
+
+    init(_ error: AcornError, reload: @escaping () async -> Void) {
+        self.error = error
+        self.reload = reload
+    }
+
+    static func reloadsBySelf(_ error: AcornError, wasConnected: Bool, isConnected: Bool) -> Bool { error.canWait && !wasConnected && isConnected }
+
+    private var tryAgain: (() -> Void)? {
+        if let retry { return retry }
+        guard let reload else { return nil }
+        return { Task { await reload() } }
     }
 
     var body: some View {
@@ -32,12 +47,15 @@ struct ErrorMessageView: View {
             // and above the message field that made the window far too high.
             .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-            if let retry {
-                Button("Try Again", action: retry).buttonStyle(.acornSecondary(small: true))
+            if let tryAgain {
+                Button("Try Again", action: tryAgain).buttonStyle(.acornSecondary(small: true))
             }
         }
         .padding(Space.m)
         .acornSurface(AcornColor.rust.opacity(0.08), radius: Radius.m, stroke: AcornColor.rust.opacity(0.22))
+        .onChange(of: reload != nil && store?.streamState == .connected) { was, now in
+            if let reload, Self.reloadsBySelf(error, wasConnected: was, isConnected: now) { Task { await reload() } }
+        }
     }
 }
 

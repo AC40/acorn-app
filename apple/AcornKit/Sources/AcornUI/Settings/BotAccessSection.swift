@@ -52,8 +52,8 @@ struct BotAccessSection: View {
         .modifier(PageSearch(isOn: many || !query.isEmpty, text: $query, prompt: String(localized: "Filter by name")))
         #endif
         .sheet(item: $request) { r in AppleTurnOnSheet(kind: r.kind, botId: r.botId) }
-        .task { store.appleHost?.refresh(); await store.refreshAccess() }
-        .task(id: bot.brain) { internet = try? await store.api.botInternet(bot.id) }
+        .loads { store.appleHost?.refresh(); await store.refreshAccess() }
+        .loads(id: bot.brain) { internet = try? await store.api.botInternet(bot.id) }
     }
 
     private func items(_ group: AccessGroup) -> [AccessItem] {

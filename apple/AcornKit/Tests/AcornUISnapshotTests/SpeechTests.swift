@@ -155,6 +155,14 @@ struct SpeechPictures {
         await Snapshot.record("\(p)-voice-term-sheet", size: Stage.sheet, settle: 0.8) {
             VoiceTermSheet(center: .shared, term: VoiceTerm(id: "t", term: "Kees", say: "Case", heard: ["keys", "case"])).environment(app).environment(store)
         }
+        let voices = try AcornJSON.decoder.decode([VoiceOption].self, from: Data(#"""
+        [{"id":"JBFqnCBsd6RMkjVDRZzb","name":"George","category":"premade"},
+         {"id":"eokb0hhuVX3JuAiUKucB","name":"Schorsch - Interesting and Kind","category":"library","labels":{"accent":"standard","gender":"male","age":"middle_aged","descriptive":"calm"}},
+         {"id":"Xb7hH8MSUJpSbSDYk0k2","name":"Alice","category":"library","labels":{"accent":"british","gender":"female"}}]
+        """#.utf8))
+        await Snapshot.record("\(p)-custom-voices-sheet", size: Stage.sheet, schemes: .both, settle: 0.8) {
+            CustomVoiceSheet(voices: voices, added: { _ in }, removed: { _ in }).environment(app).environment(store)
+        }
         await Snapshot.record("\(p)-bot-voice", size: CGSize(width: Stage.sheet.width, height: 260), settle: 0.8) {
             BotVoiceGroup(bot: store.bot("pip")!).padding(16).environment(app).environment(store)
         }

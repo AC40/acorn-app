@@ -13,7 +13,7 @@ struct SpendingLimitsGroup: View {
                 BotsWithOwn(what: .spending)
             }
         }
-        .task(id: store.usageTick) { await store.loadSpending() }
+        .loads(id: store.usageTick) { await store.loadSpending() }
     }
 }
 
@@ -32,7 +32,7 @@ struct BotSpendingGroup: View {
                 }
             }
         }
-        .task { await store.loadSpending() }
+        .loads { await store.loadSpending() }
     }
 }
 

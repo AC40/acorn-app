@@ -64,7 +64,7 @@ public struct PageView: View {
             if !standalone { ToolbarItem(placement: .navigation) { ToolbarBackButton(label: backLabel, action: goBack) } }
             ToolbarItem(placement: .principal) { title }
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { showsHistory = true } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                Button { showsHistory = true } label: { Label("History", systemImage: "clock.arrow.circlepath").clickableWhereItsBarButtonLightsUp() }
                     .disabled(page == nil)
                     .help("Earlier versions")
                 actionsMenu
@@ -76,16 +76,11 @@ public struct PageView: View {
 
     #if os(macOS)
     private var title: some View {
-        HStack(spacing: 8) {
+        ToolbarTitle(title: page?.title ?? live?.title ?? String(localized: "Page")) {
             if let bot { BlobView(avatar: bot.avatar, mood: .idle, animated: false).frame(width: 22, height: 22) }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(page?.title ?? live?.title ?? String(localized: "Page")).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
-                Text(subtitle).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).lineLimit(1)
-            }
+        } detail: {
+            Text(subtitle)
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: 360)
-        .accessibilityElement(children: .combine)
     }
 
     private var backLabel: String {
@@ -189,7 +184,7 @@ public struct PageView: View {
                 })
             }
         } else if let error {
-            ErrorMessageView(error, retry: { Task { await load() } })
+            ErrorMessageView(error, reload: load)
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
@@ -200,7 +195,7 @@ public struct PageView: View {
     @ViewBuilder private var staleNote: some View {
         if let error, page?.content != nil, !gone {
             ErrorMessageView(AcornError(code: error.code, message: String(localized: "The newest version of this page could not be loaded."), hint: error.message),
-                             retry: { Task { await load() } })
+                             reload: load)
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 .background(AcornColor.canvas)
         }
@@ -346,7 +341,7 @@ struct PageHistorySheet: View {
                         }
                         .acornSurface()
                     } else if let error {
-                        ErrorMessageView(error, retry: { Task { await load() } })
+                        ErrorMessageView(error, reload: load)
                     } else {
                         SkeletonRows(count: 4)
                     }
@@ -431,7 +426,7 @@ struct PageVersionPreview: View {
                         }
                     }
                 } else if let error {
-                    ErrorMessageView(error, retry: { Task { await load() } }).padding(20)
+                    ErrorMessageView(error, reload: load).padding(20)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)

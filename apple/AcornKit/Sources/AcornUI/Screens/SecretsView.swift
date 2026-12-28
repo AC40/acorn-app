@@ -33,7 +33,7 @@ struct SecretsView: View {
                 }
             }
         }
-        .task { await store.refreshSecrets() }
+        .loads { await store.refreshSecrets() }
         .sheet(item: $editing) { req in SecretEditor(secret: req.secret) }
     }
 }

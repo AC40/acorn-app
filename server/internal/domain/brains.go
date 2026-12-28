@@ -56,14 +56,19 @@ type ModelOption struct {
 }
 
 const (
-	ProviderAnthropic        = "anthropic"
-	ProviderOpenAI           = "openai"
-	ProviderOpenRouter       = "openrouter"
-	ProviderGoogle           = "google"
-	ProviderOpenAICompatible = "openai_compatible"
-	ProviderElevenLabs       = "elevenlabs"
-	ProviderVoiceServer      = "voice_server"
+	ProviderAnthropic           = "anthropic"
+	ProviderOpenAI              = "openai"
+	ProviderOpenRouter          = "openrouter"
+	ProviderGoogle              = "google"
+	ProviderOpenAICompatible    = "openai_compatible"
+	ProviderAnthropicCompatible = "anthropic_compatible"
+	ProviderElevenLabs          = "elevenlabs"
+	ProviderVoiceServer         = "voice_server"
 )
+
+func OwnEndpoint(kind string) bool {
+	return kind == ProviderOpenAICompatible || kind == ProviderAnthropicCompatible
+}
 
 const (
 	PurposeBrain = "brain"
@@ -80,6 +85,9 @@ type ProviderInfo struct {
 	KeyHint    *string     `json:"keyHint"`
 	Models     []ModelInfo `json:"models"`
 	LastError  *string     `json:"lastError"`
+
+	TypedModels []string `json:"typedModels"`
+	NoModelList bool     `json:"noModelList"`
 }
 
 func ProviderPurpose(kind string) string {
@@ -94,6 +102,9 @@ type ProviderInput struct {
 	BaseURL *string `json:"baseUrl,omitempty"`
 	Name    *string `json:"name,omitempty"`
 	Enabled *bool   `json:"enabled,omitempty"`
+
+	Kind   *string   `json:"kind,omitempty"`
+	Models *[]string `json:"models,omitempty"`
 }
 
 type Provider struct {
@@ -101,6 +112,7 @@ type Provider struct {
 	Name      string
 	Kind      string
 	BaseURL   string
+	Models    []string
 	KeySealed []byte
 	KeyHint   string
 	Enabled   bool

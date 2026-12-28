@@ -55,13 +55,13 @@ struct SlackSetupSheet: View {
                     PopUpPicker(String(localized: "Bot"), selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
                 }
             } header: { Text("1. Choose bot") } footer: {
-                Text("Slack messages go to this bot’s thread, and the Slack app uses its name.")
+                Text("Slack messages go to this bot’s chat, and the Slack app uses its name.")
             }
             Section {
                 VStack(alignment: .leading, spacing: Space.s) {
                     step("Pre-configured for direct messages only. Select your workspace, click Create, then Install to Workspace.")
                     if let manifestError {
-                        ErrorMessageView(manifestError, retry: { Task { await loadManifest() } })
+                        ErrorMessageView(manifestError, reload: loadManifest)
                     }
                     FlowLayout(spacing: Space.s) {
                         Button("Create Slack App") { if let url = manifest.flatMap({ URL(string: $0.createUrl) }) { openURL(url) } }

@@ -70,6 +70,7 @@ struct EmojiPicker: View {
     var selected: (String) -> Bool
     var onPick: (String) -> Void
     private static var cell: CGFloat { textScaled(34) }
+    @State private var numbers = NumberKeyHints()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -83,10 +84,16 @@ struct EmojiPicker: View {
             .padding(12)
         }
         .frame(width: 8 * Self.cell + 7 * 4 + 24, height: 320)
+        .numberedMenu(numbers, rows: NumberedChoices(QuickReactions.emoji, pick: choose))
         #if os(iOS)
         .frame(maxWidth: .infinity)
         .acornPartSheet([.medium])
         #endif
+    }
+
+    private func choose(_ emoji: String) {
+        onPick(emoji)
+        dismiss()
     }
 
     private func section(_ title: String?, _ list: [String]) -> some View {
@@ -94,12 +101,9 @@ struct EmojiPicker: View {
             if let title { Text(title).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary) }
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.cell), spacing: 4), count: 8), alignment: .leading, spacing: 4) {
                 ForEach(list, id: \.self) { e in
-                    Button {
-                        onPick(e)
-                        dismiss()
-                    } label: {
+                    Button { choose(e) } label: {
                         Text(e).font(.system(size: 20))
-                            .frame(width: Self.cell, height: Self.cell)
+                            .makesRoom(forKey: title == nil ? numbers.row(list.firstIndex(of: e)) : nil, in: Self.cell)
                             .background(selected(e) ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
                             .contentShape(Rectangle())
                     }

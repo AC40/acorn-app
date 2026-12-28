@@ -542,7 +542,7 @@ struct FirstBotStep: View {
                         if let brain = app.onboarding.brain {
                             HStack(spacing: 6) {
                                 Text("Thinks with").font(.acornCaption).foregroundStyle(AcornColor.inkSecondary)
-                                BrainChipLabel(brain: brain)
+                                BrainChoiceButton(brain: brain) { app.onboarding.brain = $0 }
                             }
                         }
                     }

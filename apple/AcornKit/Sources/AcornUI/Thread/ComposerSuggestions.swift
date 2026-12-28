@@ -348,8 +348,10 @@ struct SuggestionMenu: View {
     var maxHeight: CGFloat
     var onChoose: (Suggestion) -> Void
     var onHover: (String) -> Void
+    @State private var numbers = NumberKeyHints()
 
     var body: some View {
+        let items = groups.flatMap(\.items)
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -368,7 +370,7 @@ struct SuggestionMenu: View {
                             .foregroundStyle(AcornColor.inkTertiary)
                             .padding(.horizontal, 12).padding(.top, group.id == groups.first?.id ? 6 : 10).padding(.bottom, 3)
                         ForEach(group.items) { item in
-                            SuggestionRow(item: item, highlighted: Self.showsHighlight && item.id == highlighted)
+                            SuggestionRow(item: item, highlighted: Self.showsHighlight && item.id == highlighted, key: numbers.row(items.firstIndex { $0.id == item.id }))
                                 .id(item.id)
                                 .onTapGesture { onChoose(item) }
                                 #if os(macOS)
@@ -390,6 +392,7 @@ struct SuggestionMenu: View {
         }
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
+        .numberedMenu(numbers, rows: NumberedChoices(items, pick: onChoose), isOn: !items.isEmpty)
         .accessibilityIdentifier("composer.suggestions")
     }
 }
@@ -397,6 +400,7 @@ struct SuggestionMenu: View {
 struct SuggestionRow: View {
     var item: Suggestion
     var highlighted: Bool
+    var key: String?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -414,7 +418,7 @@ struct SuggestionRow: View {
                     .fixedSize(horizontal: short, vertical: false).layoutPriority(short ? 0 : -1)
             }
             #if os(macOS)
-            if highlighted { Image(systemName: "return").font(.system(size: 10, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary) }
+            if let key { KeyCap(key, prominent: true).fixedSize() } else if highlighted { Image(systemName: "return").font(.system(size: 10, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary) }
             #endif
         }
         .padding(.horizontal, 8).padding(.vertical, 5)

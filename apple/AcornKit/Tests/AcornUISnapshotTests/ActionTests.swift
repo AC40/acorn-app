@@ -102,14 +102,16 @@ struct ActionTests {
     }
 
     #if os(macOS)
-    @Test func detailsWithoutRoomOpenTheSettings() async {
+    @Test func detailsWithoutRoomFloatOverTheChat() async {
         let app = await Stage.app()
         app.selection = .bot("bot_pip")
         app.showsSidePanel = true
         app.panelFits = false
         #expect(MenuState(app: app).title(.details) == "Show Details")
         #expect(app.perform(.details))
-        #expect(app.botSettings?.botId == "bot_pip" && app.showsSidePanel)
+        #expect(app.floatsDetails && app.botSettings == nil && app.showsSidePanel)
+        #expect(MenuState(app: app).title(.details) == "Hide Details")
+        #expect(app.perform(.details) && !app.floatsDetails)
     }
 
     @Test func aChatWindowOpensTheWorkOfItsBot() async {

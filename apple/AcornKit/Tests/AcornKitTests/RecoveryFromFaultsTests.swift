@@ -143,6 +143,66 @@ struct RecoveryFromFaultsTests {
         #expect(store.skills.map(\.name) == ["report-2", "report-3", "report-10"])
     }
 
+    @Test func anAnswerToOneRequestEndsTheWaitOfTheConnection() async throws {
+        let socket = try EventStreamTests.SocketServer(says: [EventStreamTests.hello], answersPings: true)
+        defer { socket.stop() }
+        let url = try #require(URL(string: "http://127.0.0.1:\(await socket.start())"))
+        let net = ServerRouteTests.Net([:])
+        var account = ServerAccount(serverURL: url, token: "acd_test", deviceId: "dev", serverName: "Oak")
+        account.addresses = ServerAddresses(proves: true)
+        let store = AcornStore(account: account, transport: net)
+        store.streamBackoff = Backoff(base: 3600, cap: 3600)
+        store.start()
+        defer { store.stop() }
+        func waits() -> Bool { if case .waiting = store.streamState { true } else { false } }
+        try await until("the connection waits") { waits() && store.lastError != nil }
+        let firstReportOfTheNetworkPath = Duration.milliseconds(500)
+        try await Task.sleep(for: firstReportOfTheNetworkPath)
+        try await until("the connection waits again") { waits() }
+        #expect(store.lastError?.isConnectivity == true)
+
+        net.set([url: .mine])
+        try await store.api.send(.get, "/api/x")
+        let end = ContinuousClock.now + .seconds(10)
+        while store.streamState != .connected, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(store.streamState == .connected, "The connection still waits: \(store.streamState)")
+        #expect(store.lastError?.isConnectivity != true)
+    }
+
+    @Test func aRequestThatFailsMakesTheConnectionCheckItself() async throws {
+        let socket = try EventStreamTests.SocketServer(says: [EventStreamTests.hello], answersPings: false)
+        defer { socket.stop() }
+        let url = try #require(URL(string: "http://127.0.0.1:\(await socket.start())"))
+        let net = ServerRouteTests.Net([url: .mine])
+        var account = ServerAccount(serverURL: url, token: "acd_test", deviceId: "dev", serverName: "Oak")
+        account.addresses = ServerAddresses(proves: true)
+        let store = AcornStore(account: account, transport: net)
+        store.streamBackoff = Backoff(base: 3600, cap: 3600)
+        store.start()
+        defer { store.stop() }
+        try await until("the connection stands") { store.streamState == .connected }
+
+        net.set([:])
+        try? await store.api.send(.get, "/api/x")
+        let soonerThanTheRegularCheck = ContinuousClock.now + .seconds(7)
+        while store.streamState == .connected, ContinuousClock.now < soonerThanTheRegularCheck { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(store.streamState != .connected, "The connection still counts as live")
+    }
+
+    @Test func aLoadKnowsThatOneOfItsRequestsFailedForTheConnection() async {
+        let server = ScriptedServer(), store = store(server)
+        let faults = ConnectionFaults()
+        await ConnectionFaults.$current.withValue(faults) { await store.refreshSecrets() }
+        #expect(store.lastError?.status == 404 && !faults.seen)
+        server.offline = true
+        await store.refreshSecrets()
+        #expect(!faults.seen)
+        await ConnectionFaults.$current.withValue(faults) { await store.refreshSecrets() }
+        #expect(faults.seen)
+        faults.forget()
+        #expect(!faults.seen)
+    }
+
     @Test func filesThatCouldNotBeReadAreAskedForAgain() async {
         let server = ScriptedServer(), store = store(server)
         server.on("GET /api/files", 200, #"[{"name":"a.txt","path":"/a.txt","isDir":false,"size":1}]"#)

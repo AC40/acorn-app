@@ -66,7 +66,7 @@ struct DataBlockView: View {
     var body: some View {
         switch context.data.phase {
         case .loading: SkeletonRows(count: 3, avatar: false).padding(12).acornSurface(radius: Radius.m)
-        case .failed(let e): ErrorMessageView(e, retry: { Task { await context.data.refresh() } })
+        case .failed(let e): ErrorMessageView(e, reload: { await context.data.refresh() })
         case .ready:
             if let t = context.data.table(spec.data) {
                 if t.info.deleted { DataDeletedView(table: t) } else {
@@ -148,7 +148,7 @@ struct DataView: View {
                 } else if table.isLoaded || showsFirstRows(r.plan, state) {
                     content(r, state)
                 } else if let e = table.error {
-                    ErrorMessageView(e, retry: { Task { await table.reload() } })
+                    ErrorMessageView(e, reload: { await table.reload() })
                 } else {
                     SkeletonRows(count: 3, avatar: false).padding(12).acornSurface(radius: Radius.m)
                 }

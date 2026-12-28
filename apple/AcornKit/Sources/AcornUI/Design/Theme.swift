@@ -266,6 +266,7 @@ extension Font {
     static var acornCallout: Font { .system(size: MacPoints.callout) }
     public static var acornCaption: Font { .system(size: MacPoints.caption) }
     static var acornMicro: Font { .system(size: 10.5, weight: .medium) }
+    static var acornPartHeader: Font { .system(size: 11, weight: .semibold) }
     static var acornMono: Font { .system(size: 12, design: .monospaced) }
     #else
     static let acornTitle = Font.system(.title2, weight: .semibold)

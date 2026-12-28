@@ -23,6 +23,7 @@ func TestMigrationsKeepTheirPlaces(t *testing.T) {
 		"ALTER TABLE auto_decisions ADD COLUMN class",
 		"UPDATE memories SET past",
 		"ALTER TABLE marks RENAME TO outside_marks",
+		"ALTER TABLE providers ADD COLUMN models",
 	}
 	const first = 30
 	if len(migrations) != first+len(latest) {
@@ -44,7 +45,7 @@ func TestAReleasedMigrationIsNeverEdited(t *testing.T) {
 		"2e7d20823e91", "708e9f43e9f0", "08823e154bc1", "22c53fd89f19", "4ee7832e69aa",
 		"e5daa77dbbc0", "40649afa83f9", "0eff880a53b9", "3ccc35624fa9", "4bddbc0e140f",
 		"4b45498c82a3", "894f3d66c779", "d58d1ddfc7d7", "b917e53358da", "02eb9b167bc7",
-		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8",
+		"2a30d58a7532", "d08f35506d13", "9fef03f30ad8", "31d84927ce9e",
 	}
 	for i, want := range released {
 		if i >= len(migrations) {

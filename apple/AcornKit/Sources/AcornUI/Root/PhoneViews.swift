@@ -314,7 +314,7 @@ struct PhoneChat: View {
                     PhoneChatTitle(chat: chat)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Find in Thread", systemImage: "magnifyingglass") { app.findToken += 1 }
+                    Button("Find in Chat", systemImage: "magnifyingglass") { app.findToken += 1 }
                         .accessibilityIdentifier("thread.find")
                 }
             }

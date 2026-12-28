@@ -8,6 +8,7 @@ struct BotVoiceGroup: View {
     @State private var loadError: AcornError?
     @State private var error: AcornError?
     @State private var loaded = false
+    @State private var addingVoice = false
     private let center = SpeechCenter.shared
 
     private var voice: BotVoice { bot.voice ?? BotVoice() }
@@ -26,14 +27,22 @@ struct BotVoiceGroup: View {
                 } else if hasKey {
                     HStack(spacing: Space.s) {
                         if let v = chosen { SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: speaker, store: store) } }
-                        PopUpPicker(String(localized: "Voice in calls and for reading aloud"), selection: Binding(get: { voiceId }, set: { pick($0) })) {
+                        PopUpPicker(String(localized: "Voice in calls and for reading aloud"), selection: Binding(get: { voiceId }, set: { id in if id == CustomVoiceEntry.tag { addingVoice = true } else { pick(id) } })) {
                             Text(same).tag("")
                             if !voiceId.isEmpty, !voices.contains(where: { $0.id == voiceId }) { Text(voice.name ?? String(localized: "Current voice")).tag(voiceId) }
                             ForEach(voices) { v in Text(v.name).tag(v.id) }
+                            if CustomVoiceEntry.offered(by: speaker) { CustomVoiceOption() }
                         }
                         .accessibilityIdentifier("bot.voice.eleven")
                     }
                     .holdsChoice()
+                    .sheet(isPresented: $addingVoice) {
+                        CustomVoiceSheet(voices: voices) { v in
+                            if !voices.contains(where: { $0.id == v.id }) { loadedVoices?.list.append(v) }
+                            pick(v.id)
+                            Task { await reloadVoices() }
+                        } removed: { _ in Task { await reloadVoices() } }
+                    }
                 }
             }
             RowDivider()
@@ -52,8 +61,8 @@ struct BotVoiceGroup: View {
             SampleProblem(center: center)
             BotOwnNote(what: .voice, bot: bot)
         }
-        .task { await loadInfo() }
-        .task(id: hasKey ? speaker : nil) { await loadVoices() }
+        .loads { await loadInfo() }
+        .loads(id: hasKey ? speaker : nil) { await loadVoices() }
         .onDisappear { center.stopSample() }
     }
 
@@ -87,6 +96,12 @@ struct BotVoiceGroup: View {
         } catch {
             if provider == speaker, !Task.isCancelled { loadError = AcornError.from(error) }
         }
+    }
+
+    private func reloadVoices() async {
+        let provider = speaker
+        guard let fresh = try? await ProviderVoices.load(of: provider, from: store.api), provider == speaker else { return }
+        loadedVoices = fresh
     }
 
     private func pick(_ id: String) {

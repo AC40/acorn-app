@@ -2,10 +2,11 @@ import SwiftUI
 
 struct CanvasFade: View {
     var stops: [Gradient.Stop]
+    @Environment(\.standsInSidePane) private var standsInPane
 
     var body: some View {
         let fade = LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-        if AcornTheme.current.isTranslucent { fade.overlay(fade) } else { fade }
+        if standsInPane { Color.clear } else if AcornTheme.current.isTranslucent { fade.overlay(fade) } else { fade }
     }
 }
 
@@ -15,7 +16,41 @@ struct ToolbarBackButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) { Image(systemName: "chevron.left") }.help(label).accessibilityLabel(label)
+        Button(action: action) { Image(systemName: "chevron.left").clickableWhereItsBarButtonLightsUp() }.help(label).accessibilityLabel(label)
+    }
+}
+
+private struct ClickableWhereItsBarButtonLightsUp: ViewModifier {
+    private let fartherThanTheBarPadsItsButtons: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        content
+            .padding(fartherThanTheBarPadsItsButtons)
+            .contentShape(Rectangle())
+            .padding(-fartherThanTheBarPadsItsButtons)
+    }
+}
+
+extension View {
+    func clickableWhereItsBarButtonLightsUp() -> some View { modifier(ClickableWhereItsBarButtonLightsUp()) }
+}
+
+struct ToolbarTitle<Icon: View, Detail: View>: View {
+    var title: String
+    @ViewBuilder var icon: Icon
+    @ViewBuilder var detail: Detail
+
+    var body: some View {
+        HStack(spacing: 8) {
+            icon
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                detail.font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: 360)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -76,9 +76,12 @@ public struct FavoriteModel: Codable, Hashable, Sendable {
 public enum ProviderKind: String, OpenEnum {
     case anthropic, openai, openrouter, google
     case openaiCompatible = "openai_compatible"
+    case anthropicCompatible = "anthropic_compatible"
     case elevenlabs
     case voiceServer = "voice_server"
     public static var unknownValue: Self { .openaiCompatible }
+    public static let ownEndpointFormats: [Self] = [.openaiCompatible, .anthropicCompatible]
+    public var isOwnEndpoint: Bool { Self.ownEndpointFormats.contains(self) }
 }
 
 public struct ProviderInfo: Codable, Hashable, Identifiable, Sendable {
@@ -91,6 +94,8 @@ public struct ProviderInfo: Codable, Hashable, Identifiable, Sendable {
     public var keyHint: String?
     @Lenient public var models: [ModelInfo]
     public var lastError: String?
+    @Lenient public var typedModels: [String]
+    @Lenient public var noModelList: Bool
 }
 
 public extension ProviderInfo {
@@ -102,11 +107,16 @@ public struct ProviderInput: Codable, Hashable, Sendable {
     public var baseUrl: String?
     public var name: String?
     public var enabled: Bool?
-    public init(apiKey: String? = nil, baseUrl: String? = nil, name: String? = nil, enabled: Bool? = nil) {
+    public var kind: ProviderKind?
+    public var models: [String]?
+    public init(apiKey: String? = nil, baseUrl: String? = nil, name: String? = nil, enabled: Bool? = nil,
+                kind: ProviderKind? = nil, models: [String]? = nil) {
         self.apiKey = apiKey
         self.baseUrl = baseUrl
         self.name = name
         self.enabled = enabled
+        self.kind = kind
+        self.models = models
     }
 }
 

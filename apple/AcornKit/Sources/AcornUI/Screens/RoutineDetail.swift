@@ -37,7 +37,7 @@ struct RoutineDetail: View {
                 EmptyStateView(symbol: "clock.arrow.circlepath", title: String(localized: "Routine deleted"), message: String(localized: "This routine is no longer there.")) {}
             }
         }
-        .task(id: [routine?.nextRunAt, routine?.lastRunAt]) { await store.refreshRuns(routineId) }
+        .loads(id: [routine?.nextRunAt, routine?.lastRunAt]) { await store.refreshRuns(routineId) }
         .sheet(isPresented: $editing) {
             if let r = routine { RoutineEditor(routine: r, botId: r.botId) }
         }
@@ -368,7 +368,7 @@ struct RunRow: View {
         .modifier(OpensRun(open: run.itemId == nil ? nil : { open(run) }))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(run.itemId != nil ? .isButton : .isStaticText)
-        .accessibilityHint(run.itemId != nil ? "Shows the run in the thread" : "")
+        .accessibilityHint(run.itemId != nil ? "Shows the run in the chat" : "")
     }
 
     @ViewBuilder private var status: some View {

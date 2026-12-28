@@ -207,7 +207,7 @@ struct MoveFilesSheet: View {
 
     @ViewBuilder private var rows: some View {
         if let error {
-            ErrorMessageView(error) { Task { await load() } }.padding()
+            ErrorMessageView(error, reload: load).padding()
             Spacer(minLength: 0)
         } else if let folders {
             if folders.isEmpty {

@@ -117,7 +117,7 @@ struct AccessView: View {
             }
         }
         #endif
-        .task(id: store.hasLoaded) { await store.refreshAccess() }
+        .loads(id: store.hasLoaded) { await store.refreshAccess() }
         .sheet(item: $opened) { AccessSheet(item: $0) }
     }
 

@@ -66,7 +66,7 @@ struct RoutineWeekView: View {
                     Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             } else if let error = model.error {
-                ErrorMessageView(error) { turn(to: model.asked) }
+                ErrorMessageView(error, reload: { await model.load(model.asked, bot: botId, store) })
             } else {
                 SkeletonRows(count: 6)
             }

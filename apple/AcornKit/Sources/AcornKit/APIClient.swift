@@ -65,10 +65,15 @@ public struct APIClient: Sendable {
         do {
             (data, response) = try await noting(addressed(request)) { try await transport.send($0) }
         } catch {
-            throw AcornError.from(error)
+            let failure = AcornError.from(error)
+            ConnectionFaults.note(failure)
+            throw failure
         }
+        if response.statusCode < 500 { route?.answered() }
         guard (200..<300).contains(response.statusCode) else {
-            throw AcornError.answer(status: response.statusCode, body: data)
+            let failure = AcornError.answer(status: response.statusCode, body: data)
+            ConnectionFaults.note(failure)
+            throw failure
         }
         return data
     }

@@ -47,18 +47,20 @@ struct WhatsNewTests {
     }
 
     @Test func aFirstInstallIsNoted() async {
-        let defaults = UserDefaults(suiteName: "whats-new-first")!
-        defaults.removePersistentDomain(forName: "whats-new-first")
+        let suite = "whats-new-first-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
         let app = await Stage.app()
         app.wasUsedBefore = false
         await app.offerWhatsNew(Self.notes, version: "0.4.0", defaults: defaults, pause: .milliseconds(1))
         #expect(!app.showsWhatsNew && defaults.string(forKey: WhatsNew.key) == "0.4.0")
-        defaults.removePersistentDomain(forName: "whats-new-first")
+        defaults.removePersistentDomain(forName: suite)
     }
 
     @Test func afterAnUpdateTheNotesComeOnceAtTheFirstQuietMoment() async {
-        let defaults = UserDefaults(suiteName: "whats-new-update")!
-        defaults.removePersistentDomain(forName: "whats-new-update")
+        let suite = "whats-new-update-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
         defaults.set("0.3.0", forKey: WhatsNew.key)
         let app = await Stage.app()
         var asked = 0
@@ -74,18 +76,19 @@ struct WhatsNewTests {
         app.showsWhatsNew = false
         await offer()
         #expect(!app.showsWhatsNew && asked == 2, "Once for each version")
-        defaults.removePersistentDomain(forName: "whats-new-update")
+        defaults.removePersistentDomain(forName: suite)
     }
 
     @Test func itWaitsWhileSomethingIsOpen() async {
-        let defaults = UserDefaults(suiteName: "whats-new-busy")!
-        defaults.removePersistentDomain(forName: "whats-new-busy")
+        let suite = "whats-new-busy-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
         let app = await Stage.app()
         app.wasUsedBefore = true
         app.showsCommandPalette = true
         await app.offerWhatsNew(Self.notes, version: "0.4.0", defaults: defaults, pause: .milliseconds(1))
         #expect(!app.showsWhatsNew && defaults.string(forKey: WhatsNew.key) == nil, "The next start tries again")
-        defaults.removePersistentDomain(forName: "whats-new-busy")
+        defaults.removePersistentDomain(forName: suite)
     }
 }
 

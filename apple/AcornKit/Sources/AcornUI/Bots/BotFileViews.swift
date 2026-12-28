@@ -62,7 +62,7 @@ struct ShareBotSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let bot { header(bot) }
-                    if let error { ErrorMessageView(error, retry: share == nil ? { Task { await load() } } : nil) }
+                    if let error, share == nil { ErrorMessageView(error, reload: load) } else if let error { ErrorMessageView(error) }
                     if let share { parts(share) } else if error == nil { SkeletonRows(count: 5, avatar: false) }
                 }
                 .padding(20)
@@ -472,7 +472,6 @@ struct BotFileReview: View {
     @Binding var yes: BotInstall
     var error: AcornError?
     @Environment(AcornStore.self) private var store
-    @State private var showsPicker = false
     @State private var reading: SkillReading?
     @State private var page: BotImport.Page?
     @State private var showsAllMemories = false
@@ -543,11 +542,7 @@ struct BotFileReview: View {
         SettingsGroup(String(localized: "Brain"), footer: Self.brainNote(offer, name: offer.brain.map { store.shortModelName(for: $0) ?? store.sourceName(for: $0) })) {
             SettingsRow(icon: "brain", iconTint: AcornColor.plum, title: yes.brain == nil ? String(localized: "No brain is set up") : String(localized: "Brain"), subtitle: yes.brain == nil ? String(localized: "Set one up in Settings › Brains first.") : nil) {
                 if let brain = yes.brain {
-                    Button { showsPicker = true } label: { BrainChipLabel(brain: brain) }
-                        .buttonStyle(.plain)
-                        .popover(isPresented: $showsPicker) {
-                            BrainPicker(current: brain) { yes.brain = $0 }.presentationCompactAdaptation(.sheet)
-                        }
+                    BrainChoiceButton(brain: brain) { yes.brain = $0 }
                 }
             }
         }

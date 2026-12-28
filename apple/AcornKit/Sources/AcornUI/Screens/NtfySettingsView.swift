@@ -15,7 +15,7 @@ struct NtfySettingsView: View {
             if let s = settings {
                 page(s)
             } else if let loadError {
-                ErrorMessageView(loadError) { Task { await load() } }
+                ErrorMessageView(loadError, reload: load)
             } else {
                 SkeletonRows(count: 4, avatar: false)
             }

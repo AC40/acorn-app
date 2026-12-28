@@ -69,6 +69,15 @@ struct AcceptedPictures {
         }
     }
 
+    private static func waitingTasks(in store: AcornStore) {
+        for (id, state, title, more) in [("t1", "queued", "Build Campus Clerk's own VPN", ""),
+                                         ("t2", "failed", "Compare three hotels in Lisbon for the week of the board meeting", #","startedAt":"2024-12-17T09:40:00Z","finishedAt":"2024-12-17T09:52:11Z","error":"The brain did not answer""#)] {
+            let task = #"{"id":"\#(id)","batchId":"x1","botId":"bot_pip","workerId":"bot_pip","threadId":"th_\#(id)","cardItemId":"","kind":"agent","title":"\#(title)","prompt":"Do it","startedBy":"bot","report":"all","state":"\#(state)","createdAt":"2024-12-17T09:40:00Z","updatedAt":"2024-12-17T09:40:00Z","steps":2\#(more)}"#
+            guard let event = try? AcornJSON.decoder.decode(EventEnvelope.self, from: Data(#"{"type":"task.updated","seq":1,"data":\#(task)}"#.utf8)).event else { continue }
+            store.apply(event)
+        }
+    }
+
     static let shots = parts + chats + library + settings + setup
 
     private static let parts: [Shot] = [
@@ -84,7 +93,17 @@ struct AcceptedPictures {
         Shot("chat-work", 720, 680, [.acornDark, .glass]) { await window { $0.open(bot: "bot_scout") } },
         Shot("chat-error", 720, 680, [.quietDark]) { await window { $0.open(bot: "bot_fern") } },
         Shot("sidebar", 260, 680, [.acorn, .quietDark, .glass]) { await page(after: { $0.open(bot: "bot_pip") }) { _ in Sidebar() } },
-        Shot("details", 320, 680, [.acorn, .quietDark]) { await page { BotInspector(bot: $0.store!.bot("pip")!) } },
+        Shot("details", 320, 680, [.acorn, .quietDark]) { await page(after: { waitingTasks(in: $0.store!) }) { BotInspector(bot: $0.store!.bot("pip")!) } },
+        Shot("details-heads", 320, 220, [.acorn, .quietDark]) {
+            await page(after: { waitingTasks(in: $0.store!) }) { app in
+                VStack(spacing: 0) {
+                    ForEach(app.store!.tasks) { TaskPaneHead(task: $0) {} }
+                    SidePaneHead(side: app.store!.side(of: "bot_pip")) {}
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .environment(\.standsInSidePane, true)
+            }
+        },
         Shot("inbox", 720, 680, [.quiet, .glassDark]) { await page { _ in InboxView() } },
         Shot("events", 640, 760, [.acorn, .quietDark, .glassDark]) { await page { _ in EventsPicture() } },
         Shot("approvals", 560, 700, [.acorn, .acornDark, .glass]) {

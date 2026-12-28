@@ -143,12 +143,12 @@ struct EventTriggerFields: View {
                 HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
             }
         }
-        .task {
+        .loads {
             await store.refreshEventCatalog()
             if draft.accountId.isEmpty, let c = store.eventCatalog, let only = c.accounts(of: draft.source).first,
                c.accounts(of: draft.source).count == 1 { draft.accountId = only.id }
         }
-        .task(id: draft.accountId) { await loadOptions() }
+        .loads(id: draft.accountId) { await loadOptions() }
         .sheet(isPresented: $connecting) {
             if let account = draft.app?.account { EventAccountSheet(account) { draft.accountId = $0 } }
         }
@@ -444,7 +444,7 @@ struct EventStatus: View {
                 InstantDelivery(routine: routine, triggerId: trigger.id, app: app, url: store.fullURL(url), repos: event.repos ?? [], signed: event.signed == true)
             }
         }
-        .task { if store.eventCatalog == nil { await store.refreshEventCatalog() } }
+        .loads { if store.eventCatalog == nil { await store.refreshEventCatalog() } }
     }
 
     private var facts: [String] {

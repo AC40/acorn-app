@@ -53,6 +53,15 @@ import AppKit
                     Shots.app.open(page: p.id)
                 }
             },
+            Command("pageWindow", "open the page with that title in its own window (window \"page\")") { f in
+                let title = try f.text()
+                return {
+                    await Shots.store.refreshPages()
+                    guard let p = Shots.store.pages.first(where: { $0.title == title }) else { throw Problem("no page \(title)") }
+                    Shots.page?.close()
+                    Shots.page = Shots.makeWindow(PageWindowContent(pageId: p.id).environment(Shots.app).frame(minWidth: 480, minHeight: 360), size: CGSize(width: 820, height: 700))
+                }
+            },
             Command("meeting", options: ["atMs"], "open the meeting with that title, at that moment") { f in
                 let title = try f.text(), at = try f.whole("atMs")
                 return {
@@ -74,7 +83,7 @@ import AppKit
                     Shots.app.routineSheet = .detail(r.id)
                 }
             },
-            opens("botSettings", options: ["page"], "open Bot Settings for that bot, on that page", close: { Shots.app.botSettings = nil }) { name, f in
+            opens("botSettings", options: ["page"], "open Configure Bot for that bot, on that page", close: { Shots.app.botSettings = nil }) { name, f in
                 let section: BotSettingsSection = try f.one("page") ?? .profile
                 return { Shots.app.botSettings = .init(botId: try bot(name).id, section: section) }
             },

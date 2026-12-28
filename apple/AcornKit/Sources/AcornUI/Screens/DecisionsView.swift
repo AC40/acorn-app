@@ -45,7 +45,7 @@ struct DecisionsSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     filters
-                    if let error { ErrorMessageView(error) { Task { await load() } } }
+                    if let error { ErrorMessageView(error, reload: load) }
                     if let list {
                         if list.isEmpty { empty } else { days(list) }
                     } else if error == nil {
@@ -289,7 +289,7 @@ private struct DecisionDetail: View {
             if making { maker.transition(.reveal) } else { buttons }
             if let error { ErrorMessageView(error) }
         }
-        .task {
+        .loads {
             guard full == nil else { return }
             do { full = try await store.api.autoDecision(decision.id) } catch {
                 let e = AcornError.from(error)

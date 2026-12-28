@@ -18,6 +18,8 @@ public struct KeyCombo: Hashable, Sendable, Codable {
         self.mods = mods
     }
 
+    var isChatNumber: Bool { mods == .command && Int(key).map((1...9).contains) == true }
+
     public var display: String {
         var s = ""
         if mods.contains(.control) { s += "⌃" }

@@ -68,7 +68,7 @@ private struct ConnectionForm: View {
             if let error { Section { ErrorMessageView(error) } }
         }
         .formStyle(.grouped)
-        .task { await store.refreshSecrets() }
+        .loads { await store.refreshSecrets() }
     }
 
     @ViewBuilder private func templateFields(_ template: ConnectionTemplate) -> some View {

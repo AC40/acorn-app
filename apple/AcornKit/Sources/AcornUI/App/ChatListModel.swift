@@ -178,7 +178,7 @@ extension AppModel {
                 jumpTarget = JumpTarget(botId: chat.id, itemId: item.id, seq: item.seq)
             } catch {
                 if AcornError.from(error).status == 404 {
-                    notice = Notice(text: String(localized: "That message is no longer in the thread"), symbol: "questionmark.circle")
+                    notice = Notice(text: String(localized: "That message is no longer in the chat"), symbol: "questionmark.circle")
                 } else { store.report(error) }
             }
         }

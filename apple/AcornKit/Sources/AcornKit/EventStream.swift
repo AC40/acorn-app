@@ -6,6 +6,10 @@ public struct Backoff: Sendable {
     public var cap: Double = 30
     public var jitter: Double = 0.2
     public init() {}
+    public init(base: Double, cap: Double) {
+        self.base = base
+        self.cap = cap
+    }
 
     public func delay(attempt: Int, random: Double = Double.random(in: 0...1)) -> Double {
         let raw = min(cap, base * pow(2, Double(max(0, attempt))))
@@ -51,7 +55,7 @@ public final class EventStream {
     private var connectedOnce = false
     private var wakeup: CheckedContinuation<Void, Never>?
     private var wakeupID = 0
-    private let backoff = Backoff()
+    private let backoff: Backoff
     private var pathMonitor: NWPathMonitor?
     private var lastPath: NWPath?
     private var base: URL?
@@ -61,9 +65,12 @@ public final class EventStream {
     private var signs = 0
     private var silent: URLSessionWebSocketTask?
     private var lastGap: Date?
+    private var isCheckingAfterFailure = false
 
-    public init(api: APIClient, session: URLSession = URLSession(configuration: .default), pingEvery: Duration = .seconds(25), pongWithin: Duration = .seconds(10)) {
+    public init(api: APIClient, session: URLSession = URLSession(configuration: .default), pingEvery: Duration = .seconds(25), pongWithin: Duration = .seconds(10),
+                backoff: Backoff = Backoff()) {
         self.api = api
+        self.backoff = backoff
         self.session = session
         self.pingEvery = pingEvery
         self.pongWithin = pongWithin
@@ -100,6 +107,19 @@ public final class EventStream {
         case .connected:
             if let task { Task { await check(task) } }
         case .idle, .connecting: break
+        }
+    }
+
+    public func serverAnswered() {
+        if case .waiting = state { wake() }
+    }
+
+    public func requestFailed() {
+        guard state == .connected, !isCheckingAfterFailure, let task else { return }
+        isCheckingAfterFailure = true
+        Task {
+            await check(task, within: min(pongWithin, .seconds(4)))
+            isCheckingAfterFailure = false
         }
     }
 
@@ -213,13 +233,13 @@ public final class EventStream {
         }
     }
 
-    private func check(_ ws: URLSessionWebSocketTask) async {
+    private func check(_ ws: URLSessionWebSocketTask, within patience: Duration? = nil) async {
         let before = signs
         ws.sendPing { [weak self] error in
             guard error == nil else { return }
             Task { @MainActor in self?.signs += 1 }
         }
-        try? await Task.sleep(for: pongWithin)
+        try? await Task.sleep(for: patience ?? pongWithin)
         guard signs == before, task === ws, !Task.isCancelled else { return }
         silent = ws
         ws.cancel()

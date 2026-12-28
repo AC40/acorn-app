@@ -33,7 +33,7 @@ func (a *App) brainReady(ctx context.Context, b domain.Brain) bool {
 		return err == nil && info.Installed && info.Auth != "required"
 	}
 	p, err := a.Store.Provider(ctx, b.Provider)
-	return err == nil && p.Enabled && (len(p.KeySealed) > 0 || p.Kind == domain.ProviderOpenAICompatible) && domain.ProviderPurpose(p.Kind) == domain.PurposeBrain
+	return err == nil && p.Enabled && (len(p.KeySealed) > 0 || domain.OwnEndpoint(p.Kind)) && domain.ProviderPurpose(p.Kind) == domain.PurposeBrain
 }
 
 func (a *App) brainBack(b domain.Brain) {

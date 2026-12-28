@@ -24,7 +24,7 @@ struct PageWebView: View {
         if let rules {
             SandboxWebView(rules: rules, html: html, handle: handle, bridge: bridge, onLink: onLink)
         } else if let error {
-            ErrorMessageView(error, retry: { Task { await prepare() } }).padding(24)
+            ErrorMessageView(error, reload: prepare).padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             Color.clear.task { await prepare() }

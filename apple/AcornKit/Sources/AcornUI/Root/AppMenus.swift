@@ -118,7 +118,7 @@ public struct MenuState: Equatable, Sendable {
 extension AppModel {
     var hasPanel: Bool { isWide && panelFits }
 
-    var detailsShow: Bool { hasPanel && showsSidePanel }
+    var detailsShow: Bool { hasPanel ? showsSidePanel : floatsDetails }
 
     func allowsInMenu(_ action: AppAction, _ menu: MenuState?) -> Bool {
         if isLocked { return false }

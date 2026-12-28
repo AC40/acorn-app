@@ -27,6 +27,7 @@ source and fail with the name of the part to use. All paths are in
 | A choice in a settings row | `PopUpPicker`; a menu that is more than one list: `ChoiceMenu` (`Design/PopUpPicker.swift`). With very large text it goes below the title; one that stands beside other things in the row needs `.holdsChoice()` for that |
 | A setting with a few choices, side by side under its words | `ChoiceRow` (`Design/SegmentedChoice.swift`) |
 | A model for one thing, or the usual one | `OptionalBrainPicker` |
+| The brain of a bot that is not made yet, as a chip that opens the models | `BrainChoiceButton`. `BrainChipLabel` alone looks like a choice and does nothing |
 | A field of a form for code (an address, a command) | `MonoField` |
 | An item of a menu that shows which one is chosen | `CheckedLabel` |
 | A quiet control on any ground | `AcornColor.control` (a veil, not a fixed colour) |
@@ -52,12 +53,17 @@ source and fail with the name of the part to use. All paths are in
 | How far something is | `ProgressLine`; the steps of something that takes a while: `StepLine` |
 | Steps the user follows, with numbers | `NumberedSteps` |
 | Chips and words that wrap | `FlowLayout`, from the left or from the right |
-| A titled part of the side panel | `InspectorSection` |
+| A titled part of the side panel | `InspectorSection`. With a `PanelFold` its title folds it, like "Bots" in the sidebar; its `PanelLink` is one quiet icon with a tooltip on the Mac and a text link on the iPhone |
+| A list in the side panel | `PanelList`: three rows, "Show 7 More" opens up to ten in place, "Show All 100" leads to the full list. Four rows are all shown: a fold never hides one row alone |
+| A fact at the top of the side panel (bot, brain, session) | `PanelFact`: one column for the picture, the words, one column for the icon button. `PanelFactLine` for "Title · detail" |
+| What you can do with a session | `SessionMenu`: three dots, and every item says what it does (`SessionStep`) |
 | Reply, Copy, Read Aloud of a message on the Mac | `MessageActions` (`Thread/MessageChrome.swift`), in the line below the message, never over it |
 | The right-click menu of a tile, where several tiles share one row of a Mac list | `.tileMenu(radius:)` (`Design/TileMenu.swift`); with `.contextMenu` the list draws its ring around the whole row |
 | A bot in a menu | `BotMenuLabel`: its avatar and its name |
 | Emojis in a Mac menu | `ReactionPalette` (`Thread/Reactions.swift`): pictures in color, because a palette tints texts |
 | A box to write in | `.acornField(isFocused:)` |
+| What a screen reads from the server when it opens | `.loads {}`, `.loads(id:) {}` (`Design/Loads.swift`), not `.task`: it reads again by itself when the server is back, if a request in it failed for the connection |
+| A read that failed, as a card | `ErrorMessageView(error, reload:)`: "Try Again", and it reads again by itself when the server is back. Then the read starts with `.task`, so that it does not run twice. `retry:` is for what the user asked for (save, sign in); that never runs by itself |
 | The words under a small title | `.acornPageNote()` |
 
 Menus come from one list, `Root/AppMenus.swift`: the menu bar, the menu of a
@@ -110,6 +116,49 @@ sheet of the system. The parts are in `Design/PhoneNative.swift`.
   toolbar's own background once, for the whole page column (`noToolbarBand`), never page by page.
 - Back, a switch between two parts and the menu of a page are `ToolbarItem`s, on the Mac
   too. A page never builds a header row with a line under it.
+- A button of the toolbar lights up when the pointer is anywhere in its rectangle, but macOS
+  gives the click only to the round shape inside it. The label of every such button has
+  `.clickableWhereItsBarButtonLightsUp()`, so that the four corners take the click too.
+  `ToolbarBackButton` has it already.
+
+## The side panel of a chat
+
+- It is the sidebar's twin: the same pane (`acornSidePane`), the same folding titles, rows
+  that light up from edge to edge, no boxes around the parts.
+- Top: the bot, its brain and its session, one `PanelFact` each. The three pictures stand on
+  one axis, the three icon buttons too. No text buttons: an action is an icon with a
+  tooltip, or an item of a menu that says what it does.
+- A bot is configured ("Configure Pac"). "Settings" is the Settings window.
+- Order below: Tasks (only while some run), Open Work, Routines, Memory, Files. Each is a `PanelList`.
+- A title folds its part with a motion. A stored setting (`@AppStorage`) alone changes
+  without one, so the fold keeps a state of its own beside it (`InspectorSection`).
+- A background task and a side question are pages of the same pane (`PanePages`), at the
+  same width. They start with a `PaneHead`: a back arrow to the bot (an ✕ when no details
+  lie under it), the words, icon buttons. The bot's page stays alive under them, so that
+  nothing loads again on the way back.
+- A thread in the pane has no ground of its own. Its text fades out with a mask
+  (`ThreadGround`), never into a color: the pane is glass, and no color matches it.
+- A window too narrow for the panel floats it over the chat (`floatingDetails`). A task
+  takes the page there. Escape, a
+  click beside it or the same shortcut closes it. It becomes the real panel when the
+  window gets wide.
+- macOS draws a rim of glass around an inspector on a Retina screen, which is a line
+  between the chat and the panel. `withoutSystemPaneRim` cuts it. A picture taken off
+  screen at 1x never shows that line.
+
+## Number keys
+
+⌘1–9 and ⌥1–9 belong to what is in front (`NumberKeys`):
+
+- Nothing open: ⌘1–9 opens a bot. ⌥1–9 opens a tab of the page, unless you are writing.
+- A menu that Acorn draws itself is open (brain picker, search, suggestions above the message
+  field, options of a table, reactions): ⌘1–9 chooses a row of what it shows now, ⌥1–9 a tab of
+  the menu, such as a provider. A number without a row does nothing; it never opens a bot behind.
+- Settings and sheets have no numbers. A menu that opens from them has.
+
+A new menu takes `.numberedMenu`, a page with a `SegmentedChoice` as its tabs takes
+`.numberedTabs`, and both show the number of each choice while the key is held
+(`NumberKeyHints`).
 
 ## What is what
 
@@ -120,10 +169,15 @@ One word for each thing, in the app, the docs and the answers of the bots.
 | Library | What you and your bots made: files, pages, tasks, routines, meetings, skills, usage. No settings | Sidebar, Library tab |
 | Connection | A source or service outside Acorn: a mail account, an Apple app, a service (MCP), an account that starts routines | Settings › Connections, and only there |
 | Ability | What a bot can do without a connection: commands, internet, other bots, your Mac | Access |
-| Access | Which bot may use which ability, connection or secret | Settings › Access for all bots, Bot Settings › Access for one. The same switches |
-| Approval | When a bot must ask you first | Settings › Approvals for all, Bot Settings › Approvals for one |
+| Access | Which bot may use which ability, connection or secret | Settings › Access for all bots, Configure Bot › Access for one. The same switches |
+| Approval | When a bot must ask you first | Settings › Approvals for all, Configure Bot › Approvals for one |
 | Feature | Something that is on or off as a whole | its page in Settings; all switches together in Settings › Features. Routines, meetings, tasks, pages, skills, voice and channels have a switch (`Feature`) |
-| Own setting | A bot's choice in place of the one for all (voice, fallback brain, spending limit, notifications, limits) | Bot Settings; marked there and listed on the page for all |
+| Own setting | A bot's choice in place of the one for all (voice, fallback brain, spending limit, notifications, limits) | Configure Bot; marked there and listed on the page for all |
+| Configure Bot | The sheet with everything of one bot. "Settings" is only the Settings window of the app | Its icon in the side panel, the command "Configure Bot…" |
+| Chat | The messages with one bot or group. Never "thread" in a text of the app | |
+| Session | What the brain has in mind of a chat. Compact sums up its older part; Start Fresh empties it | The session line of the side panel |
+| Side question | A question beside the chat that stays out of it until you move it there. Never "side chat" | "Ask on the Side…" |
+| Task | Work that a bot does in the background. A line of Open Work is an item (German: Punkt), not a task | Library › Tasks |
 
 Rules for a new feature:
 

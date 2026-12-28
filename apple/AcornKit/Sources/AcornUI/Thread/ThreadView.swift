@@ -164,7 +164,7 @@ public struct ThreadView: View {
                 .allowsHitTesting(false)
         }
         #endif
-        .background(AcornColor.canvas)
+        .modifier(ThreadGround())
         .overlay(alignment: .bottom) {
             jumpButton(thread)
         }
@@ -307,7 +307,7 @@ public struct ThreadView: View {
         if let shown {
             await focus.flash(shown)
         } else {
-            app.notice = .init(text: String(localized: "That message is no longer in the thread"), symbol: "questionmark.circle")
+            app.notice = .init(text: String(localized: "That message is no longer in the chat"), symbol: "questionmark.circle")
         }
     }
 
@@ -422,13 +422,13 @@ public struct ThreadView: View {
     private func header(_ thread: ThreadStore) -> some View {
         if !thread.loaded && thread.items.isEmpty {
             if let error = thread.loadError {
-                ErrorMessageView(error) { Task { await thread.loadInitial(force: true) } }
+                ErrorMessageView(error, reload: { await thread.loadInitial(force: true) })
                     .threadWidth().frame(maxWidth: .infinity)
             } else {
                 ThreadSkeleton().threadWidth().frame(maxWidth: .infinity)
             }
         } else if thread.hasMoreBefore, let error = scroller.olderError {
-            ErrorMessageView(error) { scroller.retryOlder() }
+            ErrorMessageView(error, reload: { scroller.retryOlder() })
                 .threadWidth().frame(maxWidth: .infinity)
         } else if thread.hasMoreBefore {
             HStack {

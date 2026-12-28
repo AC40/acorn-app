@@ -19,7 +19,7 @@ struct VoiceSettingsView: View {
             }
             BotsWithOwn(what: .voice)
         }
-        .task { await store.refreshAgents(); await center.loadInfo(store) }
+        .loads { await store.refreshAgents(); await center.loadInfo(store) }
         .sheet(isPresented: $editingKey) { ProviderKeySheet(id: "elevenlabs", kind: .elevenlabs, existing: elevenLabs) }
         .onDisappear { center.stopSample() }
     }
@@ -32,7 +32,7 @@ struct VoiceSettingsView: View {
     }
 
     private var footer: String {
-        let own = String(localized: "Override per bot in Bot Settings › Profile.")
+        let own = String(localized: "Override per bot in Configure Bot › Profile.")
         guard let s = center.info?.settings, s.hears != VoiceProvider.elevenLabs || s.speaks != VoiceProvider.elevenLabs else {
             return String(localized: "Uses ElevenLabs for voice calls (~$0.30/hour). Key stays on the server.") + " " + own
         }
@@ -273,7 +273,7 @@ private struct VoiceTermsGroup: View {
                 .accessibilityIdentifier("voice.term")
             }
             if let e = center.termsError {
-                ErrorMessageView(e) { Task { await center.loadTerms(store) } }.padding(Space.s)
+                ErrorMessageView(e, reload: { await center.loadTerms(store) }).padding(Space.s)
             }
             RowDivider(inset: 0)
             AddRow(String(localized: "Add Term")) { editing = Edit() }

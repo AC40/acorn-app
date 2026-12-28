@@ -9,6 +9,7 @@ public struct UsageView: View {
     @State private var limitsError: AcornError?
     @State private var loading = false
     @State private var refreshing = false
+    @State private var numbers = NumberKeyHints()
 
     public init() {}
 
@@ -27,6 +28,7 @@ public struct UsageView: View {
             .frame(maxWidth: .infinity, alignment: Alignment(horizontal: PageMetrics.side, vertical: .center))
         }
         .background(AcornColor.page)
+        .numberedTabs(numbers, UsageRange.allCases) { range = $0 }
         .task { await loadLimits(force: false) }
         .task(id: "\(range.rawValue) \(store.usageTick)") { await loadReport() }
         .refreshable { await reload() }
@@ -99,7 +101,7 @@ public struct UsageView: View {
             if let limits = store.usageLimits {
                 if limits.isEmpty {
                     if let limitsError {
-                        ErrorMessageView(limitsError) { Task { await loadLimits(force: true) } }
+                        ErrorMessageView(limitsError, reload: { await loadLimits(force: true) })
                     } else {
                         Text("No plans to show. Sign in to an agent or add an API key in Settings, and its limits show here.")
                             .font(.acornCallout).foregroundStyle(AcornColor.inkSecondary)
@@ -115,7 +117,7 @@ public struct UsageView: View {
                     .animation(Motion.standard, value: limits)
                 }
             } else if let limitsError {
-                ErrorMessageView(limitsError) { Task { await loadLimits(force: true) } }
+                ErrorMessageView(limitsError, reload: { await loadLimits(force: true) })
             } else {
                 VStack(spacing: 0) { SkeletonRows(count: 2, avatar: true) }.acornCard(padding: 0)
             }
@@ -123,7 +125,7 @@ public struct UsageView: View {
     }
 
     private var rangePicker: some View {
-        SegmentedChoice(String(localized: "Time"), selection: $range, options: UsageRange.allCases, name: \.title)
+        SegmentedChoice(String(localized: "Time"), selection: $range, options: UsageRange.allCases, hints: numbers, name: \.title)
         .frame(maxWidth: textScaled(380), alignment: .leading)
         .padding(.top, 6)
         .accessibilityIdentifier("usage.range")
@@ -131,7 +133,7 @@ public struct UsageView: View {
 
     @ViewBuilder private var reportSection: some View {
         if let reportError, report == nil || report?.range != range.rawValue {
-            ErrorMessageView(reportError) { Task { await loadReport() } }
+            ErrorMessageView(reportError, reload: loadReport)
         } else if let report {
             if report.totals.turns == 0 && report.totals.totalTokens == 0 && CallUsage.words(report.totals) == nil {
                 EmptyStateView(symbol: "chart.bar", title: String(localized: "No usage in this time"),

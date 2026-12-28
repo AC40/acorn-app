@@ -37,7 +37,7 @@ struct SafetySettingsGroup: View {
             } else if error == nil {
                 SkeletonRows(count: 2, avatar: false)
             }
-            if let error { ErrorMessageView(error) { Task { await load() } }.groupRow(vertical: 12) }
+            if let error { ErrorMessageView(error, reload: load).groupRow(vertical: 12) }
         }
         .animation(Motion.standard, value: settings)
         .task { await load() }

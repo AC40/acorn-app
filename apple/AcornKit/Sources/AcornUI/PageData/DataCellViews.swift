@@ -93,6 +93,7 @@ struct OptionPicker: View {
     var value: String?
     var pick: (String?) -> Void
     @State private var at = 0
+    @State private var numbers = NumberKeyHints()
     @FocusState private var focused: Bool
 
     private var list: [String?] { column.liveOptions.map(\.id) + [nil] }
@@ -105,7 +106,11 @@ struct OptionPicker: View {
                         HStack(spacing: 8) {
                             if let o = column.option(id) { OptionPill(option: o) } else { Text("None").font(.acornCallout).foregroundStyle(AcornColor.inkSecondary) }
                             Spacer(minLength: 16)
-                            if id == value { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.accent) }
+                            if let key = numbers.row(i) {
+                                KeyCap(key, prominent: true)
+                            } else if id == value {
+                                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(AcornColor.accent)
+                            }
                         }
                         .padding(.horizontal, 8).padding(.vertical, rowPadding)
                         .background(i == at && focused ? AcornColor.hairline : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
@@ -127,6 +132,7 @@ struct OptionPicker: View {
         .onKeyPress(.return) { pick(list[at]); return .handled }
         .onAppear { focused = true }
         #endif
+        .numberedMenu(numbers, rows: NumberedChoices(list, pick: pick))
         .onAppear { at = list.firstIndex { $0 == value } ?? 0 }
         .presentationCompactAdaptation(.popover)
     }

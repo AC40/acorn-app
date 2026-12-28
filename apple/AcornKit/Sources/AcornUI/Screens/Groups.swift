@@ -61,7 +61,7 @@ public struct GroupInspector: View {
                 #if os(iOS)
                 card
                 #endif
-                InspectorSection(String(localized: "Members"), action: store.setUp(String(localized: "Edit"), { app.editGroup = .init(groupId: group.id) })) {
+                InspectorSection(String(localized: "Members"), link: store.setUp(PanelLink(String(localized: "Edit"), help: String(localized: "Edit the group"), symbol: AppAction.botSettings.symbol) { app.editGroup = .init(groupId: group.id) })) {
                     ForEach(Array(members.enumerated()), id: \.element.id) { i, bot in
                         Button { app.open(bot: bot.id) } label: { memberRow(bot, lead: i == 0) }
                             .buttonStyle(.acornRow)

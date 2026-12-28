@@ -45,7 +45,7 @@ struct TurnSettingsGroup: View {
     var body: some View {
         if let settings = store.turnSettings {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsGroup(String(localized: "Fallback"), footer: String(localized: "Used when a bot’s primary brain hits a limit, signs out, or goes down. Override per bot in Bot Settings › Brain. \(FallbackWords.cost)")) {
+                SettingsGroup(String(localized: "Fallback"), footer: String(localized: "Used when a bot’s primary brain hits a limit, signs out, or goes down. Override per bot in Configure Bot › Brain. \(FallbackWords.cost)")) {
                     FallbackRow(brain: settings.fallback, word: settings.fallback == nil ? String(localized: "None (brain)", defaultValue: "None") : "", picks: settings.fallback) { choose in
                         Button { save { $0.fallback = nil } } label: { CheckedLabel(String(localized: "None (brain)", defaultValue: "None"), isOn: settings.fallback == nil) }
                         Divider()

@@ -78,7 +78,8 @@ final class PageKeeper {
     private var pressure: (any DispatchSourceMemoryPressure)?
     fileprivate let stage = PageStage.Floor()
 
-    init() {
+    init(forgetsWhenMemoryIsLow: Bool = true) {
+        guard forgetsWhenMemoryIsLow else { return }
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.forget() } }
         source.activate()

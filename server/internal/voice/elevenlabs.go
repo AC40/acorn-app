@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -153,6 +154,15 @@ func (s *Service) Voices(ctx context.Context) ([]Voice, error) {
 			break
 		}
 		token = res.NextPageToken
+	}
+	custom, err := s.customVoices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range custom {
+		if !slices.ContainsFunc(out, func(own Voice) bool { return own.ID == v.ID }) {
+			out = append(out, v)
+		}
 	}
 	rank := func(c string) int {
 		if c == "premade" {

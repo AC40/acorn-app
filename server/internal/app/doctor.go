@@ -10,6 +10,7 @@ import (
 	goruntime "runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"acorn/internal/api"
@@ -104,9 +105,14 @@ func brainCheck(ctx context.Context, ag api.AgentService, pr api.ProviderService
 			waiting = append(waiting, i.Name)
 		}
 	}
-	keys, err := pr.List(ctx)
+	keys, err := askedEndpoints(ctx, pr)
+	var broken []string
 	for _, p := range keys {
-		if p.Configured && domain.ProviderPurpose(p.Kind) == domain.PurposeBrain {
+		switch {
+		case !p.Configured || domain.ProviderPurpose(p.Kind) != domain.PurposeBrain:
+		case domain.OwnEndpoint(p.Kind) && p.LastError != nil:
+			broken = append(broken, p.Name+" ("+domain.Truncate(*p.LastError, 160)+")")
+		default:
 			ready = append(ready, p.Name)
 		}
 	}
@@ -124,7 +130,29 @@ func brainCheck(ctx context.Context, ag api.AgentService, pr api.ProviderService
 		}
 		c.Message += "; sign-in required: " + strings.Join(waiting, ", ")
 	}
+	if len(broken) > 0 {
+		if c.State == doctor.OK {
+			c.State = doctor.Warn
+			c.Hint, c.Page = "Check the URL, the key and the models of the endpoint.", doctor.PageAgents
+		}
+		c.Message += "; not working: " + strings.Join(broken, ", ")
+	}
 	return c
+}
+
+func askedEndpoints(ctx context.Context, pr api.ProviderService) ([]domain.ProviderInfo, error) {
+	keys, err := pr.List(ctx)
+	if err != nil {
+		return keys, err
+	}
+	var wg sync.WaitGroup
+	for _, p := range keys {
+		if p.Configured && domain.OwnEndpoint(p.Kind) {
+			wg.Go(func() { _, _ = pr.Models(ctx, p.ID) })
+		}
+	}
+	wg.Wait()
+	return pr.List(ctx)
 }
 
 func boxCheck(sb *sandbox.Sandbox) doctor.Check {

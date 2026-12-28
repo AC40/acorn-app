@@ -114,7 +114,25 @@ struct ReadingUITests {
         #expect(DrawingError(DrawingError.source("Too long.")) == .source("Too long."))
     }
 
+    @Test func aListOfThePanelShowsThreeThenTenThenLeadsOnAndNeverHidesOneRowAlone() {
+        #expect(PanelListPlan(count: 3, isOpen: false).shown == 3 && !PanelListPlan(count: 3, isOpen: false).folds)
+        #expect(PanelListPlan(count: 4, isOpen: false).shown == 4 && !PanelListPlan(count: 4, isOpen: false).folds)
+        #expect(PanelListPlan(count: 5, isOpen: false).shown == 3 && PanelListPlan(count: 5, isOpen: false).more == 2)
+        let seven = PanelListPlan(count: 7, isOpen: false)
+        #expect(seven.shown == 3 && seven.folds && seven.more == 4 && !seven.leadsOn)
+        #expect(PanelListPlan(count: 7, isOpen: true).shown == 7 && !PanelListPlan(count: 7, isOpen: true).leadsOn)
+        let hundred = PanelListPlan(count: 100, isOpen: false)
+        #expect(hundred.shown == 3 && hundred.more == 7 && !hundred.leadsOn)
+        #expect(PanelListPlan(count: 100, isOpen: true).shown == 10 && PanelListPlan(count: 100, isOpen: true).leadsOn)
+    }
+
     #if os(macOS)
+    @Test func theRimOfTheSystemPaneIsCutOnTheSideOfThePage() {
+        let pane = CGRect(x: 0, y: 0, width: 300, height: 700)
+        #expect(SystemPaneRim.Probe.kept(of: pane, paneIsTrailing: true) == CGRect(x: 2, y: 0, width: 298, height: 700))
+        #expect(SystemPaneRim.Probe.kept(of: pane, paneIsTrailing: false) == CGRect(x: 0, y: 0, width: 298, height: 700))
+    }
+
     @Test func onlyAHandClosesThePanel() {
         #expect(!PanelEcho.isByHand(pressed: false, afterMouse: false, sinceChange: 60))
         #expect(!PanelEcho.isByHand(pressed: false, afterMouse: true, sinceChange: 0.1))

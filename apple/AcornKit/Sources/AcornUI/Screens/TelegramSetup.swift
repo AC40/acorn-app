@@ -85,7 +85,7 @@ struct TelegramSetupSheet: View {
                     PopUpPicker(String(localized: "Bot"), selection: $botId) { ForEach(store.bots) { Text($0.name).tag($0.id) } }
                 }
             } header: { Text("3. Choose bot") } footer: {
-                Text("Telegram messages go to this bot’s thread.")
+                Text("Telegram messages go to this bot’s chat.")
             }
             if let error { Section { ErrorMessageView(error) } }
         }

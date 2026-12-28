@@ -94,7 +94,7 @@ struct FeaturesView: View {
                 #endif
             }
         }
-        .task(id: store.hasLoaded) { if store.hasLoaded { await load() } }
+        .loads(id: store.hasLoaded) { if store.hasLoaded { await load() } }
     }
 
     private func label(_ f: AppFeature, isOn: Bool, bots: [Bot]) -> some View {

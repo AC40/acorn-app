@@ -177,7 +177,7 @@ struct FindBar: View {
         @Bindable var find = focus.find
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(AcornColor.inkTertiary)
-            TextField("Find in thread", text: $find.query, selection: $selection)
+            TextField("Find in chat", text: $find.query, selection: $selection)
                 .textFieldStyle(.plain)
                 .font(.acornBody)
                 .focused($fieldFocused)

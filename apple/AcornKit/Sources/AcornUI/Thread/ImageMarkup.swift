@@ -410,7 +410,7 @@ struct ImageMarkupSheet: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Picture \(file.name), \(markup.marks.count) changes")
             } else if let loadError {
-                ErrorMessageView(loadError) { self.loadError = nil; Task { await load() } }.frame(maxWidth: 380).position(x: g.size.width / 2, y: g.size.height / 2)
+                ErrorMessageView(loadError, reload: { self.loadError = nil; await load() }).frame(maxWidth: 380).position(x: g.size.width / 2, y: g.size.height / 2)
             } else {
                 ProgressView().position(x: g.size.width / 2, y: g.size.height / 2).accessibilityLabel("Loading the picture")
             }

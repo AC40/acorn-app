@@ -77,7 +77,7 @@ struct BotLimitsGroup: View {
             }
             if let error { ErrorMessageView(error) }
         }
-        .task { do { try await store.loadBotLimits() } catch { if !Task.isCancelled { self.error = AcornError.from(error) } } }
+        .loads { do { try await store.loadBotLimits() } catch { if !Task.isCancelled { self.error = AcornError.from(error) } } }
     }
 
     private func save(_ limits: BotLimits) {
@@ -158,7 +158,7 @@ enum LimitWords {
     }
 
     static func footer(_ s: BotLimitsState) -> String {
-        let machine = String(localized: "Server: \(bytes(s.machine.memory)) RAM, \(s.machine.processors) CPUs. Background tasks and side chats count toward their bot.")
+        let machine = String(localized: "Server: \(bytes(s.machine.memory)) RAM, \(s.machine.processors) CPUs. Background tasks and side questions count toward their bot.")
         return s.kind == .watch
             ? machine + " " + String(localized: "Usage is checked every 2 seconds, so sudden spikes may briefly exceed limits.")
             : machine

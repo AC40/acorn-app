@@ -78,8 +78,9 @@ struct FeedbackPictures {
         let p = "ios", size = CGSize(width: 402, height: 780)
         #endif
         let project = UsageNumbers.Project(app: "A", namespace: "n")
-        let defaults = UserDefaults(suiteName: "feedback-pictures")!
-        defaults.removePersistentDomain(forName: "feedback-pictures")
+        let suite = "feedback-pictures-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
         let numbers = UsageNumbers(project: project, defaults: defaults)
         let mark = try #require(Snapshot.renderPure(AcornAppIcon(style: .iOS), size: CGSize(width: 900, height: 500)))
         let picture = try #require(ImageMarkup.encode(mark, jpeg: false).flatMap(FeedbackSheet.redrawnWithoutMetadata))

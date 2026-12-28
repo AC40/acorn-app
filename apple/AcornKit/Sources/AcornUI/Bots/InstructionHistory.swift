@@ -135,7 +135,7 @@ struct InstructionHistoryGroup: View {
                     FoldRow(title: String(localized: "Show All \(entries.count) Versions"), inset: 12) { Motion.toggle(opening: true) { showsAll = true } }
                 }
             } else if let error {
-                ErrorMessageView(error) { Task { await load() } }.padding(12)
+                ErrorMessageView(error, reload: load).padding(12)
             } else {
                 SkeletonRows(count: 2, avatar: true)
             }

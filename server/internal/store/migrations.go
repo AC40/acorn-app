@@ -368,6 +368,7 @@ END;`,
 	classMigration,
 	pastMigration,
 	sourcesMigration,
+	`ALTER TABLE providers ADD COLUMN models TEXT NOT NULL DEFAULT '[]';`,
 }
 
 var searchKinds = []string{"user_message", "assistant_message", "bot_message", "routine_run", "tool_call", "files", "page"}

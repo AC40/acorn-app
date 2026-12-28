@@ -24,7 +24,7 @@ public struct RulesEditor: View {
                 group(String(localized: "Rules"), store.rules.endedLast(), footer: String(localized: "Overrides per-bot approval levels. “Always Allow” adds rules here."), adds: true)
             }
         }
-        .task { await store.loadRules() }
+        .loads { await store.loadRules() }
         .sheet(item: $editing) { req in RuleSheet(rule: req.rule, botId: req.rule.map(\.botId) ?? botId) }
     }
 
@@ -180,7 +180,7 @@ struct RuleSheet: View {
             }
             .formStyle(.grouped)
             .autocorrectionDisabled()
-            .task { endChoices = (try? await store.api.approvalSettings().endChoices) ?? [] }
+            .loads { endChoices = (try? await store.api.approvalSettings().endChoices) ?? [] }
             .onAppear {
                 scope = rule?.botId ?? botId
                 ready = true

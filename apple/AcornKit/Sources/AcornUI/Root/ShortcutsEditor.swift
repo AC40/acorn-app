@@ -25,14 +25,16 @@ struct ShortcutsEditor: View {
     static func fixed(_ send: SendKey) -> [(group: String, rows: [(keys: String, title: String)])] {
         [
             (String(localized: "Message"), [(send.keys, String(localized: "Send")), (send.newLineKeys, String(localized: "New line")), ("⇥", String(localized: "Use the suggested message")), (String(localized: "esc esc"), String(localized: "Stop the bot")),
-                         ("A–Z", String(localized: "Start a message from anywhere in a thread"))]),
-            (String(localized: "Brain picker"), [("↑ ↓", String(localized: "Move through the models")), ("↩", String(localized: "Choose")), ("← →", String(localized: "Change the effort"))]),
+                         ("A–Z", String(localized: "Start a message from anywhere in a chat"))]),
+            (String(localized: "Brain picker"), [("⌘1 – ⌘9", String(localized: "Choose a model")), ("⌥1 – ⌥9", String(localized: "Open the favorites or a provider")), ("↑ ↓", String(localized: "Move through the models")), ("↩", String(localized: "Choose")), ("← →", String(localized: "Change the effort"))]),
             (String(localized: "Files"), [("⌘ click", String(localized: "Select a file")), ("⇧ click", String(localized: "Select up to here")), ("⌘A", String(localized: "Select all")), ("↩", String(localized: "Rename the selected file")),
                        ("⌃⌘N", String(localized: "New folder")), ("⌘⌫", String(localized: "Delete the selected files"))]),
         ]
     }
     @AppStorage(SendKey.storageKey) private var sendKey: SendKey = .return
-    static let botNumbers: [(keys: String, title: String)] = [("⌘1 – ⌘9", String(localized: "Open bot by sidebar position (hold ⌘ to preview)"))]
+    static let botNumbers: [(keys: String, title: String)] = [("⌘1 – ⌘9", String(localized: "Open bot by sidebar position (hold ⌘ to preview)")),
+                                                                 ("⌘1 – ⌘9", String(localized: "Choose a row while a menu or the search is open")),
+                                                                 ("⌥1 – ⌥9", String(localized: "Open a tab of the page (hold ⌥ to preview)"))]
 
     private struct Group: Identifiable {
         var title: String

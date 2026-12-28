@@ -37,7 +37,7 @@ public struct AgentsAndKeysView: View {
                     ProviderRow(name: slot.name, kind: slot.kind, provider: slot.provider) { editingProvider = slot }
                 }
                 RowDivider(inset: 0)
-                AddRow(String(localized: "Add OpenAI-Compatible Endpoint")) {
+                AddRow(String(localized: "Add Custom Endpoint")) {
                     editingProvider = ProviderSlot(id: "custom-\(Int(Date().timeIntervalSince1970))", name: String(localized: "Custom Endpoint"), kind: .openaiCompatible)
                 }
             }
@@ -45,7 +45,7 @@ public struct AgentsAndKeysView: View {
             BotsWithOwn(what: .fallback)
             if store.maySetUp { PriceRefreshGroup() }
         }
-        .task {
+        .loads {
             await store.refreshAgents()
             await store.loadTurnSettings()
             await store.loadAgentSettings()
@@ -274,9 +274,9 @@ extension ProviderKind {
     var words: ProviderWords {
         switch self {
         case .anthropic, .openai, .openrouter, .google, .elevenlabs: ProviderWords()
-        case .openaiCompatible:
+        case .openaiCompatible, .anthropicCompatible:
             ProviderWords(remove: String(localized: "Remove Endpoint…"), removeNow: String(localized: "Remove Endpoint"),
-                          address: .init(title: String(localized: "Base URL"), example: "http://localhost:11434/v1"))
+                          address: .init(title: String(localized: "Base URL"), example: self == .anthropicCompatible ? "https://api.example.com" : "http://localhost:11434/v1"))
         case .voiceServer:
             ProviderWords(add: String(localized: "Add"), missing: String(localized: "No address"), remove: String(localized: "Remove Server…"),
                           removeNow: String(localized: "Remove Server"), afterRemoval: String(localized: "Calls cannot use it until you add it again."),
@@ -286,10 +286,16 @@ extension ProviderKind {
     }
 }
 
+extension ProviderKind {
+    var formatName: String {
+        self == .anthropicCompatible ? String(localized: "Anthropic-compatible") : String(localized: "OpenAI-compatible")
+    }
+}
+
 extension ProviderInfo {
     var status: String? {
         guard configured else { return nil }
-        let saved = (kind == .voiceServer ? baseUrl : keyHint) ?? String(localized: "Key saved")
+        let saved = kind.isOwnEndpoint ? kind.formatName : (kind == .voiceServer ? baseUrl : keyHint) ?? String(localized: "Key saved")
         if isVoice { return saved + " · " + (lastError == nil ? String(localized: "Voice mode ready") : kind.words.broken) }
         if lastError != nil { return saved }
         return saved + " · " + (models.count == 1 ? String(localized: "1 model") : String(localized: "\(models.count) models"))
@@ -305,7 +311,7 @@ struct ProviderRow: View {
     @State private var confirmRemove = false
     @State private var error: AcornError?
 
-    private var canRemove: Bool { provider.map { $0.configured || kind == .openaiCompatible } ?? false }
+    private var canRemove: Bool { provider.map { $0.configured || kind.isOwnEndpoint } ?? false }
 
     var body: some View {
         let words = kind.words
@@ -360,25 +366,38 @@ struct ProviderKeySheet: View {
     @State private var key = ""
     @State private var baseUrl = ""
     @State private var name = ""
+    @State private var chosenFormat: ProviderKind?
+    @State private var modelIds = ""
+    @State private var tried: ProviderInfo?
     @State private var saving = false
     @State private var error: AcornError?
+
+    private var format: ProviderKind { chosenFormat ?? kind }
+    private var endpoint: ProviderInfo? { tried ?? existing }
+    private var typesModels: Bool { format.isOwnEndpoint && (endpoint?.noModelList == true || endpoint?.typedModels.isEmpty == false) }
     private var isComplete: Bool {
-        switch kind {
+        switch format {
         case .voiceServer: !baseUrl.isEmpty
-        case .openaiCompatible: true
+        case .openaiCompatible, .anthropicCompatible: true
         case .anthropic, .openai, .openrouter, .google, .elevenlabs: !key.isEmpty || existing != nil
         }
     }
 
     var body: some View {
-        let words = kind.words
-        SheetScaffold(existing?.name ?? (kind == .openaiCompatible ? String(localized: "Custom Endpoint") : BrainNames.prettify(id)),
-                      size: CGSize(width: 480, height: words.address != nil ? 520 : 380),
+        let words = format.words
+        SheetScaffold(existing?.name ?? (format.isOwnEndpoint ? String(localized: "Custom Endpoint") : BrainNames.prettify(id)),
+                      size: CGSize(width: 480, height: words.address == nil ? 380 : format.isOwnEndpoint ? 620 : 520),
+                      cancelTitle: tried == nil ? String(localized: "Cancel") : String(localized: "Close"),
                       confirm: SheetConfirm(String(localized: "Save"), disabled: saving || !isComplete, action: save)) {
             Form {
                 if let address = words.address {
                     Section {
-                        if kind == .openaiCompatible { TextField("Name", text: $name, prompt: Text("Local Ollama")) }
+                        if format.isOwnEndpoint {
+                            TextField("Name", text: $name, prompt: Text("Local Ollama"))
+                            Picker("Format", selection: Binding(get: { format }, set: { chosenFormat = $0 })) {
+                                ForEach(ProviderKind.ownEndpointFormats, id: \.self) { Text($0.formatName).tag($0) }
+                            }
+                        }
                         TextField(address.title, text: $baseUrl, prompt: Text(address.example))
                             .autocorrectionDisabled()
                             #if os(iOS)
@@ -387,13 +406,23 @@ struct ProviderKeySheet: View {
                     }
                 }
                 Section {
-                    SecureField("API key", text: $key, prompt: Text(existing?.keyHint.map { String(localized: "Leave empty to keep \($0)") } ?? words.keyExample))
+                    SecureField("API key", text: $key, prompt: Text(endpoint?.keyHint.map { String(localized: "Leave empty to keep \($0)") } ?? words.keyExample))
                         .font(.acornMono)
                 } footer: {
                     Text(help)
                 }
                 if let error { Section { ErrorMessageView(error) } }
-                if existing != nil {
+                else if format.isOwnEndpoint, let problem = endpoint?.lastError {
+                    Section { ErrorMessageView(AcornError(code: "endpoint_not_working", message: problem)) }
+                }
+                if typesModels {
+                    Section {
+                        MonoField(String(localized: "Models"), text: $modelIds, prompt: format == .anthropicCompatible ? "claude-sonnet-5-6" : "llama3.3", multiline: true)
+                    } footer: {
+                        Text("This endpoint has no list of its models. Type the model ids, one per line. Save tries the first one with a short message.")
+                    }
+                }
+                if endpoint != nil {
                     Section {
                         Button(words.removeNow, role: .destructive) {
                             Task { do { try await store.deleteProvider(id); dismiss() } catch { self.error = AcornError.from(error) } }
@@ -406,31 +435,47 @@ struct ProviderKeySheet: View {
             .onAppear {
                 name = existing?.name ?? ""
                 baseUrl = existing?.baseUrl ?? ""
+                modelIds = existing?.typedModels.joined(separator: "\n") ?? ""
             }
         }
     }
 
     var help: String {
-        switch kind {
+        switch format {
         case .anthropic: return String(localized: "Create a key at console.anthropic.com.")
         case .openai: return String(localized: "Create a key at platform.openai.com.")
         case .openrouter: return String(localized: "Create a key at openrouter.ai/keys.")
         case .google: return String(localized: "Create a key at aistudio.google.com.")
         case .openaiCompatible: return String(localized: "Any server compatible with the OpenAI chat API.")
+        case .anthropicCompatible: return String(localized: "Any server compatible with the Anthropic Messages API (/v1/messages), for example a gateway or a proxy. A key from Anthropic itself goes under Anthropic. A Claude subscription works through the Claude agent.")
         case .voiceServer: return String(localized: "Any OpenAI-compatible audio server (e.g., Speaches). Resolved from your Acorn server, so localhost refers to the server machine.")
         case .elevenlabs: return String(localized: "Create a key at elevenlabs.io › Developers › API keys. Used for meeting transcription and voice calls.")
         }
     }
 
+    private var input: ProviderInput {
+        var sent = ProviderInput(apiKey: key.isEmpty ? nil : key, baseUrl: baseUrl.isEmpty ? nil : baseUrl, name: name.isEmpty ? nil : name, enabled: true)
+        if format.isOwnEndpoint {
+            sent.kind = format
+            if typesModels { sent.models = modelIds.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        }
+        return sent
+    }
+
     func save() {
         saving = true
+        error = nil
         Task {
             do {
-                try await store.saveProvider(id, ProviderInput(apiKey: key.isEmpty ? nil : key, baseUrl: baseUrl.isEmpty ? nil : baseUrl,
-                                                               name: name.isEmpty ? nil : name, enabled: true))
+                let now = try await store.saveProvider(id, input)
                 key = ""
-                Haptics.success()
-                dismiss()
+                if format.isOwnEndpoint, now.lastError != nil {
+                    tried = now
+                    Haptics.warning()
+                } else {
+                    Haptics.success()
+                    dismiss()
+                }
             } catch { self.error = AcornError.from(error) }
             saving = false
         }

@@ -101,7 +101,7 @@ private struct EventTokenSheet: View {
             .formStyle(.grouped)
             .disabled(saving)
         }
-        .task { await store.refreshSecrets() }
+        .loads { await store.refreshSecrets() }
     }
 
     private var complete: Bool { !secret.trimmed.isEmpty || !secretId.isEmpty }
@@ -174,7 +174,7 @@ struct EventAccountsGroup: View {
             .buttonStyle(.acornSecondary(small: true))
             .fixedSize()
         }
-        .task { await store.refreshEventCatalog() }
+        .loads { await store.refreshEventCatalog() }
         .sheet(item: $connecting) { app in if let account = app.account { EventAccountSheet(account) { _ in } } }
     }
 

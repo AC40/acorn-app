@@ -31,7 +31,7 @@ struct RulePreviewLine: View {
                     note(String(localized: "Checking past requests…"))
                 }
             }
-            .task(id: Question(input: input, attempt: attempt)) { await load() }
+            .loads(id: Question(input: input, attempt: attempt)) { await load() }
         }
     }
 

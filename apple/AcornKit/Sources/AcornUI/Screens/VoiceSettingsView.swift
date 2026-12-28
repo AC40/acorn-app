@@ -13,6 +13,7 @@ struct VoiceSettingsRows: View {
     @State private var attempt = 0
     @State private var editingWords = false
     @State private var addingKey = false
+    @State private var addingVoice = false
     private let center = SpeechCenter.shared
 
     private var offered: ProviderVoices? { loadedVoices?.provider == info?.settings.speaks ? loadedVoices : nil }
@@ -46,7 +47,7 @@ struct VoiceSettingsRows: View {
             }
             if let error {
                 RowDivider()
-                ErrorMessageView(error) { attempt += 1 }.padding(Space.s)
+                ErrorMessageView(error, reload: { attempt += 1 }).padding(Space.s)
             }
         }
         .task(id: "\(attempt) \(keyToken)") {
@@ -96,15 +97,23 @@ struct VoiceSettingsRows: View {
                         SampleButton(id: "eleven." + v.id, name: v.name) { center.sample(v, of: info.settings.speaks, store: store) }
                     }
                     PopUpPicker(String(localized: "Voice"), selection: Binding(get: { chosen },
-                                                       set: { id in pickVoice(id) })) {
+                                                       set: { id in if id == CustomVoiceEntry.tag { addingVoice = true } else { pickVoice(id) } })) {
                         if !voices.contains(where: { $0.id == chosen }) {
                             Text(voiceTitle(info.settings)).tag(chosen)
                         }
                         ForEach(voices) { v in Text(v.name).tag(v.id) }
+                        if CustomVoiceEntry.offered(by: info.settings.speaks) { CustomVoiceOption() }
                     }
                     .accessibilityIdentifier("settings.voice.voice")
                 }
                 .holdsChoice()
+            }
+            .sheet(isPresented: $addingVoice) {
+                CustomVoiceSheet(voices: voices) { v in
+                    if !voices.contains(where: { $0.id == v.id }) { loadedVoices?.list.append(v) }
+                    pickVoice(v.id)
+                    Task { await reloadVoices() }
+                } removed: { _ in Task { await reloadVoices() } }
             }
         }
         if info.settings.speaks == VoiceProvider.elevenLabs { modelRow(info) }
@@ -279,6 +288,11 @@ struct VoiceSettingsRows: View {
             guard !Task.isCancelled else { return }
             self.error = AcornError.from(error)
         }
+    }
+
+    private func reloadVoices() async {
+        guard let speaks = info?.settings.speaks, let fresh = try? await ProviderVoices.load(of: speaks, from: store.api), info?.settings.speaks == fresh.provider else { return }
+        loadedVoices = fresh
     }
 
     private func pickVoice(_ id: String) {

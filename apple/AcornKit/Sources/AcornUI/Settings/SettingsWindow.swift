@@ -120,7 +120,7 @@ private struct SettingsWindowContent: View {
         .onChange(of: app.settingsToken) { take() }
         .onChange(of: app.store?.deviceRights, initial: true) { if app.store?.shows(section) == false { section = .general } }
         .background { Button("Search Settings") { focus = .search }.keyboardShortcut("f").opacity(0).accessibilityHidden(true) }
-        .task { await app.store?.loadTroubles() }
+        .loads { await app.store?.loadTroubles() }
     }
 
     private func take() {
@@ -274,10 +274,10 @@ private struct SettingsWindowContent: View {
         .toolbar(removing: showsHero ? .title : nil)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
-                Button("Back", systemImage: "chevron.left") { go(history.goBack(from: section) ?? section.parent) }
+                Button { go(history.goBack(from: section) ?? section.parent) } label: { Label("Back", systemImage: "chevron.left").clickableWhereItsBarButtonLightsUp() }
                     .disabled(history.back.isEmpty && section.parent == nil).keyboardShortcut("[")
                     .accessibilityIdentifier("settings.back")
-                Button("Forward", systemImage: "chevron.right") { go(history.goForward(from: section)) }
+                Button { go(history.goForward(from: section)) } label: { Label("Forward", systemImage: "chevron.right").clickableWhereItsBarButtonLightsUp() }
                     .disabled(history.forward.isEmpty).keyboardShortcut("]")
                     .accessibilityIdentifier("settings.forward")
             }

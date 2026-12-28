@@ -13,6 +13,7 @@ import (
 const DefaultAnthropicURL = "https://api.anthropic.com"
 
 type Anthropic struct {
+	Kind    string
 	BaseURL string
 	APIKey  string
 	Client  *http.Client
@@ -29,15 +30,27 @@ func anthropicAdaptive(model string) bool {
 	return strings.HasPrefix(model, "claude-")
 }
 
+func (a *Anthropic) ownEndpoint() bool { return a.Kind == domain.ProviderAnthropicCompatible }
+
 func (a *Anthropic) base() string {
-	if a.BaseURL != "" {
-		return strings.TrimRight(a.BaseURL, "/")
+	if a.BaseURL == "" {
+		return DefaultAnthropicURL
 	}
-	return DefaultAnthropicURL
+	base := strings.TrimRight(a.BaseURL, "/")
+	if a.ownEndpoint() {
+		base = strings.TrimSuffix(strings.TrimSuffix(base, "/messages"), "/v1")
+	}
+	return base
 }
 
 func (a *Anthropic) headers(req *http.Request) {
-	req.Header.Set("x-api-key", a.APIKey)
+	switch {
+	case !a.ownEndpoint():
+		req.Header.Set("x-api-key", a.APIKey)
+	case a.APIKey != "":
+		req.Header.Set("x-api-key", a.APIKey)
+		req.Header.Set("Authorization", "Bearer "+a.APIKey)
+	}
 	req.Header.Set("anthropic-version", "2023-06-01")
 	req.Header.Set("content-type", "application/json")
 }
@@ -183,9 +196,29 @@ func (a *Anthropic) Chat(ctx context.Context, req ChatRequest, onEvent func(Stre
 type anthropicStream struct {
 	onEvent func(StreamEvent)
 	stop    string
-	usage   ChatUsage
+	ended   bool
+	tokens  aTokens
 	blocks  map[int]*aPartial
 	order   []int
+}
+
+type aTokens struct {
+	InputTokens              int `json:"input_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+}
+
+func (u *aTokens) raiseTo(next aTokens) {
+	u.InputTokens = max(u.InputTokens, next.InputTokens)
+	u.CacheReadInputTokens = max(u.CacheReadInputTokens, next.CacheReadInputTokens)
+	u.CacheCreationInputTokens = max(u.CacheCreationInputTokens, next.CacheCreationInputTokens)
+	u.OutputTokens = max(u.OutputTokens, next.OutputTokens)
+}
+
+func (u aTokens) chatUsage() ChatUsage {
+	return ChatUsage{InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens, OutputTokens: u.OutputTokens,
+		CacheReadTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
 }
 
 type aPartial struct {
@@ -197,11 +230,7 @@ type aEvent struct {
 	Type    string `json:"type"`
 	Index   int    `json:"index"`
 	Message struct {
-		Usage struct {
-			InputTokens              int `json:"input_tokens"`
-			CacheReadInputTokens     int `json:"cache_read_input_tokens"`
-			CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
-		} `json:"usage"`
+		Usage aTokens `json:"usage"`
 	} `json:"message"`
 	ContentBlock aBlock `json:"content_block"`
 	Delta        struct {
@@ -212,9 +241,7 @@ type aEvent struct {
 		PartialJSON string `json:"partial_json"`
 		StopReason  string `json:"stop_reason"`
 	} `json:"delta"`
-	Usage struct {
-		OutputTokens int `json:"output_tokens"`
-	} `json:"usage"`
+	Usage aTokens   `json:"usage"`
 	Error wireError `json:"error"`
 }
 
@@ -225,9 +252,7 @@ func (s *anthropicStream) handle(data string) (done bool, err error) {
 	}
 	switch e.Type {
 	case "message_start":
-		u := e.Message.Usage
-		s.usage = ChatUsage{InputTokens: u.InputTokens + u.CacheReadInputTokens + u.CacheCreationInputTokens,
-			CacheReadTokens: u.CacheReadInputTokens, CacheWriteTokens: u.CacheCreationInputTokens}
+		s.tokens.raiseTo(e.Message.Usage)
 	case "content_block_start":
 		s.start(e.Index, e.ContentBlock)
 	case "content_block_delta":
@@ -246,16 +271,17 @@ func (s *anthropicStream) handle(data string) (done bool, err error) {
 		}
 	case "message_delta":
 		s.stop = cmp.Or(e.Delta.StopReason, s.stop)
-		s.usage.OutputTokens = cmp.Or(e.Usage.OutputTokens, s.usage.OutputTokens)
+		s.tokens.raiseTo(e.Usage)
 	case "error":
 		return true, e.Error.inStream()
 	case "message_stop":
+		s.ended = true
 		return true, nil
 	}
 	return false, nil
 }
 
-func (s *anthropicStream) whole() bool { return s.stop != "" }
+func (s *anthropicStream) whole() bool { return s.stop != "" || s.ended }
 
 func (s *anthropicStream) start(index int, b aBlock) {
 	p := &aPartial{}
@@ -270,7 +296,7 @@ func (s *anthropicStream) start(index int, b aBlock) {
 	case "redacted_thinking":
 		p.Part = Part{Type: "redacted_thinking", Data: b.Data}
 	case "tool_use":
-		p.Part = Part{Type: "tool_use", ToolID: b.ID, ToolName: b.Name}
+		p.Part = Part{Type: "tool_use", ToolID: b.ID, ToolName: b.Name, Input: b.Input}
 	default:
 		return
 	}
@@ -282,16 +308,24 @@ func (s *anthropicStream) start(index int, b aBlock) {
 }
 
 func (s *anthropicStream) response() ChatResponse {
-	out := ChatResponse{Message: Message{Role: "assistant"}, StopReason: s.stop, Usage: s.usage}
+	out := ChatResponse{Message: Message{Role: "assistant"}, StopReason: s.stop, Usage: s.tokens.chatUsage()}
 	if s.stop == "stop_sequence" || s.stop == "pause_turn" {
 		out.StopReason = "end_turn"
 	}
 	for _, i := range s.order {
 		p := s.blocks[i]
 		if p.Type == "tool_use" {
-			p.Input = toolInput(p.input.String())
+			if streamed := strings.TrimSpace(p.input.String()); streamed != "" || !json.Valid(p.Input) {
+				p.Input = toolInput(streamed)
+			}
 		}
 		out.Message.Parts = append(out.Message.Parts, p.Part)
+	}
+	if out.StopReason == "" && s.ended {
+		out.StopReason = "end_turn"
+		if len(out.Message.ToolUses()) > 0 {
+			out.StopReason = "tool_use"
+		}
 	}
 	return out
 }
@@ -308,7 +342,9 @@ func (a *Anthropic) Models(ctx context.Context) ([]domain.ModelInfo, error) {
 			Data []struct {
 				ID             string `json:"id"`
 				DisplayName    string `json:"display_name"`
+				Name           string `json:"name"`
 				MaxInputTokens int    `json:"max_input_tokens"`
+				ContextLength  int    `json:"context_length"`
 			} `json:"data"`
 			HasMore bool   `json:"has_more"`
 			LastID  string `json:"last_id"`
@@ -317,12 +353,11 @@ func (a *Anthropic) Models(ctx context.Context) ([]domain.ModelInfo, error) {
 			return nil, err
 		}
 		for _, m := range body.Data {
-			mi := domain.ModelInfo{ID: m.ID, Name: m.DisplayName, Options: effortOptions(anthropicAdaptive(m.ID))}
-			if mi.Name == "" {
-				mi.Name = m.ID
+			if m.ID == "" {
+				continue
 			}
-			if m.MaxInputTokens > 0 {
-				w := m.MaxInputTokens
+			mi := domain.ModelInfo{ID: m.ID, Name: cmp.Or(m.DisplayName, m.Name, m.ID), Options: effortOptions(anthropicAdaptive(m.ID))}
+			if w := cmp.Or(m.MaxInputTokens, m.ContextLength); w > 0 {
 				mi.ContextWindow = &w
 			}
 			out = append(out, mi)

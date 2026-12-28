@@ -308,6 +308,7 @@
   "openrouter",
   "google",
   "openai_compatible",
+  "anthropic_compatible",
   "elevenlabs",
   "voice_server"
  ],

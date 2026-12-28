@@ -180,7 +180,7 @@ public struct FilesView: View {
                 if !lockedToBot, !isPushed { rootMenu.listRowBackground(Color.clear).listRowSeparator(.hidden) }
                 if let upload = files.uploading { uploading(upload).listRowBackground(Color.clear).listRowSeparator(.hidden) }
                 if let error = files.error, !files.isEmpty {
-                    ErrorMessageView(error) { Task { await load() } }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    ErrorMessageView(error, reload: load).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 }
                 ForEach(shown) { row($0, in: shown) }
                 if !files.isEmpty, let kind, !shown.contains(where: { !$0.isDir }) {
@@ -193,7 +193,7 @@ public struct FilesView: View {
             .overlay {
                 if files.isEmpty {
                     if let error = files.error {
-                        ErrorMessageView(error) { Task { await load() } }.padding()
+                        ErrorMessageView(error, reload: load).padding()
                     } else if files.files == nil {
                         SkeletonRows(count: 6, avatar: true).padding(.top, 48).frame(maxHeight: .infinity, alignment: .top)
                     } else {
@@ -343,7 +343,7 @@ public struct FilesView: View {
     #if os(macOS)
     @ViewBuilder private func content(_ shown: [FileEntry]) -> some View {
         if let error = files.error, files.isEmpty {
-            ErrorMessageView(error) { Task { await load() } }.padding()
+            ErrorMessageView(error, reload: load).padding()
             Spacer()
         } else if files.files == nil {
             SkeletonRows(count: 6, avatar: true)
@@ -352,7 +352,7 @@ public struct FilesView: View {
             EmptyStateView(symbol: "folder", title: String(localized: "Nothing here yet"), message: Self.emptyWords)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            if let error = files.error { ErrorMessageView(error) { Task { await load() } }.padding() }
+            if let error = files.error { ErrorMessageView(error, reload: load).padding() }
             List {
                 if path != "/" {
                     Button { files.folder.path = path.folderAbove } label: {
@@ -452,7 +452,7 @@ public struct FilesView: View {
         if let last = files.found(for: search) {
             switch last.answer {
             case .failure(let error):
-                ErrorMessageView(error) { Task { await files.find(search, store.api) } }.padding()
+                ErrorMessageView(error, reload: { await files.find(search, store.api) }).padding()
                 Spacer()
             case .success(let page):
                 results(shown, page, isOld: last.search != search, words: last.search.words)

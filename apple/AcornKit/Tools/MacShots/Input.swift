@@ -34,7 +34,11 @@ import SwiftUI
                     print("shortcut", name, MacShortcuts.handle(key.event(.keyDown, in: w), app: Shots.app, in: w) ? "handled" : "not handled")
                 }
             },
-            toggle("holdCommand", "⌘ goes down (false: up)") { MacShortcuts.flagsChanged($0 ? .command : [], app: Shots.app) },
+            Command("hold", options: ["window"], "one modifier goes down and stays down: command or option (none: up)") { f in
+                let name = try f.text(), which = try f.window()
+                guard let flags = name == "none" ? [] : Key.Mod(rawValue: name)?.flag else { throw Problem("no modifier \"\(name)\"") }
+                return { MacShortcuts.flagsChanged(flags, app: Shots.app, in: try Shots.window(which)) }
+            },
             plain("undo", "what Edit › Undo does (there is no menu here, so ⌘Z goes nowhere)") {
                 guard let u = Shots.main.undoManager, u.canUndo else { throw Problem("nothing to undo") }
                 print("undo", u.undoActionName)
@@ -44,13 +48,16 @@ import SwiftUI
                 let p = try f.point(), count = try f.whole("count") ?? 1, which = try f.window()
                 return { try await Pointer.click(p, in: Shots.window(which), count: count) }
             },
+            plain("titleCorners", "click the four corners of the area where the chat's title lights up under the pointer;\nfails when one of them does not switch the side panel") {
+                try await Pointer.clickTitleCorners(in: Shots.main)
+            },
             Command("hover", options: ["window"], "the pointer at a point, for the views only") { f in
                 let p = try f.point(), which = try f.window()
                 return { Pointer.hover(p, in: try Shots.window(which)) }
             },
-            Command("drag", options: ["window"], "press, move and let go: [x1,y1,x2,y2]. Selects text (SwiftUI drag gestures do not hear it)") { f in
-                let p = try f.numbers(4), which = try f.window()
-                return { try Pointer.drag(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]), in: Shots.window(which)) }
+            Command("drag", options: ["window", "ms"], "press, move and let go: [x1,y1,x2,y2]. Selects text and moves the line between\ncolumns (SwiftUI drag gestures do not hear it). \"ms\": the moves arrive one by one in that time,\nas from a hand, and the window lays itself out between them") { f in
+                let p = try f.numbers(4), which = try f.window(), ms = try f.number("ms") ?? 0
+                return { try Pointer.drag(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]), in: Shots.window(which), over: ms) }
             },
             Command("at", options: ["do", "dx", "dy"], "click (\"do\":\"hover\": point at) these words of a message, wherever they are,\nor so many points beside them") { f in
                 let words = try f.text(), what: AtSpot = try f.one("do") ?? .click
@@ -242,6 +249,50 @@ struct Key {
         }
     }
 
+    private static func slowClick(_ p: CGPoint, in w: NSWindow) async throws {
+        w.sendEvent(mouse(.leftMouseDown, p, in: w))
+        try await Task.sleep(for: .milliseconds(20))
+        w.sendEvent(mouse(.leftMouseUp, p, in: w))
+        try await Task.sleep(for: .milliseconds(450))
+    }
+
+    private static func barButtonsThatLightUp(in w: NSWindow) -> [NSView] {
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        guard let frame = w.contentView?.superview else { return [] }
+        return all(frame).filter { v in
+            String(describing: type(of: v)).contains("ToolbarItemHostingView") && v.trackingAreas.contains { $0.options.contains(.inVisibleRect) }
+        }
+    }
+
+    private static func areaThatLightsUp(_ button: NSView, in w: NSWindow) -> CGRect {
+        let r = button.convert(button.bounds, to: nil)
+        return CGRect(x: r.minX, y: w.frame.height - r.maxY, width: r.width, height: r.height)
+    }
+
+    private static var sidePanelState: [Bool] { [Shots.app.showsSidePanel, Shots.app.floatsDetails] }
+
+    static func clickTitleCorners(in w: NSWindow) async throws {
+        for button in barButtonsThatLightUp(in: w) {
+            let before = sidePanelState, whole = areaThatLightsUp(button, in: w)
+            try await slowClick(CGPoint(x: whole.midX, y: whole.midY), in: w)
+            guard sidePanelState != before else { continue }
+            var taken: [String] = []
+            let corners: [(String, (CGRect) -> CGPoint)] = [
+                ("top left", { CGPoint(x: $0.minX, y: $0.minY) }), ("top right", { CGPoint(x: $0.maxX, y: $0.minY) }),
+                ("bottom left", { CGPoint(x: $0.minX, y: $0.maxY) }), ("bottom right", { CGPoint(x: $0.maxX, y: $0.maxY) }),
+            ]
+            for (name, corner) in corners {
+                let was = sidePanelState, lit = areaThatLightsUp(button, in: w)
+                try await slowClick(corner(lit.insetBy(dx: 1, dy: 1)), in: w)
+                print("title lights up in", Int(lit.minX), Int(lit.minY), Int(lit.width), Int(lit.height), name, sidePanelState != was ? "took the click" : "DEAD")
+                if sidePanelState != was { taken.append(name) }
+            }
+            if taken.count < 4 { throw Problem("the title lights up in its corners, but only these take a click: \(taken)") }
+            return
+        }
+        throw Problem("no button of the toolbar switches the side panel")
+    }
+
     private static func mouse(_ type: NSEvent.EventType, _ p: CGPoint, in w: NSWindow, count: Int = 1) -> NSEvent {
         NSEvent.mouseEvent(with: type, location: NSPoint(x: p.x, y: w.frame.height - p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                            windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: type == .leftMouseUp ? 0 : 1)!
@@ -294,17 +345,34 @@ struct Key {
                                eventNumber: 0, trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)
     }
 
+    private static var movesToCome: [NSEvent] = []
+
+    private static func nextMove() -> Bool {
+        guard !movesToCome.isEmpty else { return false }
+        NSApp.postEvent(movesToCome.removeFirst(), atStart: false)
+        return true
+    }
+
     /// The text view tracks the mouse in its own loop: the moves and the
     /// release wait in the queue when the press arrives.
-    static func drag(_ a: CGPoint, _ b: CGPoint, in w: NSWindow) throws {
+    static func drag(_ a: CGPoint, _ b: CGPoint, in w: NSWindow, over ms: Double = 0) throws {
         let down = mouse(.leftMouseDown, a, in: w)
         // To the view directly: a window that is not key drops the first press.
         guard let root = w.contentView, let view = root.hitTest(root.superview?.convert(down.locationInWindow, from: nil) ?? down.locationInWindow) else { throw Problem("nothing there to drag in") }
-        for i in 1...6 {
-            let t = Double(i) / 6
-            NSApp.postEvent(mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), in: w), atStart: false)
+        let steps = max(6, Int(ms / 16))
+        let moves = (1...steps).map { i in
+            let t = Double(i) / Double(steps)
+            return mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), in: w)
+        } + [mouse(.leftMouseUp, b, in: w)]
+        if ms > 0 {
+            movesToCome = moves
+            let hand = Timer(timeInterval: ms / 1000 / Double(steps), repeats: true) { timer in
+                if !MainActor.assumeIsolated({ nextMove() }) { timer.invalidate() }
+            }
+            RunLoop.main.add(hand, forMode: .common)
+        } else {
+            for e in moves { NSApp.postEvent(e, atStart: false) }
         }
-        NSApp.postEvent(mouse(.leftMouseUp, b, in: w), atStart: false)
         print("drag in", type(of: view))
         w.makeFirstResponder(view)
         view.mouseDown(with: down)

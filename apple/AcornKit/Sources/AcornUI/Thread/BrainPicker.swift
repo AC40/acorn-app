@@ -19,6 +19,20 @@ struct BrainChipLabel: View {
     }
 }
 
+struct BrainChoiceButton: View {
+    var brain: Brain
+    var onSelect: (Brain) -> Void
+    @State private var showsPicker = false
+
+    var body: some View {
+        Button { showsPicker = true } label: { BrainChipLabel(brain: brain) }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showsPicker) {
+                BrainPicker(current: brain, onSelect: onSelect).presentationCompactAdaptation(.sheet)
+            }
+    }
+}
+
 struct OptionalBrainPicker: View {
     @Binding var brain: Brain?
     var start: Brain?
@@ -231,6 +245,7 @@ public struct BrainPicker: View {
     @FocusState private var searchFocused: Bool
     @State private var leading: Set<String> = []
     @State private var hovered: String?
+    @State private var numbers = NumberKeyHints()
     @Namespace private var railSpace
 
     private static let favorites = "favorites"
@@ -320,6 +335,7 @@ public struct BrainPicker: View {
     public var body: some View {
         let groups = groups
         let rows = groups.flatMap(\.rows)
+        let places = Dictionary(rows.prefix(9).enumerated().map { ($1.id, $0) }) { first, _ in first }
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(AcornColor.inkTertiary)
@@ -371,7 +387,7 @@ public struct BrainPicker: View {
                                         Text(group.source.note).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                                     }
                                     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 3)
-                                    ForEach(group.rows) { row in modelRow(row).id(row.id) }
+                                    ForEach(group.rows) { row in modelRow(row, key: numbers.row(places[row.id])).id(row.id) }
                                 }
                             }
                         }
@@ -426,6 +442,7 @@ public struct BrainPicker: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
+        .numberedMenu(numbers, rows: NumberedChoices(rows) { choose($0) }, tabs: NumberedChoices(railKeys, pick: open), isOn: !embedded)
         .animation(Motion.fade, value: pending?.brain)
         .onAppear {
             readFavorites()
@@ -472,16 +489,21 @@ public struct BrainPicker: View {
         .background(AcornColor.sunken.opacity(0.45))
     }
 
+    private var railKeys: [String] { sources.isEmpty ? [] : [Self.favorites] + sources.map(\.key) }
+
+    private func open(_ key: String) {
+        rail = key
+        query = ""
+        highlighted = nil
+        Haptics.selection()
+    }
+
     private func railButton(_ key: String, name: String, help: String, @ViewBuilder icon: () -> some View) -> some View {
         let selected = !searching && key == rail
-        return Button {
-            rail = key
-            query = ""
-            highlighted = nil
-            Haptics.selection()
-        } label: {
+        let hint = numbers.tab(railKeys.firstIndex(of: key))
+        return Button { open(key) } label: {
             icon()
-                .frame(width: textScaled(34), height: textScaled(34))
+                .makesRoom(forKey: hint, in: textScaled(34))
                 .background(selected ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
                 .overlay(alignment: .leading) {
                     if selected {
@@ -490,7 +512,7 @@ public struct BrainPicker: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if key == Source.key(current.kind, current.sourceId ?? "") {
+                    if hint == nil, key == Source.key(current.kind, current.sourceId ?? "") {
                         Circle().fill(AcornColor.moss).frame(width: 6, height: 6)
                             .overlay(Circle().strokeBorder(AcornColor.raised, lineWidth: 1)).offset(x: -4, y: -4)
                     }
@@ -544,7 +566,7 @@ public struct BrainPicker: View {
         propose(b, closes: closes)
     }
 
-    func modelRow(_ row: Row) -> some View {
+    func modelRow(_ row: Row, key: String? = nil) -> some View {
         let model = row.model
         let selected = isCurrent(row)
         let waits = pending.map { $0.brain.sourceId == row.source.id && $0.brain.kind == row.source.kind && $0.brain.model == model?.id } ?? false
@@ -559,7 +581,7 @@ public struct BrainPicker: View {
                 }
                 Spacer(minLength: 8)
                 if let ctx = model?.contextWindow { Text("\(ctx.compact) ctx").font(.acornMicro).foregroundStyle(AcornColor.inkTertiary).fixedSize() }
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(AcornColor.accent).opacity(selected ? 1 : 0)
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(AcornColor.accent).opacity(selected && (canMark || key == nil) ? 1 : 0)
                 if canMark { Color.clear.frame(width: textScaled(Self.starSize), height: 1) }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -576,12 +598,15 @@ public struct BrainPicker: View {
                     Image(systemName: isFavorite ? "star.fill" : "star").foregroundStyle(isFavorite ? AcornColor.amber : AcornColor.inkTertiary)
                 }
                 .buttonStyle(.acornIcon(size: Self.starSize))
-                .opacity(shows ? 1 : 0)
+                .opacity(shows && key == nil ? 1 : 0)
                 .help(Self.markTitle(isFavorite))
                 .accessibilityLabel("\(Self.markTitle(isFavorite)): \(model?.name ?? "")")
                 .accessibilityIdentifier("brain.favorite.\(row.id)")
                 .padding(.trailing, 9)
             }
+        }
+        .overlay(alignment: .trailing) {
+            if let key { KeyCap(key, prominent: true).fixedSize().padding(.trailing, 8).allowsHitTesting(false) }
         }
         .onHover { inside in if inside { hovered = row.id } else if hovered == row.id { hovered = nil } }
         .contextMenu {

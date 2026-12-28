@@ -84,7 +84,7 @@ public enum AppAction: String, CaseIterable, Identifiable, Sendable {
         case .moreEffort: "More Effort"
         case .lessEffort: "Less Effort"
         case .copyAnswer: "Copy Last Answer"
-        case .botSettings: "Bot Settings…"
+        case .botSettings: "Configure Bot…"
         case .memory: "Memory…"
         case .openWork: "Open Work…"
         case .stop: "Stop"

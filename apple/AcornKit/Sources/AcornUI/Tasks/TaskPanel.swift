@@ -6,36 +6,53 @@ struct TaskPanel: View {
     var takesPage = false
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
+    @Environment(\.standsInSidePane) private var standsInPane
 
     var body: some View {
         if let task = store.task(taskId) {
             VStack(spacing: 0) {
-                TaskHeader(task: task, takesPage: takesPage) { app.panel = nil }
-                RowDivider(inset: 0)
+                if standsInPane {
+                    TaskPaneHead(task: task) { app.panel = nil }
+                } else {
+                    #if os(macOS)
+                    if !takesPage { TaskHeader(task: task) { app.panel = nil } }
+                    #else
+                    TaskHeader(task: task) { app.panel = nil }
+                    RowDivider(inset: 0)
+                    #endif
+                }
                 ThreadView(task: task, standIn: store.standIn(for: task), takesCommands: takesPage).id(task.id)
             }
-            .background(AcornColor.canvas)
-            .task(id: "\(task.id) \(task.state.isOpen)") { try? await store.loadTask(task.id) }
+            .background(standsInPane ? Color.clear : AcornColor.canvas)
+            #if os(macOS)
+            .toolbar { if takesPage { pageToolbar(task) } }
+            #endif
+            .loads(id: "\(task.id) \(task.state.isOpen)") { try? await store.loadTask(task.id) }
         } else {
             TaskGone(taskId: taskId) { app.panel = nil }
         }
     }
+
+    #if os(macOS)
+    @ToolbarContentBuilder private func pageToolbar(_ task: BotTask) -> some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            ToolbarTitle(title: task.title) { TaskStateIcon(state: task.state, size: 22) } detail: { TaskFacts(task: task) }
+        }
+        ToolbarItem(placement: .primaryAction) { TaskMainButton(task: task) }.sharedBackgroundVisibility(.hidden)
+        ToolbarItem(placement: .primaryAction) {
+            Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
+                .menuIndicator(.hidden).accessibilityLabel("More")
+        }
+    }
+    #endif
 }
 
 struct TaskHeader: View {
     var task: BotTask
-    var takesPage: Bool
     var onClose: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            if takesPage {
-                Button(action: onClose) { Image(systemName: "chevron.left") }
-                    .buttonStyle(.acornIcon(size: 28))
-                    .help("Back to the chat")
-                    .accessibilityLabel("Back")
-                    .accessibilityIdentifier("task.close")
-            }
             TaskStateIcon(state: task.state, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.title).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(2)
@@ -49,15 +66,38 @@ struct TaskHeader: View {
                 .buttonStyle(.acornIcon(size: 28))
                 .fixedSize()
                 .accessibilityLabel("More")
-            if !takesPage {
-                Button(action: onClose) { Image(systemName: "xmark") }
-                    .buttonStyle(.acornIcon(size: 28))
-                    .help("Close the task's panel. The task goes on.")
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("task.close")
-            }
+            Button(action: onClose) { Image(systemName: "xmark") }
+                .buttonStyle(.acornIcon(size: 28))
+                .help("Close the task's panel. The task goes on.")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("task.close")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+}
+
+struct TaskPaneHead: View {
+    var task: BotTask
+    var onClose: () -> Void
+
+    var body: some View {
+        PaneHead(closes: "task.close", onLeave: onClose) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title).font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 5) {
+                    TaskStateIcon(state: task.state, size: 16).accessibilityHidden(true)
+                    TaskFacts(task: task)
+                }
+            }
+        } controls: {
+            TaskMainButton(task: task, isIcon: true)
+            Menu { TaskMenuItems(task: task, inside: true) } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.button).menuIndicator(.hidden)
+                .buttonStyle(.acornIcon(size: PanelMetrics.control))
+                .fixedSize()
+                .accessibilityLabel("More")
+        }
     }
 }
 
@@ -90,23 +130,33 @@ struct TaskFacts: View {
 
 struct TaskMainButton: View {
     var task: BotTask
+    var isIcon = false
     @Environment(AcornStore.self) private var store
     @State private var busy = false
 
     var body: some View {
         Group {
             if task.state.isOpen {
-                Button("Stop") { run { try await store.stopTask(task.id) } }
-                    .buttonStyle(.acornSecondary(small: true, tint: AcornColor.rust))
+                step(String(localized: "Stop"), "stop.fill", tint: AcornColor.rust, help: String(localized: "Stop the task")) { try await store.stopTask(task.id) }
                     .accessibilityIdentifier("task.stop")
             } else if task.state != .done {
-                Button("Try Again") { run { try await store.retryTask(task.id) } }
-                    .buttonStyle(.acornSecondary(small: true))
+                step(String(localized: "Try Again"), "arrow.clockwise", tint: nil, help: String(localized: "Run the task again")) { try await store.retryTask(task.id) }
                     .accessibilityIdentifier("task.retry")
             }
         }
         .disabled(busy)
         .fixedSize()
+    }
+
+    @ViewBuilder private func step(_ title: String, _ symbol: String, tint: Color?, help: String, _ call: @escaping @MainActor () async throws -> Void) -> some View {
+        if isIcon {
+            Button { run(call) } label: { Image(systemName: symbol).foregroundStyle(tint ?? AcornColor.inkSecondary) }
+                .buttonStyle(.acornIcon(size: PanelMetrics.control))
+                .help(help)
+                .accessibilityLabel(title)
+        } else {
+            Button(title) { run(call) }.buttonStyle(.acornSecondary(small: true, tint: tint))
+        }
     }
 
     private func run(_ call: @escaping @MainActor () async throws -> Void) {
@@ -124,6 +174,7 @@ struct TaskGone: View {
     var onClose: () -> Void
     @Environment(AcornStore.self) private var store
     @State private var error: AcornError?
+    @Environment(\.standsInSidePane) private var standsInPane
 
     var body: some View {
         Group {
@@ -133,7 +184,7 @@ struct TaskGone: View {
                 }
             } else if let error {
                 VStack(spacing: Space.m) {
-                    ErrorMessageView(error) { Task { await load() } }
+                    ErrorMessageView(error, reload: load)
                     Button("Close", action: onClose).buttonStyle(.acornSecondary(small: true))
                 }
                 .frame(maxWidth: 420)
@@ -143,7 +194,7 @@ struct TaskGone: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(AcornColor.canvas)
+        .background(standsInPane ? Color.clear : AcornColor.canvas)
         .task(id: taskId) { await load() }
     }
 
@@ -249,7 +300,7 @@ struct PhoneTask: View {
             if let task = store.task(taskId) {
                 MainChrome { ThreadView(task: task, standIn: store.standIn(for: task), takesCommands: true) }
                     .toolbar { toolbar(task) }
-                    .task(id: "\(task.id) \(task.state.isOpen)") { try? await store.loadTask(task.id) }
+                    .loads(id: "\(task.id) \(task.state.isOpen)") { try? await store.loadTask(task.id) }
             } else {
                 TaskGone(taskId: taskId) { dismiss() }
             }

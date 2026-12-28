@@ -206,7 +206,7 @@ struct MeetingTranscriptView: View {
     @ViewBuilder private var empty: some View {
         Group {
             if let e = lines.error, !lines.hasLoaded {
-                ErrorMessageView(e, retry: { Task { await lines.load() } }).padding(20).frame(maxHeight: .infinity, alignment: .top)
+                ErrorMessageView(e, reload: { await lines.load() }).padding(20).frame(maxHeight: .infinity, alignment: .top)
             } else if !lines.hasLoaded {
                 SkeletonRows(count: 5, avatar: false).padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if meeting.state.isLive {

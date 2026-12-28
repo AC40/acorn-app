@@ -169,17 +169,23 @@ func TestAgentsAndProvidersOnTheWire(t *testing.T) {
 	want("POST", "/api/agents/nope/install", "", 404, `{"error":{"code":"agent_not_found","message":"There is no agent named nope.","hint":""}}`)
 	want("POST", "/api/agents/x/login", `{"methodId":"nope"}`, 400, `{"error":{"code":"login_method_not_found","message":"This agent has no sign-in method nope.","hint":""}}`)
 
-	mine := `{"id":"mine","name":"Mine","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"URL/v1","keyHint":"sk-…a1b2","models":[{"id":"m1","name":"M One","description":null,"contextWindow":8000,"options":[]}],"lastError":null}`
+	mine := `{"id":"mine","name":"Mine","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"URL/v1","keyHint":"sk-…a1b2","models":[{"id":"m1","name":"M One","description":null,"contextWindow":8000,"options":[]}],"lastError":null,"typedModels":[],"noModelList":false}`
 	want("PUT", "/api/providers/mine", `{"apiKey":"sk-123456a1b2","baseUrl":"URL/v1","name":"Mine"}`, 200, mine)
 	want("GET", "/api/providers/mine/models", "", 200, `[{"id":"m1","name":"M One","description":null,"contextWindow":8000,"options":[]}]`)
-	want("PUT", "/api/providers/bad", `{"baseUrl":"URL/no"}`, 200, `{"id":"bad","name":"bad","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"URL/no","keyHint":null,"models":[],"lastError":"404 page not found (HTTP 404)"}`)
+	want("PUT", "/api/providers/bad", `{"baseUrl":"URL/no"}`, 200, `{"id":"bad","name":"bad","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"URL/no","keyHint":null,"models":[],"lastError":"The endpoint did not list its models (HTTP 404). Check the URL, or type the model ids.","typedModels":[],"noModelList":true}`)
+	want("PUT", "/api/providers/bad", `{"kind":"anthropic_compatible","models":["glm-4.6"]}`, 200, `{"id":"bad","name":"bad","kind":"anthropic_compatible","purpose":"brain","configured":true,"baseUrl":"URL/no","keyHint":null,"models":[{"id":"glm-4.6","name":"glm-4.6","description":null,"contextWindow":null,"options":[]}],"lastError":"The provider does not know this model: 404 page not found","typedModels":["glm-4.6"],"noModelList":true}`)
+	want("PUT", "/api/providers/bad", `{"kind":"google"}`, 400, `{"error":{"code":"invalid_provider_kind","message":"This provider cannot have the format google.","hint":"An endpoint of your own is openai_compatible or anthropic_compatible."}}`)
+	want("PUT", "/api/providers/bad", `{"kind":"openai_compatible","models":[]}`, 200, `{"id":"bad","name":"bad","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"URL/no","keyHint":null,"models":[],"lastError":"The endpoint did not list its models (HTTP 404). Check the URL, or type the model ids.","typedModels":[],"noModelList":true}`)
+	gateway := `{"id":"gateway","name":"Gateway","kind":"anthropic_compatible","purpose":"brain","configured":true,"baseUrl":"URL/v1/messages","keyHint":"gw-…a1b2","models":[{"id":"m1","name":"M One","description":null,"contextWindow":8000,"options":[]}],"lastError":null,"typedModels":[],"noModelList":false}`
+	want("PUT", "/api/providers/gateway", `{"kind":"anthropic_compatible","apiKey":"gw-123456a1b2","baseUrl":"URL/v1/messages","name":"Gateway"}`, 200, gateway)
+	want("GET", "/api/providers/gateway/models", "", 200, `[{"id":"m1","name":"M One","description":null,"contextWindow":8000,"options":[]}]`)
 	want("PUT", "/api/providers/bad", `{"baseUrl":""}`, 400, `{"error":{"code":"base_url_required","message":"A custom provider needs a base URL.","hint":"For example https://api.example.com/v1"}}`)
 	empty := func(id, name, purpose string) string {
-		return `{"id":"` + id + `","name":"` + name + `","kind":"` + id + `","purpose":"` + purpose + `","configured":false,"baseUrl":null,"keyHint":null,"models":[],"lastError":null},`
+		return `{"id":"` + id + `","name":"` + name + `","kind":"` + id + `","purpose":"` + purpose + `","configured":false,"baseUrl":null,"keyHint":null,"models":[],"lastError":null,"typedModels":[],"noModelList":false},`
 	}
 	want("DELETE", "/api/providers/bad", "", 204, "")
 	want("GET", "/api/providers", "", 200, `[`+empty("anthropic", "Anthropic", "brain")+empty("openai", "OpenAI", "brain")+empty("openrouter", "OpenRouter", "brain")+
 		empty("google", "Google Gemini", "brain")+empty("elevenlabs", "ElevenLabs", "voice")+
-		`{"id":"voice-server","name":"Own server","kind":"voice_server","purpose":"voice","configured":false,"baseUrl":null,"keyHint":null,"models":[],"lastError":null},`+mine+`]`)
+		`{"id":"voice-server","name":"Own server","kind":"voice_server","purpose":"voice","configured":false,"baseUrl":null,"keyHint":null,"models":[],"lastError":null,"typedModels":[],"noModelList":false},`+gateway+`,`+mine+`]`)
 	want("GET", "/api/providers/openai/models", "", 409, `{"error":{"code":"provider_not_configured","message":"The provider openai has no API key.","hint":"Add the key under Settings › Brains."}}`)
 }

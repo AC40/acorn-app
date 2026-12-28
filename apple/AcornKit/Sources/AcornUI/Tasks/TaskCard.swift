@@ -45,7 +45,7 @@ struct TaskCardView: View {
             .background(AcornColor.surface, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .animation(Motion.standard, value: tasks.map(\.state))
         }
-        .task(id: data.batchId) {
+        .loads(id: data.batchId) {
             if tasks.count < data.taskIds.count && !deleted { try? await store.loadBatch(data.batchId) }
         }
         .accessibilityElement(children: .contain)
@@ -106,7 +106,7 @@ struct TaskResultsList: View {
     @ViewBuilder private var placeholder: some View {
         switch missing {
         case .loading: ProgressView().controlSize(.small)
-        case .failed(let error): ErrorMessageView(error) { Task { await load() } }
+        case .failed(let error): ErrorMessageView(error, reload: load)
         case .deleted: Text("These tasks were deleted.").font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
         }
     }

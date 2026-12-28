@@ -54,7 +54,7 @@ struct CalendarAccountSheet: View {
 
     private var loading: some View {
         VStack(alignment: .leading) {
-            if let loadError { ErrorMessageView(loadError) { Task { await load() } } } else { SkeletonRows(count: 3, avatar: false) }
+            if let loadError { ErrorMessageView(loadError, reload: load) } else { SkeletonRows(count: 3, avatar: false) }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

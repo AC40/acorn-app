@@ -76,6 +76,38 @@ struct ActionBarDivider: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var standsInSidePane = false
+}
+
+struct ThreadGround: ViewModifier {
+    @Environment(\.standsInSidePane) private var standsInPane
+    @State private var roomOfBar: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if standsInPane {
+            content
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.bottom } action: { _, room in roomOfBar = room }
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: PaneFade.top)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: PaneFade.bottom)
+                        Color.clear.frame(height: max(0, roomOfBar))
+                    }
+                    .ignoresSafeArea()
+                }
+        } else {
+            content.background(AcornColor.canvas)
+        }
+    }
+}
+
+nonisolated enum PaneFade {
+    static let top: CGFloat = 14
+    static let bottom: CGFloat = 18
+}
+
 #if os(macOS)
 extension View {
     func acornSidePane() -> some View { modifier(SidePane()) }
@@ -88,6 +120,7 @@ private struct SidePane: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.standsInSidePane, true)
             .safeAreaPadding([.horizontal, .bottom], Self.inset)
             .mask { shape.padding(Self.inset).ignoresSafeArea() }
             .background {
@@ -95,6 +128,70 @@ private struct SidePane: ViewModifier {
                     .padding(Self.inset).ignoresSafeArea()
             }
             .background { AcornColor.canvas.ignoresSafeArea() }
+            .withoutSystemPaneRim()
+    }
+}
+
+extension View {
+    func withoutSystemPaneRim() -> some View { background { SystemPaneRim().allowsHitTesting(false).accessibilityHidden(true) } }
+}
+
+struct SystemPaneRim: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { view.cut() }
+
+    final class Probe: NSView {
+        nonisolated static let rim: CGFloat = 2
+        private weak var watched: NSView?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            cut()
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            cut()
+        }
+
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            cut()
+        }
+
+        func cut() {
+            guard let glass = Self.systemGlass(around: self), let layer = glass.layer else { return }
+            if watched !== glass {
+                if let watched { NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: watched) }
+                watched = glass
+                glass.postsFrameChangedNotifications = true
+                NotificationCenter.default.addObserver(self, selector: #selector(glassMoved), name: NSView.frameDidChangeNotification, object: glass)
+            }
+            let frame = Self.kept(of: layer.bounds, paneIsTrailing: glass.superview.map { $0.frame.minX > 0 } ?? true)
+            guard layer.mask?.frame != frame else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let mask = layer.mask ?? CALayer()
+            mask.backgroundColor = NSColor.black.cgColor
+            mask.frame = frame
+            layer.mask = mask
+            CATransaction.commit()
+        }
+
+        @objc private func glassMoved() { cut() }
+
+        nonisolated static func kept(of bounds: CGRect, paneIsTrailing: Bool) -> CGRect {
+            CGRect(x: bounds.minX + (paneIsTrailing ? rim : 0), y: bounds.minY, width: max(0, bounds.width - rim), height: bounds.height)
+        }
+
+        static func systemGlass(around view: NSView) -> NSGlassEffectView? {
+            var next = view.superview
+            while let now = next {
+                if let glass = now as? NSGlassEffectView, now.superview?.superview is NSSplitView { return glass }
+                next = now.superview
+            }
+            return nil
+        }
     }
 }
 #endif

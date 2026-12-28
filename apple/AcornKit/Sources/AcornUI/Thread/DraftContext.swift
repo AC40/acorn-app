@@ -37,6 +37,14 @@ final class DraftContext {
         if quotes.count > 1 { commentFocus = new.id } else { takeKeyboard() }
     }
 
+    func comment(ofQuote id: String) -> Binding<String> {
+        Binding(get: { self.quotes.first { $0.id == id }?.quote.comment ?? "" },
+                set: { new in
+                    guard let i = self.quotes.firstIndex(where: { $0.id == id }) else { return }
+                    self.quotes[i].quote.comment = new.isEmpty ? nil : new
+                })
+    }
+
     func put(replyTo: ReplyRef?, quotes: [DraftQuote]) {
         self.replyTo = replyTo
         self.quotes = quotes

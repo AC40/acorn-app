@@ -42,6 +42,7 @@ extension SerializedDemoTests {
         app.settingsTarget = SettingsTarget(.voice)
         app.memoryQuery = "tea"
         app.botSettings = .init(botId: id)
+        app.floatsDetails = true
         app.showsNewBot = true
         app.showsNewGroup = true
         app.editGroup = .init(groupId: "g")

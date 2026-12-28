@@ -31,7 +31,7 @@ struct EditMailAccountSheet: View {
                 } else { fields.transition(.opacity) }
             }
         }
-        .task {
+        .loads {
             lookup = try? await store.api.mailLookup(address: account.address)
         }
         .interactiveDismissDisabled(work.isRunning)

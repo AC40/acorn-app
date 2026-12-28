@@ -95,3 +95,48 @@ struct OnboardingTests {
         #expect(draft.name == a.name && draft.instructions == a.instructions && draft.template == a && draft.isReady)
     }
 }
+
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+extension OnboardingTests {
+    private static func ownGateway(models count: Int) throws -> BrainCatalog {
+        let models = (1...count).map { #"{"id":"gw/model-\#($0)","name":"Stand-in \#(String(format: "%02d", $0))","options":[]}"# }.joined(separator: ",")
+        let json = #"{"agents":[],"providers":[{"id":"custom-1766900000","name":"Own Gateway","kind":"openai_compatible","purpose":"brain","configured":true,"baseUrl":"https://gw.example/v1","keyHint":"sk-…d-in","models":[\#(models)],"lastError":null}],"favorites":[]}"#
+        return try JSONDecoder().decode(BrainCatalog.self, from: Data(json.utf8))
+    }
+
+    private static func buttons(in windows: [NSWindow], _ fits: (String) -> Bool) -> [VoiceOverNode] {
+        func all(_ e: VoiceOverNode, depth: Int) -> [VoiceOverNode] { depth > 80 ? [] : [e] + e.children.flatMap { all($0, depth: depth + 1) } }
+        return windows.compactMap(\.contentView).flatMap { all(VoiceOverNode(object: $0), depth: 0) }
+            .filter { $0.role == .button && fits([$0.label, $0.title].compactMap(\.self).joined(separator: " ")) }
+    }
+
+    @Test func theBrainOfTheFirstBotOpensTheModelsOfAnOwnGateway() async throws {
+        let app = await Steady.app(fresh: true)
+        let store = try #require(app.store)
+        store.brains = try Self.ownGateway(models: 83)
+        app.isOnboarding = true
+        app.onboarding.step = .bot
+        let first = try #require(store.readyBrains.first)
+        app.onboarding.brain = first
+        #expect(first.model == "gw/model-1" && store.models(for: first).count == 83)
+        VoiceOverTree.wake()
+        let window = Steady.window(FirstBotStep().environment(app), size: CGSize(width: 760, height: 600), dark: false)
+        window.setFrameOrigin(NSPoint(x: -32000, y: -32000))
+        window.orderFrontRegardless()
+        defer {
+            for child in window.childWindows ?? [] { child.close() }
+            window.contentView = nil
+            window.close()
+        }
+        try await until("the step is drawn") { !Self.buttons(in: [window]) { $0.contains("Back") }.isEmpty }
+        let chip = try #require(Self.buttons(in: [window]) { $0.contains("Stand-in 01") }.first, "The brain of the first bot looks like a choice, and is no button")
+        #expect(chip.press())
+        try await until("the models of the gateway open") { !Self.buttons(in: NSApp.windows) { $0.hasPrefix("Stand-in 05") }.isEmpty }
+        #expect(Self.buttons(in: NSApp.windows) { $0.hasPrefix("Stand-in 05") }.first?.press() == true)
+        try await until("the first bot thinks with the chosen model") { app.onboarding.brain?.model == "gw/model-5" }
+    }
+}
+#endif

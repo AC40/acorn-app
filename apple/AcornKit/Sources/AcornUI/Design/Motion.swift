@@ -67,6 +67,11 @@ extension AnyTransition {
                     removal: .opacity.combined(with: .offset(y: -4)).animation(Motion.exit))
     }
 
+    @MainActor static var floatInFromTrailing: AnyTransition {
+        Motion.reduced ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: 14)).animation(Motion.enter),
+                    removal: .opacity.combined(with: .offset(x: 8)).animation(Motion.exit))
+    }
+
     @MainActor static var riseFromBelow: AnyTransition {
         Motion.reduced ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 10)).animation(Motion.enter),
                     removal: .opacity.animation(Motion.exit))

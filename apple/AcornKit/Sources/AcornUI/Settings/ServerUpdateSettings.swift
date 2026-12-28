@@ -32,7 +32,7 @@ struct ServerUpdateGroup: View {
             }
         }
         .animation(Motion.standard, value: status)
-        .task { if follows { await follow() } }
+        .loads { if follows { await follow() } }
     }
 
     private var offered: String? { status?.offered(deviceFound: status.flatMap { found.newer(than: $0.version) }) }

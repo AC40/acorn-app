@@ -34,22 +34,22 @@ struct CommandPalette: View {
     @State private var query = ""
     @State private var selected: String?
     @State private var search = AppSearch()
+    @State private var numbers = NumberKeyHints()
     @FocusState private var focused: Bool
 
     var commands: [PaletteCommand] {
         var list: [PaletteCommand] = []
         let layout = app.chatLayout
-        let numbers = Dictionary(uniqueKeysWithValues: layout.visible.prefix(9).enumerated().map { ($1.id, "⌘\($0 + 1)") })
         let shown = Set(layout.visible.map(\.id))
         for chat in layout.visible + store.chats.filter({ !shown.contains($0.id) }) {
             switch chat {
             case .bot(let bot):
                 list.append(PaletteCommand(id: "bot-\(bot.id)", title: bot.name, subtitle: bot.role.isEmpty ? "@\(bot.handle)" : bot.role, icon: .blob(bot.avatar),
-                                           shortcut: numbers[bot.id], keywords: bot.handle) { app.open(bot: bot.id) })
+                                           keywords: bot.handle) { app.open(bot: bot.id) })
             case .group(let g):
                 list.append(PaletteCommand(id: "group-\(g.id)", title: g.name, subtitle: store.members(of: g).map(\.name).allOf,
                                            icon: .group(g),
-                                           shortcut: numbers[g.id], keywords: ("group" as LocalizedStringResource).searchWords) { app.open(group: g.id) })
+                                           keywords: ("group" as LocalizedStringResource).searchWords) { app.open(group: g.id) })
             }
         }
         for a in store.pendingApprovals.prefix(5) {
@@ -105,7 +105,7 @@ struct CommandPalette: View {
         let chat = menu.chat, plain = menu.title(action)
         guard let name = chat?.name else { return plain }
         switch action {
-        case .botSettings: return chat?.isGroup == true ? String(localized: "Edit \(name)…") : String(localized: "\(name) Settings…")
+        case .botSettings: return chat?.isGroup == true ? String(localized: "Edit \(name)…") : String(localized: "Configure \(name)…")
         case .hideChat where chat?.isHidden == true: return String(localized: "Show \(name) in List")
         case .markUnread: return chat?.isUnread == true ? String(localized: "Mark \(name) as Read") : String(localized: "Mark \(name) as Unread")
         case .brain: return String(localized: "Change Brain of \(name)…")
@@ -169,7 +169,7 @@ struct CommandPalette: View {
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, c in
                                 if let head = heads[c.id] { sectionHeader(head) }
                                 Group {
-                                    if let hit = c.hit { hitRow(c, hit: hit, selected: i == index) } else { row(c, selected: i == index) }
+                                    if let hit = c.hit { hitRow(c, hit: hit, selected: i == index, key: numbers.row(i)) } else { row(c, selected: i == index, key: numbers.row(i)) }
                                 }
                                 .id(c.id)
                                 .onTapGesture { run(items, at: i) }
@@ -205,6 +205,7 @@ struct CommandPalette: View {
             .padding(.horizontal, 32)
             .padding(.top, 90).padding(.bottom, 32)
         }
+        .numberedMenu(numbers, rows: NumberedChoices(Array(items.indices)) { run(items, at: $0) })
         .onAppear {
             if app.paletteMessagesOnly { search.show(only: .messages) }
             find()
@@ -238,7 +239,7 @@ struct CommandPalette: View {
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
     }
 
-    func hitRow(_ c: PaletteCommand, hit: SearchHit, selected: Bool) -> some View {
+    func hitRow(_ c: PaletteCommand, hit: SearchHit, selected: Bool, key: String? = nil) -> some View {
         HStack(alignment: .top, spacing: 10) {
             if case .blob(let a) = c.icon { BlobView(avatar: a, animated: false).frame(width: 24, height: 24) }
             VStack(alignment: .leading, spacing: 2) {
@@ -246,7 +247,9 @@ struct CommandPalette: View {
                     Text(c.title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink)
                     Text(Self.who(hit)).font(.acornCaption).foregroundStyle(AcornColor.inkTertiary)
                     Spacer(minLength: 4)
-                    Text(hit.createdAt, format: .relative(presentation: .named)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                    if let key { KeyCap(key, prominent: true) } else {
+                        Text(hit.createdAt, format: .relative(presentation: .named)).font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
+                    }
                 }
                 Text(SearchMarks.snippet(hit)).font(.acornCallout).foregroundStyle(AcornColor.inkSecondary).lineLimit(2)
             }
@@ -268,7 +271,7 @@ struct CommandPalette: View {
         }
     }
 
-    func row(_ c: PaletteCommand, selected: Bool) -> some View {
+    func row(_ c: PaletteCommand, selected: Bool, key: String? = nil) -> some View {
         HStack(spacing: 10) {
             switch c.icon {
             case .blob(let a): BlobView(avatar: a, animated: false).frame(width: 24, height: 24)
@@ -279,7 +282,7 @@ struct CommandPalette: View {
             Text(c.title).font(.acornBody.weight(.medium)).foregroundStyle(AcornColor.ink).lineLimit(2).layoutPriority(1)
             if let s = c.subtitle { Text(s).font(.acornCallout).foregroundStyle(AcornColor.inkTertiary).lineLimit(1) }
             Spacer()
-            if let k = c.shortcut { KeyCap(k) }
+            if let key { KeyCap(key, prominent: true) } else if let k = c.shortcut { KeyCap(k) }
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(selected ? AcornColor.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))

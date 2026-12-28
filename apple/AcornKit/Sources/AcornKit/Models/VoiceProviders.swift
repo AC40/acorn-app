@@ -123,6 +123,15 @@ public extension APIClient {
         try await request(.get, "/api/voice/voices", query: [URLQueryItem(name: "provider", value: provider)])
     }
 
+    func addCustomVoice(_ pasted: String) async throws -> VoiceOption {
+        struct Body: Encodable { var voice: String }
+        return try await request(.post, "/api/voice/custom-voices", body: Body(voice: pasted))
+    }
+
+    func removeCustomVoice(_ id: String) async throws {
+        try await send(.delete, "/api/voice/custom-voices/\(Self.esc(id))")
+    }
+
     func voiceServerModels() async throws -> VoiceServerModels { try await request(.get, "/api/voice/server") }
 
     func testVoice() async throws -> VoiceTrial {

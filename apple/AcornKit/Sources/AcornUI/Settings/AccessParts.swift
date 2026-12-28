@@ -188,6 +188,7 @@ struct FoldRow: View {
     var note: String?
     var isOpen: Bool?
     var inset: CGFloat
+    var vertical: CGFloat = 12
     var action: () -> Void
     @Environment(\.groupInset) private var groupInset
 
@@ -202,7 +203,7 @@ struct FoldRow: View {
                 Spacer(minLength: Space.s)
                 if let note { Text(note).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary) }
             }
-            .padding(.leading, inset < Space.m ? inset : inset + groupInset - Space.m).padding(.trailing, max(groupInset, Space.m)).padding(.vertical, 12)
+            .padding(.leading, inset < Space.m ? inset : inset + groupInset - Space.m).padding(.trailing, max(groupInset, Space.m)).padding(.vertical, vertical)
             .contentShape(Rectangle())
         }
         .buttonStyle(.acornRow)

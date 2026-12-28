@@ -70,7 +70,7 @@ struct VoiceServerModelRows: View {
             }
             if let error {
                 RowDivider()
-                ErrorMessageView(error) { Task { await load() } }.padding(Space.s)
+                ErrorMessageView(error, reload: load).padding(Space.s)
             }
         }
         .task(id: token) { await load() }

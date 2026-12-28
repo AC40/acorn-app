@@ -122,6 +122,9 @@ public struct VoiceOption: Codable, Hashable, Identifiable, Sendable {
     public var description: String?
     public var previewUrl: String?
     @Lenient public var labels: [String: String]
+
+    public static let libraryCategory = "library"
+    public var isCustom: Bool { category == Self.libraryCategory }
 }
 
 public struct VoiceJoin: Codable, Hashable, Sendable {

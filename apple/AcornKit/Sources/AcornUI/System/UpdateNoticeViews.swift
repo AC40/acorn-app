@@ -280,6 +280,6 @@ struct AutoUpdateQuestion: View {
             }
         }
         .animation(Motion.standard, value: status)
-        .task { if !isGiven { status = try? await store.api.serverUpdate() } }
+        .loads { if !isGiven { status = try? await store.api.serverUpdate() } }
     }
 }

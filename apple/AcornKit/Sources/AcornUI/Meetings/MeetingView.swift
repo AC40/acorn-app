@@ -17,6 +17,7 @@ public struct MeetingView: View {
     @State private var exporting = false
     @State private var rewrites = false
     @State private var typing = false
+    @State private var numbers = NumberKeyHints()
 
     enum Part: String, CaseIterable {
         case notes, transcript
@@ -39,6 +40,7 @@ public struct MeetingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AcornColor.page)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .numberedTabs(numbers, Part.allCases, isOn: showsParts) { part = $0 }
         .task(id: meetingId) { await load() }
         .onChange(of: meeting?.notes.updatedAt) { if let m = meeting, m.notes.state == .ready, store.meetings.isStale(m) { Task { await load() } } }
         .onChange(of: store.meetings.deleted.contains(meetingId), initial: true) { _, now in gone = now }
@@ -78,7 +80,7 @@ public struct MeetingView: View {
 
     private var showsParts: Bool { meeting != nil && !gone && !isLive && !sideBySide }
 
-    private var parts: some View { SegmentedChoice(String(localized: "Part"), selection: $part, options: Part.allCases) { $0.title } }
+    private var parts: some View { SegmentedChoice(String(localized: "Part"), selection: $part, options: Part.allCases, hints: numbers) { $0.title } }
 
     private var backLabel: String {
         switch app.pageReturn {
@@ -135,7 +137,7 @@ public struct MeetingView: View {
                 }
             }
         } else if let error {
-            ErrorMessageView(error, retry: { Task { await load() } }).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            ErrorMessageView(error, reload: load).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             SkeletonRows(count: 4, avatar: false).padding(24).frame(maxWidth: 760).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -374,6 +376,6 @@ struct DeletedMeetingView: View {
         }
         .animation(Motion.fade, value: kept)
         .accessibilityIdentifier("meeting.deleted")
-        .task { try? await store.loadDeleted() }
+        .loads { try? await store.loadDeleted() }
     }
 }

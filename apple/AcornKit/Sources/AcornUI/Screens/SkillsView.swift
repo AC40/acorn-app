@@ -23,7 +23,7 @@ public struct SkillsView: View {
                             .buttonStyle(.acornPrimary(small: true))
                     }
                 }
-                if let error { ErrorMessageView(error) { Task { await load() } } }
+                if let error { ErrorMessageView(error, reload: load) }
                 if store.skills.isEmpty {
                     if loaded {
                         EmptyStateView(symbol: "sparkles", title: String(localized: "No skills yet"),
@@ -131,7 +131,7 @@ struct SkillDetail: View {
         SheetScaffold("$" + name, size: CGSize(width: 600, height: 620), cancelTitle: String(localized: "Done")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let error { ErrorMessageView(error) { Task { await load() } } }
+                    if let error { ErrorMessageView(error, reload: load) }
                     if let skill {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(skill.description).font(.acornBody).foregroundStyle(AcornColor.inkSecondary)

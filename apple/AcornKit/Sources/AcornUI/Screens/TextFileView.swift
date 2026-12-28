@@ -144,7 +144,7 @@ struct TextFileView: View {
                 .accessibilityIdentifier("file.lines")
             }
         } else if let error {
-            ErrorMessageView(error) { self.error = nil; Task { await load() } }
+            ErrorMessageView(error, reload: { self.error = nil; await load() })
                 .padding(20).frame(maxHeight: .infinity, alignment: .top)
         } else {
             SkeletonRows(count: 8, avatar: false).frame(maxHeight: .infinity, alignment: .top)

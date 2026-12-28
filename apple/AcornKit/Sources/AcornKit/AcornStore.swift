@@ -84,6 +84,7 @@ public final class AcornStore {
     @ObservationIgnored var appleTasks: [String: Task<Void, Never>] = [:]
 
     @ObservationIgnored private(set) var stream: EventStream?
+    @ObservationIgnored var streamBackoff = Backoff()
     @ObservationIgnored private var zoneObserver: NSObjectProtocol?
     @ObservationIgnored private var reportedZone: String?
     @ObservationIgnored var threads: [String: ThreadStore] = [:]
@@ -103,17 +104,20 @@ public final class AcornStore {
         addresses = account.addresses ?? ServerAddresses()
         addressInUse = api.route?.current
         api.route?.onChange = { [weak self] url in Task { @MainActor in self?.addressInUse = url } }
+        api.route?.onAnswer = { [weak self] in Task { @MainActor in self?.stream?.serverAnswered() } }
+        api.route?.onFailure = { [weak self] in Task { @MainActor in self?.stream?.requestFailed() } }
         featureStates = Self.keptFeatures(account.id)
         deviceRights = Self.keptRights(account.id)
     }
 
     public func start() {
         guard stream == nil else { return }
-        let s = EventStream(api: api)
+        let s = EventStream(api: api, backoff: streamBackoff)
         s.onEvent = { [weak self] env in self?.apply(env.event, replayed: env.replayed) }
         s.onStateChange = { [weak self] state in
             self?.streamState = state
             if state == .connected {
+                self?.forgetConnectionError()
                 self?.outbox.wake()
                 Task { await self?.refreshAddresses() }
             }
@@ -281,6 +285,10 @@ public final class AcornStore {
     }
 
     public func clearError() { lastError = nil }
+
+    private func forgetConnectionError() {
+        if lastError?.canWait == true { lastError = nil }
+    }
 
     func forgetForRestore() {
         deletedTasks = []

@@ -27,7 +27,7 @@ struct AppearanceSettings: View {
             #if os(macOS)
             SettingsGroup(String(localized: "Text")) { TextSizeRow() }
             #endif
-            SettingsGroup(String(localized: "Thread")) {
+            SettingsGroup(String(localized: "Chat")) {
                 #if os(macOS)
                 ChoiceRow(String(localized: "Width"), subtitle: String(localized: "Maximum chat column width in wide windows."), selection: $threadWidth, options: ThreadWidth.allCases, id: "settings.thread.width") { $0.title }
                 RowDivider()

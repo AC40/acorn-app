@@ -37,7 +37,7 @@ struct AddMailAccountSheet: View {
         }
         .sheet(isPresented: $settingUp) { MailMicrosoftSheet() }
         .onAppear { focus = .address }
-        .task {
+        .loads {
             guard store.mail == nil else { return }
             do { try await store.refreshMail() } catch { work.show(error) }
         }

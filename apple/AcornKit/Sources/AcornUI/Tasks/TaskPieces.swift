@@ -105,14 +105,18 @@ struct TaskRow: View {
     var showsBot = false
     var lines = 1
     var isSelected = false
+    var isBrief = false
 
+    @Environment(\.groupInset) private var groupInset
     @Environment(AppModel.self) private var app
     @Environment(AcornStore.self) private var store
 
     var body: some View {
         Button { app.open(task: task) } label: {
-            HStack(alignment: .center, spacing: 10) {
-                if showsBot, let bot = store.bot(task.botId) {
+            HStack(alignment: .center, spacing: isBrief ? PanelMetrics.rowGap : 10) {
+                if isBrief {
+                    TaskStateIcon(state: task.state, size: PanelMetrics.rowIcon)
+                } else if showsBot, let bot = store.bot(task.botId) {
                     BlobView(avatar: bot.avatar, animated: false).frame(width: 32, height: 32)
                         .overlay(alignment: .bottomTrailing) {
                             TaskStateIcon(state: task.state, size: 16).background(AcornColor.surface, in: Circle()).offset(x: 4, y: 3)
@@ -121,7 +125,7 @@ struct TaskRow: View {
                     TaskStateIcon(state: task.state)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(task.title).font(.acornCallout.weight(.semibold)).foregroundStyle(AcornColor.ink).lineLimit(lines > 1 ? 2 : 1).multilineTextAlignment(.leading)
+                    Text(task.title).font(.acornCallout.weight(isBrief ? .medium : .semibold)).foregroundStyle(AcornColor.ink).lineLimit(lines > 1 ? 2 : 1).multilineTextAlignment(.leading)
                     Text(line).font(.acornCaption)
                         .foregroundStyle(task.state == .waiting ? AcornColor.amber : task.state == .failed ? AcornColor.rust : AcornColor.inkSecondary)
                         .lineLimit(lines).multilineTextAlignment(.leading)
@@ -134,10 +138,12 @@ struct TaskRow: View {
                         TimelineView(.everyMinute) { _ in Text(end.ago()) }.font(.acornMicro).foregroundStyle(AcornColor.inkTertiary)
                     }
                 }
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
-                    .accessibilityHidden(true)
+                if !isBrief {
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(AcornColor.inkTertiary)
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, isBrief ? groupInset : 12).padding(.vertical, isBrief ? PanelMetrics.rowRoom : 8)
             .background { Rectangle().fill(isSelected ? AcornColor.accentSoft : .clear) }
             .contentShape(Rectangle())
         }

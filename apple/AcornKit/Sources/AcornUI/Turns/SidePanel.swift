@@ -22,13 +22,6 @@ struct PanelView: View {
         case .side(let id): SidePanel(botId: id, takesPage: takesPage)
         }
     }
-
-    var title: String {
-        switch content {
-        case .task: String(localized: "Background task")
-        case .side: String(localized: "Side question")
-        }
-    }
 }
 
 struct SidePanel: View {
@@ -36,51 +29,66 @@ struct SidePanel: View {
     var takesPage = false
     @Environment(AcornStore.self) private var store
     @Environment(AppModel.self) private var app
-
-    private var hasHeader: Bool {
-        #if os(macOS)
-        true
-        #else
-        app.hasPanel
-        #endif
-    }
+    @Environment(\.standsInSidePane) private var standsInPane
 
     var body: some View {
         if store.bot(botId) != nil {
             let side = store.side(of: botId)
             VStack(spacing: 0) {
-                if hasHeader {
-                SideHeader(side: side, takesPage: takesPage) { app.panel = nil }
-                RowDivider(inset: 0)
+                if standsInPane {
+                    SidePaneHead(side: side) { app.panel = nil }
+                } else {
+                    #if os(macOS)
+                    if !takesPage { SideHeader(side: side) { app.panel = nil } }
+                    #else
+                    if app.hasPanel {
+                        SideHeader(side: side) { app.panel = nil }
+                        RowDivider(inset: 0)
+                    }
+                    #endif
                 }
                 ThreadView(side: side, standIn: store.standIn(for: side)).id(botId)
             }
-            .background(AcornColor.canvas)
+            .background(standsInPane ? Color.clear : AcornColor.canvas)
+            #if os(macOS)
+            .toolbar { if takesPage { pageToolbar(side) } }
+            #endif
             .task(id: botId) { await store.loadSide(botId: botId) }
         } else {
             EmptyStateView(symbol: "questionmark", title: String(localized: "Bot not found"), message: String(localized: "It may have been deleted."))
         }
     }
+
+    #if os(macOS)
+    @ToolbarContentBuilder private func pageToolbar(_ side: SideChat) -> some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            ToolbarTitle(title: String(localized: "Side Question")) {
+                Image(systemName: AppAction.sideQuestion.symbol).foregroundStyle(AcornColor.sky)
+            } detail: {
+                Text(SideWords.state(side, name: store.bot(side.botId)?.name ?? String(localized: "the bot")))
+            }
+        }
+        if !side.isDraft {
+            ToolbarItem(placement: .primaryAction) { SideMoveButton(side: side) }.sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .primaryAction) {
+                Menu { SideMenuItems(side: side) } label: { Image(systemName: "ellipsis") }
+                    .menuIndicator(.hidden).accessibilityLabel("More")
+            }
+        }
+    }
+    #endif
 }
 
 struct SideHeader: View {
     var side: SideChat
-    var takesPage: Bool
     var onClose: () -> Void
     @Environment(AcornStore.self) private var store
 
     var body: some View {
         HStack(spacing: 10) {
-            if takesPage {
-                Button(action: onClose) { Image(systemName: "chevron.left") }
-                    .buttonStyle(.acornIcon(size: 28))
-                    .help("Back to the chat")
-                    .accessibilityLabel("Back")
-                    .accessibilityIdentifier("side.close")
-            }
             IconTile(symbol: AppAction.sideQuestion.symbol, tint: AcornColor.sky)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Side question").font(.acornHeadline).foregroundStyle(AcornColor.ink)
+                Text("Side Question").font(.acornHeadline).foregroundStyle(AcornColor.ink)
                 Text(SideWords.state(side, name: store.bot(side.botId)?.name ?? String(localized: "the bot")))
                     .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
             }
@@ -92,15 +100,43 @@ struct SideHeader: View {
                     .accessibilityLabel("More")
                     .accessibilityIdentifier("side.menu")
             }
-            if !takesPage {
-                Button(action: onClose) { Image(systemName: "xmark") }
-                    .buttonStyle(.acornIcon(size: 28))
-                    .help("Hide. The question stays until you start over")
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("side.close")
-            }
+            Button(action: onClose) { Image(systemName: "xmark") }
+                .buttonStyle(.acornIcon(size: 28))
+                .help("Hide. The question stays until you start over")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("side.close")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+}
+
+struct SidePaneHead: View {
+    var side: SideChat
+    var onClose: () -> Void
+    @Environment(AcornStore.self) private var store
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        PaneHead(closes: "side.close", onLeave: onClose) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Side Question").font(.acornHeadline).foregroundStyle(AcornColor.ink).lineLimit(1)
+                Text(SideWords.state(side, name: store.bot(side.botId)?.name ?? String(localized: "the bot")))
+                    .font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).lineLimit(1)
+            }
+        } controls: {
+            if !side.isDraft {
+                Button { app.moveSide(side) } label: { Image(systemName: "arrow.turn.up.left") }
+                    .buttonStyle(.acornIcon(size: PanelMetrics.control))
+                    .disabled(side.status.state.isBusy)
+                    .help("Put the question and the answer into the chat, so that the bot goes on from them")
+                    .accessibilityLabel("Move to Chat")
+                    .accessibilityIdentifier("side.move")
+                Menu { SideMenuItems(side: side) } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.button).buttonStyle(.acornIcon(size: PanelMetrics.control)).menuIndicator(.hidden).fixedSize().fingerMenu()
+                    .accessibilityLabel("More")
+                    .accessibilityIdentifier("side.menu")
+            }
+        }
     }
 }
 

@@ -6,12 +6,12 @@ struct DraftQuotesBar: View {
     @FocusState private var commenting: String?
 
     var body: some View {
-        @Bindable var draft = focus.draft
+        let draft = focus.draft
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach($draft.quotes) { $q in
+                ForEach(draft.quotes) { q in
                     if q.id != draft.quotes.first?.id { RowDivider(inset: 10) }
-                    row($q)
+                    row(q)
                 }
             }
         }
@@ -31,8 +31,8 @@ struct DraftQuotesBar: View {
         .accessibilityIdentifier("draft-quotes")
     }
 
-    private func row(_ q: Binding<DraftQuote>) -> some View {
-        let quote = q.wrappedValue.quote
+    private func row(_ q: DraftQuote) -> some View {
+        let quote = q.quote
         return HStack(alignment: .top, spacing: 8) {
             RoundedRectangle(cornerRadius: 1.5).fill(AcornColor.accent).frame(width: 3).frame(minHeight: 28)
             VStack(alignment: .leading, spacing: 3) {
@@ -50,21 +50,19 @@ struct DraftQuotesBar: View {
                 .buttonStyle(.plain)
                 .help(quote.file == nil ? "Show the message" : "Show the file")
                 if focus.draft.quotes.count > 1 || quote.hasComment {
-                    TextField("Comment on this part", text: Binding(get: { q.wrappedValue.quote.comment ?? "" },
-                                                                    set: { q.wrappedValue.quote.comment = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                    TextField("Comment on this part", text: focus.draft.comment(ofQuote: q.id), axis: .vertical)
                         .textFieldStyle(.plain)
                         .font(.acornCallout)
                         .foregroundStyle(AcornColor.ink)
                         .lineLimit(1...4)
-                        .focused($commenting, equals: q.wrappedValue.id)
+                        .focused($commenting, equals: q.id)
                         .onSubmit { focus.draft.takeKeyboard() }
                         .accessibilityLabel("Comment on the quote of \(QuoteText.title(quote, bot: bot))")
                         .accessibilityIdentifier("quote.comment")
                 }
             }
             Button {
-                let id = q.wrappedValue.id
-                withAnimation(Motion.exit) { focus.draft.quotes.removeAll { $0.id == id } }
+                withAnimation(Motion.exit) { focus.draft.quotes.removeAll { $0.id == q.id } }
             } label: {
                 Image(systemName: "xmark")
             }

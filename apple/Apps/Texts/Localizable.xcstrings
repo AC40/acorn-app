@@ -683,6 +683,17 @@
         }
       }
     },
+    "%@ full" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zu %@ voll"
+          }
+        }
+      }
+    },
     "%@ goes on" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1805,17 +1816,6 @@
         }
       }
     },
-    "%@ Settings…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einstellungen von %@ …"
-          }
-        }
-      }
-    },
     "%@ snoozed until %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2229,7 +2229,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@. Das hat ein eigenes Gespräch, der Chat mit %@ bleibt also frei."
+            "value" : "%@. Das läuft in einem eigenen Gespräch, also bleibt der Chat mit %@ frei."
           }
         }
       }
@@ -6382,6 +6382,28 @@
         }
       }
     },
+    "Add Custom Endpoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigenen Endpunkt hinzufügen"
+          }
+        }
+      }
+    },
+    "Add Custom Voice…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigene Stimme hinzufügen …"
+          }
+        }
+      }
+    },
     "Add Diagnostics…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6476,7 +6498,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aufgabe hinzufügen"
+            "value" : "Punkt hinzufügen"
           }
         }
       }
@@ -6620,17 +6642,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Füge in der Mediathek unter „Skills“ einen hinzu."
-          }
-        }
-      }
-    },
-    "Add OpenAI-Compatible Endpoint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenAI-kompatiblen Endpunkt hinzufügen"
           }
         }
       }
@@ -6928,6 +6939,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Routine „%@“ hinzugefügt"
+          }
+        }
+      }
+    },
+    "Added voices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinzugefügte Stimmen"
           }
         }
       }
@@ -8362,6 +8384,17 @@
         }
       }
     },
+    "Anthropic-compatible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anthropic-kompatibel"
+          }
+        }
+      }
+    },
     "Any" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -8402,6 +8435,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jeder OpenAI-kompatible Audio-Server (z. B. Speaches). Wird vom Acorn-Server aufgelöst. Localhost meint die Server-Maschine."
+          }
+        }
+      }
+    },
+    "Any server compatible with the Anthropic Messages API (/v1/messages), for example a gateway or a proxy. A key from Anthropic itself goes under Anthropic. A Claude subscription works through the Claude agent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder mit der Anthropic-Messages-API (/v1/messages) kompatible Server, zum Beispiel ein Gateway oder ein Proxy. Ein Schlüssel von Anthropic selbst gehört unter Anthropic. Ein Claude-Abo läuft über den Claude-Agenten."
           }
         }
       }
@@ -9264,17 +9308,6 @@
         }
       }
     },
-    "Ask something without disturbing the chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Etwas fragen, ohne den Chat zu stören"
-          }
-        }
-      }
-    },
     "Ask the Bot" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9363,6 +9396,17 @@
         }
       }
     },
+    "Asks a question beside the chat. Running work goes on." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stellt eine Frage neben dem Chat. Laufende Arbeit geht weiter."
+          }
+        }
+      }
+    },
     "Asks before adding or editing, and always before deleting." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -9396,13 +9440,13 @@
         }
       }
     },
-    "Asks before every action with side effects." : {
+    "Asks before every action that changes something." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fragt vor jeder Aktion mit Folgen."
+            "value" : "Fragt vor jeder Aktion, die etwas ändert."
           }
         }
       }
@@ -10008,17 +10052,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Auf diesem Mac zurück zu Releases?"
-          }
-        }
-      }
-    },
-    "Back to the chat" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zurück zum Chat"
           }
         }
       }
@@ -10834,50 +10867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bot-Geheimnisse"
-          }
-        }
-      }
-    },
-    "Bot Settings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot-Einstellungen"
-          }
-        }
-      }
-    },
-    "Bot settings" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot-Einstellungen"
-          }
-        }
-      }
-    },
-    "Bot Settings › %@" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot-Einstellungen › %@"
-          }
-        }
-      }
-    },
-    "Bot Settings…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bot-Einstellungen …"
           }
         }
       }
@@ -12323,6 +12312,17 @@
         }
       }
     },
+    "Change the brain" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gehirn wechseln"
+          }
+        }
+      }
+    },
     "Change the effort" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13313,6 +13313,28 @@
         }
       }
     },
+    "Choose a model" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modell wählen"
+          }
+        }
+      }
+    },
+    "Choose a row while a menu or the search is open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeile wählen, solange ein Menü oder die Suche offen ist"
+          }
+        }
+      }
+    },
     "Choose a zip, a folder, or a SKILL.md." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13808,6 +13830,17 @@
         }
       }
     },
+    "Close details" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details schließen"
+          }
+        }
+      }
+    },
     "Close find" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14127,6 +14160,17 @@
         }
       }
     },
+    "Compact, start fresh or ask on the side" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Komprimieren, neu beginnen oder nebenbei fragen"
+          }
+        }
+      }
+    },
     "Compacting the session…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14266,6 +14310,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bedingung"
+          }
+        }
+      }
+    },
+    "Configure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konfigurieren"
+          }
+        }
+      }
+    },
+    "Configure %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konfigurieren"
+          }
+        }
+      }
+    },
+    "Configure %@…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ konfigurieren …"
+          }
+        }
+      }
+    },
+    "Configure Bot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot konfigurieren"
+          }
+        }
+      }
+    },
+    "Configure Bot › %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Bot konfigurieren“ › %@"
+          }
+        }
+      }
+    },
+    "Configure Bot…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot konfigurieren …"
           }
         }
       }
@@ -16092,6 +16202,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eigene Schreibweisen und Aussprachen. Bot-Namen sind automatisch enthalten."
+          }
+        }
+      }
+    },
+    "Custom Voices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigene Stimmen"
           }
         }
       }
@@ -18241,17 +18362,6 @@
         }
       }
     },
-    "Edit group" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gruppe bearbeiten"
-          }
-        }
-      }
-    },
     "Edit Group…" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -18347,6 +18457,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "E-Mail bearbeiten"
+          }
+        }
+      }
+    },
+    "Edit the group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppe bearbeiten"
           }
         }
       }
@@ -19600,7 +19721,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alles andere wartet auf das Briefing. Aufgaben mit Frist unter 3 Stunden umgehen das Tageslimit; nachts kommt nur wirklich Dringendes durch."
+            "value" : "Alles andere wartet auf das Briefing. Punkte mit Frist unter 3 Stunden umgehen das Tageslimit; nachts kommt nur wirklich Dringendes durch."
           }
         }
       }
@@ -20326,7 +20447,7 @@
         }
       }
     },
-    "Find in Thread" : {
+    "Find in Chat" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -20337,7 +20458,7 @@
         }
       }
     },
-    "Find in thread" : {
+    "Find in chat" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -21712,6 +21833,17 @@
         }
       }
     },
+    "Goes back to your question beside the chat." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geht zurück zu deiner Frage neben dem Chat."
+          }
+        }
+      }
+    },
     "Goes on as soon as %@ is free." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -22224,7 +22356,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ausblenden. Die Frage bleibt, bis du neu beginnst"
+            "value" : "Ausblenden. Die Frage bleibt, bis du von vorn beginnst"
           }
         }
       }
@@ -23995,7 +24127,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vielleicht wurde er gelöscht."
+            "value" : "Wurde vielleicht gelöscht."
           }
         }
       }
@@ -27687,7 +27819,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Überwacht E-Mails und Kalender, führt offene Aufgaben, schreibt ein Morgen-Briefing und unterbricht nur bei Dringendem. Sendet, löscht oder zahlt nie ohne Freigabe."
+            "value" : "Überwacht E-Mails und Kalender, führt die offene Arbeit, schreibt ein Morgen-Briefing und unterbricht nur bei Dringendem. Sendet, löscht oder zahlt nie ohne Freigabe."
           }
         }
       }
@@ -27852,7 +27984,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Morgenüberblick"
+            "value" : "Morgen-Briefing"
           }
         }
       }
@@ -28143,13 +28275,13 @@
         }
       }
     },
-    "Mute individual bots in Bot Settings › Profile." : {
+    "Mute individual bots in Configure Bot › Profile." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einzelne Bots lassen sich unter Bot-Einstellungen › Profil stummschalten."
+            "value" : "Einzelne Bots lassen sich unter „Bot konfigurieren“ › Profil stummschalten."
           }
         }
       }
@@ -29793,13 +29925,13 @@
         }
       }
     },
-    "No files yet." : {
+    "No files yet" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noch keine Dateien."
+            "value" : "Noch keine Dateien"
           }
         }
       }
@@ -30008,6 +30140,17 @@
         }
       }
     },
+    "No memories yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Erinnerungen"
+          }
+        }
+      }
+    },
     "No memories yet." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -30135,7 +30278,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine offenen Aufgaben."
+            "value" : "Keine offenen Punkte."
           }
         }
       }
@@ -30301,17 +30444,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Noch keine Routinen"
-          }
-        }
-      }
-    },
-    "No routines." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Routinen."
           }
         }
       }
@@ -31616,6 +31748,17 @@
         }
       }
     },
+    "Nothing open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts offen"
+          }
+        }
+      }
+    },
     "Nothing planned" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -32909,6 +33052,17 @@
         }
       }
     },
+    "Open a tab of the page (hold ⌥ to preview)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tab der Seite öffnen (⌥ halten für Vorschau)"
+          }
+        }
+      }
+    },
     "Open Acorn" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33487,6 +33641,28 @@
         }
       }
     },
+    "Open the favorites or a provider" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriten oder einen Anbieter öffnen"
+          }
+        }
+      }
+    },
+    "Open the files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien öffnen"
+          }
+        }
+      }
+    },
     "Open the link in Telegram and press Start" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -33681,6 +33857,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Öffnen: %@"
+          }
+        }
+      }
+    },
+    "OpenAI-compatible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI-kompatibel"
           }
         }
       }
@@ -34224,13 +34411,13 @@
         }
       }
     },
-    "Override per bot in Bot Settings › Profile." : {
+    "Override per bot in Configure Bot › Profile." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pro Bot unter Bot-Einstellungen › Profil anpassbar."
+            "value" : "Pro Bot unter „Bot konfigurieren“ › Profil anpassbar."
           }
         }
       }
@@ -34682,6 +34869,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Setze den Code aus dem Browser ein"
+          }
+        }
+      }
+    },
+    "Paste the ID or link of any public ElevenLabs voice. Your ElevenLabs account stays unchanged." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setze die ID oder den Link einer öffentlichen ElevenLabs-Stimme ein. Dein ElevenLabs-Account bleibt unverändert."
           }
         }
       }
@@ -39302,6 +39500,17 @@
         }
       }
     },
+    "Run the task again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe noch einmal ausführen"
+          }
+        }
+      }
+    },
     "Running" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -41513,13 +41722,13 @@
         }
       }
     },
-    "Server: %@ RAM, %lld CPUs. Background tasks and side chats count toward their bot." : {
+    "Server: %@ RAM, %lld CPUs. Background tasks and side questions count toward their bot." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Server: %@ RAM, %lld CPUs. Hintergrundaufgaben und Seitenchats zählen zu ihrem Bot."
+            "value" : "Server: %@ RAM, %lld CPUs. Hintergrundaufgaben und Nebenfragen zählen zu ihrem Bot."
           }
         }
       }
@@ -41575,6 +41784,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sitzung zu %@ voll"
+          }
+        }
+      }
+    },
+    "Session actions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktionen der Sitzung"
           }
         }
       }
@@ -42261,6 +42481,50 @@
         }
       }
     },
+    "Show all memories" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Erinnerungen anzeigen"
+          }
+        }
+      }
+    },
+    "Show all open work" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ganze offene Arbeit anzeigen"
+          }
+        }
+      }
+    },
+    "Show all routines" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Routinen anzeigen"
+          }
+        }
+      }
+    },
+    "Show all tasks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Aufgaben anzeigen"
+          }
+        }
+      }
+    },
     "Show All · %@ words" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -42855,7 +43119,7 @@
         }
       }
     },
-    "Shows the run in the thread" : {
+    "Shows the run in the chat" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -42911,17 +43175,6 @@
       }
     },
     "Side Question" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nebenfrage"
-          }
-        }
-      }
-    },
-    "Side question" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -43449,7 +43702,7 @@
         }
       }
     },
-    "Slack messages go to this bot’s thread, and the Slack app uses its name." : {
+    "Slack messages go to this bot’s chat, and the Slack app uses its name." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -44104,7 +44357,7 @@
         }
       }
     },
-    "Start a message from anywhere in a thread" : {
+    "Start a message from anywhere in a chat" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -44209,7 +44462,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neu beginnen"
+            "value" : "Von vorn beginnen"
           }
         }
       }
@@ -44276,17 +44529,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mit einer leeren Sitzung beginnen"
-          }
-        }
-      }
-    },
-    "Start with an empty session. Memory and files stay" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit einer leeren Sitzung beginnen. Gedächtnis und Dateien bleiben"
           }
         }
       }
@@ -44782,6 +45024,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stoppe die Aufnahme, wenn der Anruf vorbei ist."
+          }
+        }
+      }
+    },
+    "Stop the task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe stoppen"
           }
         }
       }
@@ -45336,6 +45589,17 @@
         }
       }
     },
+    "Sums up the older part of the session to make room." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fasst den älteren Teil der Sitzung zusammen und schafft Platz."
+          }
+        }
+      }
+    },
     "Support report without chats, names, or secrets. Review before saving." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -45391,13 +45655,13 @@
         }
       }
     },
-    "Switch anytime, even mid-thread. Changing agents summarizes the thread first; switching models within the same agent continues seamlessly." : {
+    "Switch at any time, also in the middle of a chat. A change of the agent sums up the session first; another model of the same agent goes on at once." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jederzeit wechselbar, auch mitten im Chat. Bei einem anderen Agenten wird der Chat zusammengefasst; ein anderes Modell desselben Agenten macht nahtlos weiter."
+            "value" : "Jederzeit wechselbar, auch mitten im Chat. Bei einem anderen Agenten wird die Sitzung zuerst zusammengefasst; ein anderes Modell desselben Agenten macht sofort weiter."
           }
         }
       }
@@ -45936,7 +46200,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aufgabe: Aktionen"
+            "value" : "Aktionen der Aufgabe"
           }
         }
       }
@@ -46095,7 +46359,7 @@
         }
       }
     },
-    "Telegram messages go to this bot’s thread." : {
+    "Telegram messages go to this bot’s chat." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -46524,7 +46788,7 @@
         }
       }
     },
-    "That message is no longer in the thread" : {
+    "That message is no longer in the chat" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -46707,6 +46971,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Der Bot konnte nicht antworten."
+          }
+        }
+      }
+    },
+    "The bot forgets the earlier messages. Memory, files and this chat stay." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Bot vergisst die früheren Nachrichten. Gedächtnis, Dateien und dieser Chat bleiben."
           }
         }
       }
@@ -49263,6 +49538,17 @@
         }
       }
     },
+    "This endpoint has no list of its models. Type the model ids, one per line. Save tries the first one with a short message." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Endpunkt hat keine Liste seiner Modelle. Gib die Modell-IDs ein, eine pro Zeile. Beim Sichern wird die erste mit einer kurzen Nachricht ausprobiert."
+          }
+        }
+      }
+    },
     "This file has no text that Acorn can read." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -49837,17 +50123,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld s nachgedacht"
-          }
-        }
-      }
-    },
-    "Thread" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat"
           }
         }
       }
@@ -52894,13 +53169,13 @@
         }
       }
     },
-    "Used when a bot’s primary brain hits a limit, signs out, or goes down. Override per bot in Bot Settings › Brain. %@" : {
+    "Used when a bot’s primary brain hits a limit, signs out, or goes down. Override per bot in Configure Bot › Brain. %@" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird genutzt, wenn das primäre Gehirn ein Limit erreicht, abgemeldet oder nicht erreichbar ist. Pro Bot unter Bot-Einstellungen › Gehirn anpassbar. %@"
+            "value" : "Wird genutzt, wenn das primäre Gehirn ein Limit erreicht, abgemeldet oder nicht erreichbar ist. Pro Bot unter „Bot konfigurieren“ › Gehirn anpassbar. %@"
           }
         }
       }
@@ -53336,6 +53611,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stimme für Anrufe und Vorlesen. Nutzt ohne %@ die Systemstimme."
+          }
+        }
+      }
+    },
+    "Voice ID or link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stimmen-ID oder Link"
           }
         }
       }
@@ -54594,7 +54880,7 @@
         }
       }
     },
-    "When a bot replies outside the active thread." : {
+    "When a bot replies outside the open chat." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -55420,7 +55706,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schreib hier, um mehr zu verlangen."
+            "value" : "Schreib hier, wenn du mehr brauchst."
           }
         }
       }

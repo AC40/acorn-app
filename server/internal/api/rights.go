@@ -101,7 +101,7 @@ var routeRights = map[domain.Rights][]string{
 		"DELETE /api/pages/{id}/data/{name}",
 		"GET /api/usage", "GET /api/usage/limits", "GET /api/usage/prices", "PUT /api/usage/prices", "GET /api/usage/spending", "PATCH /api/usage/spending",
 		"GET /api/link-previews/settings", "PUT /api/link-previews/settings",
-		"PATCH /api/voice/settings", "GET /api/voice/voices", "GET /api/voice/server", "POST /api/voice/test", "POST /api/voice/print", "DELETE /api/voice/print", "POST /api/voice/terms", "PATCH /api/voice/terms/{term}", "DELETE /api/voice/terms/{term}",
+		"PATCH /api/voice/settings", "GET /api/voice/voices", "POST /api/voice/custom-voices", "DELETE /api/voice/custom-voices/{id}", "GET /api/voice/server", "POST /api/voice/test", "POST /api/voice/print", "DELETE /api/voice/print", "POST /api/voice/terms", "PATCH /api/voice/terms/{term}", "DELETE /api/voice/terms/{term}",
 		"GET /api/backups", "POST /api/backups", "PATCH /api/backups/settings", "POST /api/backups/cancel", "POST /api/backups/upload",
 		"DELETE /api/backups/{id}", "POST /api/backups/{id}/download", "POST /api/backups/{id}/unlock", "POST /api/backups/{id}/restore", "GET /api/storage",
 		"PATCH /api/backups/offsite", "POST /api/backups/offsite/test", "POST /api/backups/offsite/copy",

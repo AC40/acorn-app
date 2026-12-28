@@ -2,6 +2,7 @@ import SwiftUI
 
 extension BotContext {
     static let worthShowing = 0.5
+    static var notYet: String { String(localized: "The size shows after the next answer, if the brain reports it.") }
 
     var words: String {
         guard let windowTokens, windowTokens > 0 else { return usedTokens.tokens }
@@ -57,12 +58,97 @@ struct ContextRing: View {
     private static let arrowEdge = Edge.top
     #endif
 
-    private func ring(_ share: Double, _ tint: Color) -> some View {
+    private func ring(_ share: Double, _ tint: Color) -> some View { ContextRingMark(share: share, tint: tint) }
+}
+
+struct ContextRingMark: View {
+    var share: Double
+    var tint: Color
+    var size: CGFloat = 14
+
+    var body: some View {
         ZStack {
             Circle().stroke(AcornColor.inkTertiary.opacity(0.3), lineWidth: 2.5)
             Circle().trim(from: 0, to: share).stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
         }
-        .frame(width: textScaled(14), height: textScaled(14))
+        .frame(width: textScaled(size), height: textScaled(size))
+        .accessibilityHidden(true)
+    }
+}
+
+enum SessionStep: CaseIterable, Identifiable {
+    case compact, fresh, side
+
+    var id: Self { self }
+
+    var action: AppAction {
+        switch self {
+        case .compact: .compact
+        case .fresh: .freshSession
+        case .side: .sideQuestion
+        }
+    }
+
+    func title(sideIsOpen: Bool) -> String {
+        switch self {
+        case .compact: String(localized: "Compact")
+        case .fresh: String(localized: "Start Fresh")
+        case .side: sideIsOpen ? String(localized: "Open Side Question") : String(localized: "Ask on the Side…")
+        }
+    }
+
+    func explanation(sideIsOpen: Bool) -> String {
+        switch self {
+        case .compact: String(localized: "Sums up the older part of the session to make room.")
+        case .fresh: String(localized: "The bot forgets the earlier messages. Memory, files and this chat stay.")
+        case .side: sideIsOpen ? String(localized: "Goes back to your question beside the chat.") : String(localized: "Asks a question beside the chat. Running work goes on.")
+        }
+    }
+
+    @MainActor func run(_ bot: Bot, _ app: AppModel) {
+        switch self {
+        case .compact: app.compactSession(bot)
+        case .fresh: app.freshSession(bot)
+        case .side: app.askSide(bot)
+        }
+    }
+}
+
+struct SessionMenu: View {
+    var bot: Bot
+    var leave: () -> Void = {}
+    @Environment(AppModel.self) private var app
+    @Environment(AcornStore.self) private var store
+
+    var body: some View {
+        let sideIsOpen = !store.side(of: bot.id).isDraft
+        Menu {
+            ForEach(SessionStep.allCases) { step in
+                Button { leave(); step.run(bot, app) } label: {
+                    Label {
+                        Text(step.title(sideIsOpen: sideIsOpen))
+                        Text(Self.note(step, sideIsOpen: sideIsOpen))
+                    } icon: {
+                        Image(systemName: step.action.symbol)
+                    }
+                }
+                .accessibilityIdentifier("session.\(step)")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button).buttonStyle(.acornIcon(size: PanelMetrics.control)).menuIndicator(.hidden).fixedSize().fingerMenu()
+        .help("Compact, start fresh or ask on the side")
+        .accessibilityLabel("Session actions")
+        .accessibilityIdentifier("session.menu")
+    }
+
+    static func note(_ step: SessionStep, sideIsOpen: Bool) -> String {
+        #if os(macOS)
+        step.action.hint(step.explanation(sideIsOpen: sideIsOpen))
+        #else
+        step.explanation(sideIsOpen: sideIsOpen)
+        #endif
     }
 }
 
@@ -116,36 +202,29 @@ struct ContextBar: View {
 
 struct SessionRows: View {
     var bot: Bot
-    @Environment(AppModel.self) private var app
-    @Environment(AcornStore.self) private var store
     #if os(iOS)
     @Environment(\.dismiss) private var dismiss
     #endif
 
     var body: some View {
-        if let context = bot.context {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(context.words).font(.acornCallout).foregroundStyle(AcornColor.ink)
-                    Spacer(minLength: 8)
-                    if let p = context.percent { Text(p).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).monospacedDigit() }
+        HStack(alignment: .center, spacing: 10) {
+            if let context = bot.context {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(context.words).font(.acornCallout).foregroundStyle(AcornColor.ink)
+                        Spacer(minLength: 8)
+                        if let p = context.percent { Text(p).font(.acornCaption).foregroundStyle(AcornColor.inkSecondary).monospacedDigit() }
+                    }
+                    ContextBar(context: context)
                 }
-                ContextBar(context: context)
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(BotContext.notYet)
+                    .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .accessibilityElement(children: .combine)
-        } else {
-            Text("The size shows after the next answer, if the brain reports it.")
-                .font(.acornCaption).foregroundStyle(AcornColor.inkTertiary).fixedSize(horizontal: false, vertical: true)
+            SessionMenu(bot: bot, leave: leave)
         }
-        FlowLayout(spacing: 6) {
-            Button("Compact") { leave(); app.compactSession(bot) }
-                .help(AppAction.compact.hint(String(localized: "Sum up the older part now")))
-            Button("Start Fresh") { leave(); app.freshSession(bot) }
-                .help(AppAction.freshSession.hint(String(localized: "Start with an empty session. Memory and files stay")))
-            Button(store.side(of: bot.id).isDraft ? "Ask on the Side…" : "Open Side Question") { leave(); app.askSide(bot) }
-                .help(AppAction.sideQuestion.hint(String(localized: "Ask something without disturbing the chat")))
-        }
-        .buttonStyle(.acornSecondary(small: true))
     }
 
     private func leave() {

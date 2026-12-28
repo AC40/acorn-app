@@ -276,9 +276,9 @@ struct SidebarFoldHeader<Badge: View>: View {
         Button(action: toggle) {
             HStack(spacing: 5) {
                 Text(title).lineLimit(1)
+                if folded { badge() }
                 Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
                     .rotationEffect(.degrees(folded ? 0 : 90))
-                if folded { badge() }
             }
             .modifier(PartHeaderFrame())
             .contentShape(Rectangle())

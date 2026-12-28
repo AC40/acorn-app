@@ -106,6 +106,21 @@ public struct WorkItem: Codable, Hashable, Identifiable, Sendable {
     public func detail(now: Date = Date()) -> String {
         [who.flatMap { $0.isEmpty ? nil : $0 }.map { owner == .other ? String(localized: "\($0) has to do it") : $0 }, dueText(now: now)].compactMap(\.self).joined(separator: " · ")
     }
+
+    public func brief(now: Date = Date()) -> String {
+        [dueText(now: now), who.map(Self.name(of:)).flatMap { $0.isEmpty ? nil : $0 }.map { owner == .other ? String(localized: "\($0) has to do it") : $0 }]
+            .compactMap(\.self).joined(separator: " · ")
+    }
+
+    public static func name(of sender: String) -> String {
+        guard let address = sender.firstIndex(of: "<") else { return sender }
+        let name = sender[..<address].trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+        return name.isEmpty ? sender.trimmingCharacters(in: CharacterSet(charactersIn: "<> ")) : name
+    }
+
+    public static func lateFirst(_ open: [WorkItem], now: Date = Date()) -> [WorkItem] {
+        open.filter { $0.isLate(now: now) } + open.filter { !$0.isLate(now: now) }
+    }
 }
 
 public struct WorkLists: Codable, Hashable, Sendable {

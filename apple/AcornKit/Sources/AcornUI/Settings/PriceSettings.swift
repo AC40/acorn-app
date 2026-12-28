@@ -20,7 +20,7 @@ struct PriceRefreshGroup: View {
             if let error { ErrorMessageView(error) }
         }
         .multilineTextAlignment(.leading)
-        .task { do { settings = try await store.priceSettings() } catch {
+        .loads { do { settings = try await store.priceSettings() } catch {
             if !Task.isCancelled, error as? AcornError != .olderServer { self.error = AcornError.from(error) }
         } }
     }

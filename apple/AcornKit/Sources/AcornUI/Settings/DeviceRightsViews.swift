@@ -15,7 +15,7 @@ struct DeviceSettingsView: View {
                 IdleDevicesGroup()
             }
         }
-        .task { await store.refreshDevices() }
+        .loads { await store.refreshDevices() }
     }
 }
 
@@ -212,7 +212,7 @@ struct IdleDevicesGroup: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                if let error { ErrorMessageView(error) { Task { await load() } }.groupRow(vertical: 12) }
+                if let error { ErrorMessageView(error, reload: load).groupRow(vertical: 12) }
             }
             .task { await load() }
         }
@@ -301,7 +301,7 @@ extension View {
 }
 
 extension AcornStore {
-    func setUp(_ title: String, _ run: @escaping () -> Void) -> (String, () -> Void)? { maySetUp ? (title, run) : nil }
+    func setUp(_ link: PanelLink) -> PanelLink? { maySetUp ? link : nil }
 
     func shows(_ page: SettingsSection) -> Bool {
         if maySetUp { return true }

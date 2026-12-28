@@ -23,6 +23,26 @@ struct ProviderVoicesTests {
         #expect(!(try await load(VoiceProvider.openAI, .json(200, "[]"))).needsName)
     }
 
+    @Test func aPastedVoiceIsAddedAndCanBeRemoved() async throws {
+        let api = APIClient(baseURL: Fixtures.serverURL, transport: ScriptedTransport(answers: [
+            "POST /api/voice/custom-voices": .json(200, #"{"id":"eokb0hhuVX3JuAiUKucB","name":"Schorsch","category":"library","labels":{"gender":"male"}}"#),
+            "DELETE /api/voice/custom-voices/eokb0hhuVX3JuAiUKucB": .json(204, ""),
+            "GET /api/voice/voices": .json(200, #"[{"id":"g","name":"George","category":"premade"},{"id":"m","name":"Mine","category":"professional"}]"#),
+        ]))
+        let added = try await api.addCustomVoice("https://elevenlabs.io/app/voice-library?voiceId=eokb0hhuVX3JuAiUKucB")
+        #expect(added.id == "eokb0hhuVX3JuAiUKucB" && added.isCustom && added.words == "Male")
+        try await api.removeCustomVoice(added.id)
+        #expect(try await api.voices(of: VoiceProvider.elevenLabs).filter(\.isCustom).isEmpty)
+        #expect(CustomVoiceEntry.offered(by: VoiceProvider.elevenLabs) && !CustomVoiceEntry.offered(by: VoiceProvider.openAI) && !CustomVoiceEntry.offered(by: VoiceProvider.ownServer))
+    }
+
+    @Test func anOlderServerSaysThatItCannotAddAVoice() async {
+        let api = APIClient(baseURL: Fixtures.serverURL, transport: ScriptedTransport(answers: [
+            "POST /api/voice/custom-voices": .json(404, #"{"error":{"code":"not_found","message":"There is no such API endpoint.","hint":"Update the app or the server so both speak the same protocol."}}"#),
+        ]))
+        await #expect(throws: AcornError.olderServer) { try await api.addCustomVoice("eokb0hhuVX3JuAiUKucB") }
+    }
+
     @Test func aRealFaultIsSaid() async {
         await #expect(throws: AcornError.self) { try await load(VoiceProvider.ownServer, refusal("speech_unreachable")) }
         await #expect(throws: AcornError.self) { try await load(VoiceProvider.openAI, refusal("speech_error")) }

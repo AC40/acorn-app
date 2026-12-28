@@ -3,24 +3,27 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"strings"
 
 	"acorn/internal/domain"
 )
 
-const providerCols = `id, name, kind, base_url, key_sealed, key_hint, enabled, created_at, updated_at`
+const providerCols = `id, name, kind, base_url, models, key_sealed, key_hint, enabled, created_at, updated_at`
 
 func scanProvider(row scanner) (p domain.Provider, err error) {
-	err = row.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &p.KeySealed, &p.KeyHint, &p.Enabled, asTime(&p.CreatedAt), asTime(&p.UpdatedAt))
+	var models string
+	err = row.Scan(&p.ID, &p.Name, &p.Kind, &p.BaseURL, &models, &p.KeySealed, &p.KeyHint, &p.Enabled, asTime(&p.CreatedAt), asTime(&p.UpdatedAt))
+	_ = json.Unmarshal([]byte(models), &p.Models)
 	return p, rowErr("provider", p.ID, err)
 }
 
 func (s *Store) PutProvider(ctx context.Context, p domain.Provider, apiKey *string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO providers (id, name, kind, base_url, enabled, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
-			base_url = excluded.base_url, enabled = excluded.enabled, updated_at = excluded.updated_at`,
-			p.ID, p.Name, p.Kind, p.BaseURL, p.Enabled, ms(p.CreatedAt), ms(p.UpdatedAt)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO providers (id, name, kind, base_url, models, enabled, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
+			base_url = excluded.base_url, models = excluded.models, enabled = excluded.enabled, updated_at = excluded.updated_at`,
+			p.ID, p.Name, p.Kind, p.BaseURL, string(domain.MustJSON(domain.NonNil(p.Models))), p.Enabled, ms(p.CreatedAt), ms(p.UpdatedAt)); err != nil {
 			return err
 		}
 		if apiKey == nil {
