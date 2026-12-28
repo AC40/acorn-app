@@ -52,24 +52,6 @@ public enum ScreenGrab {
         "Screenshot " + date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
                                                  timeZone: .current, calendar: .current)) + ".png"
     }
-
-    /// Starts a new Acorn and ends this one: macOS gives the permission only
-    /// to an app that was started after it was turned on.
-    static func reopen() throws {
-        do { try opener(pid: ProcessInfo.processInfo.processIdentifier, path: Bundle.main.bundlePath).run() } catch {
-            throw AcornError(code: "reopen", message: String(localized: "Couldn't reopen Acorn."), hint: String(localized: "Quit it with ⌘Q and open it again. Your draft stays."))
-        }
-        NSApp.terminate(nil)
-    }
-
-    /// Opens `path` once the process `pid` has ended. `open` before that
-    /// only brings the app that is ending to the front.
-    static func opener(pid: Int32, path: String, open: String = "/usr/bin/open") -> Process {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while /bin/kill -0 \"$0\" 2>/dev/null; do sleep 0.1; done; \"$1\" \"$2\"", String(pid), open, path]
-        return p
-    }
 }
 
 /// Explains the Screen Recording permission before the first capture.

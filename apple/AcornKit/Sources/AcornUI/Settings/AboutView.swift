@@ -29,7 +29,7 @@ struct AppUpdateGroup: View {
             SettingsGroup(String(localized: "Software update")) {
                 let new = update.newer(than: DeviceFacts.appVersion)
                 SettingsRow(title: new.map { String(localized: "Acorn \($0) is available") } ?? String(localized: "Acorn \(DeviceFacts.appVersion)"),
-                            subtitle: new == nil ? (update.latest == nil ? nil : String(localized: "Up to date")) : String(localized: "Acorn restarts automatically.")) {
+                            subtitle: new == nil ? (update.latest == nil ? nil : String(localized: "Up to date")) : update.isWaiting ? AppUpdate.waitingText : String(localized: "Acorn restarts automatically.")) {
                     if new != nil {
                         Button(update.isInstalling ? "Installing…" : "Update Now") { Task { await update.install() } }
                             .buttonStyle(.acornSecondary(small: true)).disabled(update.isInstalling)

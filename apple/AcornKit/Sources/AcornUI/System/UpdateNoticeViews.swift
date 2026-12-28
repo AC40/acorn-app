@@ -30,6 +30,7 @@ struct UpdateNoticeButton: View {
         case .server(_, _, let away): ("", away ? String(localized: "The server starts again…") : String(localized: "Updating the server…"), AcornColor.accent)
         case .restarting(let count): ("arrow.clockwise.circle.fill", String(localized: "New start in \(count) s"), AcornColor.accent)
         case .mac: ("", String(localized: "Updating this Mac…"), AcornColor.accent)
+        case .macWaits: ("clock.fill", String(localized: "Update waits for you"), AcornColor.accent)
         case .failed: ("exclamationmark.triangle.fill", String(localized: "Update failed"), AcornColor.rust)
         }
     }
@@ -112,6 +113,9 @@ struct UpdateDetails: View {
             case .mac:
                 title(String(localized: "Updating this Mac"))
                 note(String(localized: "Acorn starts again by itself."))
+            case .macWaits:
+                title(String(localized: "Update waits for you"))
+                note(AppUpdate.waitingText)
             case .failed(let why):
                 title(String(localized: "Update failed"))
                 note(why)

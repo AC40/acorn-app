@@ -5353,6 +5353,17 @@
         }
       }
     },
+    "Acorn changed on the disk while it was open, so it cannot check the new version." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acorn wurde auf der Festplatte ersetzt, während es offen war. Darum kann es die neue Version nicht prüfen."
+          }
+        }
+      }
+    },
     "Acorn closed while it recorded." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -13650,6 +13661,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nachricht schließen"
+          }
+        }
+      }
+    },
+    "Close the open dialog or stop the recording. Acorn then starts again by itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließe den offenen Dialog oder beende die Aufnahme. Dann startet Acorn von selbst neu."
           }
         }
       }
@@ -36056,6 +36078,17 @@
         }
       }
     },
+    "Quit Acorn and open it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beende Acorn und öffne es wieder."
+          }
+        }
+      }
+    },
     "Quit Acorn, move it into the Applications folder, and open it there." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -51488,6 +51521,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Update wartet auf die Bots"
+          }
+        }
+      }
+    },
+    "Update waits for you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Update wartet auf dich"
           }
         }
       }

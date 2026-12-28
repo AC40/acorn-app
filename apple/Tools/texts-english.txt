@@ -17,7 +17,7 @@ AcornModules/AcornComputer/ScreenCapture.swift: *
 AcornKit/AcornKit/PageData/PageBridge.swift: *
 
 # For tests, tools and support.
-AcornKit/AcornUI/Thread/ScreenCapture.swift: while /bin/kill -0 "$0" 2>/dev/null; do sleep 0.1; done; "$1" "$2"
+AcornKit/AcornUI/System/AppRestart.swift: while /bin/kill -0 "$0" 2>/dev/null; do sleep 0.1; done; "$1" "$2"
 AcornKit/AcornFixtures/*: *
 AcornKit/AcornKit/Diagnostics.swift: *
 
@@ -141,7 +141,11 @@ AcornKit/AcornUI/Speech/SpeechCenter.swift: Hola, soy %@. Así sueno yo.
 AcornKit/AcornUI/Speech/SpeechCenter.swift: Ciao, sono %@. Questa è la mia voce.
 AcornKit/AcornUI/Speech/SpeechCenter.swift: Hallo, ik ben %@. Zo klink ik.
 AcornKit/AcornUI/Speech/SpeechCenter.swift: Olá, eu sou %@. Esta é a minha voz.
-AcornKit/AcornUI/System/AppUpdate.swift: while kill -0 "$1"…
+AcornKit/AcornUI/System/AppUpdate.swift: SecCodeCopySelf
+AcornKit/AcornUI/System/AppUpdate.swift: SecCodeCopyStaticCode
+AcornKit/AcornUI/System/AppUpdate.swift: SecCodeCopyDesignatedRequirement
+AcornKit/AcornUI/System/AppUpdate.swift: SecStaticCodeCreateWithPath
+AcornKit/AcornUI/System/AppUpdate.swift: SecStaticCodeCheckValidity
 AcornKit/AcornUI/Thread/ImageMarkup.swift: Helvetica-Bold
 AcornKit/AcornUI/Thread/ScreenCapture.swift: Screenshot 
 AcornModules/AcornComputer/ComputerPermissions.swift: Screenshots need the Screen Recording…

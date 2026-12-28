@@ -108,7 +108,16 @@ public final class AppUpdate {
         } catch { if !quiet { self.error = AcornError.from(error) } }
     }
 
+    static var waitingText: String { String(localized: "Close the open dialog or stop the recording. Acorn then starts again by itself.") }
+
     #if os(macOS)
+    /// The new app is here and waits until this one can quit.
+    public private(set) var isWaiting = false
+    /// The new app is in the place of this one, which still runs.
+    @ObservationIgnored private var isReplaced = false
+    /// What a new start would end, or what would stop it.
+    @ObservationIgnored var isBlocked: @MainActor () -> Bool = { AppRestart.isBlocked || UpdateNotice.shared.isBusyHere() }
+
     /// Downloads the new app, checks the signature of the release and that the
     /// same developer signed the app, puts it in the place of this one and starts it.
     public func install() async {
@@ -118,17 +127,32 @@ public final class AppUpdate {
         defer { isInstalling = false }
         do {
             let here = Bundle.main.bundleURL
-            guard !here.path.contains("/AppTranslocation/"), !here.path.hasPrefix("/Volumes/"), FileManager.default.isWritableFile(atPath: here.deletingLastPathComponent().path) else {
-                throw AcornError(code: "update_place", message: String(localized: "Acorn cannot update itself in this place."), hint: String(localized: "Quit Acorn, move it into the Applications folder, and open it there."))
+            if !isReplaced {
+                guard !here.path.contains("/AppTranslocation/"), !here.path.hasPrefix("/Volumes/"), FileManager.default.isWritableFile(atPath: here.deletingLastPathComponent().path) else {
+                    throw AcornError(code: "update_place", message: String(localized: "Acorn cannot update itself in this place."), hint: String(localized: "Quit Acorn, move it into the Applications folder, and open it there."))
+                }
+                let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: here, create: true)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let zip = try await release.download("Acorn-mac.zip", into: folder, oldest: DeviceFacts.appVersion)
+                let new = try await Self.unpack(zip, into: folder)
+                try Self.checkSigner(of: new)
+                // Before the change: an app that goes on without its files on the
+                // disk cannot load what it needs later, nor check another update.
+                try await waitUntilFree()
+                _ = try FileManager.default.replaceItemAt(here, withItemAt: new)
+                isReplaced = true
             }
-            let folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: here, create: true)
-            defer { try? FileManager.default.removeItem(at: folder) }
-            let zip = try await release.download("Acorn-mac.zip", into: folder, oldest: DeviceFacts.appVersion)
-            let new = try await Self.unpack(zip, into: folder)
-            try Self.checkSigner(of: new)
-            _ = try FileManager.default.replaceItemAt(here, withItemAt: new)
-            Self.startAgain(here)
+            try await waitUntilFree()
+            try AppRestart.now(here)
         } catch { self.error = AcornError.from(error) }
+    }
+
+    func waitUntilFree(look: Duration = .milliseconds(500)) async throws {
+        defer { isWaiting = false }
+        while isBlocked() {
+            isWaiting = true
+            try await Task.sleep(for: look)
+        }
     }
 
     @concurrent private static func unpack(_ zip: URL, into folder: URL) async throws -> URL {
@@ -144,22 +168,50 @@ public final class AppUpdate {
         return app
     }
 
-    private static func checkSigner(of app: URL) throws {
-        var me: SecCode?, own: SecStaticCode?, rule: SecRequirement?, new: SecStaticCode?
-        guard SecCodeCopySelf([], &me) == errSecSuccess, let me, SecCodeCopyStaticCode(me, [], &own) == errSecSuccess, let own,
-              SecCodeCopyDesignatedRequirement(own, [], &rule) == errSecSuccess, let rule,
-              SecStaticCodeCreateWithPath(app as CFURL, [], &new) == errSecSuccess, let new,
-              SecStaticCodeCheckValidity(new, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), rule) == errSecSuccess else {
+    /// Which call of the Security framework said no, and why.
+    struct SignerFault: Error, CustomStringConvertible {
+        var step: String, status: OSStatus
+        var detail: String?
+        var description: String {
+            let words = SecCopyErrorMessageString(status, nil) as String? ?? "unknown" // stays English
+            return "\(step): \(status) (\(words))" + (detail.map { ", \($0)" } ?? "")
+        }
+    }
+
+    /// `me`: the code of the running app.
+    static func checkSigner(of app: URL, me: () -> (OSStatus, SecCode?) = { var c: SecCode?; return (SecCodeCopySelf([], &c), c) }) throws {
+        let rule: SecRequirement
+        do { rule = try ownRule(me) } catch {
+            AppRestart.log.error("The signature of the running app cannot be read: \(String(describing: error), privacy: .public)") // stays English
+            // Its files are gone when something else put a new version in its place.
+            throw AcornError(code: "update_self", message: String(localized: "Acorn changed on the disk while it was open, so it cannot check the new version."), hint: String(localized: "Quit Acorn and open it again."))
+        }
+        do { try check(app, rule) } catch {
+            AppRestart.log.error("The new version was refused: \(String(describing: error), privacy: .public)") // stays English
             throw AcornError(code: "update_signer", message: String(localized: "The new version is not signed by the maker of this one, so it was not installed."), hint: String(localized: "Download Acorn again from its website."))
         }
     }
 
-    private static func startAgain(_ app: URL) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"", "sh", String(ProcessInfo.processInfo.processIdentifier), app.path]
-        try? p.run()
-        NSApp.terminate(nil)
+    /// What this app asks of the signature of its next version.
+    static func ownRule(_ me: () -> (OSStatus, SecCode?)) throws -> SecRequirement {
+        let (status, me) = me()
+        let code = try found("SecCodeCopySelf", status, me)
+        var own: SecStaticCode?, rule: SecRequirement?
+        let file = try found("SecCodeCopyStaticCode", SecCodeCopyStaticCode(code, [], &own), own)
+        return try found("SecCodeCopyDesignatedRequirement", SecCodeCopyDesignatedRequirement(file, [], &rule), rule)
+    }
+
+    static func check(_ app: URL, _ rule: SecRequirement) throws {
+        var new: SecStaticCode?, why: Unmanaged<CFError>?
+        let file = try found("SecStaticCodeCreateWithPath", SecStaticCodeCreateWithPath(app as CFURL, [], &new), new)
+        let status = SecStaticCodeCheckValidityWithErrors(file, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), rule, &why)
+        let error = why?.takeRetainedValue()
+        guard status == errSecSuccess else { throw SignerFault(step: "SecStaticCodeCheckValidity", status: status, detail: error.map { String(describing: $0) }) }
+    }
+
+    private static func found<T>(_ step: String, _ status: OSStatus, _ value: T?) throws -> T {
+        guard status == errSecSuccess, let value else { throw SignerFault(step: step, status: status) }
+        return value
     }
     #endif
 }

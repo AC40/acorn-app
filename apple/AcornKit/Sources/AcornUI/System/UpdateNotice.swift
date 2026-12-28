@@ -60,6 +60,8 @@ final class UpdateNotice {
         /// The server is done, and this app starts again in some seconds.
         case restarting(Int)
         case mac
+        /// The new Mac app is ready: a dialog or a recording holds this one.
+        case macWaits
         case failed(String)
     }
 
@@ -119,6 +121,9 @@ final class UpdateNotice {
     /// Nil: nothing to say.
     var stage: Stage? {
         if let countdown { return .restarting(countdown) }
+        #if os(macOS)
+        if found.isWaiting { return .macWaits }
+        #endif
         if found.isInstalling { return .mac }
         if let problem { return .failed(problem.message) }
         switch status?.state {

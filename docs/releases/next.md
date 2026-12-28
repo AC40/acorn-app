@@ -20,3 +20,5 @@
 - On the Mac, the sidebar slides in smoothly in a narrow window. Before, it stopped halfway and then jumped to its place.
 - The Mac app no longer hangs. In nightly 1871 it stopped answering soon after the start.
 - The Settings window on the Mac has no gray band at the top any more. The page fades out below the title when you scroll.
+- Updating the Mac app while a dialog was open installed the new version but did not restart Acorn, and the next try said that the version was "not signed by the maker of this one". Acorn now waits until the dialog is closed, says so, and then restarts.
+- "Reopen Acorn" in the dialog about screenshots now reopens Acorn. It did nothing before.

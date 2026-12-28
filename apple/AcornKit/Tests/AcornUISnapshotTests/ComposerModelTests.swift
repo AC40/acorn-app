@@ -332,7 +332,7 @@ struct ComposerModelTests {
         old.arguments = ["1"]
         try old.run()
         // `ps` in the place of `open`: it fails when the old process is gone.
-        let opener = ScreenGrab.opener(pid: old.processIdentifier, path: "-p\(old.processIdentifier)", open: "/bin/ps")
+        let opener = AppRestart.opener(pid: old.processIdentifier, path: "-p\(old.processIdentifier)", open: "/bin/ps")
         opener.standardOutput = FileHandle.nullDevice
         try opener.run()
         try await until("the opener is done") { !opener.isRunning }

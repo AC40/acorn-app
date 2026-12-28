@@ -888,9 +888,11 @@ final class ComposerModel {
         endEdit()
         thread.draft = current
         store.saveDrafts()
-        do { try ScreenGrab.reopen() } catch {
-            panel = nil
-            self.error = AcornError.from(error)
+        // macOS does not quit an app with an open sheet, and the button is in one.
+        panel = nil
+        attempt {
+            for _ in 0..<30 where AppRestart.isBlocked { try await Task.sleep(for: .milliseconds(100)) }
+            try AppRestart.now()
         }
     }
     #endif
